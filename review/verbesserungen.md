@@ -36,6 +36,7 @@ Boss-Mod oder Nameplate-Scripting wie in Plater sind deshalb nicht machbar.
 | C10 | RestedXP: Schrift, Pfeil und Fenster mit einem Klick passend zu EldoUIs Textgröße (Wunsch des Nutzers) | klein | umgesetzt | `9df8a1d`, `fe372f7` |
 | C11 | RestedXP: Pfeil auf den Pfeil-Platz des Layouts, aktive Gegenstände und Ziele neben den Guide (Wunsch des Nutzers) | mittel | umgesetzt | `4a50a5d`, `9df8a1d`, `d25ae5e`, `fe372f7` |
 | C12 | Tooltip verschieben: Verschiebefeld im Kampfmodus, der Tooltip wächst vom Rand weg (Wunsch des Nutzers) | klein | umgesetzt | `853eb7e`, `0e18af3` |
+| C13 | Einheitenrahmen: klare Kanten, helle Leistenkanten, Leistentextur „Clean“, dunkle Leisten (Wunsch des Nutzers) | mittel | umgesetzt, im Spiel ungetestet | |
 | D1 | Upstream-Updates: Releases unverändert importieren, Eigenes als Plugin | klein | umgesetzt | `c77d98e`, `8b8f957`, `c323ceb`, `775b23d`, `f9c0fc9` |
 | D2 | CI: Syntax, luacheck, TOC, Tests, Release-ZIP | klein–mittel | umgesetzt | `9eb8305` |
 | D3 | Version und Fehler-Links des Forks | klein | umgesetzt | `260d193` |
@@ -1205,6 +1206,89 @@ Inspect-Anfragen, automatische Loot-Verteilung.
     öffnen, über einen Gegenstand fahren: Er bleibt oben links. Zurück nach rechts unten: wie vorher. Tooltip >
     Position > „Verschieben“ öffnet den Verschiebemodus mit dem Kasten ausgewählt. Fehlt der Kasten ganz, ist unter
     Blizzard-UI > Tooltips „Verschieben“ aus.
+- **C13 Klare Kanten, helle Leistenkanten, Leistentextur „Clean“:** Wunsch des Nutzers (28.11.2026): Die
+  Einheitenrahmen sollen in den Details aussehen wie ein Vorbild-Screenshot (Leisten in schwarzen Linien, leichter
+  Glanz), die Farben bleiben. Befund aus seinen Screenshots (4K mit „Auto“-Skalierung, 1,5 Bildschirmpixel je
+  UI-Einheit, Pixel gemessen):
+  - Der Rand des Spielerrahmens ist eine 1-px-Linie in der Randfarbe des Skins (81/62/42, bronzebraun, dieselbe wie
+    am Level-Kästchen). Auf dem rotbraunen Boden geht sie fast unter.
+  - Zwischen Gesundheits- und Ressourcenleiste fehlt die 1-px-Linie, die `LayoutBars` vorsieht: Rosa geht direkt in
+    Blau über, die Ressourcenleiste ist 10 statt 9 px hoch. Die Ursache ist nicht geklärt, das zeigt nur das Spiel.
+    Die klaren Kanten zeichnen die Linie selbst, über den Leisten.
+  - Jede Leistentextur hat ein eigenes Muster: Matte Körnung, Arkan eine harte Stufe im oberen Drittel, Forged
+    Rillen, Smooth einen Verlauf ohne Kante. Das Vorbild hat eine Glanzkante oben, rund 10 % Verlauf, eine helle
+    Kante unten und kein Muster. Eine Simulation mit den Farben des Nutzers (schwarze Kanten, saubere Textur mit
+    Glanzkanten) hat er gewählt.
+  - **Umgesetzt:**
+    - `Modules/UnitFrames/Edges.lua` (neu), Einheitenrahmen > Allgemein > Alle Rahmen:
+      - „Klare Kanten“: schwarze Linien um Gesundheits- und Ressourcenleiste, Porträt (eine Porträtbox innen, weil
+        sie den Außenrand teilt), Infopanel, Zauberleiste und ihr Symbol. Die Leisten rücken um die Kantenstärke ein
+        (`Edges.Inset` statt `E.pixel` in `LayoutBars` und im Zauberleisten-Layout), die Rahmen behalten ihre Größe.
+        Die Linien von Gesundheit, Porträt und Infopanel liegen auf Ebene 5 unter der Ressourcenleiste, die der
+        Ressourcenleiste auf ihr selbst: So folgen sie ihr auf den eigenen Mover (abgelöst) und decken über der
+        Gesundheit (eingesetzt) nichts falsch ab.
+      - „Kantenstärke“: Automatisch (1 px auf Bildschirmen bis 1600 Pixel Höhe, 2 px auf höheren wie 4K), 1, 2 oder 3
+        Bildschirmpixel.
+      - „Helle Leistenkanten“: zwei Linien auf der Füllung (ADD, Weiß mit 16 % oben, 7 % unten), oben 2 px bei
+        Leisten ab 24 px, sonst 1 px, unten 1 px; unter 5 px keine. An der Füllung verankert, nie aus einem Wert
+        gemessen. Gezeichnet statt in die Textur gemalt, weil eine Textur auf die Leistenhöhe gestreckt wird.
+      - Nur beim flachen Look (Einheitenrahmen-Grafik Modern), nicht bei Orbs und Hohem Kontrast. Standard: alles aus.
+      - Ein neuer Bildschirmpixel (UI-Skalierung, Auflösung) baut die Rahmen neu auf, wenn eine der Optionen an ist,
+        ein Auflösungswechsel auch bei pixelgenauer Skalierung (dort bleibt der Pixel eine Einheit, Automatisch kann
+        sich trotzdem ändern).
+      - Der Glücksrand des Begleiters (`UpdateHappiness` färbt den Rahmenrand, den die Linien verdecken) liegt als
+        Ring in derselben Farbe über den klaren Kanten.
+    - `EldoUI/Media/Textures/EldoClean.tga` (neu, `tools/brand/gen_bar_clean.py`): Leistentextur „Clean“,
+      Weiß von 100 % auf 88 %, ohne Körnung, Stufe oder Linie. Der deutsche Client zeigt sie als „Aufgeräumt“:
+      `E:MediaValues` übersetzt die Namen, und `L["Clean"]` gibt es schon.
+    - `Modules/UnitFrames/DarkBars.lua` (neu, zweiter Wunsch am selben Tag: ein Look, der für jede Klasse gleich
+      ist), Einheitenrahmen > Allgemein > Alle Rahmen: „Dunkle Leisten“ malt jede Gesundheitsleiste in einer dunklen
+      Farbe (Standard 0,17/0,155/0,24) und den leeren Teil heller (0,47/0,44/0,5), beide Farben einstellbar.
+      „Farbige Texte“ (Standard an) setzt `[reactioncolor][classcolor]` vor den Namen (die Klassenfarbe gewinnt bei
+      Spielern, NPCs behalten die Reaktionsfarbe) und `[healthcolor]` vor den Gesundheitstext; ein Text mit eigenem
+      Farb-Tag bleibt, wie er ist. Tot, offline und beansprucht behalten ihre Farben (`StateColor` kommt zuerst), die
+      Ressourcenleiste ihre Ressourcenfarbe, die Kugeln ihre eigene. Testrahmen und die Vorschau der Optionen zeigen
+      die dunkle Farbe; Testrahmen malen den leeren Teil jetzt immer nach den Einstellungen. Vorher ging das nur über
+      fünf Einstellungen pro Rahmen.
+  - Upstream-Dateien (D1): `UnitFrames.lua` (Standards, eine Ebene, je ein Aufruf und der Einzug in `LayoutBars` und
+    im Zauberleisten-Layout, je eine Zeile in `ColorHealth`, `ColorHealthBackdrop`, `LayoutTexts`,
+    `UpdateHappiness` und bei den Testfarben, gut 40 Zeilen), `UnitFrames/Options.lua` (sieben Optionen, eine Zeile in der Vorschau),
+    `Core/Media.lua` (zwei Zeilen), `EldoUI.toc` (zwei Zeilen), die beiden `Media.md`-Lizenzlisten und das CHANGELOG.
+  - Deutsche Texte in `Fork.lua` (16 Texte).
+  - **Test:** Offline noch nicht gelaufen, auf dem Rechner der Sitzung gibt es kein Lua 5.1. Die CI prüft beim Push.
+  - **Gegenprüfung (28.11.2026):** Ein unabhängiger Prüfer hat den Diff gelesen, ohne die Überlegungen dahinter zu
+    kennen. Nichts Blockierendes. Ohne Abweichung: Syntax und API-Aufrufe, keine neuen Locals im Hauptteil von
+    `UnitFrames.lua` und `Options.lua`, Ladereihenfolge, alles aus wie vorher, Rechnung der Einzüge (Porträt, Infopanel,
+    Zauberleiste angehängt, innen, auf eigenem Mover), Ebenen (auch Ressourcenleiste eingesetzt und abgelöst), Kampf
+    und geheime Werte, Farb-Tags der dunklen Leisten, Übersetzungen, TGA-Kopf.
+
+    | Befund | Gewicht | Reaktion |
+    |---|---|---|
+    | Klare Kanten verdecken den Glücksrand des Begleiterrahmens | sollte | behoben: Ring in der Glücksfarbe über den Kanten |
+    | Die Textur heißt im deutschen Client „Aufgeräumt“, der Text sagte „Clean“ | sollte (Text) | behoben: „Aufgeräumt“ im deutschen Text |
+    | Testrahmen behalten den hellen leeren Teil, wenn „Dunkle Leisten“ im Test ausgeht | klein | behoben: Testrahmen malen ihn immer nach den Einstellungen |
+    | Automatisch: Schwelle 1600 Pixel, die Texte sagten 1440p | klein | behoben: Texte nennen 1600 Pixel |
+    | Text der hellen Kanten: „immer ein Pixel“ stimmte nicht (oben 2 px ab 24 px, keine unter 5 px), Bedingung flacher Look fehlte | klein | korrigiert, auch im CHANGELOG |
+    | Abgelöste Ressourcenleiste bei skaliertem Spielerrahmen: Linien in der Pixelgröße des Rahmens | klein | behoben: Pixel an der Leiste gemessen |
+    | Auflösungswechsel bei pixelgenauer Skalierung prüft Automatisch nicht neu | klein | behoben: `DISPLAY_SIZE_CHANGED` |
+    | Symbol innen in der Zauberleiste: doppelte Linien | kosmetisch | behoben: nur die Linie zur Schrift hin |
+    | Gewählte Grafik Vanilla/Portrait Bars ohne Skin-Kunst fällt auf Modern zurück, die Kanten bleiben trotzdem aus | klein | bleibt: seltener Fall, die Kanten folgen der Wahl |
+    | Infopanel behält seinen eigenen Skin-Rand innen an der schwarzen Linie | kosmetisch | bleibt: das Infopanel ist nur im Stil „Boxed“ an |
+    | Senkrechte Gesundheitsleiste: die obere helle Linie wandert mit der Füllung; Vorschau ohne Kanten; Testrahmen mit weißen Texten | kosmetisch | bleibt |
+  - **Im Spiel prüfen** (neue Datei in der TOC: das Spiel ganz neu starten, `/reload` reicht nicht):
+    - Allgemein > Texturen > Leistentextur „Aufgeräumt“ („Clean“). Einheitenrahmen > Allgemein: „Klare Kanten“ an, „Kantenstärke“
+      Automatisch, „Helle Leistenkanten“ an.
+    - Spielerrahmen: schwarzer Rand, eine schwarze Linie zwischen Gesundheit und Mana, oben auf beiden Füllungen eine
+      helle Linie, unten eine schwächere. Der Rahmen ist so groß wie vorher, Name und Werte sitzen wie vorher.
+    - Einen Zauber wirken: Zauberleiste und Symbol mit demselben Rand, das Symbol nicht abgeschnitten.
+    - Ein Ziel anvisieren: Zielrahmen und Ziel des Ziels genauso. „Kantenstärke“ 1, 2 und 3 durchschalten.
+    - Gesundheit verlieren: Die hellen Linien enden mit der Füllung.
+    - „Dunkle Leisten“ an: Spieler- und Zielrahmen dunkel, der Name in Klassenfarbe (ein NPC in Reaktionsfarbe:
+      feindlich rot, neutral gelb), der Gesundheitswert grün, bei Verlust gelb bis rot, der verlorene Teil hell. Ein
+      von anderen beanspruchter Gegner bleibt grau, ein Toter wie vorher. Beide Farben ändern; „Farbige Texte“ aus:
+      Name und Wert wieder weiß. Bleibt der Wert weiß, kennt der Client die Farbkurve für `[healthcolor]` nicht.
+    - Jäger mit Begleiter und „Glücksrand“: Mit klaren Kanten zeigt der Begleiterrahmen den farbigen Rand.
+    - Alle neuen Schalter aus: alles wie vorher. `/eui errors` ohne neue Fehler, auch nach einem Kampf.
 
 ## D – Infrastruktur für den Fork
 

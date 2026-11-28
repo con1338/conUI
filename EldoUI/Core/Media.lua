@@ -135,6 +135,8 @@ E.media = {
 		Matte = MEDIA .. "Textures\\EldoMatte.tga",
 		Sheen = MEDIA .. "Textures\\EldoSheen.tga",
 		Caps = MEDIA .. "Textures\\EldoCaps.tga",
+		-- conUI: a soft gradient with no grain, band or line (tools/brand/gen_bar_clean.py).
+		Clean = MEDIA .. "Textures\\EldoClean.tga",
 		["Blizzard"] = "Interface\\TargetingFrame\\UI-StatusBar",
 	},
 	shadow = MEDIA .. "Textures\\EldoShadow.tga",

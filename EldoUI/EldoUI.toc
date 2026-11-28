@@ -203,6 +203,8 @@ Modules\ChatBubbles.lua
 Core\Portrait.lua
 Core\FrameFX.lua
 Modules\UnitFrames.lua
+Modules\UnitFrames\Edges.lua
+Modules\UnitFrames\DarkBars.lua
 Modules\UnitFrames\Options.lua
 Modules\UnitFrames\Interrupt.lua
 Modules\ClassPower.lua
