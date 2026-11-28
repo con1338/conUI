@@ -595,6 +595,13 @@ local M = E:NewModule("UnitFrames", {
 		-- "All frames" portrait style: the pick, and the shared style
 		-- it was last synced to ("MIXED" while the frames differ).
 		allFrames = { portraitStyle = "MIXED", synced = "MIXED", graphics = "FOLLOW" },
+		-- conUI, all frames (Modules/UnitFrames/Edges.lua): black lines round
+		-- and between the bars, their thickness in screen pixels ("AUTO",
+		-- "1", "2" or "3"), and light edges on the bar fills.
+		edges = { crisp = false, size = "AUTO", gloss = false },
+		-- conUI, all frames (Modules/UnitFrames/DarkBars.lua): every health
+		-- bar in one dark color, the lost health lighter, colored texts.
+		dark = { enabled = false, fill = { 0.17, 0.155, 0.24 }, well = { 0.47, 0.44, 0.5 }, texts = true },
 		editText = 1,          -- the extra text the Texts tab edits
 		units = {
 			player = UnitDefaults(277, 46, {
@@ -845,6 +852,8 @@ local function ColorHealth(frame)
 		bar:SetStatusBarColor(sr, sg, sb)
 		return
 	end
+	-- conUI: Dark bars paint every unit the same (DarkBars.lua).
+	if M.Dark and M.Dark.Fill(frame, bar) then return end
 	local player = E:UnitShowsClassColor(unit)
 	if db.healthColor == "GRADIENT" then
 		local color = E:UnitCurveHealth(unit, "healthGradient")
@@ -862,6 +871,7 @@ end
 -- or custom, painted by the shared rule in Core/UnitGraphics.lua.
 local function ColorHealthBackdrop(frame)
 	local db = frame.db
+	if M.Dark and M.Dark.Well(frame) then return end -- conUI: the lighter empty part of Dark bars
 	E.UnitGraphics:PaintWell(frame.health, db.healthBackdrop, frame.unit, db.healthBackdropColor)
 end
 
@@ -1342,11 +1352,14 @@ local function UpdateHappiness(frame)
 	end
 	if not db.happinessBorder then
 		frame:SetBackdropBorderColor(unpack(E.media.borderColor))
+		if M.Edges then M.Edges.Ring(frame, nil) end
 		return
 	end
 	local happiness = C_PetInfo and C_PetInfo.GetPetHappiness and Plain(C_PetInfo.GetPetHappiness)
 	local color = happiness and HAPPINESS_COLORS[happiness]
 	if color then frame:SetBackdropBorderColor(unpack(color)) else frame:SetBackdropBorderColor(unpack(E.media.borderColor)) end
+	-- conUI: the same color over the crisp edges, which cover the frame's border.
+	if M.Edges then M.Edges.Ring(frame, color) end
 end
 
 -- Target glow: the shared glow look (General > Glows) on a frame
@@ -2739,6 +2752,9 @@ M.LEVELS = {
 	predictionMine = BAR_LEVELS.predictionMine, portrait = 2, portraitOverlay = 6,
 	powerWell = 6, power = 7, powerCost = 8, powerText = 9, infoPanel = 2, castbar = 8, auras = 4,
 	graphics = 10, text = 11, threat = 12, offTank = 13,
+	-- conUI: the crisp edges round health, portrait and info panel, under
+	-- the power bar (an inset power bar covers the health bar's edge).
+	edges = 5,
 }
 local function SetLevels(frame, db)
 	local base, level = frame:GetFrameLevel(), M.LEVELS
@@ -2858,7 +2874,10 @@ end
 local function LayoutBars(frame)
 	local db = frame.db
 	if not db then return end
-	local inset = E.pixel
+	-- One screen pixel, or the crisp edge's thickness (conUI, Edges.lua).
+	local Edges = M.Edges
+	local crisp = Edges and Edges.Crisp(frame, db) or false
+	local inset = Edges and Edges.Inset(frame, db) or E.pixel
 	local width, height = db.width, db.height
 	local info = db.infoPanel or {}
 	local infoHeight = info.enabled and math.max(info.height or 14, 4) or 0
@@ -2890,7 +2909,7 @@ local function LayoutBars(frame)
 	-- The bars' column, from the settings: the texts on it keep inside it.
 	frame.areaWidths = frame.areaWidths or {}
 	frame.areaWidths.info = width + right - left
-	local px = box and E:PixelFor(holder) or 0
+	local px = box and (crisp and inset or E:PixelFor(holder)) or 0
 	frame.portrait:ClearAllPoints()
 	frame.portrait:SetPoint("TOPLEFT", holder, "TOPLEFT", px, -px)
 	frame.portrait:SetPoint("BOTTOMRIGHT", holder, "BOTTOMRIGHT", -px, px)
@@ -3021,6 +3040,8 @@ local function LayoutBars(frame)
 	LayoutPrediction(frame, db, healthWidth, healthHeight)
 	SetLevels(frame, db)
 	LayoutOrbs(frame, db)
+	-- conUI: crisp edges and light edges over the finished layout.
+	if Edges then Edges.Paint(frame, db, healthHeight, powerHeight) end
 end
 
 -- On an orb the frame's corners are empty air, so an icon set on a corner
@@ -3206,6 +3227,7 @@ local function LayoutTexts(frame, db, fontSize)
 	frame.infoText:SetShown(infoShown)
 	frame.tags = { name = NameTag(db), health = HealthTag(db), power = PowerTag(db),
 		info = infoShown and db.infoPanel and db.infoPanel.tag or "" }
+	if M.Dark then M.Dark.Tags(frame) end -- conUI: the colors of Dark bars move into the texts
 	local count = #(db.texts or {})
 	for index = #frame.customTexts + 1, count do
 		frame.customTexts[index] = E:CreateText(frame.textLayer, E.tokens.size.small, "CENTER")
@@ -3476,8 +3498,9 @@ local function LayoutCastbar(frame, db)
 	-- its own mover or the cooldown row keeps its height and is inset at
 	-- the ends only. An icon beside the bar covers the border's height and
 	-- shares its line with the bar.
-	local px = E.pixel
 	local ownSpot = frame.unit == "player" and cast.detached and M.castHolder and true or false
+	-- One screen pixel, or the crisp edge's thickness (conUI, Edges.lua).
+	local px = M.Edges and M.Edges.Inset(frame, db, ownSpot and M.castHolder or frame) or E.pixel
 	if besides then iconSize = ownSpot and height + 2 * px or height end
 	if valid then
 		local status
@@ -3634,6 +3657,8 @@ local function LayoutCastbar(frame, db)
 	castbar.spark:SetPoint("TOP", fill, "TOP" .. edge)
 	castbar.spark:SetPoint("BOTTOM", fill, "BOTTOM" .. edge)
 	castbar.spark:SetShown(cast.spark and true or false)
+	-- conUI: crisp edges round bar and icon, light edges on the fill.
+	if M.Edges then M.Edges.Castbar(frame, castbar) end
 	if not castbar.enabled then castbar:Hide() end
 	CastX.FireCastHook("layout", castbar, frame.unit, { enabled = castbar.enabled, width = totalWidth, height = height })
 end
@@ -3974,7 +3999,9 @@ local function ShowTest(frame, index)
 	frame.health:SetValue(percent)
 	-- The player frame's sample is your own character, in class color when
 	-- the frame uses it, as the real frame would be.
-	if frame.db.classColor and frame.key == "player" then
+	if M.Dark and M.Dark.Fill(frame, frame.health) then -- luacheck: ignore 542
+		-- conUI: Dark bars paint every sample the same.
+	elseif frame.db.classColor and frame.key == "player" then
 		frame.health:SetStatusBarColor(E:GetClassColor(select(2, UnitClass("player"))))
 	elseif frame.db.healthColor == "CUSTOM" then
 		frame.health:SetStatusBarColor(unpack(frame.db.healthCustomColor))
@@ -3983,6 +4010,9 @@ local function ShowTest(frame, index)
 	else
 		frame.health:SetStatusBarColor(ReactionColor(REACTION_HOSTILE))
 	end
+	-- conUI: the sample's empty part follows the settings, Dark bars or not,
+	-- so it also goes back when Dark bars is turned off during the test.
+	ColorHealthBackdrop(frame)
 	frame.power:SetShown((frame.db.powerHeight or 0) > 0)
 	frame.power:SetMinMaxValues(0, 100)
 	frame.power:SetValue(60)

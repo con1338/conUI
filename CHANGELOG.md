@@ -12,6 +12,15 @@ The in-game **What's New** page (`/eui whatsnew`) shows the highlights of each v
 
 - Fishing's Only the splash turns every other sound off while fishing: music, ambience, dialog, emote, pet and ping sounds. The sound effects with the splash stay on, and your own settings come back when fishing mode ends.
 
+### Unit frames
+
+#### New
+
+- Unit Frames > General has Crisp edges: black lines round the health and power bars, the portrait box, the info panel and the cast bar, with one line between health and power, 1 to 3 screen pixels thick (Automatic: 2 on 4K and other screens taller than 1600 pixels). The bars move in by the line, so the frames keep their size.
+- Light bar edges draw a light line along the top of the health, power and cast bar fill and a fainter one along its bottom. They are drawn in whole screen pixels, so they stay sharp on every bar height.
+- The Clean bar texture (General > Textures): a soft gradient with no grain, bands or lines.
+- Dark bars (Unit Frames > General): one look for every class and unit. Every health bar is one dark color, the lost health a lighter one, and the name shows the class or reaction color while the health value goes from green to red. Both colors can be changed.
+
 ### Tooltips
 
 #### Improved

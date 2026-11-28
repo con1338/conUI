@@ -121,6 +121,7 @@ function M.UpdatePreview(canvas)
 	local color = db.healthCustomColor
 	if db.healthColor ~= "CUSTOM" then color = { E:GetReactionColor(5) } end
 	if db.classColor then color = { E:GetClassColor(select(2, UnitClass("player"))) } end
+	if M.Dark and M.Dark.Active() then color = { M.Dark.FillColor() } end -- conUI: Dark bars
 	local justify = db.nameText
 	if justify == "NONE" then justify = false elseif justify ~= "CENTER" and justify ~= "RIGHT" then justify = "LEFT" end
 	-- A power bar or orb on its own mover (the player's own position, the
@@ -189,6 +190,29 @@ table.insert(M.options, 6, { type = "select", key = "allFrames.graphics", label 
 	valueDisabled = GraphicsUnfit,
 	hidden = function() return not E.UnitGraphics end,
 	desc = "The frame art of every EldoUI unit frame: portrait ring or frame, bar border and fill. It never changes positions, sizes, bars or what the portrait shows. Blizzard's own frames are not affected." })
+
+-- conUI: crisp and light edges (Modules/UnitFrames/Edges.lua), right under
+-- the graphics they belong to. (A field of M: this file's main chunk is at
+-- the 200 locals limit.)
+function M.NoCrisp() return not (M.db and M.db.edges and M.db.edges.crisp) end
+table.insert(M.options, 7, { type = "toggle", key = "edges.crisp", label = "Crisp edges",
+	desc = "Black lines round the health and power bars, the portrait box, the info panel and the cast bar, and one line between health and power, instead of the skin's thin border. The bars move in by the line's thickness, so the frames keep their size. Only with the flat frame look (Unit-frame graphics: Modern); High contrast keeps its own borders." })
+table.insert(M.options, 8, { type = "select", key = "edges.size", label = "Edge thickness",
+	values = { AUTO = "Automatic", ["1"] = "1 pixel", ["2"] = "2 pixels", ["3"] = "3 pixels" },
+	order = { "AUTO", "1", "2", "3" }, disabled = M.NoCrisp,
+	desc = "How thick the crisp edges are, in screen pixels. Automatic: 1 pixel on screens up to 1600 pixels high, 2 pixels on taller ones such as 4K." })
+table.insert(M.options, 9, { type = "toggle", key = "edges.gloss", label = "Light bar edges",
+	desc = "A light line along the top of the health, power and cast bar fill and a fainter one along its bottom, so the bars look slightly raised. They are drawn in whole screen pixels (the top line two on bars 24 pixels or taller), so they stay sharp on every bar height; bars lower than 5 pixels get none. Only with the flat frame look, like Crisp edges. Pairs well with the Clean bar texture (General > Textures)." })
+-- conUI: Dark bars (Modules/UnitFrames/DarkBars.lua).
+function M.NoDark() return not (M.db and M.db.dark and M.db.dark.enabled) end
+table.insert(M.options, 10, { type = "toggle", key = "dark.enabled", label = "Dark bars",
+	desc = "One look for every class and unit: every health bar in one dark color, its empty part in a lighter one, and the class and reaction colors move into the texts. Dead, offline and tapped units keep their colors, the power bar keeps its power color (General > Colors), and the orbs keep theirs." })
+table.insert(M.options, 11, { type = "color", key = "dark.fill", label = "Dark bar color", disabled = M.NoDark,
+	desc = "The color of every health bar while Dark bars is on." })
+table.insert(M.options, 12, { type = "color", key = "dark.well", label = "Empty part color", disabled = M.NoDark,
+	desc = "The color of the lost health while Dark bars is on: lighter than the bar, so lost health reads at a glance." })
+table.insert(M.options, 13, { type = "toggle", key = "dark.texts", label = "Colored texts", disabled = M.NoDark,
+	desc = "While Dark bars is on: the name in the class color (players) or the reaction color (NPCs), the health value from green to red by health. A name or health text with a color tag of its own keeps it." })
 
 Add({ type = "header", label = "Frame" })
 Add({ type = "toggle", key = function() return UnitPath() .. "enabled" end, label = "Enable",
