@@ -16,7 +16,9 @@
 --                           -- the frame, for frames a setting can switch off
 --       group = "Unit frames", -- move-mode group (E.moverGroups); default from the module
 --       combat = true, -- part of combat mode (the everyday fight screen); default from
---                      -- the core list in this file
+--                      -- the core list in this file. May be function(mover), asked
+--                      -- each time, for a frame that sits on its mover only in some
+--                      -- modes (the bag window)
 --       sizeKeys = { width = "width", height = { key = "height", min = 4, max = 64 } },
 --                  -- settings in the module's db (dots for nested keys) that set the
 --                  -- frame's width/height, for "Match size" in move mode. An axis
@@ -26,6 +28,10 @@
 --       sample = { kind = "bar" }, -- the stand-in "Show test frames" draws while the
 --                                  -- frame shows nothing (Core/MoverSamples.lua);
 --                                  -- false for a window opened on demand
+--       under = true, -- the box sits beneath the other boxes (on top while it is
+--                     -- dragged), its name at its top, for a big window placed
+--                     -- over other frames (the bag window over the right chat):
+--                     -- the boxes it covers stay visible and draggable
 --       options = { page = "module:Auras", key = "enchants.enabled" },
 --                  -- where the box's Options… goes (page, and the row by its
 --                  -- option key or a tab by its label); default: the module's page
@@ -669,7 +675,8 @@ local MOVER_GROUP = {
 
 -- Combat mode: the frames of the everyday screen a player fights with,
 -- so move mode opens on the main UI instead of every window and toast.
--- A mover can also say so itself (CreateMover opts.combat = true or false).
+-- A mover can also say so itself (CreateMover opts.combat = true or false,
+-- or a function asked each time).
 local COMBAT_MOVERS = {}
 for _, name in ipairs({
 	-- unit frames, cast bar, resources, auras
@@ -698,6 +705,16 @@ local COMBAT_PREFIXES = { "EldoUI_ActionBar", "EldoUI_Cooldown", "EldoUI_SCT", "
 function E:IsCombatMover(name)
 	local mover = type(name) == "table" and name or self.movers[name]
 	if not mover then return false end
+	if type(mover.combat) == "function" then
+		-- A broken rule leaves the box under All frames, never move mode.
+		-- It is reported once: move mode asks on every refresh.
+		local ok, combat = pcall(mover.combat, mover)
+		if not ok and not mover.combatFailed then
+			mover.combatFailed = true
+			geterrorhandler()(combat)
+		end
+		return ok and combat and true or false
+	end
 	if mover.combat ~= nil then return mover.combat and true or false end
 	if COMBAT_MOVERS[mover.name] then return true end
 	for _, prefix in ipairs(COMBAT_PREFIXES) do
@@ -1282,6 +1299,23 @@ local DropGuides -- defined with the guides below
 -- End a drag where the box is now and keep that place. Combat that starts
 -- during a drag ends it the same way: the box stops following the cursor,
 -- and in the lockdown the place is saved once combat is over.
+-- A box made with opts.under lies one level below the other movers (the
+-- mouse goes to the higher frame) and its fill below theirs, so the boxes
+-- it covers stay draggable. While it is dragged it comes on top, whole.
+-- Every other mover keeps the level CreateFrame gave it, one above
+-- UIParent; mover.underLevel holds that level.
+local function StackUnder(mover, raised)
+	local level = mover.underLevel
+	if not level then return end
+	if raised then
+		mover:SetFrameLevel(level + 1)
+		mover.overlay:SetFrameLevel(level + 2)
+	else
+		mover:SetFrameLevel(math.max(0, level - 1))
+		mover.overlay:SetFrameLevel(level)
+	end
+end
+
 function E:EndMoverDrag(mover)
 	mover:SetScript("OnUpdate", nil)
 	if DropGuides then DropGuides() end
@@ -1290,6 +1324,7 @@ function E:EndMoverDrag(mover)
 		return false
 	end
 	mover.dragging = nil
+	StackUnder(mover, false)
 	mover:StopMovingOrSizing()
 	if mover:GetLeft() then
 		if InCombatLockdown() then
@@ -1681,7 +1716,9 @@ function E:CreateMover(frame, name, title, defaultPoint, opts)
 	mover.layoutAlias = opts and opts.layoutAlias
 	mover.enabledPath = opts and opts.enabledPath
 	mover.group = opts and opts.group
-	if opts and opts.combat ~= nil then mover.combat = opts.combat and true or false end
+	if opts and opts.combat ~= nil then
+		mover.combat = type(opts.combat) == "function" and opts.combat or (opts.combat and true or false)
+	end
 	mover.sizeKeys = opts and opts.sizeKeys
 	if opts then mover.sample, mover.options, mover.menu = opts.sample, opts.options, opts.menu end
 	-- The module starting right now, or the one that declares the mover
@@ -1721,6 +1758,16 @@ function E:CreateMover(frame, name, title, defaultPoint, opts)
 	mover.overlay.text:SetPoint("CENTER")
 	PaintOverlayText(mover)
 	mover.overlay:Hide()
+	-- opts.under (StackUnder): the box lies below the other boxes. Its name
+	-- sits at the top of the box, which the layouts leave free (the right
+	-- chat and Details! cover the middle of the bag box, not its top), so a
+	-- click on the name always takes this box.
+	if opts and opts.under then
+		mover.underLevel = mover:GetFrameLevel()
+		mover.overlay.text:ClearAllPoints()
+		mover.overlay.text:SetPoint("TOP", 0, -LABEL_PAD)
+		StackUnder(mover, false)
+	end
 	-- A module showing or hiding the mover with its frame updates move mode.
 	mover:SetScript("OnShow", function(m) if moveMode then E:RestoreMoverOverlay(m) end end)
 	mover:SetScript("OnHide", function(m) if moveMode then E:DropMoverOverlay(m) end end)
@@ -1730,6 +1777,7 @@ function E:CreateMover(frame, name, title, defaultPoint, opts)
 		-- A locked frame stays put; a click still selects it.
 		if E:IsMoverLocked(m.name) then return end
 		m.dragging = true
+		StackUnder(m, true)
 		m.alignTargets = nil
 		m.alignTargets = { AlignTargets(m) }
 		m:StartMoving()

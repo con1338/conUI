@@ -37,6 +37,7 @@ plausibel = hängt von API-Verhalten ab, das sich ohne Spiel nicht prüfen läss
 | F27 | Post: Ein Twink aus dem Adressbuch kommt nur mit Vornamen ins Feld „An“, der Brief scheitert (im Spiel gefunden) | mittel | behoben (im Spiel offen) | `3058828`, `0e18af3` |
 | F28 | Gildenhandwerker: Listen und „Flüstern“ nur mit Vornamen, Handwerker erscheinen offline (bei F27 gefunden) | mittel | behoben (im Spiel offen) | `493c8cf` |
 | F29 | Weltkarte und Questlog: L, M und Escape melden immer wieder „Blocked: EldoUI tried to call the protected function SetPassThroughButtons()“ (EldoUI-Issue #5) | mittel | behoben (plausibel, im Spiel offen) | |
+| F30 | Das Taschenfenster lässt sich mit `/conui move` nicht verschieben: sein Kasten nur unter „Alle Rahmen“ (im Spiel gefunden) | niedrig | behoben (im Spiel offen) | |
 
 **Prüfung der Änderungen:** `luac5.1 -p` über alle 626 Dateien fehlerfrei; luacheck zeigt gegenüber dem
 Originalstand keine neue Warnung (259 vor und nach den Änderungen, ohne W113/W212); kein neuer unbekannter
@@ -932,6 +933,52 @@ gegen den Code von 0.7.4001 (nicht im Spiel). Beide hatten zehn Dateien geänder
     saubere Anfrage des Spiels gibt es für diese Karte nicht; Shift+M öffnet sie sauber.
 - **Im Spiel prüfen:** siehe Tabelle unten.
 
+### F30 – Das Taschenfenster lässt sich nicht verschieben (niedrig, im Spiel gefunden)
+- **Gefunden:** 29.11.2026 beim Spielen: „Mit /conui move geht es nämlich nicht.“ Im Fehlerlog steht dazu nichts (drei
+  Einträge, keiner zu Movern oder Taschen). In Defrons Profil stehen die Taschen auf „EldoUI-Fenster“
+  (`bags-containers`: Ersetzen an), und es gibt keine gespeicherte Position für `EldoUI_BagsAnchor`: Das Fenster wurde
+  also nie gezogen. Details! ist installiert.
+- **Stelle:** `Modules/Bags/Core.lua` (`M:CreateWindow`, `M:BagsOnMover`, Reiter Fenster), `Core/Movers.lua`
+  (`E:IsCombatMover`, `E:CreateMover`, `StackUnder`, `E:EndMoverDrag`)
+- **Ursache:** wie F25. Das Fenster hängt an seinem Anker `EldoUI_BagsAnchor`, und der sitzt auf dem Mover „Taschen“;
+  ziehen lässt es sich nur im Verschiebemodus. Der öffnet aber immer in der Ansicht „Kampfmodus“, und der
+  Taschen-Mover gehörte nicht dazu: kein `combat`, nicht in `COMBAT_MOVERS` und `COMBAT_PREFIXES`. Sein Kasten erschien
+  nur unter „Alle Rahmen“. Das stammt aus EldoUI.
+- **Umsetzung:**
+  - `combat` von `E:CreateMover` darf jetzt auch eine Funktion sein, die bei jeder Anzeige gefragt wird. Der
+    Taschen-Mover fragt `M:BagsOnMover`: Er gehört zum Kampfmodus, solange ein Fenster darauf sitzt (EldoUIs Fenster
+    oder Blizzards Taschen mit „Verschieben“). Mit Blizzards Taschen am Platz des Spiels trägt er nichts und bleibt
+    unter „Alle Rahmen“. Eine Regel, die einen Fehler wirft, meldet ihn einmal und lässt den Kasten unter „Alle Rahmen“.
+  - Neue Option `under` von `E:CreateMover`: Der Kasten liegt eine Ebene unter den anderen (Maus und Füllung), beim
+    Ziehen obenauf, und sein Name steht oben im Kasten. Grund: Der Taschen-Kasten ist 520×300 groß, und die Layouts
+    legen das Fenster über andere Rahmen. Im Standardlayout EldoCenter1000 liegt der rechte Chat über der Mitte des
+    Kastens, in den anderen Layouts das Details!-Fenster auf derselben Ecke. Ohne `under` war die Reihenfolge
+    gleich hoher Kästen dem Spiel überlassen, und ein Taschen-Kasten obenauf hätte den Chat-Kasten ganz verdeckt.
+  - Taschen > Fenster hat „Taschen verschieben“ und „Bank verschieben“ (`E:MoveFrame`, ausgeblendet, solange kein
+    Fenster auf dem Mover sitzt). Die deutschen Texte stehen in `Fork.lua`.
+  - Die Bank bleibt unter „Alle Rahmen“ (sie ist nur beim Bankier offen) und auf der Ebene der anderen Kästen.
+- **Test:** `tools/bags/test_bags_mover.lua` (40 Prüfungen), in `check_all.sh`. Startet das ganze EldoUI im
+  Offline-Spiel; die Rahmenebenen bildet der Test wie im Spiel nach (Eltern + 1, das Offline-Spiel gibt jedem Rahmen
+  1). Geprüft: Kampfmodus je Taschen-Modus (EldoUI-Fenster, Blizzard mit und ohne „Verschieben“, unberührt,
+  ausgeblendet, Modul aus), der Kasten beim Öffnen des Verschiebemodus, die Bank unter „Alle Rahmen“, die Kette
+  Fenster → Anker → Mover, die Ebenen, der Name oben, obenauf beim Ziehen und danach wieder darunter (gesperrt nie
+  obenauf), eine kaputte Regel einmal gemeldet, beide Knöpfe. Mit dem alten Code schlagen 13 Prüfungen fehl.
+- **Gegenprüfung (29.11.2026):** Ein unabhängiger Prüfer hat Diff und Code gelesen, ohne diesen Ordner zu kennen, und
+  die Tests laufen lassen. Diagnose richtig, keine zweite Ursache: Der Kasten lässt sich nicht ausblenden, kein Layout
+  blendet ihn aus, und das Fenster folgt dem Mover beim Ziehen. Seine Befunde und was daraus wurde:
+  - Mitte und Name des Taschen-Kastens lagen unter dem Kasten des rechten Chats bzw. von Details!, ein Klick auf
+    „Taschen“ zog den anderen Rahmen: Der Name steht oben im Kasten, beim Ziehen liegt er obenauf (oben).
+  - `under` auch an der Bank machte es schlimmer: Der größere Gildenbank-Kasten (760×440) teilt ihre Ecke und deckte
+    sie unter „Alle Rahmen“ ganz ab. An der Bank entfernt.
+  - Eine kaputte Regel hätte ihren Fehler bei jeder Aktualisierung des Verschiebemodus gemeldet: jetzt einmal.
+  - Vorschlag für den Test, die Kette Fenster → Anker → Mover: aufgenommen.
+  - Hinweise, nicht geändert: Mit „Fensterebene: Dialog“ nimmt ein offenes Taschenfenster die Maus vor seinem
+    Kasten (schon vorher so; Vorgabe ist „Hoch“). Das Fenster selbst lässt sich nicht direkt ziehen, nur über den
+    Verschiebemodus, wie jedes EldoUI-Fenster.
+- **Offen (ohne Spiel nicht prüfbar):** die Mausreihenfolge nach Ebene in der Schicht DIALOG, die echten Größen der
+  Kästen von Chat und Details!, wie lesbar die Namen übereinanderliegender Kästen sind.
+- **Im Spiel prüfen:** siehe Tabelle unten.
+
 ## Sonstiges
 
 - **Toter Code:** rund 25 ungenutzte lokale Funktionen und ungenutzte Variablen (luacheck W211). Reste von
@@ -978,6 +1025,10 @@ Paladin Stufe 24, allein). „Keine Abweichung gemeldet“: Der Schritt war dran
 | F29 | nach den Schritten oben `/run local p=WorldMapFrame.pinPools print((issecurevariable(p,"QuestPinTemplate")),(issecurevariable(p,"WaypointLocationPinTemplate")),(issecurevariable(WorldMapFrame,"isMaximized")))` | dreimal `true` (auch für einen Pool, den es noch nicht gibt) | offen |
 | F29 | Gegenprobe zu „Offen“: `/reload`, die Weltkarte mit M öffnen, dann `/run C_Map.SetUserWaypoint(UiMapPoint.CreateFromCoordinates(C_Map.GetBestMapForUnit("player"),.5,.5))` | kein Eintrag „Blocked: … SetPassThroughButtons()“ in `/eui errors`. Kommt einer, laufen synchrone Ereignisse verunreinigt, und die Punkte unter „Offen“ sind echt | offen |
 | F29 | in Zone A einen Kartenpin-Link für Zone B im Flüsterfenster anklicken, mit Escape schließen, dann L und M; dasselbe mit `/run C_Map.OpenWorldMap(1429)` (Elwynn) | kein neuer Eintrag „SetPassThroughButtons()“ | offen |
+| F30 | `/reload`, `/conui move` (Ansicht „Kampfmodus“) | unten rechts ein Kasten „Taschen“, sein Name oben im Kasten | offen |
+| F30 | den Kasten „Taschen“ am Namen ziehen, den Verschiebemodus schließen, mit B die Taschen öffnen; `/reload`, wieder B | das Fenster öffnet am neuen Platz, auch nach dem Reload | offen |
+| F30 | `/conui move`: die Kästen des rechten Chats und von Details! ziehen, auch wo sie im Taschen-Kasten liegen | sie lassen sich ziehen, der Taschen-Kasten liegt darunter; beim Ziehen liegt er obenauf | offen |
+| F30 | Taschen > Fenster > „Taschen verschieben“ | der Verschiebemodus öffnet, der Kasten „Taschen“ ist ausgewählt | offen |
 | F17 | Persönliche Ressourcenanzeige (falls genutzt) | Leisten mit EldoUI-Textur | offen |
 | F17 | Blizzard-Raidframes mit „Improve“ und Click-Casting an; im Kampf jemanden in die Gruppe einladen oder einen Raid bilden lassen, nach dem Kampf mit einer Click-Cast-Bindung auf den neuen Frame klicken | Bindung wirkt sofort nach dem Kampf, nicht erst nach der nächsten Gruppenänderung | offen (Gruppe) |
 | F17 | Nameplates im EldoUI-Modus, an einer Gruppe Gegner vorbeilaufen | wie vorher; keine Lua-Fehler beim ersten Erscheinen der Plates | keine Abweichung gemeldet, keine Lua-Fehler im Log |

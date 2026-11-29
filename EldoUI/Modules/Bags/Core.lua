@@ -2064,11 +2064,20 @@ function M:CreateWindow(kind)
 	local anchorName = isBank and "EldoUI_BankAnchor" or "EldoUI_BagsAnchor"
 	local anchor = _G[anchorName] or CreateFrame("Frame", anchorName, UIParent)
 	anchor:SetSize(520, 300)
+	-- The Bags box is part of Combat mode, the view move mode opens in,
+	-- while a bag window sits on it (M:BagsOnMover); before, it showed only
+	-- under All frames, and /eui move seemed unable to move the bags. It
+	-- lies under the other boxes: the layouts open the bags over other
+	-- frames (the right chat, Details!), whose boxes stay draggable.
+	-- The bank is only open at a banker: its box stays under All frames
+	-- (the Bags page's "Move the bank" finds it), at the level of the
+	-- others, since the bigger guild bank box shares its corner.
 	if not E.movers[anchorName] then
 		if isBank then
 			E:CreateMover(anchor, anchorName, L["Bank"], { "TOPLEFT", "UIParent", "TOPLEFT", 20, -120 }, { sample = false })
 		else
-			E:CreateMover(anchor, anchorName, L["Bags"], { "BOTTOMRIGHT", "UIParent", "BOTTOMRIGHT", -19, 330 }, { sample = false })
+			E:CreateMover(anchor, anchorName, L["Bags"], { "BOTTOMRIGHT", "UIParent", "BOTTOMRIGHT", -19, 330 },
+				{ sample = false, under = true, combat = function() return M:BagsOnMover() end })
 		end
 	end
 	window.anchor = anchor
@@ -3336,8 +3345,24 @@ function M:OwnBags()
 	return self.active and E:BlizzardAllowed(BAGS_ID, "replace")
 end
 
+-- Does a bag window sit on the Bags mover? EldoUI's own window, or
+-- Blizzard's bags with Move (Modules/Bags/Blizzard.lua, PlaceBags). With
+-- the game's bags where the game puts them the mover holds nothing.
+function M:BagsOnMover()
+	if not self.active then return false end
+	if self:OwnBags() then return true end
+	return E:BlizzardAllowed(BAGS_ID, "move") and not E:BlizzardHidden(BAGS_ID)
+end
+
 function M:OwnBank()
 	return self.active and E:BlizzardAllowed(BANK_ID, "replace")
+end
+
+-- The same for the bank and the Bank mover.
+function M:BankOnMover()
+	if not self.active then return false end
+	if self:OwnBank() then return true end
+	return E:BlizzardAllowed(BANK_ID, "move") and not E:BlizzardHidden(BANK_ID)
 end
 
 ---------------------------------------------------------------------------
@@ -4755,6 +4780,10 @@ M.options = {
 	{ type = "select", key = "moneyFormat", label = "Money style", desc = "How gold is written in the bag windows and their tooltips. \"Use general setting\" follows Fonts and text > Money.",
 		values = function() return E:MoneyStyleValues(true) end },
 	{ type = "toggle", key = "clearSearch", label = "Clear the search when a window closes", desc = "Empties the search box each time the bag or bank window closes, so the next open shows every item." },
+	{ type = "execute", label = "Move the bags", desc = "Unlock EldoUI frames to drag the bag window (mover \"Bags\").",
+		hidden = function() return not M:BagsOnMover() end, func = function() E:MoveFrame("EldoUI_BagsAnchor") end },
+	{ type = "execute", label = "Move the bank", desc = "Unlock EldoUI frames to drag the bank window (mover \"Bank\").",
+		hidden = function() return not M:BankOnMover() end, func = function() E:MoveFrame("EldoUI_BankAnchor") end },
 	{ type = "toggle", key = "growFromMover", label = "Grow away from the screen edge",
 		desc = "The windows open from the corner of their mover that faces the middle of the screen, so a bag mover on the left side grows to the right. Off: bags grow up and left, the bank down and right." },
 	{ type = "select", key = "strata", label = "Window layer", desc = "Which layer of the screen the windows sit on. Higher layers cover more of the other windows.",
