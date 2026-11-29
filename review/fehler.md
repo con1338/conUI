@@ -38,6 +38,7 @@ plausibel = hängt von API-Verhalten ab, das sich ohne Spiel nicht prüfen läss
 | F28 | Gildenhandwerker: Listen und „Flüstern“ nur mit Vornamen, Handwerker erscheinen offline (bei F27 gefunden) | mittel | behoben (im Spiel offen) | `493c8cf` |
 | F29 | Weltkarte und Questlog: L, M und Escape melden immer wieder „Blocked: EldoUI tried to call the protected function SetPassThroughButtons()“ (EldoUI-Issue #5) | mittel | behoben (plausibel, im Spiel offen) | |
 | F30 | Das Taschenfenster lässt sich mit `/conui move` nicht verschieben: sein Kasten nur unter „Alle Rahmen“ (im Spiel gefunden) | niedrig | behoben (im Spiel offen) | |
+| F31 | Rechtsklick auf Gegenstände im Taschenfenster wirkt nur ab und zu: das Fenster baut sich etwa 40-mal pro Sekunde neu auf (im Spiel gefunden) | hoch | behoben (im Spiel bestätigt) | |
 
 **Prüfung der Änderungen:** `luac5.1 -p` über alle 626 Dateien fehlerfrei; luacheck zeigt gegenüber dem
 Originalstand keine neue Warnung (259 vor und nach den Änderungen, ohne W113/W212); kein neuer unbekannter
@@ -979,6 +980,47 @@ gegen den Code von 0.7.4001 (nicht im Spiel). Beide hatten zehn Dateien geänder
   Kästen von Chat und Details!, wie lesbar die Namen übereinanderliegender Kästen sind.
 - **Im Spiel prüfen:** siehe Tabelle unten.
 
+### F31 – Rechtsklick in den Taschen wirkt nur ab und zu (hoch, im Spiel gefunden)
+- **Gefunden:** 29.11.2026 beim Spielen, gleich nach F30: Eine Halskette ließ sich per Rechtsklick nicht anlegen, „das
+  Inventar reagiert nicht“, später „geht ab und zu, aber nicht mehrmals hintereinander“. Im Fehlerlog steht dazu
+  nichts; der F24-Fehler „ContainerFrame.lua:1611“ dort ist alt.
+- **Vorgehen:** im laufenden Spiel, mit Befehlen im Chat (`/run`, mit Erlaubnis des Spielers):
+  - Rahmen unter der Maus: `EldoUI_Bag3_Slot2`, Klicks an, Tasche 3, Platz 2. Kein Fenster gilt als offen (Händler,
+    Bank, Post, Handel, Auktionshaus), keine Zusatztaste gilt als gedrückt, kein Kampf. Eigene Rechtsklicks wirkten.
+  - Ein Mitschreiber an `OnMouseDown` und `OnClick` der Plätze: Beim misslungenen Klick des Spielers kam nur der Druck
+    an, kein Klick.
+  - Ein Zähler an `M:UpdateWindow`: bei ruhendem, offenem Fenster etwa 40 vollständige Neuaufbauten pro Sekunde, nach
+    jedem ein `OnTextChanged` des Suchfelds (Eingabe `false`, Text leer). Der Stapel: `M:Refilter` ← der
+    `OnTextChanged`-Haken des Suchfelds.
+  - Gegenprobe an einem frischen Eingabefeld: `SetTextInsets` allein löst auf WoW: Forever `OnTextChanged` aus.
+- **Stelle:** `Modules/Bags/Core.lua` (der `OnTextChanged`-Haken des Suchfelds in `M:CreateWindow`, `M:Refilter`,
+  `M:UpdateNoMatch`, `HideAll` in `M:LayoutLive`), `Modules/Bags/GuildBank.lua` (`OnTextChanged`, `M:PaintGuildSlots`)
+- **Ursache:** eine Schleife zwischen Suchfeld und Fenster, aus EldoUI:
+  - `M:UpdateNoMatch` setzt die Text-Einrückung des Suchfelds (Platz für „Keine Treffer“), bei jedem Neuaufbau und
+    bei jedem `M:Refilter`.
+  - Das Feld meldet daraufhin im nächsten Bild „Text geändert“, auch ohne neuen Text. Der Haken prüfte das nicht und
+    rief `M:Refilter(window, true)`.
+  - Ohne ausgeblendeten Abschnitt dunkelte das in jedem Bild alle Plätze neu ab (Rechenzeit, Klicks gingen). Mit
+    einem ausgeblendeten Abschnitt (bei Defron der Schlüsselbund) baut `M:Refilter` das ganze Fenster neu auf, und
+    `M:LayoutLive` versteckt dabei zuerst jeden Platz (`HideAll`) und zeigt ihn wieder. Ein Klick, bei dem Drücken
+    und Loslassen in verschiedene Bilder fallen, geht so verloren; Klicks im selben Bild wirkten.
+  - Das Suchfeld der Gildenbank (EldoUI-Fenster) malte nach demselben Muster in jedem Bild neu.
+- **Umsetzung:**
+  - Beide Suchfelder suchen nur noch, wenn sich der Text wirklich geändert hat (Vergleich mit `window.searchText`
+    bzw. `win.searchText`).
+  - Neu ist `M.SetSearchInsets`: Es setzt die Einrückung nur, wenn sie sich ändert (Vergleich mit
+    `GetTextInsets()`). `M:UpdateNoMatch` und die Gildenbank nutzen es.
+- **Test:** `tools/bags/test_search_redraw_loop.lua` (13 Prüfungen), in `check_all.sh`. Startet das ganze EldoUI im
+  Offline-Spiel und gibt den Suchfeldern das Verhalten des Clients: `SetText` und `SetTextInsets` melden im nächsten
+  Bild „Text geändert“. Geprüft: Ein ruhendes Fenster mit ausgeblendetem Abschnitt wird nach dem ersten Neuaufbau nicht
+  mehr neu aufgebaut; Tippen, Leeren und Suchen ohne ausgeblendeten Abschnitt wirken weiter (einmal); gleiche
+  Einrückungen werden nicht erneut gesetzt; das Suchfeld der Gildenbank malt nur bei neuem Text. Mit dem alten Code
+  schlagen 7 Prüfungen fehl (41 Neuaufbauten in 20 Bildern).
+- **Im Spiel bestätigt (29.11.2026):** nach dem Kopieren der zwei Dateien und `/reload` 0 Neuaufbauten in 5 Sekunden
+  bei offenem Fenster (vorher rund 200); Rechtsklick legt die Halskette an, der Spieler bestätigt, dass es wieder
+  zuverlässig klappt.
+- **Im Spiel prüfen:** siehe Tabelle unten (Suche mit ausgeblendetem Abschnitt, Gildenbank).
+
 ## Sonstiges
 
 - **Toter Code:** rund 25 ungenutzte lokale Funktionen und ungenutzte Variablen (luacheck W211). Reste von
@@ -1029,6 +1071,10 @@ Paladin Stufe 24, allein). „Keine Abweichung gemeldet“: Der Schritt war dran
 | F30 | den Kasten „Taschen“ am Namen ziehen, den Verschiebemodus schließen, mit B die Taschen öffnen; `/reload`, wieder B | das Fenster öffnet am neuen Platz, auch nach dem Reload | offen |
 | F30 | `/conui move`: die Kästen des rechten Chats und von Details! ziehen, auch wo sie im Taschen-Kasten liegen | sie lassen sich ziehen, der Taschen-Kasten liegt darunter; beim Ziehen liegt er obenauf | offen |
 | F30 | Taschen > Fenster > „Taschen verschieben“ | der Verschiebemodus öffnet, der Kasten „Taschen“ ist ausgewählt | offen |
+| F31 | Taschen öffnen (ein Abschnitt ausgeblendet, etwa „Schlüsselbund“), mehrmals hintereinander per Rechtsklick eine Halskette tauschen oder Essen benutzen | jeder Rechtsklick wirkt | bestätigt |
+| F31 | bei offenen Taschen `/run local M=EldoUI.modules.Bags M.c=0 hooksecurefunc(M,'UpdateWindow',function() M.c=M.c+1 end) C_Timer.After(5,function() print(M.c) end)`, 5 Sekunden nichts tun | `0` | bestätigt |
+| F31 | in das Suchfeld der Taschen `q:rare` tippen, dann mit dem X leeren | erst sind nur seltene Gegenstände hell, danach wieder alle; ein ausgeblendeter Abschnitt mit Treffern geht beim Suchen auf | offen |
+| F31 | Gildenbank mit „Gildenbank: EldoUI-Fenster“ öffnen, im Suchfeld tippen und leeren | die Treffer werden hervorgehoben, nach dem Leeren wieder alle Plätze | offen (Gilde mit Bank) |
 | F17 | Persönliche Ressourcenanzeige (falls genutzt) | Leisten mit EldoUI-Textur | offen |
 | F17 | Blizzard-Raidframes mit „Improve“ und Click-Casting an; im Kampf jemanden in die Gruppe einladen oder einen Raid bilden lassen, nach dem Kampf mit einer Click-Cast-Bindung auf den neuen Frame klicken | Bindung wirkt sofort nach dem Kampf, nicht erst nach der nächsten Gruppenänderung | offen (Gruppe) |
 | F17 | Nameplates im EldoUI-Modus, an einer Gruppe Gegner vorbeilaufen | wie vorher; keine Lua-Fehler beim ersten Erscheinen der Plates | keine Abweichung gemeldet, keine Lua-Fehler im Log |

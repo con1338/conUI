@@ -125,6 +125,8 @@ check_tests() {
 	lua5.1 tools/bags/test_game_bag_code.lua || bad+=("$name")
 	name="Bags: the bag window's box in Combat mode, under the other boxes"; step "$name"
 	lua5.1 tools/bags/test_bags_mover.lua || bad+=("$name")
+	name="Bags: the search box no longer redraws the window in every frame (F31)"; step "$name"
+	lua5.1 tools/bags/test_search_redraw_loop.lua || bad+=("$name")
 	name="Maps: EldoUI never opens the map or the quest log with the game's map code (F29)"; step "$name"
 	lua5.1 tools/maps/test_map_open_code.lua || bad+=("$name")
 	name="Tooltip: the mover in Combat mode, the tooltip grows away from the edge"; step "$name"
