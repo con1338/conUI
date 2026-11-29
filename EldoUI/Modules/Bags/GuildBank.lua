@@ -210,10 +210,10 @@ function M:PaintGuildSlots()
 			line:SetText(L["No matches"])
 			line:Show()
 			local width = line.GetUnboundedStringWidth and line:GetUnboundedStringWidth() or line:GetStringWidth() or 0
-			search:SetTextInsets(left, math.max(right, width + 24), top, bottom)
+			M.SetSearchInsets(search, left, math.max(right, width + 24), top, bottom)
 		else
 			line:Hide()
-			search:SetTextInsets(left, right, top, bottom)
+			M.SetSearchInsets(search, left, right, top, bottom)
 		end
 	end
 end
@@ -544,8 +544,13 @@ local function Build()
 	win.search = Kit.Input(main, { width = 200, hint = G("SEARCH") or L["Search"], maxLetters = 60,
 		tipTitle = L["Search"], tip = L["The bag window's search words work here too."] })
 	win.search:SetPoint("TOPLEFT", 0, 0)
+	-- Only a new text repaints: setting the text insets (the "No matches"
+	-- line, on every paint) reports a change too, which repainted in every
+	-- frame (M.SetSearchInsets, review/fehler.md F31).
 	win.search:SetScript("OnTextChanged", function(self)
 		local text = self:GetText() or ""
+		if text == (win.searchText or "") then return end
+		win.searchText = text
 		win.query = text ~= "" and M.ParseQuery(text) or nil
 		M:PaintGuildSlots()
 	end)

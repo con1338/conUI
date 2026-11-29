@@ -1926,9 +1926,17 @@ function M:CreateWindow(kind)
 	search:SetPoint("TOPRIGHT", window, "TOPRIGHT", -(PAD + RAIL), -36)
 	search:SetAutoFocus(false)
 	if E.SkinEditBox then E:SkinEditBox(search) end
+	-- Only a new text searches again. The box also reports a change when
+	-- only its text insets are set (WoW: Forever), and M:UpdateNoMatch sets
+	-- them on every redraw: with a hidden section each report redrew the
+	-- window, which reported again, in every frame. HideAll in each redraw
+	-- then swallowed every click whose press and release fell into
+	-- different frames (review/fehler.md F31).
 	search:HookScript("OnTextChanged", function(box)
-		window.searchText = box:GetText()
-		window.query = ParseQuery(window.searchText)
+		local text = box:GetText() or ""
+		if text == (window.searchText or "") then return end
+		window.searchText = text
+		window.query = ParseQuery(text)
 		M:Refilter(window, true)
 	end)
 	window.search = search
@@ -3105,6 +3113,15 @@ function M:SearchMatchCount(window)
 	return found
 end
 
+-- A search box's text insets, set only when they change: setting them
+-- makes the box report a text change (OnTextChanged) on WoW: Forever,
+-- even with the same values. Also used by the guild bank (GuildBank.lua).
+function M.SetSearchInsets(search, left, right, top, bottom)
+	local l, r, t, b = search:GetTextInsets()
+	if l == left and r == right and t == top and b == bottom then return end
+	search:SetTextInsets(left, right, top, bottom)
+end
+
 -- The "No matches" line: only for a real zero. While item details are
 -- still on their way it waits; the refresh that follows decides.
 function M:UpdateNoMatch(window)
@@ -3122,10 +3139,10 @@ function M:UpdateNoMatch(window)
 		line:SetWidth(width)
 		line:Show()
 		-- Typed text stops before the line.
-		search:SetTextInsets(left, math.max(right, width + 24), top, bottom)
+		M.SetSearchInsets(search, left, math.max(right, width + 24), top, bottom)
 	else
 		line:Hide()
-		search:SetTextInsets(left, right, top, bottom)
+		M.SetSearchInsets(search, left, right, top, bottom)
 	end
 end
 
