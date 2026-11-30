@@ -1,6 +1,6 @@
 -- EldoUI Loot Guide: item tooltip lines.
 --
--- Three sections in EldoUI's one info area under the tooltip divider (no
+-- Five sections in EldoUI's one info area under the tooltip divider (no
 -- own hook on GameTooltip; Modules/Tooltip.lua draws them). Each has its own
 -- Always / Shift / Ctrl / Alt / Never setting on the Tooltip settings page:
 --   lootPlan   (order 12, always)  "Best in Slot", plan sets, "On your
@@ -18,6 +18,12 @@
 --              Dawn · Revered", "PvP: 7,650 honor · Rank 8", "Part of: <set>
 --              (2/8)", "Already learned", the content phase of loot that is
 --              not out yet and the tank note on close Best in Slot picks
+--   lootReagent (order 47.5, always) what a crafting material is for:
+--              "Reagent for   Tailoring · 12 recipes", one row per
+--              profession, yours first. With Shift up to eight recipes:
+--              "2 for Brown Linen Robe   Tailoring 30 · known" (skill color
+--              band; yours and the ones not gray yet first). Rogue poisons
+--              only for rogues.
 -- The gain line ("+6.2%", "+12.4 DPS", "BiS") is the Upgrades module's
 -- `upgrade` section (order 10), so there is one gain number everywhere.
 -- MobInfo's "Dropped by" (order 50) steps aside for items this file shows a
@@ -42,6 +48,7 @@ local WHITE = { 0.92, 0.92, 0.94 }
 local GOLD = { 1, 0.82, 0 }
 local MAX_SOURCES = 3
 local MAX_QUESTS = 3
+local MAX_REAGENT_CRAFTS = 8
 
 local RANK = E:TranslateValues({ [1] = E.Key("Elite"), [2] = E.Key("Rare elite"), [3] = E.Key("Boss"), [4] = E.Key("Rare") })
 
@@ -446,7 +453,95 @@ local function CatalogueSection(tooltip, link, itemID, add)
 	end), add)
 end
 
-LG.TooltipSections = { plan = PlanSection, source = SourceSection, quests = QuestSection, catalogue = CatalogueSection }
+-- What a crafting material is for. One row per profession that uses it,
+-- yours first ("Reagent for   Tailoring · 12 recipes"); with Shift also
+-- the recipes themselves ("2 for Brown Linen Robe   Tailoring 30 · known"),
+-- yours first and the ones that still give skill (not gray) before the rest.
+-- A class's own craft (Rogue poisons) shows only for that class.
+local function ProfessionSignature(mine, withRank)
+	local parts = {}
+	for _, prof in ipairs(LG.PROFESSIONS) do
+		if mine[prof.id] then parts[#parts + 1] = withRank and (prof.id .. ":" .. tostring(mine[prof.id])) or tostring(prof.id) end
+	end
+	return table.concat(parts, ",")
+end
+
+local function ReagentRows(itemID, shift)
+	local player = LG:Player()
+	local uses = {}
+	for _, use in ipairs(LG:CraftsUsing(itemID)) do
+		local prof = LG:ProfessionInfo(use.craft.skill)
+		if not (prof and prof.class and prof.class ~= player.class) then uses[#uses + 1] = use end
+	end
+	if #uses == 0 then return end
+	local mine = player.professions
+	local rows = {}
+	-- Professions: how many recipes each, yours first.
+	local counts, order = {}, {}
+	for _, use in ipairs(uses) do
+		local skill = use.craft.skill
+		if not counts[skill] then
+			counts[skill] = 0
+			order[#order + 1] = skill
+		end
+		counts[skill] = counts[skill] + 1
+	end
+	local position = {}
+	for index, skill in ipairs(order) do position[skill] = index end
+	table.sort(order, function(a, b)
+		if (mine[a] ~= nil) ~= (mine[b] ~= nil) then return mine[a] ~= nil end
+		return position[a] < position[b]
+	end)
+	for index, skill in ipairs(order) do
+		local color = mine[skill] and WHITE or GREY
+		local text = ("%s · %s"):format(LG:ProfessionName(skill), E:Plural(counts[skill], "%d recipe", "%d recipes"):format(counts[skill]))
+		rows[#rows + 1] = { index == 1 and L["Reagent for"] or " ", text, nil, nil, nil, color[1], color[2], color[3] }
+	end
+	if not shift then return rows end
+	-- Recipes: yours first, the ones that still give skill before the gray ones.
+	local list = {}
+	for index, use in ipairs(uses) do
+		local craft = use.craft
+		local skill = mine[craft.skill]
+		local band = skill and LG:SkillBand(craft, skill)
+		list[#list + 1] = { use = use, band = band, own = skill ~= nil, grey = band == "grey", index = index }
+	end
+	table.sort(list, function(a, b)
+		if a.own ~= b.own then return a.own end
+		if a.grey ~= b.grey then return not a.grey end
+		return a.index < b.index
+	end)
+	local Kit = LG.Kit
+	local shown = math.min(#list, MAX_REAGENT_CRAFTS)
+	for index = 1, shown do
+		local entry = list[index]
+		local craft = entry.use.craft
+		local known = LG:CraftKnown(craft.id)
+		local color = known and Kit.GOOD or LG.BAND_COLORS[entry.band or ""] or WHITE
+		local right = LG:ProfessionName(craft.skill) .. (craft.rank and (" " .. craft.rank) or "") .. (known and (" · " .. L["known"]) or "")
+		rows[#rows + 1] = { "   " .. (L["%d for %s"]):format(entry.use.need, CraftName(craft)), right,
+			WHITE[1], WHITE[2], WHITE[3], color[1], color[2], color[3] }
+	end
+	if #list > shown then
+		local last = rows[#rows]
+		last[1] = last[1] .. Hex(GREY) .. " " .. (L["(+%d more)"]):format(#list - shown) .. "|r"
+	end
+	return rows
+end
+
+local function ReagentSection(tooltip, link, itemID, add, info)
+	if not LG.active or IsCompare(tooltip) then return end
+	itemID = ItemID(link, itemID)
+	if not itemID or not LG:IsReagent(itemID) then return end
+	local shift = info and info.shift or IsShiftKeyDown()
+	-- Which professions you have orders the rows; with Shift your skill also
+	-- colors the recipes, so it is part of that cache key.
+	local variant = (shift and "s" or "n") .. ProfessionSignature(LG:Player().professions, shift)
+	Emit(CachedRows("reagent", itemID, variant, function() return ReagentRows(itemID, shift) end), add)
+end
+
+LG.TooltipSections = { plan = PlanSection, source = SourceSection, quests = QuestSection, catalogue = CatalogueSection,
+	reagent = ReagentSection }
 
 ---------------------------------------------------------------------------
 -- Registration and cache upkeep
@@ -467,6 +562,9 @@ function LG:OnEnableTooltip()
 	E:RegisterTooltipSection("lootCatalogue", { order = 47, title = L["Loot Guide: crafting, reputation, PvP, sets"], default = "always",
 		desc = L["Crafted by, or what a recipe teaches and whether you know it; what a token buys; the reputation or PvP rank it needs; the set it is part of; already learned; a later phase and the tank note."],
 		item = CatalogueSection })
+	E:RegisterTooltipSection("lootReagent", { order = 47.5, title = L["Loot Guide: reagent for"], default = "always",
+		desc = L["On a crafting material: the professions whose recipes use it and how many, yours first. Hold Shift for the recipes with the amount they need, the skill they need and whether you know them."],
+		item = ReagentSection })
 end
 
 function LG:OnDisableTooltip()

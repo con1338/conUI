@@ -37,6 +37,7 @@ Boss-Mod oder Nameplate-Scripting wie in Plater sind deshalb nicht machbar.
 | C11 | RestedXP: Pfeil auf den Pfeil-Platz des Layouts, aktive Gegenstände und Ziele neben den Guide (Wunsch des Nutzers) | mittel | umgesetzt | `4a50a5d`, `9df8a1d`, `d25ae5e`, `fe372f7` |
 | C12 | Tooltip verschieben: Verschiebefeld im Kampfmodus, der Tooltip wächst vom Rand weg (Wunsch des Nutzers) | klein | umgesetzt | `853eb7e`, `0e18af3` |
 | C13 | Einheitenrahmen: klare Kanten, helle Leistenkanten, Leistentextur „Clean“, dunkle Leisten (Wunsch des Nutzers) | mittel | umgesetzt, im Spiel ungetestet | |
+| C14 | Loot Guide: Tooltip-Zeile „Reagenz für“, wofür ein Handwerksmaterial ist (Wunsch des Nutzers) | klein–mittel | umgesetzt, im Spiel ungetestet | |
 | D1 | Upstream-Updates: Releases unverändert importieren, Eigenes als Plugin | klein | umgesetzt | `c77d98e`, `8b8f957`, `c323ceb`, `775b23d`, `f9c0fc9` |
 | D2 | CI: Syntax, luacheck, TOC, Tests, Release-ZIP | klein–mittel | umgesetzt | `9eb8305` |
 | D3 | Version und Fehler-Links des Forks | klein | umgesetzt | `260d193` |
@@ -1289,6 +1290,58 @@ Inspect-Anfragen, automatische Loot-Verteilung.
       Name und Wert wieder weiß. Bleibt der Wert weiß, kennt der Client die Farbkurve für `[healthcolor]` nicht.
     - Jäger mit Begleiter und „Glücksrand“: Mit klaren Kanten zeigt der Begleiterrahmen den farbigen Rand.
     - Alle neuen Schalter aus: alles wie vorher. `/eui errors` ohne neue Fehler, auch nach einem Kampf.
+- **C14 Tooltip „Reagenz für“:** Wunsch des Nutzers (30.11.2026): Bei Handwerkswaren im Inventar soll das Spiel
+  zeigen, für welchen Beruf und welches Rezept sie sind, statt nebenbei Wowhead zu öffnen. Fremde Addons dafür gibt
+  es („What's this for?“, „ProfessionTips“ u. a.), ob sie auf Forever laufen, ist offen. conUI hat die Daten schon:
+  `EldoUI_LootData/Recipes.lua` (jedes Classic-Rezept mit Reagenzien) und die Forever-Fakten in `Data/Forever.lua`.
+  - **Umgesetzt:**
+    - `Modules/LootGuide/Catalogue.lua`: `LG:CraftsUsing(itemID)` und `LG:IsReagent(itemID)`. Ein Index Reagenz →
+      Rezepte entsteht einmal pro Datenladen aus dem Reagenzfeld von `LD.crafts` (nichts wird dekodiert), den
+      Forever-Fakten und den Rezepten, die das Berufsfenster gezeigt hat (`crafts.seen`). Jede Fundstelle wird über
+      `LG:Craft` geprüft: Ein Forever-Fakt mit `reagentsComplete` nimmt ein Rezept vom alten Reagenz (2331 Schwacher
+      Manatrank: Silberblatt → Friedensblume). Die Reagenzien aus dem Berufsfenster zählen vor den Classic-Daten. Der
+      Index wird nur neu gebaut, wenn das Berufsfenster ein Rezept gesehen hat, das es noch nicht kannte (es liest
+      nach jedem Herstellen neu).
+    - `Modules/LootGuide/Tooltip.lua`: Abschnitt `lootReagent` (Reihenfolge 47.5, Standard Immer), je Beruf eine
+      Zeile „Reagenz für   Schneiderei · 12 Rezepte“, die eigenen Berufe zuerst und weiß, die anderen grau. Mit
+      Umschalt bis zu acht Rezepte „2 für <Rezept>   Schneiderei 30 · bekannt“ (Fertigkeit in der Farbe des
+      Berufsfensters), die eigenen und noch nicht grauen zuerst, der Rest als „(+N weitere)“. Schurkengifte nur für
+      Schurken. Zeilen gecacht wie in den Nachbarabschnitten; ohne Umschalt hängt der Schlüssel nur daran, welche
+      Berufe man hat, mit Umschalt auch an der Fertigkeit.
+    - Rezepte, die nur die Forever-Fakten kennen (Leinenstoffballen, Leinenverband), stehen im Tooltip. Auf der
+      Handwerk-Seite des Katalogs erscheinen sie wie bisher erst nach dem Berufsfenster.
+  - Upstream-Dateien (D1): `Catalogue.lua` (gut 110 Zeilen), `Tooltip.lua` (gut 100 Zeilen), CHANGELOG. Deutsche
+    Texte in `Fork.lua` (4 Texte).
+  - **Test:** `tools/lootguide/test_reagent_tooltip.lua` (41 Prüfungen), in `check_all.sh`. Startet das ganze EldoUI
+    mit EldoUI_LootData im Offline-Spiel. Geprüft: Leinenstoff nennt 9 Rezepte (auch die nur aus den Forever-Fakten)
+    mit Menge und in Berufsreihenfolge; der Forever-Fakt zu 2331; Rezepte und Reagenzien aus dem Berufsfenster; die
+    Zeilen ohne und mit Umschalt, eigene Berufe zuerst, „bekannt“, „(+1 weitere)“; nichts bei Vergleichs-Tooltips
+    und Nicht-Reagenzien; Schurkengifte nur für Schurken. Offline noch nicht gelaufen (kein Lua 5.1 auf dem Rechner
+    der Sitzung), die CI prüft beim Push. Die Erwartungen hat der Gegenprüfer mit einem Python-Nachbau von
+    `DecodeCraft`/`NewCraft` über die echten Daten nachgerechnet.
+  - **Gegenprüfung (30.11.2026):** Ein unabhängiger Prüfer hat den Diff gelesen, ohne die Überlegungen dahinter zu
+    kennen. Keine harten Fehler: keine nil-Fehler, gültige Sortierfunktionen, Cache-Schlüssel und Aufräumen stimmen.
+
+    | Befund | Gewicht | Reaktion |
+    |---|---|---|
+    | Deutsche Texte auch in `LootGuide/Locale/deDE.lua`, einer Upstream-Datei: Konflikt beim nächsten Import | Risiko | behoben: Datei zurückgesetzt, die Texte stehen nur in `Fork.lua` |
+    | Rezept in den Daten und im Berufsfenster mit anderen Reagenzien: die Daten gewannen | Risiko | behoben: die Reagenzien des Berufsfensters zählen |
+    | Der Index wurde nach jedem Herstellen bei offenem Berufsfenster verworfen | klein | behoben: nur bei neuen gesehenen Rezepten |
+    | Nicht-Reagenzien bauten bei jedem Tooltip neu, jeder Fertigkeitspunkt baute die Zeilen ohne Umschalt neu | klein | behoben: früher Ausstieg über `LG:IsReagent`, Schlüssel ohne Fertigkeit |
+    | Schurkengifte für jede Klasse (Leere Phiole) | klein | behoben: nur für Schurken |
+    | „Material für“ statt des Paket-Begriffs „Reagenz“ | Text | geändert: „Reagenz für“ |
+    | Der Test hing an der Reihenfolge zweier gleich grauer Rezepte | klein | behoben: prüft nur, dass beide vorne stehen |
+    | Kein Bezug zum Schalter „Handwerk“ der Drop-Chancen | klein | bleibt: der Abschnitt hat seine eigene Einstellung |
+    | Essenzen zeigen sechs Berufszeilen | kosmetisch | bleibt: kein Beruf soll fehlen |
+  - **Im Spiel prüfen** (drei Dateien kopiert: `Catalogue.lua`, `Tooltip.lua`, `Fork.lua`; `/reload` reicht):
+    - Maus über Leinenstoff in den Taschen: „Reagenz für“ mit Schmiedekunst · 3 Rezepte, Ingenieurskunst · 3,
+      Schneiderei · 1, Erste Hilfe · 2; eigene Berufe oben und weiß.
+    - Umschalt halten: Rezepte wie „1 für Leinenverband“ mit Beruf und Fertigkeit, eigene zuerst, unten „(+N weitere)“.
+      Ein Rezept, das man kann, sagt „bekannt“.
+    - Leere Phiole als Paladin: keine Schurkengifte.
+    - Ein Gegenstand, der in keinem Rezept vorkommt (Ruhestein, Ausrüstung): keine Zeile.
+    - Tooltip-Seite: „Loot Guide: Reagenz für“ mit Immer/Umschalt/Nie; auf Nie verschwindet die Zeile.
+    - Berufsfenster offen, ein paar Mal herstellen: kein Ruckeln. `/eui errors` ohne neue Fehler.
 
 ## D – Infrastruktur für den Fork
 
