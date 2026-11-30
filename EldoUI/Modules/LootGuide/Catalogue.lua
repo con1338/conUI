@@ -4,7 +4,8 @@
 --
 --   Crafting   LG:Professions(), LG:ProfessionCrafts(skill), LG:SkillBand(craft, skill),
 --              LG:CraftKnown(spellID), LG:ScanTradeSkill() (profession window, read-only),
---              LG:RecipeSources(craft)
+--              LG:RecipeSources(craft), LG:CraftsUsing(itemID) (what a reagent is for),
+--              LG:IsReagent(itemID)
 --   Reputation LG:Factions(showAll, side), LG:FactionRewards(factionID),
 --              LG:FactionQuests(factionID), LG:FactionStanding(factionID),
 --              LG:StandingToGo(factionID, standing)
@@ -126,7 +127,11 @@ LG.PROFESSIONS = {
 }
 E:TranslateFields(LG.PROFESSIONS, "name")
 local PROFESSION_BY_ID = {}
-for _, prof in ipairs(LG.PROFESSIONS) do PROFESSION_BY_ID[prof.id] = prof end
+local PROFESSION_ORDER = {}
+for index, prof in ipairs(LG.PROFESSIONS) do
+	PROFESSION_BY_ID[prof.id] = prof
+	PROFESSION_ORDER[prof.id] = index
+end
 
 function LG:ProfessionInfo(skill)
 	return PROFESSION_BY_ID[tonumber(skill) or 0]
@@ -374,6 +379,114 @@ function LG:CraftOf(itemID)
 	for _, source in ipairs(self:ItemSources(itemID) or {}) do
 		if source.kind == "crafted" then return self:Craft(source.id) end
 	end
+end
+
+local function SeenCount(store)
+	local count = 0
+	for _ in pairs(store and store.seen or {}) do count = count + 1 end
+	return count
+end
+
+-- Craft spells per reagent item: { [itemID] = { spellID, ... } }, built once
+-- per data load from LD.crafts (only the reagent field is read, nothing is
+-- decoded), WoW: Forever's craft facts and the recipes your profession
+-- window showed. It can name a craft that no longer needs the item (a
+-- Forever fact or the profession window replaced its reagents);
+-- LG:CraftsUsing checks each one.
+local function ReagentIndex()
+	if indexes.reagents then return indexes.reagents end
+	local out, listed = {}, {}
+	local function Add(itemID, spellID)
+		itemID, spellID = tonumber(itemID), tonumber(spellID)
+		if not (itemID and spellID) then return end
+		local key = itemID .. ":" .. spellID
+		if listed[key] then return end
+		listed[key] = true
+		local list = out[itemID]
+		if not list then
+			list = {}
+			out[itemID] = list
+		end
+		list[#list + 1] = spellID
+	end
+	local data = LD()
+	for spellID, packed in pairs(data and data.crafts or {}) do
+		local reagents = Field(packed, 2)
+		if reagents then
+			for itemID in reagents:gmatch("(%d+):%d+") do Add(itemID, spellID) end
+		end
+	end
+	local facts = E.foreverData and E.foreverData.crafts
+	for spellID, fact in pairs(type(facts) == "table" and facts or {}) do
+		if type(fact) == "table" and type(fact.reagents) == "table" then
+			for itemID in pairs(fact.reagents) do Add(itemID, spellID) end
+		end
+	end
+	local store = KnownStore()
+	for spellID, seen in pairs(store and store.seen or {}) do
+		if type(seen) == "table" and type(seen.reagents) == "table" then
+			for _, reagent in ipairs(seen.reagents) do Add(type(reagent) == "table" and reagent.id, spellID) end
+		end
+	end
+	indexes.reagents = out
+	indexes.reagentsSeen = SeenCount(store)
+	return out
+end
+
+-- The profession window scans after every craft; the index is built again
+-- only when it saw a recipe it had not seen before (seen records are never
+-- changed, only added).
+LG:On("catalogue-reagents", function(changed)
+	if changed.crafts and indexes.reagents and SeenCount(KnownStore()) ~= indexes.reagentsSeen then
+		indexes.reagents = nil
+	end
+end)
+
+-- Is the item a reagent of any craft (a quick look, nothing decoded)?
+function LG:IsReagent(itemID)
+	return ReagentIndex()[tonumber(itemID) or 0] ~= nil
+end
+
+local function NeedOf(reagents, itemID)
+	for _, reagent in ipairs(reagents or {}) do
+		if type(reagent) == "table" and reagent.id == itemID then return reagent.count or 1 end
+	end
+end
+
+-- The crafts that use an item as a reagent: { { craft = craft, need = n }, ... }
+-- in the order of LG.PROFESSIONS, then by the skill they need. Crafts your
+-- profession window showed that the loot data lacks are in too, like on the
+-- Crafting page. The reagents that window showed are what the game asks
+-- for, so they count over the loot data's. An empty list for anything that
+-- is no reagent.
+function LG:CraftsUsing(itemID)
+	itemID = tonumber(itemID)
+	local out = {}
+	local ids = itemID and ReagentIndex()[itemID]
+	if not ids then return out end
+	local store = KnownStore()
+	for _, spellID in ipairs(ids) do
+		local seen = store and store.seen and store.seen[spellID]
+		if type(seen) ~= "table" then seen = nil end
+		local craft = self:Craft(spellID)
+		if not craft and seen then
+			craft = self:ApplyCraftLearnRank({
+				id = spellID, result = seen.result or 0, count = seen.count or 1, reagents = seen.reagents or {},
+				recipes = {}, skill = seen.skill, seen = true,
+			})
+		end
+		local reagents = craft and craft.reagents
+		if seen and type(seen.reagents) == "table" and #seen.reagents > 0 then reagents = seen.reagents end
+		local need = craft and PROFESSION_BY_ID[craft.skill or 0] and NeedOf(reagents, itemID)
+		if need then out[#out + 1] = { craft = craft, need = need } end
+	end
+	table.sort(out, function(a, b)
+		local pa, pb = PROFESSION_ORDER[a.craft.skill], PROFESSION_ORDER[b.craft.skill]
+		if pa ~= pb then return pa < pb end
+		if (a.craft.rank or 0) ~= (b.craft.rank or 0) then return (a.craft.rank or 0) < (b.craft.rank or 0) end
+		return a.craft.id < b.craft.id
+	end)
+	return out
 end
 
 ---------------------------------------------------------------------------
