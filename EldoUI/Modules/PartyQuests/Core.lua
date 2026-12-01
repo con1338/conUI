@@ -21,6 +21,13 @@
 --     the whole of a quest you share.
 --   * Summary (optional): when the group ends, how long you grouped and the
 --     quests you turned in together.
+--   * Combat (hideInCombat, on by default): the panel goes away when a fight
+--     starts and comes back when it ends, if it showed before. It is a plain
+--     frame (nothing secure, nothing protected), so a real Hide and Show is
+--     allowed in combat; its cards are read again once the fight is over.
+--     A visibility rule that shows the panel in fights wins (CombatRuleShows).
+--   * Minimap button (minimapButton, on by default): shows or hides the
+--     panel like /eui party (Panel.lua, drawn by Modules/Minimap.lua).
 --
 --   PQ:Cards()        { shared = { card }, mine = { card }, theirs = { card } }
 --                     card: { id, title, level, members = { { name, unit,
@@ -50,6 +57,8 @@ local PQ = E:NewModule("PartyQuests", {
 		enabled = true,
 		style = "Cards",
 		panel = true,          -- the panel while you are in a group
+		hideInCombat = true,   -- the panel goes away for a fight and comes back after it
+		minimapButton = true,  -- a minimap button (or one in the button bin) that shows or hides the panel
 		sync = true,           -- send and read quest progress (addon messages only)
 		popups = true,         -- member finished an objective of a shared quest
 		summary = true,        -- the card when the group ends
@@ -551,10 +560,51 @@ function PQ:OnRoster()
 end
 
 ---------------------------------------------------------------------------
+-- Combat: the panel steps aside for a fight
+---------------------------------------------------------------------------
+-- PLAYER_REGEN_DISABLED comes before the game's combat lockdown starts, so
+-- the fight is the module's own flag, set by the two events.
+-- A visibility rule that shows the panel in fights (Show: In combat, or In
+-- combat or with a target; General > Visibility's HUD presets write them
+-- too) is the player's own choice for fights and wins over Hide in combat,
+-- so the panel is not hidden both in and out of combat.
+local SHOWN_IN_FIGHTS = { combat = true, combatOrTarget = true }
+
+function PQ:CombatRuleShows()
+	local block = self.db.visibility
+	return type(block) == "table" and SHOWN_IN_FIGHTS[block.show] and true or false
+end
+
+function PQ:HidesInCombat()
+	return self.db.hideInCombat and not self:CombatRuleShows() and true or false
+end
+
+function PQ:HiddenInCombat()
+	return self.inCombat and self:HidesInCombat() and true or false
+end
+
+function PQ:OnCombat(fight)
+	self.inCombat = fight and true or false
+	if not self:HidesInCombat() then
+		-- Shown in the fight: only the Share buttons change.
+		self:Changed()
+	elseif fight then
+		-- Away at once; the cards wait for the end of the fight.
+		changePending = nil
+		if self.UpdatePanel then self:UpdatePanel() end
+	else
+		-- Back at once, with the cards as they are now.
+		self:Refresh()
+	end
+	-- An open tooltip of the minimap button says the new state.
+	if self.RefreshMinimapTooltip then self:RefreshMinimapTooltip() end
+end
+
+---------------------------------------------------------------------------
 -- Changes
 ---------------------------------------------------------------------------
 function PQ:Changed()
-	if changePending or not (self.active and self:InScope() and self.db.panel) then return end
+	if changePending or not (self.active and self:InScope() and self.db.panel) or self:HiddenInCombat() then return end
 	local pending = {}
 	changePending = pending
 	C_Timer.After(0.2, function()
@@ -568,6 +618,11 @@ function PQ:Refresh()
 	local inScope = self.active and self:InScope()
 	if not inScope or not wasInScope then ResetWork() end
 	wasInScope = inScope and true or false
+	if inScope and self.db.panel and self:HiddenInCombat() then
+		-- Hidden for the fight: no cards are read until it ends (OnCombat).
+		if self.UpdatePanel then self:UpdatePanel() end
+		return
+	end
 	if inScope and self.db.panel then
 		local quests, revision = OwnQuests()
 		if not quests or not (self.active and self.db.panel and self:InScope()) or revision ~= ownRevision then return end
@@ -602,14 +657,16 @@ function PQ:OnEnable()
 	end)
 	self:RegisterEvent("GROUP_ROSTER_UPDATE", function() PQ:OnRoster() end)
 	self:RegisterEvent("GROUP_LEFT", function() PQ:OnRoster() end)
-	local combatChanged = function() PQ:Changed() end
-	self:RegisterEvent("PLAYER_REGEN_DISABLED", combatChanged)
-	self:RegisterEvent("PLAYER_REGEN_ENABLED", combatChanged)
+	self:RegisterEvent("PLAYER_REGEN_DISABLED", function() PQ:OnCombat(true) end)
+	self:RegisterEvent("PLAYER_REGEN_ENABLED", function() PQ:OnCombat(false) end)
+	-- Turned on (or reloaded) in a fight: hidden until it ends.
+	self.inCombat = InCombatLockdown() and true or false
 	if self.CreatePanel then self:CreatePanel() end
 	if self.ApplyVisibility then self:ApplyVisibility() end
 	if Read(IsInGroup) then self:StartSession() end
 	self:Refresh()
 	self:QueueSend()
+	if self.SetupMinimapButton then self:SetupMinimapButton() end
 end
 
 function PQ:OnDisable()
@@ -626,9 +683,11 @@ function PQ:OnDisable()
 	end
 	session = nil
 	wasInScope, self.cache = false, nil
+	self.inCombat = false
 	ResetWork()
 	self:ForgetSync()
 	if self.UpdatePanel then self:UpdatePanel() end
+	if self.RefreshMinimapButton then self:RefreshMinimapButton() end
 end
 
 -- A profile or an option changed (Config calls this after every change).
@@ -643,4 +702,5 @@ function PQ:OnProfileChanged()
 		self:Refresh()
 		self:QueueSend()
 	end
+	if self.RefreshMinimapButton then self:RefreshMinimapButton() end
 end

@@ -4,6 +4,8 @@
 -- section per kind of card (Shared, Only mine, Only theirs) and one card
 -- per quest with each member's progress, a bar of your own, and the Share
 -- or Ask button. Rows are a UIKit virtual list (no Blizzard scroll bar).
+-- With "Hide in combat" it goes away for a fight (Core.lua, PQ:OnCombat);
+-- a minimap button shows or hides it (end of this file).
 --
 -- Looks (the style presets): cards (boxed cards with bars), list (one line
 -- a quest), tracker (no panel, like the objective tracker), bronze (cards
@@ -127,6 +129,27 @@ end
 
 -- Ctrl-click on a card or its button opens the Party Quests options.
 local PANEL_LINK = { page = "module:PartyQuests" }
+
+-- The end of a title bar drag: the spot is saved the way a move-mode drag
+-- saves it (in combat once the fight ends, E:SaveMoverFromRect) and the
+-- panel goes back on its mover. Also when the panel goes away mid-drag (a
+-- fight starts, the group ends), so the spot is kept, as in move mode.
+local function EndDrag(frame)
+	if not frame.dragging then return end
+	frame.dragging = nil
+	frame:StopMovingOrSizing()
+	frame:SetUserPlaced(false)
+	local mover = E.movers.EldoUI_PartyQuests
+	local left, bottom = frame:GetLeft(), frame:GetBottom()
+	if mover and left and bottom then
+		local scale = frame:GetEffectiveScale() / UIParent:GetEffectiveScale()
+		local width, height = mover:GetSize()
+		E:SaveMoverFromRect(mover, left * scale + (frame:GetWidth() * scale - width) / 2,
+			bottom * scale + (frame:GetHeight() * scale - height) / 2)
+	end
+	frame:ClearAllPoints()
+	if mover then frame:SetPoint("CENTER", mover, "CENTER") end
+end
 
 local function OnActionClick(button, mouse)
 	if E:IsOptionsLinkClick(button, mouse) then return end
@@ -323,22 +346,7 @@ function PQ:CreatePanel()
 		frame:StartMoving()
 		frame.dragging = true
 	end)
-	drag:SetScript("OnDragStop", function()
-		if not frame.dragging then return end
-		frame.dragging = nil
-		frame:StopMovingOrSizing()
-		frame:SetUserPlaced(false)
-		local mover = E.movers.EldoUI_PartyQuests
-		local left, bottom = frame:GetLeft(), frame:GetBottom()
-		if mover and left and bottom then
-			local scale = frame:GetEffectiveScale() / UIParent:GetEffectiveScale()
-			local width, height = mover:GetSize()
-			E:SaveMoverFromRect(mover, left * scale + (frame:GetWidth() * scale - width) / 2,
-				bottom * scale + (frame:GetHeight() * scale - height) / 2)
-		end
-		frame:ClearAllPoints()
-		if mover then frame:SetPoint("CENTER", mover, "CENTER") end
-	end)
+	drag:SetScript("OnDragStop", function() EndDrag(frame) end)
 	frame.dragHandle = drag
 	E:RegisterHideable(frame, "EldoUI_PartyQuests", { mouse = true })
 	frame:Hide()
@@ -385,13 +393,15 @@ function PQ:ApplyVisibility()
 end
 
 function PQ:PanelShown()
-	return self.active and self.db.panel and self:InScope() and true or false
+	return self.active and self.db.panel and self:InScope() and not self:HiddenInCombat() and true or false
 end
 
 function PQ:UpdatePanel()
 	local frame = self.frame
 	if not frame then return end
 	if not self:PanelShown() then
+		-- A title bar drag still running ends here, its spot saved.
+		EndDrag(frame)
 		frame:Hide()
 		return
 	end
@@ -413,8 +423,86 @@ end
 function PQ:TogglePanel()
 	self.db.panel = not self.db.panel
 	self:Refresh()
+	self:RefreshMinimapButton()
 	if E.RefreshConfig then E:RefreshConfig() end
 	return self.db.panel
+end
+
+---------------------------------------------------------------------------
+-- The minimap button: shows or hides the panel, like /eui party. The
+-- Minimap module draws it and gathers it in the addon button bin (on the
+-- map's edge while the bin is off), Modules/Minimap.lua E:AddMinimapButton.
+-- The icon is grayed while the panel is off.
+---------------------------------------------------------------------------
+local BUTTON_KEY = "PartyQuests"
+local BUTTON_ICON = "Interface\\GossipFrame\\ActiveQuestIcon"
+
+function PQ:MinimapButtonShown()
+	return self.active and self.db.minimapButton and true or false
+end
+
+function PQ:MinimapTooltip(button)
+	local sr, sg, sb = unpack(E.tokens.text.secondary)
+	GameTooltip:SetOwner(button, "ANCHOR_LEFT")
+	GameTooltip:SetText(L["Party Quests"])
+	if self.db.panel then
+		GameTooltip:AddLine(L["Click: hide the Party Quests panel."], 1, 1, 1, true)
+		if self:HiddenInCombat() then
+			GameTooltip:AddLine(L["Hidden while you are in combat; it comes back when the fight ends."], sr, sg, sb, true)
+		elseif not self:InScope() then
+			GameTooltip:AddLine(L["It shows while you are in a group."], sr, sg, sb, true)
+		end
+	else
+		GameTooltip:AddLine(L["Click: show the Party Quests panel while you are in a group."], 1, 1, 1, true)
+	end
+	GameTooltip:Show()
+end
+
+-- The tooltip again, when it is open on the button (after a click, when a
+-- fight starts or ends).
+function PQ:RefreshMinimapTooltip()
+	local button = self.minimapButton
+	if not (button and GameTooltip:IsOwned(button)) then return end
+	self:MinimapTooltip(button)
+	E:OptionsLinkHint(GameTooltip, button)
+	GameTooltip:Show()
+end
+
+function PQ:RefreshMinimapIcon()
+	local button = self.minimapButton
+	if button and button.icon then button.icon:SetDesaturated(not self.db.panel) end
+end
+
+function PQ:RefreshMinimapButton()
+	if not E.RefreshMinimapButton then return end
+	E:RefreshMinimapButton(BUTTON_KEY)
+	self:RefreshMinimapIcon()
+end
+
+function PQ:SetupMinimapButton()
+	if not E.AddMinimapButton then return end
+	if not self.minimapButton then
+		local button = E:AddMinimapButton(BUTTON_KEY, {
+			title = L["Party Quests"],
+			icon = BUTTON_ICON,
+			angle = 250,
+			shown = function() return PQ:MinimapButtonShown() end,
+			onClick = function(frame, mouseButton)
+				if E:IsOptionsLinkClick(frame, mouseButton) then return end
+				if not PQ.active then return end
+				PQ:TogglePanel()
+				PQ:RefreshMinimapTooltip()
+			end,
+			onEnter = function(frame) PQ:MinimapTooltip(frame) end,
+		})
+		self.minimapButton = button
+		-- After the scripts, so the hint joins the tooltip: Ctrl-click opens
+		-- this setting.
+		E:BindOptionsLink(button, { page = "module:PartyQuests", key = "minimapButton" })
+		-- Shown again (the drawer opens): the icon as the panel is now.
+		button:HookScript("OnShow", function() PQ:RefreshMinimapIcon() end)
+	end
+	self:RefreshMinimapButton()
 end
 
 E:AddCommand("party", "show or hide the Party Quests panel", function()
@@ -424,6 +512,7 @@ E:AddCommand("party", "show or hide the Party Quests panel", function()
 	end
 	if PQ:TogglePanel() then
 		E:Print(L["Party Quests panel on. It shows while you are in a group."])
+		if PQ:HiddenInCombat() then E:Print(L["Hidden while you are in combat; it comes back when the fight ends."]) end
 	else
 		E:Print(L["Party Quests panel off."])
 	end

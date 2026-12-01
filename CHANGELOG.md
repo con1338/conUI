@@ -48,6 +48,12 @@ The in-game **What's New** page (`/eui whatsnew`) shows the highlights of each v
 - Picking one of your characters under Alts in the Send Mail address book fills in the first name and the surname, so the letter goes out instead of failing, and it shows in that character's mailbox at once. Recent keeps a name only once the letter went out, and a character's first name left there becomes the full name.
 - The Alts window's guild crafters: the recipe lists you share name your characters with their surname, so Whisper on the Crafters tab reaches them, and crafters show as online when they are. A first name alone from an older list gets the full name of the one guild member online who has it, and crafter names follow your name format.
 
+### Leveling and quests
+
+#### New
+
+- The Party Quests panel steps aside in combat: it goes away when a fight starts and comes back when it ends, if it showed before (Party Quests > Hide in combat, on by default; a visibility rule that shows the panel in combat wins). A Party Quests button in the minimap's addon button bin shows or hides the panel, like /eui party; its icon is gray while the panel is off. Turn the button off under Party Quests > Minimap button.
+
 ### Map and minimap
 
 #### Fixed
