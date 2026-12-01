@@ -207,8 +207,20 @@ Check(button:IsShown(), "the button shows while RestedXP has the switch")
 Check(button:GetParent() == bin, "the bin gathers the button")
 Check(foreign:GetParent() == bin, "the bin gathers the other addon's button too")
 local order = minimap.Bin.Visible()
-Check(order[1] == _G.EldoUI_MinimapButton and order[2] == button and order[3] == foreign,
-	"bin order: EldoUI's button, the step list, then the other addon's")
+-- EldoUI's own buttons lead: its own first, then the ones its modules add
+-- (the step list, the Party Quests panel switch, in the order they came),
+-- then the other addon's.
+local expected, hasList = { _G.EldoUI_MinimapButton }, false
+for _, entry in ipairs(minimap.ownButtons) do
+	if entry.button:IsShown() then expected[#expected + 1] = entry.button end
+	if entry.button == button then hasList = true end
+end
+expected[#expected + 1] = foreign
+local same = hasList and #order == #expected
+for index = 1, #expected do
+	if order[index] ~= expected[index] then same = false end
+end
+Check(same, "bin order: EldoUI's button, its modules' buttons in the order they came (the step list among them), then the other addon's")
 Check(rawget(button, "icon") ~= nil, "the button has its icon")
 local manage
 for _, option in ipairs(minimap.options or {}) do

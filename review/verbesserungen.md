@@ -38,6 +38,7 @@ Boss-Mod oder Nameplate-Scripting wie in Plater sind deshalb nicht machbar.
 | C12 | Tooltip verschieben: Verschiebefeld im Kampfmodus, der Tooltip wächst vom Rand weg (Wunsch des Nutzers) | klein | umgesetzt | `853eb7e`, `0e18af3` |
 | C13 | Einheitenrahmen: klare Kanten, helle Leistenkanten, Leistentextur „Clean“, dunkle Leisten (Wunsch des Nutzers) | mittel | umgesetzt, im Spiel ungetestet | |
 | C14 | Loot Guide: Tooltip-Zeile „Reagenz für“, wofür ein Handwerksmaterial ist (Wunsch des Nutzers) | klein–mittel | umgesetzt, im Spiel ungetestet | |
+| C15 | Gruppenquests: Panel im Kampf ausblenden, an und aus über einen Minimap-Knopf (Wunsch des Nutzers) | klein | umgesetzt, im Spiel teilweise geprüft | |
 | D1 | Upstream-Updates: Releases unverändert importieren, Eigenes als Plugin | klein | umgesetzt | `c77d98e`, `8b8f957`, `c323ceb`, `775b23d`, `f9c0fc9` |
 | D2 | CI: Syntax, luacheck, TOC, Tests, Release-ZIP | klein–mittel | umgesetzt | `9eb8305` |
 | D3 | Version und Fehler-Links des Forks | klein | umgesetzt | `260d193` |
@@ -1342,6 +1343,94 @@ Inspect-Anfragen, automatische Loot-Verteilung.
     - Ein Gegenstand, der in keinem Rezept vorkommt (Ruhestein, Ausrüstung): keine Zeile.
     - Tooltip-Seite: „Loot Guide: Reagenz für“ mit Immer/Umschalt/Nie; auf Nie verschwindet die Zeile.
     - Berufsfenster offen, ein paar Mal herstellen: kein Ruckeln. `/eui errors` ohne neue Fehler.
+- **C15 Gruppenquests im Kampf ausblenden, Minimap-Knopf:** Wunsch des Nutzers (01.12.2026): Das „Gruppen Quest Teil
+  Fenster“ soll im Kampf verschwinden, danach wiederkommen, falls es vorher offen war, und sich über den Minimap-Knopf
+  an- und abschalten lassen. Gemeint ist conUIs Panel „Gruppenquests“ (`Modules/PartyQuests`, Abschnitt „Geteilt“,
+  Knöpfe „Teilen“), nicht das fremde ForeverLFG_GroupQuest: Dessen deutsche Texte kennen kein „Teilen“, und seine Liste
+  ist eine Seite im eigenen Fenster. Im Spiel war Defron gerade in keiner Gruppe; beide Rahmen gab es, keiner war
+  sichtbar.
+  - **Umgesetzt:**
+    - `PartyQuests/Core.lua`: neue Einstellungen `hideInCombat` und `minimapButton`, beide standardmäßig an.
+      `PQ:OnCombat` setzt bei `PLAYER_REGEN_DISABLED` und `PLAYER_REGEN_ENABLED` ein eigenes Kampf-Flag (beim ersten
+      Ereignis meldet `InCombatLockdown()` noch false). Das Panel verschwindet sofort und kommt nach dem Kampf sofort
+      wieder, mit den Karten von jetzt (`Refresh`). Im Kampf liest das versteckte Panel keine Karten (`Changed` und
+      `Refresh` warten). Ob es zurückkommt, folgt aus dem Zustand, ohne eigenen Merker: „Panel in einer Gruppe
+      anzeigen“ an und in einer Gruppe. Startet das Modul im Kampf (`/reload`), liest `OnEnable` `InCombatLockdown()`.
+    - Eine Sichtbarkeitsregel, die das Panel im Kampf zeigt („Anzeigen“: „Im Kampf“ oder „Im Kampf oder mit Ziel“; die
+      HUD-Presets unter Allgemein > Sichtbarkeit schreiben sie in jeden Block), hat Vorrang (`PQ:CombatRuleShows`).
+      Sonst wäre das Panel außerhalb des Kampfs ausgeblendet (Alpha) und im Kampf versteckt, also nie zu sehen. Der
+      Schalter „Im Kampf ausblenden“ ist dann gesperrt und nennt den Grund.
+    - Das Panel ist ein einfacher Rahmen (nichts Sicheres, nichts Geschütztes, Anker am eigenen Verschiebefeld). Echtes
+      `Hide` und `Show` ist im Kampf erlaubt, ein ADDON_ACTION_BLOCKED kann so nicht entstehen.
+    - `PartyQuests/Panel.lua`: `PanelShown` beachtet den Kampf. Läuft beim Kampfbeginn (oder Gruppenende) noch ein Zug
+      an der Titelleiste, endet er dort, und sein Platz wird gespeichert wie bei einem Zug im Verschiebemodus (F14);
+      `EndDrag` ist derselbe Weg wie das Loslassen. Der Minimap-Knopf kommt über `E:AddMinimapButton` wie bei C9:
+      Schlüssel `PartyQuests`, Rahmen `EldoUI_PartyQuestsMinimapButton`, Symbol `ActiveQuestIcon` (gelbes
+      Fragezeichen), im Knopfsammler hinter conUIs eigenen Knöpfen (conUI, gegebenenfalls RestedXP-Schrittliste) und
+      vor fremden, in „Knöpfe verwalten“ als „Gruppenquests“. Ein Klick ist `PQ:TogglePanel()` wie `/eui party`. Das Symbol ist grau, solange
+      das Panel aus ist, und der Tooltip sagt, was der nächste Klick tut; im Kampf „Im Kampf ausgeblendet …“, außerhalb
+      einer Gruppe „Es erscheint, solange …“; ein offener Tooltip wird bei Kampfbeginn und -ende neu geschrieben, der
+      Knopf selbst wird dabei nicht neu gesetzt. Strg-Klick öffnet die Einstellung. Ein Klick im Kampf ändert die
+      Einstellung, sie gilt ab Kampfende; `/eui party` sagt im Kampf dazu, dass das Panel bis Kampfende wartet. conUIs
+      eigener Minimap-Knopf bleibt, wie er ist (Klick: Verschiebemodus, Rechtsklick: Tastenbelegung).
+    - `PartyQuests/Options.lua`: „Im Kampf ausblenden“ und „Minikartenknopf“ im Abschnitt „Panel“. Deutsche Texte in
+      `Fork.lua` (7 Texte; die beiden Bezeichnungen gab es schon).
+  - Upstream-Dateien (D1): `PartyQuests/Core.lua` (gut 60 Zeilen), `Panel.lua` (gut 100 Zeilen, davon der Zug an der
+    Titelleiste nur verschoben), `Options.lua` (9 Zeilen), CHANGELOG. `tools/integrations/test_rxp_steplist.lua`
+    vergleicht die Reihenfolge im Knopfsammler jetzt genau mit EldoUI-Knopf + eigenen Knöpfen in ihrer Reihenfolge +
+    fremdem Knopf, weil dort ein zweiter eigener Knopf sitzt.
+  - **Test:** `tools/partyquests/test_combat_hide.lua` (80 Prüfungen, im ganzen Offline-Start mit einer Gruppe aus
+    „Mira“ und zwei Quests), in `check_all.sh`. Die Reihenfolge der Ereignisse ist die des Clients: Bei
+    `PLAYER_REGEN_DISABLED` meldet `InCombatLockdown()` noch false. Geprüft: Das Panel verschwindet beim Kampfbeginn
+    sofort (ohne Timer), bleibt bei Questfortschritt und Gruppenwechsel im Kampf weg und liest dabei keine Karten,
+    kommt bei Kampfende sofort mit dem Fortschritt aus dem Kampf; vorher ausgeschaltet bleibt es aus; mit „Im Kampf
+    ausblenden“ aus bleibt es (Teilen erst nach dem Kampf); ohne Gruppe nichts; ein laufender Zug endet mit
+    gespeichertem Platz; „Anzeigen: Im Kampf“ und „Im Kampf oder mit Ziel“ lassen es im Kampf stehen und sperren den
+    Schalter; Start im Kampf (`/reload`) und Einschalten im Kampf warten aufs Kampfende; `/eui party` im Kampf; der
+    Knopf: gezeichnet, im Knopfsammler direkt hinter dem EldoUI-Knopf, in „Knöpfe verwalten“, Klick aus und an,
+    graues Symbol, Tooltip (auch offen über einen Kampf), kein Neusetzen des Knopfs im Kampf, Klick im Kampf,
+    Strg-Klick, eigener Schalter, Modul Gruppenquests und Modul Minikarte aus und wieder an; Panel.lua nutzt nichts
+    Sicheres (gelesen aus der Quelle, weil die Offline-Rahmen nie „geschützt“ melden); keine Fehler. Mit dem Code vor
+    C15 schlagen 17 Prüfungen fehl.
+  - **Gegenprüfung (01.12.2026):** Ein unabhängiger Prüfer hat den Diff gelesen, ohne die Überlegungen dahinter zu
+    kennen, und eigene Proben laufen lassen. Kein harter Fehler, kein Taint: Panel, Zeilen, Ziehgriff und
+    Verschiebefeld sind einfache Rahmen, `UI.Button` ist ohne `secureClick` nicht sicher; kein Weg, auf dem das Panel
+    im Kampf ungewollt sichtbar bleibt (Gruppe im Kampf verlassen und wieder beitreten, Schalter im Kampf umlegen,
+    Modul aus und an, Profilwechsel, Verschiebemodus); der Knopf folgt dem RestedXP-Vorbild, Minimap.lua lädt vor
+    PartyQuests.
+
+    | Befund | Gewicht | Reaktion |
+    |---|---|---|
+    | „Im Kampf ausblenden“ gegen die Sichtbarkeitsregel „Im Kampf“ des Panels (z. B. per HUD-Preset „Nur im Kampf“): das Panel wäre nie zu sehen | Risiko | behoben: eine Regel, die im Kampf zeigt, hat Vorrang, der Schalter ist dann gesperrt und sagt warum |
+    | `RefreshMinimapButton` bei jedem Kampf: unnötiges Neusetzen des Knopfs (bei offener Minikarten-Überlagerung ein ganzes Neulayout), ein offener Tooltip blieb veraltet | klein | behoben: nur der offene Tooltip wird neu geschrieben |
+    | Ein Zug an der Titelleiste über den Kampfbeginn wurde verworfen statt gespeichert (anders als im Verschiebemodus, F14) | klein | behoben: `EndDrag` speichert wie das Loslassen |
+    | Testprüfung „nicht geschützt“ war eine Tautologie (Offline-`IsProtected` immer false) | klein (Test) | behoben: liest Panel.lua auf sichere Vorlagen |
+    | Neue Reihenfolge-Prüfung im RestedXP-Test zu schwach, der PQ-Test prüfte die Reihenfolge nicht | klein (Test) | behoben: genauer Vergleich, PQ-Test prüft „direkt hinter dem EldoUI-Knopf“ |
+    | `/reload` im Kampf: meldet `InCombatLockdown()` beim Login noch false, bleibt das Panel bis Kampfende sichtbar | plausibel, nicht belegt | bleibt: heilt sich bei Kampfende; im Spiel prüfen |
+    | Panel per Rechtsklick „Ausblenden“ versteckt, der Knopf zeigt es als an | klein | entfällt: das Feld gehört zur Gruppe „Gruppenrahmen“, die kein Rechtsklick ausblendet (`HideExclusion` = group, im Test geprüft) |
+    | `/eui party` im Kampf: „an, erscheint …“, obwohl das Panel bis Kampfende wartet | kosmetisch | behoben: Zusatzzeile im Kampf |
+    | C15: „direkt hinter conUIs eigenem Knopf“ stimmt mit RestedXP nicht | kosmetisch | korrigiert |
+  - **Im Spiel geprüft (01.12.2026, Defron, ohne Gruppe):** Nach `/reload` keine Fehlermeldung. Der Knopf (gelbes
+    Fragezeichen) sitzt im Knopfsammler hinter dem conUI-Knopf und dem RestedXP-Knopf, der Tooltip ist deutsch. Mit
+    vorübergehend erzwungener Gruppe (`InScope`, Senden abgeschaltet, danach zurückgesetzt): Panel da,
+    `PQ:OnCombat(true)` versteckt es, `PQ:OnCombat(false)` holt es mit seinen Karten zurück; ein Klick auf den Knopf
+    blendet es aus und färbt das Symbol grau, der Tooltip bietet dann „anzeigen“ an, der zweite Klick holt es zurück.
+    Das war die Fassung vor der Gegenprüfung. Die überarbeitete ist ins Spiel kopiert, aber noch nicht im Spiel
+    geladen (der Offline-Start lädt sie auf Deutsch und Englisch ohne Fehler). Offen: `/reload` mit der neuen Fassung
+    und ein echter Kampf in einer echten Gruppe.
+  - **Im Spiel prüfen** (vier Dateien kopiert: `PartyQuests/Core.lua`, `Panel.lua`, `Options.lua`, `Fork.lua`;
+    `/reload` reicht, keine neue Datei in der TOC):
+    - In einer Gruppe ist das Panel „Gruppenquests“ da. Einen Gegner angreifen: Das Panel verschwindet sofort. Nach dem
+      Kampf ist es wieder da, mit dem Fortschritt aus dem Kampf.
+    - Minikarte: der Knopf mit dem gelben Fragezeichen im Knopfsammler („…“), hinter dem conUI- und dem
+      RestedXP-Knopf. Klick:
+      Panel weg, Symbol grau. Noch ein Klick: Panel wieder da. Ein Kampf bei ausgeschaltetem Panel: Es bleibt danach aus.
+    - Strg-Klick auf den Knopf öffnet die Einstellungen „Gruppenquests“.
+    - Gruppenquests > Panel > „Im Kampf ausblenden“ aus: Das Panel bleibt im Kampf. „Minikartenknopf“ aus: Der Knopf
+      ist weg.
+    - Sichtbarkeit des Panels auf „Anzeigen: Im Kampf“: Das Panel steht im Kampf, „Im Kampf ausblenden“ ist gesperrt
+      und nennt den Grund. Zurück auf „Immer“.
+    - `/eui errors` ohne neue Fehler.
 
 ## D – Infrastruktur für den Fork
 

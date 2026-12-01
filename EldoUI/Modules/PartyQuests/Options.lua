@@ -12,6 +12,15 @@ PQ.options = {
 	{ type = "header", label = L["Panel"] },
 	{ type = "toggle", key = "panel", label = L["Show the panel in a group"],
 		desc = L["The Party Quests panel shows while you are in a party. /eui party shows or hides it too. Place it in move mode (Party Quests)."] },
+	{ type = "toggle", key = "hideInCombat", label = L["Hide in combat"], dependsOn = "panel",
+		disabled = function()
+			if PQ:CombatRuleShows() then
+				return L["The panel's visibility rule \"Show\" is \"In combat\" or \"In combat or with a target\", so it stays in fights."]
+			end
+		end,
+		desc = L["The panel goes away when a fight starts and comes back when it ends, if it showed before. Share works only out of combat anyway."] },
+	{ type = "toggle", key = "minimapButton", label = L["Minimap button"],
+		desc = L["A button in the minimap's addon button bin (on the map's edge while the bin is off) shows or hides the panel, the same as \"Show the panel in a group\" and /eui party. Its icon is gray while the panel is off. Needs the Minimap module."] },
 	{ type = "toggle", key = "hideInRaid", label = L["Hide in raids"],
 		desc = L["No panel and no sync while you are in a raid group. Off: the panel compares your quests with your own raid subgroup."] },
 	{ type = "toggle", key = "showShared", label = L["Shared quests"], dependsOn = "panel",
