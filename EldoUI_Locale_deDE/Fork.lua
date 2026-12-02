@@ -166,6 +166,7 @@ E:RegisterLocale("deDE", function() return {
 	["Shows the card with the cheapest things you carry now (also /eui room)."] = "Zeigt jetzt die Karte mit den billigsten Gegenständen, die Ihr dabeihabt (auch /eui room).",
 	["Signal when the meal is done"] = "Signal, wenn die Mahlzeit fertig ist",
 	["Sizes to fit EldoUI"] = "Größen passend zu EldoUI",
+	["Some gold or items stayed in the mailbox: the game would not hand them over."] = "Etwas Gold oder einige Gegenstände sind im Briefkasten geblieben: Das Spiel hat sie nicht herausgegeben.",
 	["Spell name on the cast bar"] = "Zaubername auf der Zauberleiste",
 	["Starts a quest: a click shows it."] = "Beginnt eine Quest: Ein Klick zeigt sie.",
 	["Step list button on the minimap"] = "Schrittlisten-Schaltfläche an der Minikarte",

@@ -4,9 +4,11 @@
 --            (recorded, so switching it off puts the game's look back at
 --            once, even with the mailbox open)
 --   move     mover and scale (the shared economy window kit)
---   improve  * Open all: gold and items one mail at a time, skips
---              cash-on-delivery mail (and mail from Blizzard staff), stops
---              before your bags are full and prints the gold collected.
+--   improve  * Open all: gold and items one mail at a time, each action
+--              after the server answered the last, skips cash-on-delivery
+--              mail (and mail from Blizzard staff) and what the game
+--              refuses, stops before your bags are full and prints the gold
+--              collected.
 --            * Select letters with a tick box on each row (Shift-click
 --              selects a range), then open them or return them to their
 --              senders. Returning asks first.
@@ -16,7 +18,8 @@
 --            * Sent log: every letter you send (to, subject, items, gold,
 --              cash on delivery), in a searchable list beside the window.
 -- Every action is one click of the player; the open and return runs are a
--- chain of single mail actions, the way Blizzard's own "Open All" works.
+-- chain of single mail actions, the way Blizzard's own "Open All" works,
+-- each one waiting for the server's answer to the last.
 --
 -- How it follows the mailbox:
 --   * The tick boxes, the toolbar and the row colors are redrawn when the
@@ -181,9 +184,26 @@ local function CanReturn(index)
 end
 
 ---------------------------------------------------------------------------
--- Open run: gold and items, one action per tick
+-- Open run: gold and items, one action at a time
 ---------------------------------------------------------------------------
-local run -- { kind = "open" | "return", queue = { index, ... }, gold, count }
+-- The game handles one mail action at a time, so the next one waits until
+-- the server has answered the last (C_Mail.IsCommandPending, as Blizzard's
+-- own Open All does) and the inbox shows the change. Going on after a
+-- fixed pause asked for the same gold or item twice whenever the answer was
+-- slow (often with a lot of mail): the server refused the second one with
+-- a mail error, and the run stopped there.
+-- What the game refuses (MAIL_FAILED: a unique item you already carry, a
+-- letter it won't hand out) stays in the mailbox, and the run goes on with
+-- the rest; it does not ask for that again in the same run. An action the
+-- inbox still shows ANSWER_WAIT seconds after the game has finished with it
+-- counts as refused.
+-- Open all looks through the whole inbox before each action, so letters
+-- that come in while it runs (beyond the 50 the inbox shows, the game
+-- brings the rest in as room is made) are opened too. Open (n) goes down
+-- the ticked letters, highest first, so letters going away never move one
+-- that is still to come.
+local run -- { kind = "open" | "return", all, queue = { index, ... }, gold, count, refused, skip, sent }
+local ANSWER_WAIT = 5
 
 local function FreeSlots()
 	local free = 0
@@ -198,6 +218,87 @@ local function OpeningAll(on)
 	if C_Mail and C_Mail.SetOpeningAll then pcall(C_Mail.SetOpeningAll, on) end
 end
 
+local function CommandPending()
+	if not (C_Mail and C_Mail.IsCommandPending) then return false end
+	local ok, pending = pcall(C_Mail.IsCommandPending)
+	return ok and pending and true or false
+end
+
+-- The next step after the pause, for this run only: a run stopped and
+-- started again right away never gets two chains of steps.
+local function Later(step)
+	local current = run
+	C_Timer.After(M.db.delay, function()
+		if run == current then step() end
+	end)
+end
+
+-- What the game refused, as keys that stay the same while letters come or
+-- go: the gold of a letter, an item in a letter, and every copy of an item
+-- whose ID the refusal named (the game refuses those too).
+local function TakeKey(h, what, link)
+	return table.concat({ what, tostring(h.sender), tostring(h.subject), what == "money" and tostring(h.money) or tostring(link) }, "\n")
+end
+
+local function ItemKey(itemID)
+	return itemID and "id\n" .. tostring(itemID) or nil
+end
+
+-- The inbox still shows what the last action asked for.
+local function StillThere(sent)
+	if GetInboxNumItems() < sent.letters then return false end -- a letter less: it went
+	local h = Header(sent.index)
+	if h.sender ~= sent.sender or h.subject ~= sent.subject then return false end
+	if sent.what == "money" then return h.money == sent.money end
+	if sent.what == "item" then
+		return h.items == sent.items and GetInboxItemLink(sent.index, sent.attachment) == sent.link
+	end
+	return true -- a letter sent back that is still here
+end
+
+-- The game refused the last action (itemID: the item it named), or never
+-- answered it: that stays in the mailbox, and the run goes on without it.
+local function Refuse(itemID)
+	local sent = run and run.sent
+	if not sent then return end
+	run.sent = nil
+	if sent.what == "return" then
+		run.count = run.count - 1
+		return
+	end
+	run.refused = run.refused + 1
+	run.skip[sent.key] = true
+	local key = ItemKey(itemID)
+	if key then run.skip[key] = true end
+	if sent.what == "money" then run.gold = run.gold - sent.money end
+end
+
+-- No next action yet: the game still works on one, or the inbox doesn't
+-- show the answer to the last one yet.
+local function Waiting()
+	local sent = run.sent
+	if CommandPending() then
+		if sent then sent.at = GetTime() end
+		return true
+	end
+	if not sent then return false end
+	if not StillThere(sent) then
+		run.sent = nil
+		return false
+	end
+	if GetTime() - sent.at < ANSWER_WAIT then return true end
+	Refuse()
+	return false
+end
+
+local function Send(index, h, what, extra)
+	local sent = { what = what, index = index, at = GetTime(), letters = (GetInboxNumItems()),
+		sender = h.sender, subject = h.subject, money = h.money, items = h.items }
+	for key, value in pairs(extra or {}) do sent[key] = value end
+	run.sent = sent
+	return sent
+end
+
 function M:StopRun(reason)
 	if not run then return end
 	local finished = run
@@ -208,65 +309,93 @@ function M:StopRun(reason)
 	elseif finished.kind == "return" and finished.count > 0 then
 		self:Print((finished.count == 1 and L["Returned %d letter."] or L["Returned %d letters."]):format(finished.count))
 	end
+	if finished.kind == "open" and finished.refused > 0 then
+		self:Print(L["Some gold or items stayed in the mailbox: the game would not hand them over."])
+	end
 	if reason then self:Print(reason) end
 	ClearSelection()
 	self:UpdateInbox()
 end
 
+-- What the run takes next from a letter: "money", or "item" with its
+-- attachment and link; nothing from cash-on-delivery mail, Blizzard staff
+-- mail (unless the player wants it) or what the game refused this run.
+local function NextTake(index)
+	local h = Header(index)
+	if h.cod > 0 or (h.gm and M.db.skipGM) then return end
+	if h.money > 0 and not run.skip[TakeKey(h, "money")] then return h, "money" end
+	if h.items > 0 then
+		for attachment = 1, ATTACHMENTS_MAX_RECEIVE or 16 do
+			local link = GetInboxItemLink(index, attachment)
+			local id = link and link:match("item:(%d+)")
+			if link and not run.skip[TakeKey(h, "item", link)] and not (id and run.skip[ItemKey(id)]) then
+				return h, "item", attachment, link
+			end
+		end
+	end
+end
+
+-- The next letter with something to take: Open all looks through the whole
+-- inbox from the last letter, Open (n) goes down the ticked ones.
+local function NextLetter()
+	if run.all then
+		for index = GetInboxNumItems(), 1, -1 do
+			local h, what, attachment, link = NextTake(index)
+			if h then return index, h, what, attachment, link end
+		end
+		return
+	end
+	while run.queue[1] do
+		local index = run.queue[1]
+		if index <= GetInboxNumItems() then
+			local h, what, attachment, link = NextTake(index)
+			if h then return index, h, what, attachment, link end
+		end
+		table.remove(run.queue, 1)
+	end
+end
+
 local function OpenStep()
 	if not run or run.kind ~= "open" then return end
 	if not InboxFrame or not InboxFrame:IsVisible() then return M:StopRun() end
-	while run.queue[1] do
-		local index = run.queue[1]
-		if index > GetInboxNumItems() then
-			table.remove(run.queue, 1)
-		else
-			local h = Header(index)
-			local skip = h.cod > 0 or (h.gm and M.db.skipGM)
-			if not skip and h.money > 0 then
-				run.gold = run.gold + h.money
-				TakeInboxMoney(index)
-				return C_Timer.After(M.db.delay, OpenStep)
-			end
-			if not skip and h.items > 0 then
-				if FreeSlots() <= M.db.keepFree then
-					return M:StopRun(L["Stopped: bags are full."])
-				end
-				for attachment = 1, ATTACHMENTS_MAX_RECEIVE or 16 do
-					if GetInboxItemLink(index, attachment) then
-						TakeInboxItem(index, attachment)
-						return C_Timer.After(M.db.delay, OpenStep)
-					end
-				end
-			end
-			table.remove(run.queue, 1)
+	if Waiting() then return Later(OpenStep) end
+	local index, h, what, attachment, link = NextLetter()
+	if not index then return M:StopRun() end
+	if what == "money" then
+		Send(index, h, what, { key = TakeKey(h, what) })
+		run.gold = run.gold + h.money
+		TakeInboxMoney(index)
+	else
+		if FreeSlots() <= M.db.keepFree then
+			return M:StopRun(L["Stopped: bags are full."])
 		end
+		Send(index, h, what, { key = TakeKey(h, what, link), attachment = attachment, link = link })
+		TakeInboxItem(index, attachment)
 	end
-	M:StopRun()
+	Later(OpenStep)
 end
 
 local function ReturnStep()
 	if not run or run.kind ~= "return" then return end
 	if not InboxFrame or not InboxFrame:IsVisible() then return M:StopRun() end
+	if Waiting() then return Later(ReturnStep) end
 	local index = table.remove(run.queue, 1)
 	if not index then return M:StopRun() end
 	if index <= GetInboxNumItems() and CanReturn(index) then
+		Send(index, Header(index), "return")
 		ReturnInboxItem(index)
 		run.count = run.count + 1
 	end
-	C_Timer.After(M.db.delay, ReturnStep)
+	Later(ReturnStep)
 end
 
--- indices: nil = every letter. Started by the player's click.
+-- indices: nil = every letter (Open all), or the ticked letters, highest
+-- first. Started by the player's click.
 function M:Open(indices)
 	if run then return self:StopRun() end
-	local queue = indices
-	if not queue then
-		queue = {}
-		for index = GetInboxNumItems(), 1, -1 do queue[#queue + 1] = index end
-	end
-	if #queue == 0 then return end
-	run = { kind = "open", queue = queue, gold = 0, count = 0 }
+	if indices and #indices == 0 then return end
+	if not indices and (GetInboxNumItems() or 0) == 0 then return end
+	run = { kind = "open", all = not indices, queue = indices or {}, gold = 0, count = 0, refused = 0, skip = {} }
 	OpeningAll(true)
 	self:UpdateInbox()
 	OpenStep()
@@ -282,7 +411,7 @@ function M:Return(indices)
 		self:Print(L["None of the selected letters can be returned (auction house and system mail can't, and nothing goes back twice)."])
 		return
 	end
-	run = { kind = "return", queue = queue, gold = 0, count = 0 }
+	run = { kind = "return", queue = queue, gold = 0, count = 0, refused = 0, skip = {} }
 	self:UpdateInbox()
 	ReturnStep()
 end
@@ -1273,10 +1402,10 @@ function M:OnEnable()
 		self:UpdateSendMail()
 		if self.logFrame and not Additions() then self.logFrame:Hide() end
 	end)
-	self:RegisterEvent("MAIL_FAILED", function()
+	self:RegisterEvent("MAIL_FAILED", function(_, _, itemID)
 		pendingSend, pendingRecipient = nil, nil
-		-- A run stops on the first error.
-		if run then M:StopRun(L["Stopped: the game reported a mail error."]) end
+		-- What the game refused stays in the mailbox; the run goes on.
+		if run then Refuse(itemID) end
 	end)
 	E:OnBlizzardAddOn("Blizzard_MailFrame", function() M:ApplyBlizzard() end)
 end

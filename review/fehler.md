@@ -40,6 +40,7 @@ plausibel = hängt von API-Verhalten ab, das sich ohne Spiel nicht prüfen läss
 | F30 | Das Taschenfenster lässt sich mit `/conui move` nicht verschieben: sein Kasten nur unter „Alle Rahmen“ (im Spiel gefunden) | niedrig | behoben (im Spiel offen) | |
 | F31 | Rechtsklick auf Gegenstände im Taschenfenster wirkt nur ab und zu: das Fenster baut sich etwa 40-mal pro Sekunde neu auf (im Spiel gefunden) | hoch | behoben (im Spiel bestätigt) | |
 | F32 | Würfeln im Dungeon: Bei mehreren Gegenständen zeigen EldoUIs Würfelleisten nur einen, bis zum Reload; „Testleisten“ zeigen gar keine (im Spiel gefunden) | hoch | behoben (Testleisten im Spiel bestätigt, Dungeon offen) | |
+| F33 | Post: „Alle öffnen“ bricht bei viel Post oft mit einem Fehler ab, man muss erneut drücken (im Spiel gefunden) | mittel | behoben (im Spiel offen) | |
 
 **Prüfung der Änderungen:** `luac5.1 -p` über alle 626 Dateien fehlerfrei; luacheck zeigt gegenüber dem
 Originalstand keine neue Warnung (259 vor und nach den Änderungen, ohne W113/W212); kein neuer unbekannter
@@ -1083,6 +1084,49 @@ gegen den Code von 0.7.4001 (nicht im Spiel). Beide hatten zehn Dateien geänder
   keine Leiste. Der Dungeon mit mehreren Gegenständen ist noch offen.
 - **Im Spiel prüfen:** siehe Tabelle unten (Dungeon mit mehreren Gegenständen).
 
+### F33 – Post: „Alle öffnen“ bricht bei viel Post mit einem Fehler ab (mittel, im Spiel gefunden)
+- **Gefunden:** 02.12.2026: Wer viel Post im Briefkasten hat und „Alle öffnen“ drückt, bekommt oft einen Fehler und
+  muss die Schaltfläche erneut drücken.
+- **Stelle:** `Modules/Mail.lua` (`OpenStep`, `ReturnStep`, `M:Open`, der `MAIL_FAILED`-Handler in `M:OnEnable`)
+- **Ursache:** Der Lauf nahm nach einer festen Pause von 0,15 s (`delay`) die nächste Sache, egal ob der Server die
+  letzte Aktion schon beantwortet hatte. Bis zur Antwort zeigt der Briefkasten das Gold oder den Gegenstand noch an.
+  Bei einer langsamen Antwort (bei viel Post häufig) forderte der Lauf dasselbe Gold oder denselben Gegenstand ein
+  zweites Mal an. Der Server lehnte diese zweite Anforderung ab: Postfehler, `MAIL_FAILED`. Der Lauf hielt beim ersten
+  `MAIL_FAILED` an („Angehalten: Das Spiel hat einen Postfehler gemeldet.“). Das Gold einer doppelt angeforderten
+  Sache zählte außerdem zweimal in der Summe.
+  - Blizzards eigenes „Alle öffnen“ (Classic 1.15.9, `OpenAllMailMixin`) wartet vor jeder Aktion mit
+    `C_Mail.IsCommandPending()`, bis der Server geantwortet hat. Bei `MAIL_FAILED` überspringt es den genannten
+    Gegenstand und macht weiter.
+  - Mehr als 50 Briefe: Der Briefkasten zeigt 50. Nach jeder gelungenen Entnahme holt Blizzards Briefkasten
+    (`MAIL_SUCCESS` → `InboxGetMoreMail` → `CheckInbox`) die übrigen nach, sobald Platz ist. EldoUIs Liste der Briefe
+    stand aber schon beim Start fest. Nachgeholte Briefe blieben liegen, auch dann musste man erneut drücken.
+  - Dieselbe feste Pause hatte „Zurückschicken“: Es schickte den nächsten Brief zurück, während der Server den letzten
+    noch bearbeitete.
+- **Umsetzung:**
+  - `Waiting`: Die nächste Aktion kommt erst, wenn das Spiel keine Postaktion mehr bearbeitet
+    (`C_Mail.IsCommandPending`) und der Briefkasten die Antwort zeigt (`StillThere`: Gold weg, ein Gegenstand weniger
+    oder ein Brief weniger). Fehlt die Schnittstelle, reicht der Briefkasten allein. Steht die Sache 5 s nach dem Ende
+    der Bearbeitung noch da (`ANSWER_WAIT`), gilt sie als abgelehnt.
+  - `MAIL_FAILED` hält den Lauf nicht mehr an (`Refuse`): Die abgelehnte Sache bleibt im Briefkasten und wird in diesem
+    Lauf nicht noch einmal angefordert. Nennt das Spiel einen Gegenstand, gilt das wie bei Blizzard für jedes Exemplar.
+    Abgelehntes Gold fällt aus der Summe. Am Ende sagt eine Zeile, dass etwas liegen geblieben ist.
+  - „Alle öffnen“ durchsucht vor jeder Aktion den ganzen Briefkasten von hinten (`NextLetter`). So kommen auch Briefe
+    dran, die während des Laufs nachkommen. „Öffnen (n)“ bleibt bei den angehakten Briefen, vom höchsten abwärts.
+  - Jeder Schritt gehört zu seinem Lauf (`Later`): Ein angehaltener und sofort neu gestarteter Lauf hat nur eine Kette
+    von Schritten.
+  - „Zurückschicken“ wartet genauso auf jede Antwort.
+- **Test:** `tools/mail/test_open_all.lua` (44 Prüfungen), in `check_all.sh`. Startet das ganze EldoUI im
+  Offline-Spiel mit einem kleinen Postserver: Er beantwortet eine Aktion nach der anderen nach 0,4 s,
+  `C_Mail.IsCommandPending` ist bis dahin wahr, eine Anforderung an schon Entnommenes scheitert mit `MAIL_FAILED`,
+  leere Briefe ohne Text verschwinden, und über 50 Briefe kommen nach, wie bei Blizzard. Geprüft: 62 Briefe in einem
+  Lauf (Gold, Gegenstände, Nachnahme, Blizzard-Post, ein Brief mit Text, 12 nachkommende) ohne `MAIL_FAILED` und ohne
+  Aktion während einer offenen, mit der richtigen Summe; dasselbe ohne `IsCommandPending`; ein einzigartiger
+  Gegenstand (einmal angefragt, der Rest geholt, eine Zeile); eine Ablehnung ohne `MAIL_FAILED`; volle Taschen;
+  Stopp und sofortiger Neustart; „Öffnen (n)“; „Zurückschicken“; der Briefkasten schließt mitten im Lauf; keine
+  Fehler. Mit dem alten Code schlagen 26 Prüfungen fehl: Der erste Lauf endet nach 4 `MAIL_FAILED` mit 500 von
+  60.208 Kupfer.
+- **Im Spiel prüfen:** siehe Tabelle unten.
+
 ## Sonstiges
 
 - **Toter Code:** rund 25 ungenutzte lokale Funktionen und ungenutzte Variablen (luacheck W211). Reste von
@@ -1139,6 +1183,8 @@ Paladin Stufe 24, allein). „Keine Abweichung gemeldet“: Der Schritt war dran
 | F31 | Gildenbank mit „Gildenbank: EldoUI-Fenster“ öffnen, im Suchfeld tippen und leeren | die Treffer werden hervorgehoben, nach dem Leeren wieder alle Plätze | offen (Gilde mit Bank) |
 | F32 | `/reload`; `/run EldoUI.modules.Loot:TestRolls()`, 10 Sekunden warten (die Vorschau verschwindet), dann `/run local M=EldoUI.modules.Loot M:TestRolls() print(M.rollViewportState.reason)` | beide Male drei Vorschau-Leisten untereinander; die Zeile zeigt `nil` (vorher keine Leiste und `row-owner-changed`) | bestätigt |
 | F32 | in einer Gruppe im Dungeon zwei Bosse mit je zwei oder mehr Gegenständen über der Beute-Schwelle | bei jedem Boss eine Leiste je Gegenstand, ohne `/reload` dazwischen | offen (Gruppe) |
+| F33 | mit viel Post (gern über 50 Briefe, etwa vom Auktionshaus) „Alle öffnen“ drücken und warten | der Lauf holt alles in einem Durchgang, ohne „Angehalten: Das Spiel hat einen Postfehler gemeldet.“; am Ende eine Zeile mit dem entnommenen Gold; liegen bleiben nur Nachnahme- und Blizzard-Post und leere Briefe mit Text | offen |
+| F33 | mit einem einzigartigen Gegenstand in den Taschen einen Brief mit demselben Gegenstand und weitere Post, „Alle öffnen“ | das Spiel meldet einmal seinen Fehler, der Brief bleibt liegen, der Rest wird geholt; am Ende die Zeile „Etwas Gold oder einige Gegenstände sind im Briefkasten geblieben …“ | offen |
 | F17 | Persönliche Ressourcenanzeige (falls genutzt) | Leisten mit EldoUI-Textur | offen |
 | F17 | Blizzard-Raidframes mit „Improve“ und Click-Casting an; im Kampf jemanden in die Gruppe einladen oder einen Raid bilden lassen, nach dem Kampf mit einer Click-Cast-Bindung auf den neuen Frame klicken | Bindung wirkt sofort nach dem Kampf, nicht erst nach der nächsten Gruppenänderung | offen (Gruppe) |
 | F17 | Nameplates im EldoUI-Modus, an einer Gruppe Gegner vorbeilaufen | wie vorher; keine Lua-Fehler beim ersten Erscheinen der Plates | keine Abweichung gemeldet, keine Lua-Fehler im Log |
