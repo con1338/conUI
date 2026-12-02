@@ -39,6 +39,7 @@ plausibel = hängt von API-Verhalten ab, das sich ohne Spiel nicht prüfen läss
 | F29 | Weltkarte und Questlog: L, M und Escape melden immer wieder „Blocked: EldoUI tried to call the protected function SetPassThroughButtons()“ (EldoUI-Issue #5) | mittel | behoben (plausibel, im Spiel offen) | |
 | F30 | Das Taschenfenster lässt sich mit `/conui move` nicht verschieben: sein Kasten nur unter „Alle Rahmen“ (im Spiel gefunden) | niedrig | behoben (im Spiel offen) | |
 | F31 | Rechtsklick auf Gegenstände im Taschenfenster wirkt nur ab und zu: das Fenster baut sich etwa 40-mal pro Sekunde neu auf (im Spiel gefunden) | hoch | behoben (im Spiel bestätigt) | |
+| F32 | Würfeln im Dungeon: Bei mehreren Gegenständen zeigen EldoUIs Würfelleisten nur einen, bis zum Reload; „Testleisten“ zeigen gar keine (im Spiel gefunden) | hoch | behoben (Testleisten im Spiel bestätigt, Dungeon offen) | |
 
 **Prüfung der Änderungen:** `luac5.1 -p` über alle 626 Dateien fehlerfrei; luacheck zeigt gegenüber dem
 Originalstand keine neue Warnung (259 vor und nach den Änderungen, ohne W113/W212); kein neuer unbekannter
@@ -1021,6 +1022,67 @@ gegen den Code von 0.7.4001 (nicht im Spiel). Beide hatten zehn Dateien geänder
   zuverlässig klappt.
 - **Im Spiel prüfen:** siehe Tabelle unten (Suche mit ausgeblendetem Abschnitt, Gildenbank).
 
+### F32 – Würfeln: bei mehreren Gegenständen nur eine Würfelleiste (hoch, im Spiel gefunden)
+- **Gefunden:** 01.12.2026 im Dungeon (Hügel von Razorfen): Wird um mehrere Gegenstände gewürfelt, zeigt conUI nur
+  einen, um den man würfeln kann. Ein `/reload` hilft „kurzfristig“. Im Fehlerlog steht dazu nichts. Eingestellt ist
+  in allen Profilen „Gruppenwürfe: Ersetzen“, also EldoUIs eigene Würfelleisten.
+- **Vorgehen:** im laufenden Spiel, nach dem Dungeon, mit Befehlen im Chat (`/run`):
+  - `M.rollViewportState` nach dem letzten Layout: in Ordnung (0 Zeilen), 2 Leisten angelegt, der Bereich zuletzt
+    2 Zeilen hoch. Die Größen kommen mit Rundung zurück (`84.0000153` statt 84, `1.0000074` statt 1).
+  - Die Ankerpunkte der zwei Leisten: Leiste 1 `(0, 0)`, Leiste 2 `(0, -44.0000038147)`, gesetzt war `(0, -44)`.
+  - `M:TestRolls()` (drei Vorschau-Leisten): Keine erscheint, das Layout endet mit `row-owner-changed`, der Bereich
+    bleibt versteckt.
+- **Stelle:** `Modules/Loot.lua` (`RollRowOwned`, `SameRollPose`, `M:RollViewportBounds`, `LayoutRolls`)
+- **Ursache:** EldoUIs Layout ordnet die Leisten nur an, solange es ihre Anker noch für seine eigenen hält
+  (`RollRowOwned`). Dafür vergleicht es den mit `GetPoint` gelesenen Anker genau mit dem gesetzten. WoW: Forever gibt
+  die Abstände aber mit 32-Bit-Rundung zurück (`-44.0000038147` für `-44`). Nur der Abstand 0 der ersten Leiste kommt
+  genau zurück.
+  - Erster Drop nach einem Reload: Die Leisten sind neu und haben noch keinen Anker, also klappt es (darum hilft
+    `/reload`).
+  - Ab dem nächsten Drop mit mehreren Gegenständen werden die alten Leisten wieder benutzt. Die erste Leiste wird
+    angeordnet, der Bereich ist eine Zeile hoch. Beim zweiten Wurf hält das Layout die gerundete Leiste 2 für
+    „fremd verschoben“ und bricht ab. Der Bereich bleibt eine Zeile hoch, und der Scrollrahmen schneidet die anderen
+    Leisten ab. Die Prüfung jede Sekunde (`M:SyncRolls`) sieht für jeden Wurf eine Leiste und hilft nicht.
+  - Drei Gegenstände nach einem Reload: Die dritte Leiste fehlte schon beim ersten Mal.
+  - Dieselbe genaue Prüfung stand in `SameRollPose` (Anker von Bereich, Scrollrahmen und Inhalt) und für die
+    Leistengröße in `M:RollViewportBounds`.
+- **Zweiter Fehler, beim Prüfen des Fixes gefunden:** Nach dem Reload mit dem ersten Fix zeigten die „Testleisten“
+  (`M:TestRolls()`, auch die Testrahmen im Verschiebemodus) gar nichts, wieder mit `row-owner-changed`.
+  - Im Spiel: Leiste 1 hatte ihren gemerkten Punkt, aber keinen echten (0 Punkte). Ein `SetPoint` der Leiste an den
+    Inhalt, sogar an UIParent, scheiterte mit „Action[SetPoint] failed because[SetPoint would result in anchor family
+    connection]“. Ein frischer Rahmen ließ sich anhängen. In der Leiste war ein Text an `nil` geankert, also an den
+    Bildschirm: `bar.bop`.
+  - Nachgebaut an Testrahmen: Hängt ein Text eines Rahmens am Bildschirm, nimmt der Rahmen danach keinen Punkt mehr
+    an. Umgekehrt lässt sich der Text eines schon platzierten Rahmens nicht an den Bildschirm hängen. Eine Gruppe
+    verbundener Anker darf den Bildschirm also nur auf einem Weg erreichen. Die Einblend-Animation spielt keine Rolle.
+  - Ursache: `CreateRollBar` hängte die Zeile „Beim Aufheben gebunden“ (`bar.bop`) eine Zeile, bevor es `bar.timer`
+    erzeugte, an `bar.timer`. Das war noch `nil`, also hing die Zeile am Bildschirm. Bei echten Würfen setzt
+    `UpdateChoices` die Zeile vor dem Layout neu an den Timer (darum hatten die Leisten aus dem Dungeon ihre Punkte);
+    `M:TestRolls` tut das nicht.
+  - Folge: `LayoutRolls` merkte sich den Punkt einer Leiste schon vor dem `SetPoint`. Schlug es fehl, galt die Leiste
+    danach als „fremd verschoben“, und auch die echten Würfe der Sitzung blieben bis zum Reload ohne Leisten.
+- **Umsetzung:**
+  - Neu ist `SameRollPointField`: Zahlen in einem Anker gelten innerhalb derselben Toleranz wie Größen (0,01) als
+    gleich, Ankerpunkt und Rahmen müssen genau stimmen. `RollRowOwned` und `SameRollPose` nutzen es;
+    `M:RollViewportBounds` vergleicht die Leistengröße mit `SameRollSize`.
+  - `CreateRollBar` erzeugt den Timer vor der Zeile, die an ihm hängt.
+  - `LayoutRolls` merkt sich den Punkt einer Leiste erst, wenn `SetPoint` geklappt hat; eine abgelehnte Leiste wird
+    beim nächsten Layout neu gesetzt.
+- **Test:** `tools/loot/test_roll_bars.lua` (18 Prüfungen), in `check_all.sh`. Startet das ganze EldoUI im
+  Offline-Spiel mit „Ersetzen“ und gibt den Rahmen das Verhalten des Clients: `GetPoint` und die Größen kommen einen
+  32-Bit-Schritt neben dem gesetzten Wert zurück (0 bleibt 0); ein Scrollrahmen hat erst eine Größe, wenn sein
+  Elternrahmen platziert ist, und ankert seinen Inhalt; eine Ankergruppe erreicht den Bildschirm nur auf einem Weg,
+  sonst scheitert `SetPoint` mit dem Fehler aus dem Spiel. Die Würfe kommen über `START_LOOT_ROLL` und
+  `CANCEL_LOOT_ROLL`. Geprüft: die Testleisten auf neuen und auf benutzten Leisten; zwei, drei und nacheinander
+  startende Würfe sind alle sichtbar, auch wenn die Leisten wieder benutzt werden; nach einem beendeten Wurf rücken
+  die anderen auf; ein einmal abgelehnter Punkt wird beim nächsten Layout gesetzt; keine Fehler. Mit dem alten Code
+  schlagen 12 Prüfungen fehl, mit nur dem Toleranz-Fix ebenfalls 12, ohne die geänderte Reihenfolge in `LayoutRolls`
+  2.
+- **Im Spiel bestätigt (01.12.2026):** nach dem Kopieren von `Loot.lua` und `/reload` zeigen die Testleisten zweimal
+  hintereinander drei Leisten untereinander (`qualified true`, keine Meldung, Bereich 128 hoch = 3 Zeilen); vorher
+  keine Leiste. Der Dungeon mit mehreren Gegenständen ist noch offen.
+- **Im Spiel prüfen:** siehe Tabelle unten (Dungeon mit mehreren Gegenständen).
+
 ## Sonstiges
 
 - **Toter Code:** rund 25 ungenutzte lokale Funktionen und ungenutzte Variablen (luacheck W211). Reste von
@@ -1075,6 +1137,8 @@ Paladin Stufe 24, allein). „Keine Abweichung gemeldet“: Der Schritt war dran
 | F31 | bei offenen Taschen `/run local M=EldoUI.modules.Bags M.c=0 hooksecurefunc(M,'UpdateWindow',function() M.c=M.c+1 end) C_Timer.After(5,function() print(M.c) end)`, 5 Sekunden nichts tun | `0` | bestätigt |
 | F31 | in das Suchfeld der Taschen `q:rare` tippen, dann mit dem X leeren | erst sind nur seltene Gegenstände hell, danach wieder alle; ein ausgeblendeter Abschnitt mit Treffern geht beim Suchen auf | offen |
 | F31 | Gildenbank mit „Gildenbank: EldoUI-Fenster“ öffnen, im Suchfeld tippen und leeren | die Treffer werden hervorgehoben, nach dem Leeren wieder alle Plätze | offen (Gilde mit Bank) |
+| F32 | `/reload`; `/run EldoUI.modules.Loot:TestRolls()`, 10 Sekunden warten (die Vorschau verschwindet), dann `/run local M=EldoUI.modules.Loot M:TestRolls() print(M.rollViewportState.reason)` | beide Male drei Vorschau-Leisten untereinander; die Zeile zeigt `nil` (vorher keine Leiste und `row-owner-changed`) | bestätigt |
+| F32 | in einer Gruppe im Dungeon zwei Bosse mit je zwei oder mehr Gegenständen über der Beute-Schwelle | bei jedem Boss eine Leiste je Gegenstand, ohne `/reload` dazwischen | offen (Gruppe) |
 | F17 | Persönliche Ressourcenanzeige (falls genutzt) | Leisten mit EldoUI-Textur | offen |
 | F17 | Blizzard-Raidframes mit „Improve“ und Click-Casting an; im Kampf jemanden in die Gruppe einladen oder einen Raid bilden lassen, nach dem Kampf mit einer Click-Cast-Bindung auf den neuen Frame klicken | Bindung wirkt sofort nach dem Kampf, nicht erst nach der nächsten Gruppenänderung | offen (Gruppe) |
 | F17 | Nameplates im EldoUI-Modus, an einer Gruppe Gegner vorbeilaufen | wie vorher; keine Lua-Fehler beim ersten Erscheinen der Plates | keine Abweichung gemeldet, keine Lua-Fehler im Log |

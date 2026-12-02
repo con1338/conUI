@@ -139,6 +139,8 @@ check_tests() {
 	lua5.1 tools/lootguide/test_reagent_tooltip.lua || bad+=("$name")
 	name="Party Quests: the panel steps aside in combat, a minimap button shows or hides it"; step "$name"
 	lua5.1 tools/partyquests/test_combat_hide.lua || bad+=("$name")
+	name="Loot: every open roll gets a visible bar, also the next time (F32)"; step "$name"
+	lua5.1 tools/loot/test_roll_bars.lua || bad+=("$name")
 	name="conUI name: prose is renamed, names stay"; step "$name"
 	lua5.1 tools/brand/test_brand.lua || bad+=("$name")
 	name="German pack: Fork.lua rules"; step "$name"

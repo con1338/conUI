@@ -1312,6 +1312,14 @@ local function SameRollSize(a, b)
 	return RollNumber(a) and RollNumber(b) and math.abs(a - b) <= ROLL_SIZE_TOLERANCE
 end
 
+-- One field of an anchor (GetPoint): the offsets come back with the same
+-- rounding (-44.0000038 for -44 on WoW: Forever), so numbers count as the
+-- same within the tolerance; points and frames must match exactly.
+local function SameRollPointField(actual, expected)
+	if type(actual) == "number" and type(expected) == "number" then return SameRollSize(actual, expected) end
+	return actual == expected
+end
+
 local function RollRect(frame)
 	local ok, left, bottom, width, height, scale = pcall(function()
 		local l, b, w, h = frame:GetRect()
@@ -1355,7 +1363,7 @@ local function SameRollPose(frame, expected, alternateWidth, anchoredSize)
 	end
 	if #actual[6] ~= #expected[6] then return false end
 	for index, point in ipairs(actual[6]) do
-		for field = 1, 5 do if point[field] ~= expected[6][index][field] then return false end end
+		for field = 1, 5 do if not SameRollPointField(point[field], expected[6][index][field]) then return false end end
 	end
 	return true
 end
@@ -1367,7 +1375,9 @@ local function RollRowOwned(bar, child)
 	if not expected then return count == 0 end
 	if count ~= 1 then return false end
 	local actual = { bar:GetPoint(1) }
-	for field = 1, 5 do if E:IsSecret(actual[field]) or actual[field] ~= expected[field] then return false end end
+	for field = 1, 5 do
+		if E:IsSecret(actual[field]) or not SameRollPointField(actual[field], expected[field]) then return false end
+	end
 	return true
 end
 
@@ -1414,7 +1424,8 @@ function M:RollViewportBounds()
 				return nil, nil, "row-owner-changed"
 			end
 			local width, height = bar:GetSize()
-			if not RollNumber(width, true) or not RollNumber(height, true) or width ~= context.width or height ~= context.height then
+			if not RollNumber(width, true) or not RollNumber(height, true)
+				or not SameRollSize(width, context.width) or not SameRollSize(height, context.height) then
 				return nil, nil, "row-size-changed"
 			end
 		end
@@ -1536,8 +1547,11 @@ LayoutRolls = function()
 			bar:ClearAllPoints()
 			if not Current() or not RollRowOwned(bar, own.child) then return end
 			local point = growth == "UP" and "BOTTOM" or "TOP"
-			bar.rollViewportPoint = { point, area.child, point, 0, (index - 1) * (height + 4) * (growth == "UP" and 1 or -1) }
-			bar:SetPoint(unpack(bar.rollViewportPoint))
+			local place = { point, area.child, point, 0, (index - 1) * (height + 4) * (growth == "UP" and 1 or -1) }
+			-- Kept only once the point is set: a refused point leaves the bar
+			-- free for the next layout instead of looking moved by someone else.
+			bar:SetPoint(unpack(place))
+			bar.rollViewportPoint = place
 			if not Current() or not RollRowOwned(bar, own.child) then return end
 		end
 		area:Update()
@@ -1622,14 +1636,18 @@ local function CreateRollBar()
 	bar.name = E:CreateText(bar, E.tokens.size.body, "LEFT")
 	bar.name:SetWordWrap(false)
 	bar.name:SetPoint("TOPLEFT", bar.iconBox, "TOPRIGHT", 6, -3)
+	-- The timer before the Bind on Pickup line that stands on it: a point on
+	-- a timer not made yet hangs the line on the screen, and WoW: Forever then
+	-- refuses every point of the bar ("SetPoint would result in anchor family
+	-- connection"), so a new bar could not be laid out.
+	bar.timer = E:CreateStatusBar(bar)
+	bar.timer:SetPoint("BOTTOMLEFT", bar.iconBox, "BOTTOMRIGHT", 6, 3)
+	bar.timer:SetHeight(6)
 	bar.bop = E:CreateText(bar, E.tokens.size.tiny, "LEFT")
 	bar.bop:SetWordWrap(false)
 	bar.bop:SetPoint("BOTTOMLEFT", bar.iconBox, "BOTTOMRIGHT", 6, 12)
 	bar.bop:SetPoint("BOTTOMRIGHT", bar.timer, "TOPRIGHT", 0, 3)
 	bar.bop:SetTextColor(E:TokenColor("bad"))
-	bar.timer = E:CreateStatusBar(bar)
-	bar.timer:SetPoint("BOTTOMLEFT", bar.iconBox, "BOTTOMRIGHT", 6, 3)
-	bar.timer:SetHeight(6)
 	-- Item level in the icon's top; the roll's state or result where the
 	-- buttons were, once the player has rolled.
 	bar.iconBox.level = E:CreateText(bar.iconBox, E.tokens.size.tiny, "CENTER")
