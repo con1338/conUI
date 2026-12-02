@@ -1087,7 +1087,8 @@ gegen den Code von 0.7.4001 (nicht im Spiel). Beide hatten zehn Dateien geänder
 ### F33 – Post: „Alle öffnen“ bricht bei viel Post mit einem Fehler ab (mittel, im Spiel gefunden)
 - **Gefunden:** 02.12.2026: Wer viel Post im Briefkasten hat und „Alle öffnen“ drückt, bekommt oft einen Fehler und
   muss die Schaltfläche erneut drücken.
-- **Stelle:** `Modules/Mail.lua` (`OpenStep`, `ReturnStep`, `M:Open`, der `MAIL_FAILED`-Handler in `M:OnEnable`)
+- **Stelle:** `Modules/Mail.lua` (Abschnitt „Open run“: `OpenStep`, `ReturnStep`, `M:Open`, `M:Return`; die Handler
+  für `MAIL_FAILED`, `MAIL_SUCCESS` und `MAIL_CLOSED` in `M:OnEnable`)
 - **Ursache:** Der Lauf nahm nach einer festen Pause von 0,15 s (`delay`) die nächste Sache, egal ob der Server die
   letzte Aktion schon beantwortet hatte. Bis zur Antwort zeigt der Briefkasten das Gold oder den Gegenstand noch an.
   Bei einer langsamen Antwort (bei viel Post häufig) forderte der Lauf dasselbe Gold oder denselben Gegenstand ein
@@ -1102,29 +1103,61 @@ gegen den Code von 0.7.4001 (nicht im Spiel). Beide hatten zehn Dateien geänder
     stand aber schon beim Start fest. Nachgeholte Briefe blieben liegen, auch dann musste man erneut drücken.
   - Dieselbe feste Pause hatte „Zurückschicken“: Es schickte den nächsten Brief zurück, während der Server den letzten
     noch bearbeitete.
+  - Älter, bei der Gegenprüfung gefunden: „Öffnen (n)“ blieb an einer Stelle, bis dort nichts mehr zu holen war. Wurde
+    ein angehakter Brief ohne Text leer (Auktionshaus), nahm das Spiel ihn weg, der nächste Brief rückte auf die Stelle,
+    und der Lauf leerte auch ihn, obwohl er nicht angehakt war. Neue Post oben im Briefkasten verschob die Haken
+    ebenso.
 - **Umsetzung:**
   - `Waiting`: Die nächste Aktion kommt erst, wenn das Spiel keine Postaktion mehr bearbeitet
-    (`C_Mail.IsCommandPending`) und der Briefkasten die Antwort zeigt (`StillThere`: Gold weg, ein Gegenstand weniger
-    oder ein Brief weniger). Fehlt die Schnittstelle, reicht der Briefkasten allein. Steht die Sache 5 s nach dem Ende
-    der Bearbeitung noch da (`ANSWER_WAIT`), gilt sie als abgelehnt.
-  - `MAIL_FAILED` hält den Lauf nicht mehr an (`Refuse`): Die abgelehnte Sache bleibt im Briefkasten und wird in diesem
-    Lauf nicht noch einmal angefordert. Nennt das Spiel einen Gegenstand, gilt das wie bei Blizzard für jedes Exemplar.
-    Abgelehntes Gold fällt aus der Summe. Am Ende sagt eine Zeile, dass etwas liegen geblieben ist.
+    (`C_Mail.IsCommandPending`) und die letzte beantwortet ist: `MAIL_SUCCESS`, oder der Briefkasten zeigt die Änderung
+    (`StillThere`: Gold weg, ein Gegenstand weniger, ein Brief weniger in der Anzeige oder im ganzen Briefkasten).
+    Steht die Sache 5 s nach dem Ende der Bearbeitung noch da (`ANSWER_WAIT`), gilt sie als abgelehnt. Die zuletzt
+    gesendete Aktion (`awaiting`) gilt über einen Lauf hinaus: Ein sofort neu gestarteter Lauf wartet auf sie.
+  - `MAIL_FAILED` hält den Lauf nicht mehr an (`Refuse`): Die abgelehnte Sache bleibt im Briefkasten. Der Lauf zählt
+    die Ablehnungen je Art (Absender, Betreff und Betrag oder Gegenstand) und lässt genau so viele gleich aussehende
+    Sachen aus, von hinten gezählt (`Unrefused`). Eine abgelehnte Auktionszahlung sperrt so nicht alle anderen mit
+    demselben Betrag. Nennt das Spiel einen Gegenstand, gilt das wie bei Blizzard für jedes Exemplar. Abgelehntes
+    Gold fällt aus der Summe. Am Ende sagt eine Zeile, dass etwas liegen geblieben ist.
   - „Alle öffnen“ durchsucht vor jeder Aktion den ganzen Briefkasten von hinten (`NextLetter`). So kommen auch Briefe
-    dran, die während des Laufs nachkommen. „Öffnen (n)“ bleibt bei den angehakten Briefen, vom höchsten abwärts.
+    dran, die während des Laufs nachkommen.
+  - „Öffnen (n)“ verlässt einen Brief, sobald es dessen letzte Sache genommen hat (`Answered`), bevor das Spiel den
+    leeren Brief wegnimmt. „Öffnen (n)“ und „Zurückschicken“ halten an, wenn neue Briefe eintreffen (mehr Briefe im
+    Briefkasten als bei der letzten Aktion) oder an der nächsten angehakten Stelle ein anderer Absender oder Betreff
+    steht (`TicksMoved`): „Angehalten: Neue Briefe sind eingetroffen, die Haken könnten jetzt bei anderen Briefen
+    stehen.“
   - Jeder Schritt gehört zu seinem Lauf (`Later`): Ein angehaltener und sofort neu gestarteter Lauf hat nur eine Kette
     von Schritten.
-  - „Zurückschicken“ wartet genauso auf jede Antwort.
-- **Test:** `tools/mail/test_open_all.lua` (44 Prüfungen), in `check_all.sh`. Startet das ganze EldoUI im
+  - Die Option „Pause zwischen Briefen“ beschreibt jetzt die kürzeste Pause; der Rat, sie bei Ablehnungen zu erhöhen,
+    ist weg.
+- **Test:** `tools/mail/test_open_all.lua` (64 Prüfungen), in `check_all.sh`. Startet das ganze EldoUI im
   Offline-Spiel mit einem kleinen Postserver: Er beantwortet eine Aktion nach der anderen nach 0,4 s,
   `C_Mail.IsCommandPending` ist bis dahin wahr, eine Anforderung an schon Entnommenes scheitert mit `MAIL_FAILED`,
-  leere Briefe ohne Text verschwinden, und über 50 Briefe kommen nach, wie bei Blizzard. Geprüft: 62 Briefe in einem
-  Lauf (Gold, Gegenstände, Nachnahme, Blizzard-Post, ein Brief mit Text, 12 nachkommende) ohne `MAIL_FAILED` und ohne
-  Aktion während einer offenen, mit der richtigen Summe; dasselbe ohne `IsCommandPending`; ein einzigartiger
-  Gegenstand (einmal angefragt, der Rest geholt, eine Zeile); eine Ablehnung ohne `MAIL_FAILED`; volle Taschen;
-  Stopp und sofortiger Neustart; „Öffnen (n)“; „Zurückschicken“; der Briefkasten schließt mitten im Lauf; keine
-  Fehler. Mit dem alten Code schlagen 26 Prüfungen fehl: Der erste Lauf endet nach 4 `MAIL_FAILED` mit 500 von
-  60.208 Kupfer.
+  leere Briefe ohne Text verschwinden, und über 50 Briefe kommen nach, wie bei Blizzard. Geprüft:
+  - 62 Briefe in einem Lauf (gleich aussehende Auktionszahlungen, Gegenstände, Nachnahme, Blizzard-Post, ein Brief mit
+    Text, 12 nachkommende), ohne `MAIL_FAILED`, ohne Aktion während einer offenen, mit der richtigen Summe;
+  - dasselbe mit einer Gesamtzahl, die sich nur bei neuer Post ändert, und ohne `IsCommandPending` und `MAIL_SUCCESS`;
+  - ein einzigartiger Gegenstand; eine abgelehnte Zahlung unter fünf gleichen; eine Ablehnung ohne `MAIL_FAILED`;
+  - volle Taschen; Stopp und sofortiger Neustart, auch ohne `IsCommandPending`;
+  - „Öffnen (n)“ mit Briefen, die verschwinden, und mit neuer Post (auch einer gleich aussehenden);
+    „Zurückschicken“, auch mit neuer Post; der Briefkasten schließt mitten im Lauf; keine Fehler.
+  Mit dem Code vor F33 schlagen 38 Prüfungen fehl, mit dem ersten Fix (`ae1ac4e`) 17. Jede Sicherung einzeln
+  zurückgenommen lässt mindestens eine Prüfung fehlschlagen, bis auf `Later` (dort verhindert schon das Warten
+  doppelte Aktionen).
+- **Gegenprüfung (02.12.2026):** Ein unabhängiger Prüfer hat `ae1ac4e` anhand von Code und Commit-Message
+  nachvollzogen und Nachstellungen auf dem Postserver des Tests gebaut. Ursache und Warten auf die Antwort: in Ordnung.
+  Befunde und Reaktion:
+
+  | Befund des Prüfers | Reaktion |
+  |---|---|
+  | Hoch: Gleich aussehende Auktionsbriefe, mehr als 50. Kommt das Nachladen, während eine Entnahme offen ist, hält `StillThere` die gelungene Entnahme für offen; nach 5 s gilt sie als abgelehnt. Folge: Briefe bleiben liegen, die Summe ist zu klein, man muss erneut drücken | `MAIL_SUCCESS` gilt als Antwort, `StillThere` vergleicht auch die Gesamtzahl; Test mit gleichen Beträgen |
+  | Mittel: Eine abgelehnte Zahlung sperrte jeden gleich aussehenden Brief | Ablehnungen werden je Art gezählt, nur so viele Briefe bleiben liegen |
+  | Mittel: „Öffnen (n)“ leert nicht angehakte Briefe, wenn ein angehakter verschwindet (älter als F33; der erste Fix behauptete das Gegenteil) | `Answered`, `TicksMoved`; Tests mit verschwindenden Briefen und mit neuer Post |
+  | Niedrig: Ohne `IsCommandPending` überlappt ein sofortiger Neustart die offene Aktion | `awaiting` gilt über den Lauf hinaus; Test |
+  | Niedrig: Ohne `IsCommandPending` und mit über 5 s Verzögerung zählen Antworten als abgelehnt | bewusst so gelassen: Der Classic-Client hat `IsCommandPending` |
+  | Niedrig: Bleibt `IsCommandPending` hängen, endet der Lauf nie | bewusst so gelassen, wie bei Blizzard; „Stopp“ beendet ihn |
+  | Niedrig: Lädt der Server die Briefe über 50 erst spät nach, endet der Lauf vorher | offen, im Spiel prüfen (Blizzard zeigt dann seinen Hinweis auf weitere Post) |
+  | Test 7 bestand aus dem falschen Grund (nur Briefe mit Text), Test 1 hatte nur verschiedene Beträge | beides geändert |
+  | Optionstext „Erhöht sie, wenn der Server einige ablehnt“ irreführend | neuer Text |
 - **Im Spiel prüfen:** siehe Tabelle unten.
 
 ## Sonstiges
@@ -1185,6 +1218,7 @@ Paladin Stufe 24, allein). „Keine Abweichung gemeldet“: Der Schritt war dran
 | F32 | in einer Gruppe im Dungeon zwei Bosse mit je zwei oder mehr Gegenständen über der Beute-Schwelle | bei jedem Boss eine Leiste je Gegenstand, ohne `/reload` dazwischen | offen (Gruppe) |
 | F33 | mit viel Post (gern über 50 Briefe, etwa vom Auktionshaus) „Alle öffnen“ drücken und warten | der Lauf holt alles in einem Durchgang, ohne „Angehalten: Das Spiel hat einen Postfehler gemeldet.“; am Ende eine Zeile mit dem entnommenen Gold; liegen bleiben nur Nachnahme- und Blizzard-Post und leere Briefe mit Text | offen |
 | F33 | mit einem einzigartigen Gegenstand in den Taschen einen Brief mit demselben Gegenstand und weitere Post, „Alle öffnen“ | das Spiel meldet einmal seinen Fehler, der Brief bleibt liegen, der Rest wird geholt; am Ende die Zeile „Etwas Gold oder einige Gegenstände sind im Briefkasten geblieben …“ | offen |
+| F33 | einige Briefe anhaken, darunter Auktionsbriefe, „Öffnen (n)“ | nur die angehakten Briefe werden geleert, die Nachbarn behalten ihr Gold | offen |
 | F17 | Persönliche Ressourcenanzeige (falls genutzt) | Leisten mit EldoUI-Textur | offen |
 | F17 | Blizzard-Raidframes mit „Improve“ und Click-Casting an; im Kampf jemanden in die Gruppe einladen oder einen Raid bilden lassen, nach dem Kampf mit einer Click-Cast-Bindung auf den neuen Frame klicken | Bindung wirkt sofort nach dem Kampf, nicht erst nach der nächsten Gruppenänderung | offen (Gruppe) |
 | F17 | Nameplates im EldoUI-Modus, an einer Gruppe Gegner vorbeilaufen | wie vorher; keine Lua-Fehler beim ersten Erscheinen der Plates | keine Abweichung gemeldet, keine Lua-Fehler im Log |

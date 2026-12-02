@@ -15,15 +15,18 @@
 -- the rest come in at the end of the inbox as room is made (Blizzard's
 -- InboxGetMoreMail after MAIL_SUCCESS).
 -- Checked: Open all with a slow server takes everything in one go (also the
--- letters that came in late), never sends an action while one is pending,
--- gets no MAIL_FAILED and prints the right gold; cash on delivery and
--- Blizzard staff letters stay. An item the game refuses (unique) stays, the
--- run goes on and doesn't ask for that item again; a refusal without
--- MAIL_FAILED counts after a wait. Full bags stop before the last free slot
--- the player keeps. Stop and Open all again at once runs one chain of
--- actions. Open (n) only touches the ticked letters; Return waits for each
--- answer too. Without C_Mail.IsCommandPending the inbox itself is waited
--- for. No errors.
+-- letters that came in late, also auction sales that all look the same),
+-- never sends an action while one is pending, gets no MAIL_FAILED and
+-- prints the right gold; cash on delivery and Blizzard staff letters stay.
+-- An item the game refuses (unique) stays, the run goes on and doesn't ask
+-- for that item again; refused gold leaves out that one letter, not the
+-- ones that look the same; a refusal without MAIL_FAILED counts after a
+-- wait. Full bags stop before the last free slot the player keeps. Stop and
+-- Open all again at once runs one chain of actions, also without
+-- C_Mail.IsCommandPending. Open (n) only touches the ticked letters, also
+-- when emptied ones go away; Return waits for each answer too; both stop
+-- when new letters come in at the top. Without C_Mail.IsCommandPending and
+-- MAIL_SUCCESS the inbox itself is waited for. No errors.
 local ROOT = (arg and arg[0] or ""):match("^(.-)tools/mail/") or "./"
 
 local passed, failed = 0, 0
@@ -52,7 +55,8 @@ local server
 
 local function Reset(options)
 	server = { latency = 0.4, letters = {}, hidden = {}, queue = {}, lastAnswer = 0, free = 100, unique = {},
-		silent = {}, gold = 0, bag = {}, returned = 0, sent = 0, overlap = 0, failures = {}, nextID = 0 }
+		silent = {}, gold = 0, bag = {}, returned = 0, sent = 0, overlap = 0, failures = {}, nextID = 0,
+		noSuccess = false, refuseGoldOnce = false, staleTotal = false }
 	for key, value in pairs(options or {}) do server[key] = value end
 end
 Reset()
@@ -83,7 +87,12 @@ local function IndexOf(letter)
 	end
 end
 
-rawset(_G, "GetInboxNumItems", function() return #server.letters, #server.letters + #server.hidden end)
+-- staleTotal: the count of letters in the mailbox stays as the game first
+-- listed it; only new mail changes it, not a letter going or a refill.
+rawset(_G, "GetInboxNumItems", function()
+	if server.staleTotal then return #server.letters, server.listedTotal or #server.letters + #server.hidden end
+	return #server.letters, #server.letters + #server.hidden
+end)
 rawset(_G, "GetInboxHeaderInfo", function(index)
 	local l = server.letters[index]
 	if not l then return end
@@ -144,9 +153,18 @@ local function Succeed(letter, itemID)
 	if letter.money == 0 and next(letter.items) == nil and not letter.text then
 		table.remove(server.letters, IndexOf(letter))
 	end
-	Fire("MAIL_SUCCESS", itemID)
+	if not server.noSuccess then Fire("MAIL_SUCCESS", itemID) end
 	Fire("MAIL_INBOX_UPDATE")
 	Refill()
+end
+
+-- New mail: it comes in at the top of the inbox.
+local function Arrive(letter)
+	Letter(letter)
+	table.insert(server.letters, 1, table.remove(server.letters))
+	server.listedTotal = #server.letters + #server.hidden
+	Fire("MAIL_INBOX_UPDATE")
+	return letter
 end
 
 local function Answer(action)
@@ -160,6 +178,11 @@ local function Answer(action)
 	end
 	if action.kind == "money" then
 		if letter.money == 0 then return Fail(action) end
+		if server.refuseGoldOnce then
+			-- A refusal that names no item (a database error).
+			server.refuseGoldOnce = false
+			return Fail(action)
+		end
 		server.gold = server.gold + letter.money
 		letter.money = 0
 		return Succeed(letter)
@@ -272,11 +295,13 @@ local MAIL_ERROR = L["Stopped: the game reported a mail error."]
 ---------------------------------------------------------------------------
 -- 1. Lots of mail, a slow server: everything in one go
 ---------------------------------------------------------------------------
+-- The auction sales of one item all bring the same gold, as a bulk seller's
+-- do: they look the same in the inbox.
 local function LotsOfMail()
 	local expected = 0
-	for i = 1, 35 do
-		Letter({ sender = "Auction House", subject = "Auction successful: Linen Cloth", money = 1000 + i, ah = true })
-		expected = expected + 1000 + i
+	for _ = 1, 35 do
+		Letter({ sender = "Auction House", subject = "Auction successful: Linen Cloth", money = 1000, ah = true })
+		expected = expected + 1000
 	end
 	for i = 1, 6 do
 		Letter({ sender = "Auction House", subject = "Auction won: Wool Cloth", ah = true,
@@ -291,8 +316,8 @@ local function LotsOfMail()
 	expected = expected + 500
 	local late = {}
 	for i = 1, 12 do
-		late[i] = Letter({ sender = "Auction House", subject = "Auction successful: Wool Cloth", money = 2000 + i, ah = true }, true)
-		expected = expected + 2000 + i
+		late[i] = Letter({ sender = "Auction House", subject = "Auction successful: Wool Cloth", money = 2000, ah = true }, true)
+		expected = expected + 2000
 	end
 	return expected, cod, gm, note, late
 end
@@ -317,10 +342,22 @@ Check(next(cod.items) ~= nil and next(gm.items) ~= nil, "Open all: cash on deliv
 Check(Said(Collected(expected)) == 1, "Open all: one line with all the gold collected")
 Check(Said(MAIL_ERROR) == 0 and Said(REFUSED) == 0, "Open all, slow server: no error line")
 
+-- The same when the game's count of letters in the mailbox stays as it was
+-- listed first: MAIL_SUCCESS tells the answer.
+Fresh({ staleTotal = true })
+expected = LotsOfMail()
+server.listedTotal = #server.letters + #server.hidden
+M:Open()
+Check(Finish(), "count stays as first listed: the run ends by itself")
+Check(#server.failures == 0 and server.overlap == 0 and server.gold == expected and #server.letters == 3,
+	("count stays as first listed: everything taken, no MAIL_FAILED (%d of %d copper, %d letters left)"):format(server.gold, expected, #server.letters))
+Check(Said(Collected(expected)) == 1 and Said(REFUSED) == 0, "count stays as first listed: the right gold, no line about refusals")
+
 ---------------------------------------------------------------------------
--- 2. Without C_Mail.IsCommandPending: the inbox itself is waited for
+-- 2. Without C_Mail.IsCommandPending and MAIL_SUCCESS: the inbox itself is
+--    waited for
 ---------------------------------------------------------------------------
-Fresh()
+Fresh({ noSuccess = true })
 pendingAPI = function() return false end
 rawset(C_Mail, "IsCommandPending", nil)
 expected = LotsOfMail()
@@ -348,6 +385,17 @@ Check(server.gold == 300 and #server.bag == 3, "a refused item: the gold and the
 Check(#server.letters == 3, "a refused item: the three letters with it stay")
 Check(Said(Collected(300)) == 1 and Said(REFUSED) == 1, "a refused item: gold collected and one line about what stayed")
 Check(Said(MAIL_ERROR) == 0, "a refused item: the run does not stop on it")
+
+---------------------------------------------------------------------------
+-- 3b. Refused gold among letters that look the same: only that letter stays
+---------------------------------------------------------------------------
+Fresh({ refuseGoldOnce = true })
+for _ = 1, 5 do Letter({ sender = "Auction House", subject = "Auction successful: Linen Cloth", money = 500, ah = true }) end
+M:Open()
+Check(Finish(), "refused gold: the run ends by itself")
+Check(#server.failures == 1 and server.gold == 2000 and #server.letters == 1,
+	("refused gold: the other four letters that look the same are taken (%d copper, %d left)"):format(server.gold, #server.letters))
+Check(Said(Collected(2000)) == 1 and Said(REFUSED) == 1, "refused gold: not in the sum, one line about it")
 
 ---------------------------------------------------------------------------
 -- 4. Refused without MAIL_FAILED: counted after a wait, the run goes on
@@ -393,24 +441,94 @@ Check(server.overlap == 0 and #server.failures == 0,
 	("stop and start again: one chain, no overlapping actions (%d, %d)"):format(server.overlap, #server.failures))
 Check(server.gold == expected and #server.letters == 0, "stop and start again: everything taken")
 
+-- The same without C_Mail.IsCommandPending: the new run waits for the
+-- action the stopped one sent.
+Fresh()
+pendingAPI = function() return false end
+rawset(C_Mail, "IsCommandPending", nil)
+expected = 0
+for i = 1, 20 do
+	Letter({ sender = "Auction House", subject = "Auction successful: Linen Cloth", money = 100 + i, ah = true })
+	expected = expected + 100 + i
+end
+M:Open()
+Advance(0.05)
+M:Open() -- Stop
+M:Open() -- and again
+Check(Finish(), "no pending API, stop and start again: the run ends by itself")
+Check(server.overlap == 0 and #server.failures == 0,
+	("no pending API, stop and start again: no overlapping actions (%d, %d)"):format(server.overlap, #server.failures))
+Check(server.gold == expected and #server.letters == 0, "no pending API, stop and start again: everything taken")
+rawset(C_Mail, "IsCommandPending", function() return pendingAPI() end)
+pendingAPI = function() return #server.queue > 0 end
+
 ---------------------------------------------------------------------------
--- 7. Open (n): only the ticked letters
+-- 7. Open (n): only the ticked letters, also when emptied ones go away
 ---------------------------------------------------------------------------
+local function Untouched(letters, indices)
+	for _, i in ipairs(indices) do
+		local l = letters[i]
+		if not IndexOf(l) or l.money ~= l.start or ItemCount(l) ~= l.startItems then return false end
+	end
+	return true
+end
+local function Keep(l)
+	l.start, l.startItems = l.money, ItemCount(l)
+	return l
+end
+
 Fresh()
 local all = {}
 for i = 1, 6 do
-	all[i] = Letter({ sender = "Brakka", subject = "Letter " .. i, money = 10 * i, text = true,
-		items = { [1] = { id = LINEN, name = "Linen Cloth" }, [3] = { id = WOOL, name = "Wool Cloth" } } })
+	all[i] = Keep(Letter({ sender = "Brakka", subject = "Letter " .. i, money = 10 * i, text = true,
+		items = { [1] = { id = LINEN, name = "Linen Cloth" }, [3] = { id = WOOL, name = "Wool Cloth" } } }))
 end
 M:Open({ 5, 4, 2 })
 Check(Finish(), "Open (n): the run ends by itself")
 Check(server.overlap == 0 and #server.failures == 0, "Open (n): no overlapping actions, no MAIL_FAILED")
 Check(server.gold == 50 + 40 + 20 and #server.bag == 6, "Open (n): gold and items of the three ticked letters")
-local untouched = true
-for _, i in ipairs({ 1, 3, 6 }) do
-	if all[i].money == 0 or next(all[i].items) == nil then untouched = false end
+Check(Untouched(all, { 1, 3, 6 }), "Open (n): the other letters keep their gold and items")
+
+-- Auction letters go away once empty: the next one up moves into the place.
+Fresh()
+all = {}
+for i = 1, 6 do
+	all[i] = Keep(Letter({ sender = "Auction House", subject = "Auction successful: Linen Cloth", money = 10 * i, ah = true }))
 end
-Check(untouched, "Open (n): the other letters keep their gold and items")
+all[7] = Keep(Letter({ sender = "Auction House", subject = "Auction won: Wool Cloth", ah = true,
+	items = { [1] = { id = WOOL, name = "Wool Cloth" } } }))
+M:Open({ 7, 5, 4, 2 })
+Check(Finish(), "Open (n), letters going away: the run ends by itself")
+Check(server.gold == 50 + 40 + 20 and #server.bag == 1, ("Open (n), letters going away: only the ticked ones (%d copper)"):format(server.gold))
+Check(Untouched(all, { 1, 3, 6 }), "Open (n), letters going away: the letters not ticked keep their gold")
+
+-- New letters come in at the top while it runs: it stops before a tick
+-- could point at another letter.
+Fresh()
+all = {}
+for i = 1, 6 do
+	all[i] = Keep(Letter({ sender = "Player" .. i, subject = "Gold", money = 10 * i, text = true }))
+end
+M:Open({ 6, 4, 2 })
+Advance(0.2)
+Arrive({ sender = "Newcomer", subject = "Hello", money = 999, text = true })
+Check(Finish(), "Open (n), new mail: the run ends by itself")
+Check(Untouched(all, { 1, 3, 5 }), "Open (n), new mail: the letters not ticked keep their gold")
+Check(Said(L["Stopped: new letters came in, so the ticks may point at other letters now."]) == 1,
+	"Open (n), new mail: says why it stopped")
+
+-- Letters that all look the same, and another one like them comes in: the
+-- count of letters in the mailbox shows it.
+Fresh()
+all = {}
+for i = 1, 6 do
+	all[i] = Keep(Letter({ sender = "Auction House", subject = "Auction successful: Linen Cloth", money = 10, text = true }))
+end
+M:Open({ 6, 4, 2 })
+Advance(0.2)
+Arrive({ sender = "Auction House", subject = "Auction successful: Linen Cloth", money = 10, text = true })
+Check(Finish(), "Open (n), a look-alike comes in: the run ends by itself")
+Check(Untouched(all, { 1, 3, 5 }), "Open (n), a look-alike comes in: the letters not ticked keep their gold")
 
 ---------------------------------------------------------------------------
 -- 8. Return waits for each answer too
@@ -422,6 +540,23 @@ Check(Finish(), "Return: the run ends by itself")
 Check(server.overlap == 0 and #server.failures == 0, "Return: no overlapping actions, no MAIL_FAILED")
 Check(server.returned == 4 and #server.letters == 2, "Return: the four letters went back")
 Check(Said(L["Returned %d letters."]:format(4)) == 1, "Return: says how many")
+
+-- New letters come in at the top while it runs: nothing goes back that
+-- wasn't ticked.
+Fresh()
+all = {}
+for i = 1, 6 do all[i] = Letter({ sender = "Player" .. i, subject = "Hi", money = 5, text = true }) end
+M:Return({ 6, 4, 2 })
+Advance(0.2)
+Arrive({ sender = "Newcomer", subject = "Hello", money = 999, text = true })
+Check(Finish(), "Return, new mail: the run ends by itself")
+local wrong = 0
+for _, i in ipairs({ 1, 3, 5 }) do
+	if not IndexOf(all[i]) then wrong = wrong + 1 end
+end
+Check(wrong == 0, "Return, new mail: no letter goes back that wasn't ticked (" .. wrong .. ")")
+Check(Said(L["Stopped: new letters came in, so the ticks may point at other letters now."]) == 1,
+	"Return, new mail: says why it stopped")
 
 ---------------------------------------------------------------------------
 -- 9. The inbox closes mid-run: the run stops, no more actions
