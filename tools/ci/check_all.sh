@@ -133,6 +133,8 @@ check_tests() {
 	lua5.1 tools/tooltip/test_tooltip_mover.lua || bad+=("$name")
 	name="Mail: the address book's alts with their surname (F27)"; step "$name"
 	lua5.1 tools/mail/test_alt_recipient.lua || bad+=("$name")
+	name="Mail: Open all waits for each answer and goes on past a refusal, Open (n) keeps to the ticks (F33)"; step "$name"
+	lua5.1 tools/mail/test_open_all.lua || bad+=("$name")
 	name="Guild crafters: lists and whispers with the surname (F28)"; step "$name"
 	lua5.1 tools/characters/test_guild_crafter_names.lua || bad+=("$name")
 	name="Loot Guide: \"Reagent for\" in item tooltips"; step "$name"
