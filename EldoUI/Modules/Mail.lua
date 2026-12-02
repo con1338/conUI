@@ -205,10 +205,11 @@ end
 -- brings the rest in as room is made) are opened too. Open (n) and Return
 -- go down the ticked letters, highest first, so a letter that goes away
 -- only moves letters already done. Open (n) leaves a letter once it took
--- its last thing, before the game removes the empty letter. Both stop when
--- new letters come in or a ticked place shows another sender or subject,
--- since the ticks could then point at other letters.
-local run -- { kind = "open" | "return", all, queue = { index, ... }, marks, gold, count, refused, skip, head, ids, total }
+-- its last thing, before the game removes the empty letter. Both stop
+-- before the next ticked letter when new letters came in or its place
+-- shows another sender or subject, since the ticks could then point at
+-- other letters.
+local run -- { kind = "open" | "return", all, queue = { index, ... }, marks, gold, count, refused, skip, head, ids, total, cameIn }
 -- The last mail action sent, by this run or one stopped since, until the
 -- game has answered it.
 local awaiting
@@ -331,14 +332,22 @@ local function Mark(index)
 	return tostring(sender) .. "\n" .. tostring(subject)
 end
 
--- Open (n) and Return: letters came into the mailbox since the last action
--- (the run's own actions only take letters away), or the next ticked place
--- holds another letter now.
-local function TicksMoved()
+-- Open (n) and Return, before acting on the ticked place index: letters
+-- came into the mailbox during the run (the run's own actions only take
+-- letters away; every inbox update is watched, so one coming in while a
+-- letter goes away counts too), or the place holds another letter now.
+local function TicksMoved(index)
 	local _, total = Counts()
-	if total > run.total then return true end
-	local index = run.queue[1]
-	return index ~= nil and index <= (Counts()) and Mark(index) ~= run.marks[index]
+	if run.cameIn or total > run.total then return true end
+	return index <= (Counts()) and Mark(index) ~= run.marks[index]
+end
+
+-- Every inbox update: the count of letters in the mailbox went up.
+local function WatchCount()
+	if not run or run.all then return end
+	local _, total = Counts()
+	if total > run.total then run.cameIn = true end
+	run.total = total
 end
 
 local function Send(index, h, what, attachment, link, key)
@@ -418,11 +427,11 @@ local function OpenStep()
 	if not run or run.kind ~= "open" then return end
 	if not InboxFrame or not InboxFrame:IsVisible() then return M:StopRun() end
 	if Waiting() then return Later(OpenStep) end
-	if not run.all and TicksMoved() then
-		return M:StopRun(L["Stopped: new letters came in, so the ticks may point at other letters now."])
-	end
 	local index, h, what, attachment, link, key = NextLetter()
 	if not index then return M:StopRun() end
+	if not run.all and TicksMoved(index) then
+		return M:StopRun(L["Stopped: new letters came in, so the ticks may point at other letters now."])
+	end
 	if what == "money" then
 		Send(index, h, what, nil, nil, key)
 		run.gold = run.gold + h.money
@@ -441,11 +450,11 @@ local function ReturnStep()
 	if not run or run.kind ~= "return" then return end
 	if not InboxFrame or not InboxFrame:IsVisible() then return M:StopRun() end
 	if Waiting() then return Later(ReturnStep) end
-	if TicksMoved() then
-		return M:StopRun(L["Stopped: new letters came in, so the ticks may point at other letters now."])
-	end
 	local index = table.remove(run.queue, 1)
 	if not index then return M:StopRun() end
+	if TicksMoved(index) then
+		return M:StopRun(L["Stopped: new letters came in, so the ticks may point at other letters now."])
+	end
 	if index <= (Counts()) and CanReturn(index) then
 		Send(index, Header(index), "return")
 		ReturnInboxItem(index)
@@ -1454,6 +1463,7 @@ function M:OnEnable()
 		local count = GetInboxNumItems()
 		if not run and self.lastCount and self.lastCount ~= count then ClearSelection() end
 		self.lastCount = count
+		WatchCount()
 		self:RequestInbox()
 	end)
 	self:RegisterEvent("MAIL_SEND_SUCCESS", function()

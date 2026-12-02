@@ -25,7 +25,8 @@
 -- Open all again at once runs one chain of actions, also without
 -- C_Mail.IsCommandPending. Open (n) only touches the ticked letters, also
 -- when emptied ones go away; Return waits for each answer too; both stop
--- when new letters come in at the top. Without C_Mail.IsCommandPending and
+-- when new letters come in at the top, also look-alikes coming in while a
+-- ticked letter goes away, but not once the last ticked letter is done. Without C_Mail.IsCommandPending and
 -- MAIL_SUCCESS the inbox itself is waited for. No errors.
 local ROOT = (arg and arg[0] or ""):match("^(.-)tools/mail/") or "./"
 
@@ -517,18 +518,32 @@ Check(Untouched(all, { 1, 3, 5 }), "Open (n), new mail: the letters not ticked k
 Check(Said(L["Stopped: new letters came in, so the ticks may point at other letters now."]) == 1,
 	"Open (n), new mail: says why it stopped")
 
--- Letters that all look the same, and another one like them comes in: the
--- count of letters in the mailbox shows it.
+-- Auction sales that all look the same, and another one like them comes in
+-- while a ticked one goes away: the count of letters in the mailbox is the
+-- same again at the next action, so every inbox update is watched.
 Fresh()
 all = {}
 for i = 1, 6 do
-	all[i] = Keep(Letter({ sender = "Auction House", subject = "Auction successful: Linen Cloth", money = 10, text = true }))
+	all[i] = Keep(Letter({ sender = "Auction House", subject = "Auction successful: Linen Cloth", money = 1000, ah = true }))
 end
 M:Open({ 6, 4, 2 })
 Advance(0.2)
-Arrive({ sender = "Auction House", subject = "Auction successful: Linen Cloth", money = 10, text = true })
+Arrive({ sender = "Auction House", subject = "Auction successful: Linen Cloth", money = 1000, ah = true })
 Check(Finish(), "Open (n), a look-alike comes in: the run ends by itself")
 Check(Untouched(all, { 1, 3, 5 }), "Open (n), a look-alike comes in: the letters not ticked keep their gold")
+Check(Said(L["Stopped: new letters came in, so the ticks may point at other letters now."]) == 1,
+	"Open (n), a look-alike comes in: says why it stopped")
+
+-- New mail while the last ticked letter is taken: the run is done, no stop
+-- line.
+Fresh()
+for i = 1, 3 do Letter({ sender = "Player" .. i, subject = "Gold", money = 10, text = true }) end
+M:Open({ 3 })
+Advance(0.2)
+Arrive({ sender = "Newcomer", subject = "Hello", money = 5, text = true })
+Check(Finish(), "Open (n), new mail at the last letter: the run ends by itself")
+Check(server.gold == 10 and Said(L["Stopped: new letters came in, so the ticks may point at other letters now."]) == 0,
+	"Open (n), new mail at the last letter: done, no stop line")
 
 ---------------------------------------------------------------------------
 -- 8. Return waits for each answer too
@@ -557,6 +572,23 @@ end
 Check(wrong == 0, "Return, new mail: no letter goes back that wasn't ticked (" .. wrong .. ")")
 Check(Said(L["Stopped: new letters came in, so the ticks may point at other letters now."]) == 1,
 	"Return, new mail: says why it stopped")
+
+-- Letters that look the same (one sender, one subject), and another one
+-- like them comes in while a return is still going.
+Fresh()
+all = {}
+for i = 1, 6 do all[i] = Letter({ sender = "Alt", subject = "Linen Cloth", money = i, text = true }) end
+M:Return({ 6, 4, 2 })
+Advance(0.2)
+Arrive({ sender = "Alt", subject = "Linen Cloth", money = 99, text = true })
+Check(Finish(), "Return, a look-alike comes in: the run ends by itself")
+wrong = 0
+for _, i in ipairs({ 1, 3, 5 }) do
+	if not IndexOf(all[i]) then wrong = wrong + 1 end
+end
+Check(wrong == 0, "Return, a look-alike comes in: no letter goes back that wasn't ticked (" .. wrong .. ")")
+Check(Said(L["Stopped: new letters came in, so the ticks may point at other letters now."]) == 1,
+	"Return, a look-alike comes in: says why it stopped")
 
 ---------------------------------------------------------------------------
 -- 9. The inbox closes mid-run: the run stops, no more actions

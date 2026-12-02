@@ -1121,15 +1121,17 @@ gegen den Code von 0.7.4001 (nicht im Spiel). Beide hatten zehn Dateien geänder
   - „Alle öffnen“ durchsucht vor jeder Aktion den ganzen Briefkasten von hinten (`NextLetter`). So kommen auch Briefe
     dran, die während des Laufs nachkommen.
   - „Öffnen (n)“ verlässt einen Brief, sobald es dessen letzte Sache genommen hat (`Answered`), bevor das Spiel den
-    leeren Brief wegnimmt. „Öffnen (n)“ und „Zurückschicken“ halten an, wenn neue Briefe eintreffen (mehr Briefe im
-    Briefkasten als bei der letzten Aktion) oder an der nächsten angehakten Stelle ein anderer Absender oder Betreff
-    steht (`TicksMoved`): „Angehalten: Neue Briefe sind eingetroffen, die Haken könnten jetzt bei anderen Briefen
-    stehen.“
+    leeren Brief wegnimmt. „Öffnen (n)“ und „Zurückschicken“ halten vor dem nächsten angehakten Brief an, wenn
+    während des Laufs neue Briefe eingetroffen sind oder an seiner Stelle ein anderer Absender oder Betreff steht
+    (`TicksMoved`): „Angehalten: Neue Briefe sind eingetroffen, die Haken könnten jetzt bei anderen Briefen stehen.“
+    Eintreffende Briefe erkennt `WatchCount` an jedem `MAIL_INBOX_UPDATE` an der steigenden Zahl der Briefe im
+    Briefkasten, auch wenn gleichzeitig ein Brief verschwindet. Ist der letzte angehakte Brief erledigt, endet der Lauf
+    ohne diese Zeile.
   - Jeder Schritt gehört zu seinem Lauf (`Later`): Ein angehaltener und sofort neu gestarteter Lauf hat nur eine Kette
     von Schritten.
   - Die Option „Pause zwischen Briefen“ beschreibt jetzt die kürzeste Pause; der Rat, sie bei Ablehnungen zu erhöhen,
     ist weg.
-- **Test:** `tools/mail/test_open_all.lua` (64 Prüfungen), in `check_all.sh`. Startet das ganze EldoUI im
+- **Test:** `tools/mail/test_open_all.lua` (70 Prüfungen), in `check_all.sh`. Startet das ganze EldoUI im
   Offline-Spiel mit einem kleinen Postserver: Er beantwortet eine Aktion nach der anderen nach 0,4 s,
   `C_Mail.IsCommandPending` ist bis dahin wahr, eine Anforderung an schon Entnommenes scheitert mit `MAIL_FAILED`,
   leere Briefe ohne Text verschwinden, und über 50 Briefe kommen nach, wie bei Blizzard. Geprüft:
@@ -1138,9 +1140,11 @@ gegen den Code von 0.7.4001 (nicht im Spiel). Beide hatten zehn Dateien geänder
   - dasselbe mit einer Gesamtzahl, die sich nur bei neuer Post ändert, und ohne `IsCommandPending` und `MAIL_SUCCESS`;
   - ein einzigartiger Gegenstand; eine abgelehnte Zahlung unter fünf gleichen; eine Ablehnung ohne `MAIL_FAILED`;
   - volle Taschen; Stopp und sofortiger Neustart, auch ohne `IsCommandPending`;
-  - „Öffnen (n)“ mit Briefen, die verschwinden, und mit neuer Post (auch einer gleich aussehenden);
-    „Zurückschicken“, auch mit neuer Post; der Briefkasten schließt mitten im Lauf; keine Fehler.
-  Mit dem Code vor F33 schlagen 38 Prüfungen fehl, mit dem ersten Fix (`ae1ac4e`) 17. Jede Sicherung einzeln
+  - „Öffnen (n)“ mit Briefen, die verschwinden, und mit neuer Post (auch einer gleich aussehenden, während ein
+    angehakter Brief verschwindet; neue Post beim letzten Brief hält nichts an); „Zurückschicken“, auch mit neuer und
+    mit gleich aussehender Post; der Briefkasten schließt mitten im Lauf; keine Fehler.
+  Mit dem Code vor F33 schlagen 42 Prüfungen fehl, mit dem ersten Fix (`ae1ac4e`) 21, mit der ersten Überarbeitung
+  (`22c1830`) 5. Jede Sicherung einzeln
   zurückgenommen lässt mindestens eine Prüfung fehlschlagen, bis auf `Later` (dort verhindert schon das Warten
   doppelte Aktionen).
 - **Gegenprüfung (02.12.2026):** Ein unabhängiger Prüfer hat `ae1ac4e` anhand von Code und Commit-Message
@@ -1158,6 +1162,15 @@ gegen den Code von 0.7.4001 (nicht im Spiel). Beide hatten zehn Dateien geänder
   | Niedrig: Lädt der Server die Briefe über 50 erst spät nach, endet der Lauf vorher | offen, im Spiel prüfen (Blizzard zeigt dann seinen Hinweis auf weitere Post) |
   | Test 7 bestand aus dem falschen Grund (nur Briefe mit Text), Test 1 hatte nur verschiedene Beträge | beides geändert |
   | Optionstext „Erhöht sie, wenn der Server einige ablehnt“ irreführend | neuer Text |
+
+  Zweite Runde (`22c1830`): Die Befunde oben sind behoben, nachgestellt mit den Szenarien des Prüfers. Neu gefunden:
+
+  | Befund des Prüfers | Reaktion |
+  |---|---|
+  | Niedrig–mittel: Trifft ein gleich aussehender Brief ein, während ein angehakter verschwindet, ist die Gesamtzahl bei der nächsten Aktion wieder gleich. „Zurückschicken“ schickte dann nicht angehakte Briefe zurück, „Öffnen (n)“ leerte sie | `WatchCount` an jedem `MAIL_INBOX_UPDATE`; Tests für beide |
+  | Niedrig: Kommt nach einer Ablehnung ein gleich aussehender Brief hinten hinzu, nimmt er den Platz der Ablehnung ein: Der abgelehnte Brief wird noch einmal angefragt, ein guter bleibt liegen | bewusst so gelassen (Ablehnung und gleich aussehender Nachzügler zugleich; die Zeile am Ende nennt es) |
+  | Kleinigkeit: Neue Post während der letzten angehakten Entnahme beendete den fertigen Lauf mit der Stopp-Zeile | Prüfung erst vor dem nächsten angehakten Brief; Test |
+  | `Later` ist nicht eigens getestet | wie oben |
 - **Im Spiel prüfen:** siehe Tabelle unten.
 
 ## Sonstiges
