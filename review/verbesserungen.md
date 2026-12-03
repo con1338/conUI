@@ -37,7 +37,7 @@ Boss-Mod oder Nameplate-Scripting wie in Plater sind deshalb nicht machbar.
 | C11 | RestedXP: Pfeil auf den Pfeil-Platz des Layouts, aktive Gegenstände und Ziele neben den Guide (Wunsch des Nutzers) | mittel | umgesetzt | `4a50a5d`, `9df8a1d`, `d25ae5e`, `fe372f7` |
 | C12 | Tooltip verschieben: Verschiebefeld im Kampfmodus, der Tooltip wächst vom Rand weg (Wunsch des Nutzers) | klein | umgesetzt | `853eb7e`, `0e18af3` |
 | C13 | Einheitenrahmen: klare Kanten, helle Leistenkanten, Leistentextur „Clean“, dunkle Leisten (Wunsch des Nutzers) | mittel | umgesetzt, im Spiel ungetestet | |
-| C14 | Loot Guide: Tooltip-Zeile „Reagenz für“, wofür ein Handwerksmaterial ist (Wunsch des Nutzers) | klein–mittel | entfernt: seit EldoUI 0.7.4003 hat EldoUI das selbst (Entscheidung des Nutzers, 03.12.2026) | `dbf743e`, entfernt in diesem Update |
+| C14 | Loot Guide: Tooltip-Zeile „Reagenz für“, wofür ein Handwerksmaterial ist (Wunsch des Nutzers) | klein–mittel | umgesetzt, im Spiel ungetestet; am 03.12.2026 entfernt und am selben Tag wiederhergestellt (EldoUIs eigener Abschnitt braucht das Modul Alts, beim Nutzer aus) | `dbf743e`, Entfernung `4f24ace` zurückgenommen |
 | C15 | Gruppenquests: Panel im Kampf ausblenden, an und aus über einen Minimap-Knopf (Wunsch des Nutzers) | klein | umgesetzt, im Spiel teilweise geprüft | |
 | D1 | Upstream-Updates: Releases unverändert importieren, Eigenes als Plugin | klein | umgesetzt | `c77d98e`, `8b8f957`, `c323ceb`, `775b23d`, `f9c0fc9`, `8f839e4` |
 | D2 | CI: Syntax, luacheck, TOC, Tests, Release-ZIP | klein–mittel | umgesetzt | `9eb8305` |
@@ -61,10 +61,12 @@ Behoben hat EldoUI damit nichts, was der Fork behoben hatte (das steht in `revie
 - C14: EldoUIs Modul Alts (Characters) hat einen Tooltip-Abschnitt „Reagent for“ (`reagentFor`, Standard: mit
   Umschalt): Zahl der Rezepte, je Beruf Eurer gespeicherten Charaktere, „Andere Berufe“ und bis zu fünf Rezepte,
   mit denen ein Charakter noch Fertigkeit gewinnt. Mit C14 standen mit Umschalt zwei „Reagenz für“-Blöcke im
-  Tooltip. Der Nutzer wollte das nicht doppelt (03.12.2026): C14 ist entfernt, `Catalogue.lua` und `Tooltip.lua` des
-  Loot Guides sind wieder ganz EldoUIs, der Test `tools/lootguide/test_reagent_tooltip.lua` und drei deutsche Texte
-  in `Fork.lua` sind weg. EldoUIs Abschnitt gehört zum Modul Alts, und das ist ab Werk aus: erst Alts einschalten.
-  Wer „Reagenz für“ ohne Umschalt sehen will, stellt den Abschnitt auf der Seite Tooltip auf „Immer“.
+  Tooltip, sobald Alts an war. Der Nutzer wollte das nicht doppelt, und C14 wurde entfernt (`4f24ace`). Im Spiel zeigte danach aber
+  keine Handwerksware mehr Rezepte: EldoUIs Abschnitt gehört zum Modul Alts, und das ist ab Werk aus, auch beim
+  Nutzer. Auf seine Meldung (03.12.2026) ist C14 wieder da. Der Nutzer hat sich danach EldoUIs Fenster Alts
+  angesehen und findet C14 besser. Deshalb hat C14 jetzt Vorrang: Zeigt C14 im Tooltip etwas, bleibt EldoUIs
+  Abschnitt leer. Zwei Blöcke gibt es so nie. EldoUIs Block erscheint nur noch, wo C14 nichts zeigt (C14 auf der
+  Seite Tooltip auf „Nie“, oder Schurkengifte für andere Klassen).
 **Stand 16.11.2026:** B5 bis B12 kommen aus einer Suche nach QoL-Lücken (Abschnitt B, „QoL-Vorschläge“). Der Nutzer
 hat B6, B8 und B10 gewählt. B9 wartet, bis er Stufe 60 erreicht und Gruppeninhalte spielt (seine Auskunft). Bei B11
 erst im Spiel prüfen, ob Forever schon von selbst absitzt. B6 und B8 sind neue Dateien in der `EldoUI.toc`: Nach dem
@@ -1307,7 +1309,7 @@ Inspect-Anfragen, automatische Loot-Verteilung.
       Name und Wert wieder weiß. Bleibt der Wert weiß, kennt der Client die Farbkurve für `[healthcolor]` nicht.
     - Jäger mit Begleiter und „Glücksrand“: Mit klaren Kanten zeigt der Begleiterrahmen den farbigen Rand.
     - Alle neuen Schalter aus: alles wie vorher. `/eui errors` ohne neue Fehler, auch nach einem Kampf.
-- **C14 Tooltip „Reagenz für“ (entfernt am 03.12.2026, siehe „Stand 03.12.2026“ oben; EldoUI 0.7.4003 hat den Abschnitt selbst):** Wunsch des Nutzers (30.11.2026): Bei Handwerkswaren im Inventar soll das Spiel
+- **C14 Tooltip „Reagenz für“ (am 03.12.2026 entfernt und wiederhergestellt, siehe „Stand 03.12.2026“ oben):** Wunsch des Nutzers (30.11.2026): Bei Handwerkswaren im Inventar soll das Spiel
   zeigen, für welchen Beruf und welches Rezept sie sind, statt nebenbei Wowhead zu öffnen. Fremde Addons dafür gibt
   es („What's this for?“, „ProfessionTips“ u. a.), ob sie auf Forever laufen, ist offen. conUI hat die Daten schon:
   `EldoUI_LootData/Recipes.lua` (jedes Classic-Rezept mit Reagenzien) und die Forever-Fakten in `Data/Forever.lua`.
@@ -1327,7 +1329,8 @@ Inspect-Anfragen, automatische Loot-Verteilung.
       Berufe man hat, mit Umschalt auch an der Fertigkeit.
     - Rezepte, die nur die Forever-Fakten kennen (Leinenstoffballen, Leinenverband), stehen im Tooltip. Auf der
       Handwerk-Seite des Katalogs erscheinen sie wie bisher erst nach dem Berufsfenster.
-  - Upstream-Dateien (D1): `Catalogue.lua` (gut 110 Zeilen), `Tooltip.lua` (gut 100 Zeilen), CHANGELOG. Deutsche
+  - Upstream-Dateien (D1): `Catalogue.lua` (gut 110 Zeilen), `Tooltip.lua` (gut 100 Zeilen), seit 03.12.2026 auch
+    `Characters/Professions.lua` (3 Zeilen, Vorrang vor EldoUIs „Reagent for“), CHANGELOG. Deutsche
     Texte in `Fork.lua` (4 Texte).
   - **Test:** `tools/lootguide/test_reagent_tooltip.lua` (41 Prüfungen), in `check_all.sh`. Startet das ganze EldoUI
     mit EldoUI_LootData im Offline-Spiel. Geprüft: Leinenstoff nennt 9 Rezepte (auch die nur aus den Forever-Fakten)
@@ -1359,6 +1362,16 @@ Inspect-Anfragen, automatische Loot-Verteilung.
     - Ein Gegenstand, der in keinem Rezept vorkommt (Ruhestein, Ausrüstung): keine Zeile.
     - Tooltip-Seite: „Loot Guide: Reagenz für“ mit Immer/Umschalt/Nie; auf Nie verschwindet die Zeile.
     - Berufsfenster offen, ein paar Mal herstellen: kein Ruckeln. `/eui errors` ohne neue Fehler.
+  - **Vorrang vor EldoUIs „Reagent for“ (03.12.2026, Wahl des Nutzers):** `Tooltip.lua` hat `LG:ReagentShown(itemID)`:
+    Loot Guide an, `E:TooltipSectionShown("lootReagent")` (Modus und Umschalt), ein Reagenz und Zeilen für diesen
+    Charakter (dieselben gecachten Zeilen wie der Abschnitt). EldoUIs `Modules/Characters/Professions.lua` fragt das
+    in `AddCraftTooltip` vor seinem Abschnitt `reagentFor` und bleibt dann leer (3 Zeilen, Upstream-Datei, D1). Der
+    Test hat 14 weitere Prüfungen (56 statt 42): Alts aus und an, beide Abschnitte auf Immer, C14 auf Nie,
+    Schurkengifte für einen Krieger. Ohne die Zeile in `Professions.lua` schlägt „EldoUI's steps aside“ fehl
+    (2 Zeilen von EldoUI). Im Spiel prüfen (`Tooltip.lua`, `Catalogue.lua`, `Professions.lua`, `Fork.lua` kopieren):
+    - Alts aus (Stand des Nutzers): Leinenstoff zeigt C14 wie oben.
+    - Alts an: Leinenstoff zeigt nur C14, auch mit Umschalt. C14 auf der Seite Tooltip auf „Nie“: mit Umschalt
+      erscheint EldoUIs „Reagent for“.
 - **C15 Gruppenquests im Kampf ausblenden, Minimap-Knopf:** Wunsch des Nutzers (01.12.2026): Das „Gruppen Quest Teil
   Fenster“ soll im Kampf verschwinden, danach wiederkommen, falls es vorher offen war, und sich über den Minimap-Knopf
   an- und abschalten lassen. Gemeint ist conUIs Panel „Gruppenquests“ (`Modules/PartyQuests`, Abschnitt „Geteilt“,

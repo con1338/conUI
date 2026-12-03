@@ -316,6 +316,9 @@ local function AddCraftTooltip(itemID, add, reagent)
 	local lg = E.LootGuide
 	if not M.active or not lg or IsSecret(itemID) or type(itemID) ~= "number" or itemID <= 0 then return end
 	if reagent then
+		-- Fork (C14): the Loot Guide's own "Reagent for" shows in this tooltip
+		-- and comes first; one such block is enough.
+		if lg.ReagentShown and lg:ReagentShown(itemID) then return end
 		local crafts = lg:CraftsUsing(itemID)
 		if crafts then ReagentLines(lg, crafts, add) end
 	else

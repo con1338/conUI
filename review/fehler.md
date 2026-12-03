@@ -128,16 +128,15 @@ gegen den Code von 0.7.4003 (nicht im Spiel). Beide hatten 33 Dateien geändert 
 `EldoUI_Locale_daDK` und `EldoUI_LootSim`). Konflikte gab es in der TOC (Versionszeile), im CHANGELOG, in
 `Core/Media.lua` (EldoUIs `E:PaintBackdropWhenReady` neben C1s `E:DropTemplate`, das jetzt auch EldoUIs wartende
 Rahmen vergisst), `Modules/Finder/Finder.lua`, `Modules/Fishing.lua` und `Modules/LootGuide/Tooltip.lua` (EldoUIs
-neuer Abschnitt „Kreaturen“ neben C14s „Reagenz für“; C14 ist inzwischen entfernt, siehe `review/verbesserungen.md`). Zwei Stellen ohne Konflikt passten nicht mehr:
+neuer Abschnitt „Kreaturen“ neben C14s „Reagenz für“). Zwei Stellen ohne Konflikt passten nicht mehr:
 
 - `Modules/Tooltip.lua`: EldoUI hat `Overlaps` in `OverlapBounds` umbenannt (gibt jetzt die Schnittfläche zurück).
   Der Tooltip-Verschieber (C12) rief noch `Overlaps` auf; er hat jetzt ein eigenes `Overlaps` auf `OverlapBounds`,
   das wie bisher `nil` meldet, wenn sich ein Rahmen nicht messen lässt.
 - `Modules/LootGuide/Catalogue.lua`: EldoUIs neues `LG:CraftsUsing(itemID)` (für die Zeile „Reagent for“ im
   Twink-Tooltip, `Modules/Characters/Professions.lua`) hatte denselben Namen wie die Funktion von C14. Die Datei
-  des Forks wird später geladen und hätte EldoUIs Funktion still überschrieben. Die des Forks hieß danach
-  `LG:ReagentUses`; mit C14 ist sie inzwischen ganz weg. Seitdem prüft `tools/ci/README.md` (Schritt 2)
-  Funktionsnamen, die beide neu definieren.
+  des Forks wird später geladen und hätte EldoUIs Funktion still überschrieben. Die des Forks heißt jetzt
+  `LG:ReagentUses`. Seitdem prüft `tools/ci/README.md` (Schritt 2) Funktionsnamen, die beide neu definieren.
 
 | Nr. | In 0.7.4003 | Was im Fork bleibt |
 |---|---|---|
