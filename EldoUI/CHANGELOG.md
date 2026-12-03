@@ -23,6 +23,10 @@ The in-game **What's New** page (`/eui whatsnew`) shows the highlights of each v
 
 ### Tooltips
 
+#### New
+
+- Loot Guide: reagent for. A crafting material's tooltip names the professions whose recipes use it and how many, yours first. Hold Shift for up to eight recipes with the amount they need, the skill they need in its color and whether you know them. The recipes come from EldoUI_LootData, WoW: Forever's own craft facts and the recipes your profession window showed, whose reagents count over the loot data's. Rogue poisons show for rogues only. While it shows, the Alts module's own "Reagent for" steps aside, so there is one such block. Tooltip page: Always by default.
+
 #### Improved
 
 - The tooltip can be moved: move mode shows its box right away, in the Combat view it opens in, and Tooltip > Position has Move. The tooltip grows away from the screen edge you put it near, and Smart keeps it there while the bags are open unless they cover its spot.
