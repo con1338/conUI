@@ -127,7 +127,7 @@ end
 local KINDS = {}
 for _, kind in ipairs({ "accept", "turnin", "complete", "abandon", "goto", "explore", "sethome", "hearth", "getfp",
 	"fly", "enter", "talk", "train", "vendor", "buy", "collect", "interact", "use", "kill", "level", "money",
-	"skill", "learn", "craft", "rep", "cast", "destroy", "task", "note", "die" }) do
+	"skill", "learn", "craft", "rep", "cast", "destroy", "task", "wait", "note", "die" }) do
 	KINDS[kind] = true
 end
 M.KINDS = KINDS
@@ -287,11 +287,13 @@ local WHEN_TESTS = {
 	done = { label = Max(120), negate = Bool },
 	group = { quest = Id, negate = Bool },
 	dungeon = { name = Max(120), negate = Bool },
+	upgrade = { item = Id, negate = Bool },
+	cooldown = { spell = Id, item = Id, negate = Bool },
 }
 -- The field each test cannot do without.
 local WHEN_NEEDS = { level = "level", onquest = "quests", complete = "quest", turnedin = "quest", available = "quest",
 	has = "item", zone = "name", subzone = "name", bound = "name", money = "money", knows = "spell", skill = "profession", done = "label",
-	group = "quest", dungeon = "name" }
+	group = "quest", dungeon = "name", upgrade = "item" }
 
 local function ReadPredicate(raw)
 	raw = Table(raw)
@@ -307,7 +309,9 @@ local function ReadPredicate(raw)
 	local spec = { test = true }
 	for key, read in pairs(fields) do spec[key] = read end
 	local pred = ReadFields(raw, spec, "when", { test = test })
-	if pred[WHEN_NEEDS[test]] == nil or ((test == "level" or test == "money") and not pred.op) then return { unknown = true } end
+	local needed = WHEN_NEEDS[test]
+	if (needed and pred[needed] == nil) or ((test == "level" or test == "money") and not pred.op) then return { unknown = true } end
+	if test == "cooldown" and ((pred.item == nil) == (pred.spell == nil)) then return { unknown = true } end
 	if test == "skill" and not pred.value then return { unknown = true } end
 	return pred
 end
@@ -347,7 +351,8 @@ local GOAL = {
 	profession = Max(60), rank = OneOf(RANK_CAPS), standing = OneOf(STANDINGS),
 	count = Up(100000), objective = Up(50), value = Up(1000), untilSkill = Up(1000),
 	level = From(1, 100), levelXp = Up(10000000), minLevel = Up(100),
-	xp = Up(10000000), money = Up(10000000000), direct = Bool, nearest = Bool, anywhere = Bool, grind = Id, classTrainer = Bool,
+	xp = Up(10000000), money = Up(10000000000), seconds = From(1, 3600),
+	direct = Bool, nearest = Bool, anywhere = Bool, grind = Id, classTrainer = Bool,
 	choose = List(Reward), rewards = List(Reward),
 }
 
@@ -362,6 +367,7 @@ local function ReadGoal(raw)
 		goal.map, goal.x, goal.y, goal.frame = nil, nil, nil, nil
 	end
 	if goal.count == 0 then goal.count = nil end
+	if kind == "wait" and not goal.seconds then return nil end
 	return goal
 end
 
@@ -1264,6 +1270,37 @@ function M:QuestAvailable(quest, facts)
 	return true
 end
 
+-- Only a native item action can explicitly exclude the global cooldown.
+-- Slot identities can change while a guide is active.
+local itemCooldownSlots = {}
+local MAX_ITEM_ACTION_SLOT = 180
+
+local function IsExactItemAction(slot, itemID)
+	local kind, id = E.PlainCallEach(GetActionInfo, slot)
+	return kind == "item" and id == itemID
+end
+
+local function ReadItemOwnCooldown(itemID)
+	local read = C_ActionBar and C_ActionBar.GetActionCooldownDuration
+	if type(read) ~= "function" or type(GetActionInfo) ~= "function" then return nil end
+	local slot = itemCooldownSlots[itemID]
+	if slot == false then return nil end
+	if not slot or not IsExactItemAction(slot, itemID) then
+		if PlainCall(InCombatLockdown) ~= false then return nil end
+		slot = nil
+		for candidate = 1, MAX_ITEM_ACTION_SLOT do
+			if IsExactItemAction(candidate, itemID) then slot = candidate break end
+		end
+		itemCooldownSlots[itemID] = slot or false
+	end
+	if not slot then return nil end
+	local duration = PlainCall(read, slot, true)
+	if type(duration) == "userdata" or type(duration) == "table" then
+		local active = PlainCall(duration.IsActive, duration)
+		if type(active) == "boolean" then return active end
+	end
+end
+
 local PREDICATES = {
 	level = function(pred)
 		local order = LevelOrder(pred.level, pred.levelXp)
@@ -1327,6 +1364,20 @@ local PREDICATES = {
 		local id = M.DungeonID(pred.name)
 		if not id then return nil end
 		return M:Choices().dungeons[id] == true
+	end,
+	-- Show the opportunity when there is no gear rating for the item.
+	upgrade = function() return true end,
+	cooldown = function(pred)
+		if pred.item then return ReadItemOwnCooldown(pred.item) end
+		local cooldowns = E.CombatKit and E.CombatKit.Cooldowns
+		if not cooldowns then return nil end
+		local duration = PlainCall(cooldowns.SpellDuration, pred.spell, false, true)
+		if type(duration) == "userdata" or type(duration) == "table" then
+			local active = PlainCall(duration.IsActive, duration)
+			if type(active) == "boolean" then return active end
+		end
+		-- An active flag on its own does not distinguish a personal cooldown from the GCD.
+		if PlainCall(cooldowns.SpellFlags, pred.spell, true) == false then return false end
 	end,
 }
 
@@ -1445,7 +1496,17 @@ function M:GoalState(goal, key, record, along, required)
 		return ticked or QuestDone(quest) or false, nil, nil, true
 	end
 	if quest and kind == "abandon" then
-		return ticked or OnQuest(quest) == false, nil, nil, true
+		if self.questLogReady then return ticked or OnQuest(quest) == false, nil, nil, true end
+		return ticked, nil, nil, true
+	end
+	if kind == "destroy" and goal.item then
+		return ticked or ItemCount(goal.item) == 0, nil, nil, true
+	end
+	if kind == "wait" and goal.seconds then
+		local clock = self.waitClock
+		local deadline = not ticked and clock and clock.record == record and clock.index == record.s and clock.deadlines[key]
+		local remaining = deadline and math.max(0, deadline - GetTime()) or nil
+		return ticked or remaining == 0, nil, nil, true, remaining
 	end
 	if quest and goal.objective then
 		if QuestDone(quest) then return true, goal.count, goal.count, true end
@@ -1647,10 +1708,10 @@ local function Entry(goal, key, record, along, step, materials)
 	if materials and MaterialGoal(goal) then
 		required = materials.complete and 0 or math.max(0, math.ceil(goal.count - (materials[goal.item] or 0) - 0.00000001))
 	end
-	local done, have, need, auto = M:GoalState(goal, key, record, step and step.along, required)
+	local done, have, need, auto, remaining = M:GoalState(goal, key, record, step and step.along, required)
 	if materials == false and MaterialGoal(goal) then done, have, need, auto = false, nil, nil, true end
 	local entry = { goal = goal, key = key, done = done and true or false, have = have, need = need, auto = auto,
-		along = along, step = step }
+		along = along, step = step, remaining = remaining }
 	if goal.kind == "die" and M:DeathskipState() == nil then
 		entry.waiting = L["Waiting for character mode before showing this deathskip."]
 	elseif (goal.kind == "craft" and goal.untilSkill and done == nil) or (materials == false and MaterialGoal(goal)) then
@@ -1662,6 +1723,24 @@ local function Entry(goal, key, record, along, step, materials)
 		entry.objectives = Objectives(goal.quest)
 	end
 	return entry
+end
+
+-- Accepting and abandoning the same quest require separate observations
+-- in guide order. Keep the first one checked when the quest log changes.
+local function OrderQuestActions(entries, first)
+	local previous = {}
+	for index = first, #entries do
+		local entry = entries[index]
+		local goal = entry.goal
+		if goal.quest and (goal.kind == "accept" or goal.kind == "abandon") and not entry.leftOut then
+			local earlier = previous[goal.quest]
+			if earlier and earlier.goal.kind ~= goal.kind then
+				earlier.latch = true
+				if not earlier.done then entry.done = false end
+			end
+			previous[goal.quest] = entry
+		end
+	end
 end
 
 -- The goals of a step for this character with their state: { goal, key,
@@ -1694,6 +1773,7 @@ function M:StepGoals(index, record, steps, facts)
 			out[#out + 1] = entry
 		end
 	end
+	OrderQuestActions(out, 1)
 	-- Goals along the way stay listed up to the step their list ends at.
 	-- After it, only unfinished search and objective goals stay listed
 	-- while their quest is in the log with work still open.
@@ -1702,6 +1782,7 @@ function M:StepGoals(index, record, steps, facts)
 		if source.along and source.alongLast and not record.skip[earlier] and ForMe(source, facts, record, steps) then
 			local current = source.alongLast >= index
 			if current and source.tip then notes[#notes + 1] = source.tip end
+			local first = #along + 1
 			for _, goal in ipairs(source.goals) do
 				if Fits(goal.only, facts) and GoalEnabled(goal) ~= false
 					and (current or ((SEARCHED[goal.kind] or goal.objective)
@@ -1710,26 +1791,69 @@ function M:StepGoals(index, record, steps, facts)
 					if current or not entry.done then along[#along + 1] = entry end
 				end
 			end
+			OrderQuestActions(along, first)
 		end
 	end
 	return out, along, notes
 end
 
--- Open money and enter goals stay done after spending or leaving the
--- place. Reading a future step does not save its progress.
+local LATCHED_KINDS = { money = true, enter = true, abandon = true, destroy = true, wait = true }
+
+local WAIT_TICKER = "Eldostar:wait"
+
+local function StopWaitClock(self)
+	if not self.waitClock then return end
+	self.waitClock = nil
+	E.Ticker:Unsubscribe(WAIT_TICKER)
+end
+
+-- The live route owns the countdown. A preview, later step or inactive
+-- guide can read goals without starting work or inheriting another timer.
+local function UpdateWaitClock(self, record, facts, steps, goals, along)
+	local clock = self.waitClock
+	local previous = clock and clock.record == record and clock.index == record.s and clock.deadlines or {}
+	local deadlines = {}
+	for _, list in ipairs({ goals, along }) do
+		local source, blocked
+		for _, entry in ipairs(list) do
+			if source ~= entry.step then source, blocked = entry.step, false end
+			local goal = entry.goal
+			if goal.kind == "wait" and goal.seconds and not record.tick[entry.key] and not blocked
+				and not record.skip[source.index] and Applicability(source, facts, record, steps) == true then
+				deadlines[entry.key] = previous[entry.key] or GetTime() + goal.seconds
+			end
+			if not entry.done and (entry.counts or (entry.along and Counts(goal, source, facts))) then blocked = true end
+		end
+	end
+	if next(deadlines) then
+		self.waitClock = { record = record, index = record.s, deadlines = deadlines }
+		if not clock then E.Ticker:Subscribe(WAIT_TICKER, 1, function() M:Evaluate() end, M) end
+	else
+		StopWaitClock(self)
+	end
+end
+
+-- Open goals with a one-time condition stay done after the condition changes.
 function M:CheckLatchedGoals(index, history)
 	local guide, record, steps = self:Current()
-	if not guide or record.done then return false end
+	if not guide or record.done then
+		StopWaitClock(self)
+		return false
+	end
+	index = index or record.s
 	local facts = M.PlayerFacts()
-	local goals, along = self:StepGoals(index or record.s, record, steps, facts)
+	local goals, along = self:StepGoals(index, record, steps, facts)
 	local changed = false
 	for _, list in ipairs({ goals, along }) do
 		for _, entry in ipairs(list) do
-			if (entry.goal.kind == "money" or entry.goal.kind == "enter") and entry.done and not record.skip[entry.step.index]
+			if (entry.latch or LATCHED_KINDS[entry.goal.kind]) and entry.done and not record.skip[entry.step.index]
 				and Applicability(entry.step, facts, record, steps) == true and GameTick(record, entry.key, history) then
 				changed = true
 			end
 		end
+	end
+	if index == record.s and self.awake and self:IsLive() then
+		UpdateWaitClock(self, record, facts, steps, goals, along)
 	end
 	return changed
 end
@@ -2148,6 +2272,11 @@ function M:Undo()
 	end
 	-- A step the player came back to stays until they move on.
 	Hold(record, record.s)
+	if self.awake and self:IsLive() then
+		local facts = M.PlayerFacts()
+		local goals, along = self:StepGoals(record.s, record, steps, facts)
+		UpdateWaitClock(self, record, facts, steps, goals, along)
+	end
 	self:Changed()
 	return true
 end
@@ -2200,6 +2329,7 @@ end
 
 function M:StopGuide()
 	Store().guide = nil
+	StopWaitClock(self)
 	self:Changed()
 end
 
@@ -2209,6 +2339,7 @@ end
 function M:Evaluate()
 	if not self:IsLive() then return end
 	local guide, record, steps = self:Current()
+	if not guide or record.done then StopWaitClock(self) end
 	local hold = self.hold
 	if hold == nil and record then hold = record.hold end
 	if guide and not record.done then
@@ -2962,14 +3093,14 @@ local KIND_TEXT = {
 	train = Key("Train %s"), vendor = Key("Visit %s"), buy = Key("Buy %s"), collect = Key("Collect %s"),
 	interact = Key("Use %s"), use = Key("Use %s"), kill = Key("Kill %s"), level = Key("Reach level %s"),
 	money = Key("Have %s"), skill = Key("Raise %s"), learn = Key("Learn %s"), craft = Key("Craft %s"),
-	rep = Key("Earn %s"), cast = Key("Cast %s"), destroy = Key("Destroy %s"),
+	rep = Key("Earn %s"), cast = Key("Cast %s"), destroy = Key("Destroy %s"), wait = Key("Wait for %s"),
 }
 M.KIND_TEXT = KIND_TEXT
 
 -- Texts of goals that name nothing more.
 local BARE_TEXT = {
 	sethome = Key("Make the nearest inn your home"), hearth = Key("Use your hearthstone"), vendor = Key("Visit a vendor"),
-	train = Key("Train at your class trainer"),
+	train = Key("Train at your class trainer"), wait = Key("Wait"),
 }
 
 local function QuestName(id)
@@ -3090,6 +3221,9 @@ end
 function M.EntryText(entry, oneLine)
 	if entry.waiting then return entry.waiting end
 	local text = M.GoalText(entry.goal)
+	if entry.remaining and (oneLine or not entry.done) then
+		text = ("%s (%s)"):format(text, L["%s left"]:format(E:FormatDuration(math.ceil(entry.remaining), "clock")))
+	end
 	local lines = entry.openWork or entry.objectives
 	if entry.openWork then text = L["%s (objectives still open)"]:format(text) end
 	if not lines then return text end
@@ -3190,8 +3324,20 @@ function M:IsLive()
 	return self.active and self.started and true or false
 end
 
+function M:ItemCooldownSlotsChanged()
+	wipe(itemCooldownSlots)
+	if self.cooldownWatch then self:Queue() end
+end
+
+function M:ItemCooldownChanged()
+	if self.cooldownWatch then self:Queue() end
+end
+
 local EVENTS = {
-	QUEST_ACCEPTED = "Queue", QUEST_TURNED_IN = "Queue", QUEST_REMOVED = "Queue", QUEST_LOG_UPDATE = "QuestLogReady",
+	ACTIONBAR_SLOT_CHANGED = "ItemCooldownSlotsChanged", PLAYER_REGEN_ENABLED = "ItemCooldownSlotsChanged",
+	ADDON_RESTRICTION_STATE_CHANGED = "ItemCooldownSlotsChanged",
+	BAG_UPDATE_COOLDOWN = "ItemCooldownChanged",
+	QUEST_TURNED_IN = "Queue", QUEST_REMOVED = "Queue", QUEST_LOG_UPDATE = "QuestLogReady",
 	UNIT_QUEST_LOG_CHANGED = "Queue", BAG_UPDATE_DELAYED = "Queue", PLAYER_LEVEL_UP = "Queue",
 	PLAYER_MONEY = "Queue", UPDATE_FACTION = "Queue", SKILL_LINES_CHANGED = "Queue",
 	LEARNED_SPELL_IN_SKILL_LINE = "Queue",
@@ -3200,6 +3346,35 @@ local EVENTS = {
 	PLAYER_CONTROL_GAINED = "OnControlGained",
 	GOSSIP_SHOW = "OnGossipShow", GOSSIP_CLOSED = "OnGossipClosed",
 }
+
+local COOLDOWN_TICKER = "Eldostar:routeCooldown"
+
+local function HasCooldown(conditions)
+	for _, pred in ipairs(conditions or {}) do
+		if pred.test == "cooldown" then return true end
+	end
+	return false
+end
+
+local function WatchesCooldown(step, record)
+	if not (record.applied and record.applied[step.index] ~= nil) and HasCooldown(step.when) then return true end
+	if record.jumpChecked and record.jumpChecked[step.index] then return false end
+	for _, jump in ipairs(step.jumps or {}) do
+		if HasCooldown(jump.when) then return true end
+	end
+	return false
+end
+
+local function SetCooldownWatch(self, want)
+	if want == (self.cooldownWatch or false) then return end
+	self.cooldownWatch = want or nil
+	if want then
+		E.Ticker:Subscribe(COOLDOWN_TICKER, 1, function() M:Evaluate() end, M)
+	else
+		wipe(itemCooldownSlots)
+		E.Ticker:Unsubscribe(COOLDOWN_TICKER)
+	end
+end
 
 -- The flight master the map is open at: its node's name (the game's own,
 -- "Sentinel Hill, Westfall"), or nil.
@@ -3303,6 +3478,10 @@ function M:Wake()
 	for event, method in pairs(EVENTS) do
 		self:RegisterEvent(event, function() M[method](M) end)
 	end
+	self:RegisterEvent("QUEST_ACCEPTED", function()
+		M:CheckLatchedGoals()
+		M:Queue()
+	end)
 	self:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player", function(_, _, unit, castGUID, spell)
 		M:OnSpellcast(unit, castGUID, spell)
 	end)
@@ -3330,11 +3509,13 @@ function M:Stop()
 	self.started = false
 	self.gossipOpen = nil
 	self.castSeen, self.castOrder = nil, nil
+	StopWaitClock(self)
+	SetCooldownWatch(self, false)
 	if self.awake then
 		self.awake = false
 		self:UnregisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
 		for event in pairs(EVENTS) do self:UnregisterEvent(event) end
-		for _, event in ipairs({ "TAXIMAP_OPENED", "ZONE_CHANGED_NEW_AREA", "PLAYER_ENTERING_WORLD" }) do
+		for _, event in ipairs({ "QUEST_ACCEPTED", "TAXIMAP_OPENED", "ZONE_CHANGED_NEW_AREA", "PLAYER_ENTERING_WORLD" }) do
 			self:UnregisterEvent(event)
 		end
 		local LG = E.LootGuide
@@ -3362,6 +3543,8 @@ function M:Changed(soft)
 	if not self:IsLive() then return end
 	self:Refresh(soft)
 	if self.awake then
+		local guide, record, steps = self:Current()
+		SetCooldownWatch(self, guide and not record.done and WatchesCooldown(steps[record.s], record) or false)
 		self:UpdateWaypoint()
 		self:UpdateArrivalWatch()
 		self:UpdateSeenWatch()

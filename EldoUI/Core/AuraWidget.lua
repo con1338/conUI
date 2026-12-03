@@ -610,7 +610,16 @@ function W.TextRoom(settings)
 	return room
 end
 
--- "Yours first": each group without its own cast-by rule becomes two
+local function KeepNativeCasterGroup(filter)
+	for flag in filter:gmatch("[^| ]+") do
+		-- Purgeable keeps one native cap for both public and private auras.
+		if flag == "PLAYER" or flag == "!PLAYER"
+			or flag == "RAID_PLAYER_DISPELLABLE" or flag == "!RAID_PLAYER_DISPELLABLE" then return true end
+	end
+	return false
+end
+
+-- "Yours first": each eligible group without its own cast-by rule becomes two
 -- groups, your auras and then everyone else's (the client checks the
 -- caster through the PLAYER filter flag). desaturate grays the second
 -- group. groups: E:AuraFilterGroups entries; returns a new list.
@@ -619,7 +628,7 @@ function W.SplitOwn(groups, ownFirst, desaturate)
 	local mine, others = {}, {}
 	for _, group in ipairs(groups) do
 		local filter = group.filter or "HELPFUL"
-		if filter:find("PLAYER", 1, true) then
+		if KeepNativeCasterGroup(filter) then
 			mine[#mine + 1] = group
 		else
 			local own = CopyTable(group)

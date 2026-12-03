@@ -292,6 +292,21 @@ function P:ItemLink(text)
 	return type(link) == "string" and link or ("item:" .. id)
 end
 
+-- The quality an item link carries in its color, for an item the client
+-- has not loaded yet.
+function P:ItemLinkQuality(link)
+	link = self:Readable(link)
+	if not link then return nil end
+	local hex = link:match("|c(%x%x%x%x%x%x%x%x)")
+	if not (hex and ITEM_QUALITY_COLORS) then return nil end
+	hex = hex:lower()
+	for quality = 0, 8 do
+		local color = ITEM_QUALITY_COLORS[quality]
+		if color and type(color.hex) == "string" and color.hex:lower():find(hex, 1, true) then return quality end
+	end
+	return nil
+end
+
 -- Copper from a money text in the client's own coin words ("1 Gold,
 -- 20 Silver"). nil when no coin word is found or the text is secret.
 function P:Money(text)

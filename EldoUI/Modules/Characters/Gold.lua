@@ -4,9 +4,9 @@
 -- = { [YYYYMMDD] = copper }, the last amount seen that day, 400 days at
 -- most), written when the game reports a money change and at login. The
 -- level log's gold at each ding fills in days before the snapshots began.
--- The chart shows one character or all of them added up, as one bar per
--- day (one per week for the year view). Only your own gold, as the game
--- reports it; a secret amount is never stored.
+-- The chart shows a character, a realm and faction, or the entire account
+-- as one bar per day (one per week for the year view). Only your own gold
+-- is recorded, as the game reports it. Secret amounts are never stored.
 local _, E = ...
 local L = E.L
 local Key = E.Key
@@ -74,10 +74,18 @@ local function Fill(known, days)
 	return values
 end
 
--- Points for a key (a character, or M.GOLD_ACCOUNT for every character)
--- over the last `range` days: { { t, day, value }, ... }, oldest first.
+local function SelectionKeys(key)
+	local C = Store()
+	if key == ACCOUNT then return C:Keys("account") end
+	if C:Get(key) then return { key } end
+	for _, group in ipairs(C:GoldGroups()) do
+		if group.key == key then return group.keys end
+	end
+end
+
+-- Points over the last `range` days: { { t, day, value }, ... }, oldest first.
 -- One point per day up to 90 days, one per week (its last day) beyond.
-function M:GoldSeries(key, range)
+local function Series(keys, range)
 	range = tonumber(range) or 30
 	local step = range > 90 and 7 or 1
 	local count = math.ceil(range / step)
@@ -89,7 +97,6 @@ function M:GoldSeries(key, range)
 		days[index] = points[index].day
 	end
 	local C = Store()
-	local keys = key == ACCOUNT and C:Keys("account") or { key }
 	for _, each in ipairs(keys) do
 		local record = C:Get(each)
 		if record then
@@ -101,6 +108,10 @@ function M:GoldSeries(key, range)
 	return points, step
 end
 
+function M:GoldSeries(key, range)
+	return Series(SelectionKeys(key) or {}, range)
+end
+
 ---------------------------------------------------------------------------
 -- The tab
 ---------------------------------------------------------------------------
@@ -108,11 +119,15 @@ local RANGES = { { 30, Key("Last 30 days") }, { 90, Key("Last 90 days") }, { 365
 local AXIS_W, DATE_H, TOP_PAD, BAR_GAP = 96, 18, 10, 1
 
 local function KeyValues()
-	local values = { { ACCOUNT, L["All characters"] } }
-	for _, key in ipairs(Store():Keys("account")) do
-		local record = Store():Get(key)
+	local C, values = Store(), {}
+	for _, group in ipairs(C:GoldGroups()) do
+		values[#values + 1] = { group.key, group.label }
+	end
+	for _, key in ipairs(C:Keys("account")) do
+		local record = C:Get(key)
 		if record then values[#values + 1] = { key, M.ClassName(record, true) } end
 	end
+	values[#values + 1] = { ACCOUNT, L["All characters"] }
 	return values
 end
 
@@ -206,13 +221,15 @@ local function Summary(frame)
 end
 
 local function Update(frame)
-	local key = frame.key
-	if key ~= ACCOUNT and not Store():Get(key or "") then key = E.charKey end
-	frame.key = key
+	local keys = SelectionKeys(frame.key)
+	if not keys then
+		frame.key = E.charKey
+		keys = { E.charKey }
+	end
 	frame.range = frame.range or 30
 	frame.pick:Refresh()
 	frame.rangePick:Refresh()
-	frame.points, frame.step = M:GoldSeries(key, frame.range)
+	frame.points, frame.step = Series(keys, frame.range)
 	Draw(frame)
 	frame.summary:SetText(Summary(frame))
 end
@@ -230,7 +247,7 @@ local watcher = {}
 
 M:AddTab({
 	key = "gold", order = 58, title = "Gold",
-	desc = "Your gold over time: one character or all of them, per day or per week.",
+	desc = "Gold over time for a character, a realm and faction, or all characters.",
 	create = function(content)
 		local frame = CreateFrame("Frame", nil, content)
 		frame:SetAllPoints()
@@ -246,7 +263,7 @@ M:AddTab({
 			set = function(value) frame.key = value Update(frame) end,
 		})
 		frame.pick:SetPoint("LEFT", 2, 0)
-		Kit.Tooltip(frame.pick, L["Character"], L["One character's gold, or all characters added up."])
+		Kit.Tooltip(frame.pick, L["Gold"], L["Choose a character, a realm and faction, or all characters."])
 		frame.rangePick = Kit.Dropdown(frame.toolbar, {
 			width = 140, values = RANGES,
 			get = function() return frame.range end,
@@ -307,7 +324,7 @@ M:AddTab({
 		return frame
 	end,
 	show = function(frame, arg)
-		if type(arg) == "string" and (arg == ACCOUNT or Store():Get(arg)) then frame.key = arg end
+		if type(arg) == "string" and SelectionKeys(arg) then frame.key = arg end
 		Update(frame)
 	end,
 	refresh = function(frame, changed)

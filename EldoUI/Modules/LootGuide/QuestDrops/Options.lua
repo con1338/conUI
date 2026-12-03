@@ -30,7 +30,7 @@ QD.options = {
 	{ type = "toggle", key = "hideOther", label = L["Hide quests that are not for you"], hidden = GuideOff,
 		desc = L["No hint for a quest of the other side, or of another race or class."] },
 	{ type = "range", key = "minChance", label = L["Minimum drop chance"], min = 0, max = 50, step = 1, hidden = GuideOff,
-		desc = L["Leave out items that drop less often than this, in percent. 0 shows every one."] },
+		desc = L["Leave out items below this drop chance. Set it to 0 to include your own observations without a known chance."] },
 	{ type = "description", hidden = GuideOff,
 		label = L["The tooltip line has its own switch on the Tooltip page. The chance follows the Loot Guide's Drop chances setting."] },
 

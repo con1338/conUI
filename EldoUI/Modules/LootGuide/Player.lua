@@ -2,7 +2,7 @@
 --
 -- LG:Player() -> {
 --     class, classID, classMask, race, raceID, raceMask, faction, level,
---     professions = { [skillLineID] = rank },
+--     professions = { [skillLineID] = rank }, professionCaps = { [skillLineID] = maxRank },
 --     armor   = { [armor subclass] = true }   (what the class wears at this level)
 --     weapons = { [weapon subclass] = true }   (what the class can train)
 --     dualWield, equipped = { [slot] = itemID },
@@ -69,16 +69,18 @@ local EQUIP_SLOTS = 19
 -- Reading the client
 ---------------------------------------------------------------------------
 local function ReadProfessions()
-	local list = {}
+	local list, caps = {}, {}
 	local info = C_SkillInfo
 	if info and info.GetNumSkillLines and info.GetSkillLineInfo then
 		local ok, count = pcall(info.GetNumSkillLines)
 		count = ok and Plain(count) or 0
 		for index = 1, tonumber(count) or 0 do
 			local fine, line = pcall(info.GetSkillLineInfo, index)
-			if fine and type(line) == "table" and not line.isHeader then
-				local id, rank = Plain(line.skillID or line.skillLineID), Plain(line.rank or line.skillRank)
-				if tonumber(id) and tonumber(rank) then list[tonumber(id)] = tonumber(rank) end
+			if fine and type(line) == "table" and not (canaccesstable and not canaccesstable(line))
+				and not Secret(line.isHeader) and not line.isHeader then
+				local id = tonumber(Plain(line.skillID) or Plain(line.skillLineID))
+				local rank = tonumber(Plain(line.rank) or Plain(line.skillRank))
+				if id and rank then list[id], caps[id] = rank, tonumber(Plain(line.maxRank)) end
 			end
 		end
 	end
@@ -88,14 +90,14 @@ local function ReadProfessions()
 			for index = 2, 6 do -- after pcall's flag: five slots, any may be empty
 				local slot = professions[index]
 				if slot then
-					local ok, _, _, rank, _, _, _, skillLine = pcall(GetProfessionInfo, slot)
-					rank, skillLine = Plain(rank), Plain(skillLine)
-					if ok and tonumber(skillLine) and tonumber(rank) then list[tonumber(skillLine)] = tonumber(rank) end
+					local ok, _, _, rank, cap, _, _, skillLine = pcall(GetProfessionInfo, slot)
+					rank, skillLine = tonumber(Plain(rank)), tonumber(Plain(skillLine))
+					if ok and skillLine and rank then list[skillLine], caps[skillLine] = rank, tonumber(Plain(cap)) end
 				end
 			end
 		end
 	end
-	return list
+	return list, caps
 end
 
 local function ReadEquipped()
@@ -127,10 +129,12 @@ function LG:Player()
 	local level = tonumber(Plain(UnitLevel("player"))) or 1
 	local faction = Plain(UnitFactionGroup("player"))
 	classFile = Plain(classFile) or "WARRIOR"
+	local professions, professionCaps = ReadProfessions()
 	local player = {
 		class = classFile, classID = classID, classMask = classID and bit.lshift(1, classID - 1) or 0,
 		race = Plain(raceFile), raceID = raceID, raceMask = RaceMask(raceID, faction),
-		faction = faction, level = level, professions = ReadProfessions(), armor = { [0] = true }, weapons = { [14] = true, [20] = true },
+		faction = faction, level = level, professions = professions, professionCaps = professionCaps,
+		armor = { [0] = true }, weapons = { [14] = true, [20] = true },
 		equipped = ReadEquipped(),
 	}
 	for subclass, from in pairs(ARMOR[classFile] or {}) do

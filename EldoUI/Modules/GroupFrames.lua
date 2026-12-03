@@ -197,7 +197,7 @@ local M = E:NewModule("GroupFrames", {
 		privateAuras = { enabled = true, count = 1, size = 20, position = "TOP", countdown = false },
 		indicators = {
 			leader = true, masterLooter = true, mainTank = true, raidTarget = true, readyCheck = true, readyHold = 6,
-			resurrect = true, summon = true, phase = true, afk = true,
+			resurrect = true, summon = true, phase = true, afk = true, renew = false,
 			aggroSource = "any", target = true, mouseover = true,
 		},
 		effects = E:UnitFXDefaults("GroupFrames"),
@@ -206,12 +206,12 @@ local M = E:NewModule("GroupFrames", {
 			showPlayer = true, showSolo = false, powerHeight = 4, nameLength = 12, fontSize = 14,
 			visibility = E:VisibilityDefaults(),
 		}),
-		raid = SectionDefaults(80, 40, 2, "RIGHT", 5, { nameLength = 7, visibility = E:VisibilityDefaults() }),
+		raid = SectionDefaults(80, 40, 2, "RIGHT", 5, { nameLength = 7, groupNumbers = true, visibility = E:VisibilityDefaults() }),
 		raid25 = SectionDefaults(72, 34, 2, "RIGHT", 5, {
-			enabled = false, minMembers = 11, nameLength = 6, fontSize = 11,
+			enabled = false, minMembers = 11, nameLength = 6, fontSize = 11, groupNumbers = true,
 		}),
 		raid40 = SectionDefaults(64, 30, 1, "RIGHT", 5, {
-			minMembers = 26, nameLength = 5, fontSize = 11, roleIcon = false,
+			minMembers = 26, nameLength = 5, fontSize = 11, roleIcon = false, groupNumbers = true,
 			texts = { name = TextSlot("name"), health = TextSlot("off"), extra = TextSlot("off"), extraPosition = "BOTTOM" },
 		}),
 		tanks = SectionDefaults(120, 26, 2, "DOWN", 8, {
@@ -1007,7 +1007,7 @@ end
 local function UpdateStatusIcon(button)
 	local unit = button.unit
 	local indicators = M.db.indicators
-	local atlas
+	local atlas, shard
 	if indicators.summon and C_IncomingSummon and Plain(C_IncomingSummon.HasIncomingSummon, unit) then
 		local status = Plain(C_IncomingSummon.IncomingSummonStatus, unit)
 		local states = Enum.SummonStatus or {}
@@ -1022,11 +1022,18 @@ local function UpdateStatusIcon(button)
 	if not atlas and indicators.resurrect and Plain(UnitHasIncomingResurrection, unit) then
 		atlas = STATUS_ATLAS.resurrect
 	end
-	if not atlas and indicators.phase and Plain(UnitPhaseReason, unit) then
-		atlas = STATUS_ATLAS.phase
+	if not atlas and indicators.phase then
+		local reason
+		reason, shard = E.ReadUnitPhase(unit)
+		if reason ~= nil then atlas = STATUS_ATLAS.phase end
 	end
 	if atlas and AtlasExists(atlas) then
 		button.statusIcon:SetAtlas(atlas)
+		if shard then
+			button.statusIcon:SetVertexColor(unpack(E.media.accentColor))
+		else
+			button.statusIcon:SetVertexColor(1, 1, 1)
+		end
 		button.statusIcon:Show()
 	else
 		button.statusIcon:Hide()
@@ -1655,6 +1662,10 @@ local function CreateVisuals(button, db)
 	button.statusText:SetTextColor(unpack(E.media.text.secondary))
 	button.statusText:Hide()
 	button.extraText = E:CreateText(labelLayer)
+	if button.headerKey == "raid" then
+		button.groupNumber = E:CreateText(button, E.tokens.size.tiny, "CENTER", "OVERLAY")
+		button.groupNumber:Hide()
+	end
 
 	button.hover = button.health:CreateTexture(nil, "OVERLAY")
 	button.hover:SetAllPoints(button.health)
@@ -1799,7 +1810,22 @@ local HIGHLIGHT_COLORS = {
 	None = FALLBACK_HIGHLIGHT, Magic = DISPEL_COLORS[1], Curse = DISPEL_COLORS[2], Disease = DISPEL_COLORS[3],
 	Poison = DISPEL_COLORS[4], Enrage = DISPEL_COLORS[9], Bleed = DISPEL_COLORS[11],
 }
-local CONTAINER_KINDS = { "debuffs", "buffs", "defensives", "highlight", "dispelGlow", "bossGlow" }
+local CONTAINER_KINDS = { "debuffs", "buffs", "defensives", "highlight", "dispelGlow", "bossGlow", "renew" }
+GFX.renew = {
+	ranks = { [139] = true, [6074] = true, [6075] = true, [6076] = true, [6077] = true, [6078] = true,
+		[10927] = true, [10928] = true, [10929] = true, [25315] = true,
+		[425268] = true, [425269] = true, [425270] = true, [425271] = true, [425272] = true,
+		[425273] = true, [425274] = true, [425275] = true, [425276] = true, [425277] = true },
+	color = { 0.35, 0.95, 0.54, 1 },
+	width = 5,
+	height = 12,
+}
+
+function GFX.RenewEnabled(button, db)
+	local widget = E.AuraWidget
+	return M.db.indicators.renew == true and db.auras ~= false and (button.headerKey == "party" or button.headerKey == "raid")
+		and widget and widget.SlotsAvailable()
+end
 
 -- General > Glows rows (Core/Glow.lua): the glow shows while the client
 -- has an aura for the slot, so EldoUI never decides when it lights up.
@@ -1840,6 +1866,7 @@ local function ContainerSettings(button)
 	local db = SettingsOf(button)
 	local wanted, filters = {}, {}
 	if db.auras == false then return wanted, filters end
+	if GFX.RenewEnabled(button, db) then wanted.renew = GFX.renew end
 	local maxSize = math.max(8, (db.height or 30) - 6)
 	local debuffs, buffs, defensives = db.debuffs, db.buffs, db.defensives
 	if debuffs.enabled and debuffs.max > 0 then
@@ -1972,6 +1999,38 @@ local function CreateGlowSlot(holder, spec, unit)
 	return container
 end
 
+-- Each holder gets a fixed number for its pool key, so a released slot only
+-- comes back on the frame that made it.
+local holderIDs, nextHolderID = setmetatable({}, { __mode = "k" }), 0
+local function HolderID(holder)
+	local id = holderIDs[holder]
+	if not id then
+		nextHolderID = nextHolderID + 1
+		id = nextHolderID
+		holderIDs[holder] = id
+	end
+	return id
+end
+
+-- A distinct, mouse-transparent slot for Renew. The native container
+-- handles the player filter and exact spell IDs.
+function GFX.CreateRenewSlot(holder, unit, signature)
+	local widget = E.AuraWidget
+	local container = widget.CreateSlots(holder, {
+		unit = "none", poolKey = signature .. ":" .. HolderID(holder),
+		slots = { {
+			key = "renew", filter = "HELPFUL|PLAYER", candidateFilters = { includeSpellIDs = GFX.renew.ranks },
+			initialize = widget.SlotIcon({ width = GFX.renew.width, height = GFX.renew.height, square = GFX.renew.color,
+				duration = "NONE", tooltip = false }, function(frame)
+				frame:ClearAllPoints()
+				frame:SetPoint("LEFT", holder, "LEFT")
+			end),
+		} },
+	})
+	widget.SetUnit(container, unit)
+	return container
+end
+
 -- Create, replace or drop a header button's containers to match the
 -- settings. Containers are made out of combat; a change in combat waits.
 local function ApplyContainers(button)
@@ -1985,7 +2044,9 @@ local function ApplyContainers(button)
 		local settings = wanted[kind]
 		local filter = filters[kind]
 		local signature
-		if settings and settings.slot then
+		if settings and kind == "renew" then
+			signature = "groupRenew:" .. tostring(E.pixel or 1) .. ":" .. widget.ThemeKey()
+		elseif settings and settings.slot then
 			signature = SlotSignature(settings)
 		elseif settings then
 			signature = widget.Signature(settings, true) .. (filter and E:AuraFilterSignature(filter.block, filter.kind) or "")
@@ -2002,7 +2063,9 @@ local function ApplyContainers(button)
 					local holder = (kind == "debuffs" or kind == "buffs" or kind == "defensives") and button.auraHolder or button.highlightHolder
 					if settings.below then holder = button.belowHolder end
 					local container
-					if settings.slot then
+					if kind == "renew" then
+						container = GFX.CreateRenewSlot(button.auraHolder, button.unit, signature)
+					elseif settings.slot then
 						container = CreateGlowSlot(holder, settings, button.unit)
 					else
 						settings.unit = button.unit or "none"
@@ -2082,6 +2145,19 @@ local function StyleButton(button, db)
 	E:SetFont(button.healthText, smallSize)
 	E:SetFont(button.statusText, smallSize)
 	E:SetFont(button.extraText, smallSize)
+	if button.groupNumber then
+		local number = button.groupNumber
+		E:SetFont(number, E.tokens.size.tiny)
+		number:SetTextColor(unpack(E.media.text.secondary))
+		number:ClearAllPoints()
+		if db.growth == "LEFT" then
+			number:SetPoint("LEFT", button, "RIGHT", 3, 0)
+		elseif db.growth == "RIGHT" then
+			number:SetPoint("RIGHT", button, "LEFT", -3, 0)
+		else
+			number:SetPoint("BOTTOM", button, "TOP", 0, 2)
+		end
+	end
 	button.nameText:ClearAllPoints()
 	-- The status text (Dead, Offline, AFK) takes the health text's place.
 	local healthTexts = { button.healthText, button.statusText }
@@ -2423,6 +2499,85 @@ local function SortFor(key, db)
 	return sort
 end
 M.SortFor = SortFor
+
+do
+	-- The secure header packs its sorted list into fixed-size columns or
+	-- rows. A partially filled subgroup can share a column with another.
+	local function NumberColumns(count, per, fillsUp, buttonAt, groupAt, shown)
+		for start = 1, count, per do
+			local first, last, numbers, seen = nil, nil, {}, {}
+			for index = start, math.min(start + per - 1, count) do
+				local button, unavailable = buttonAt(index)
+				if unavailable then
+					first = nil
+					break
+				end
+				if button then
+					local group = groupAt(button, index)
+					if type(group) ~= "number" or group < 1 or group > 8 or group % 1 ~= 0 then
+						first = nil
+						break
+					end
+					if not seen[group] then
+						numbers[#numbers + 1], seen[group] = group, true
+					end
+					first, last = first or button, button
+				end
+			end
+			local anchor = first and (fillsUp and last or first)
+			local label = anchor and anchor.groupNumber
+			if label then
+				label:SetText(table.concat(numbers, "/"))
+				label:Show()
+				if shown then shown[#shown + 1] = label end
+			end
+		end
+	end
+
+	local function RaidGroup(button)
+		local unit = Plain(button.GetAttribute, button, "unit")
+		local index = type(unit) == "string" and tonumber(unit:match("^raid(%d+)$"))
+		if not index or index < 1 or index > 40 then return end
+		local _, _, group = E.PlainCallEach(GetRaidRosterInfo, index)
+		return group
+	end
+
+	function M:UpdateRaidGroupNumbers()
+		self.raidGroupNumbers = self.raidGroupNumbers or {}
+		local shown = self.raidGroupNumbers
+		for _, label in ipairs(shown) do label:Hide() end
+		wipe(shown)
+		local header = self.headers.raid
+		if not (self.active and not self.testing and header and Plain(header.IsShown, header)
+			and self:SettingsFor("raid").groupNumbers and Plain(IsInRaid)
+			and Plain(header.GetAttribute, header, "groupBy") == "GROUP") then return end
+		local per = Plain(header.GetAttribute, header, "unitsPerColumn")
+		local columns = Plain(header.GetAttribute, header, "maxColumns")
+		if type(per) ~= "number" or type(columns) ~= "number" or per < 1 or per > 40
+			or columns < 1 or columns > 8 or per % 1 ~= 0 or columns % 1 ~= 0 then return end
+		local point = Plain(header.GetAttribute, header, "point")
+		if point ~= "TOP" and point ~= "BOTTOM" and point ~= "LEFT" and point ~= "RIGHT" then return end
+		NumberColumns(math.min(per * columns, 40), per, point == "BOTTOM", function(index)
+			local ok, button = pcall(header.GetAttribute, header, "child" .. index)
+			if not ok or issecretvalue(button) then return nil, true end
+			if button == nil then return end
+			if not allButtons[button] then return nil, true end
+			local visible = Plain(button.IsShown, button)
+			if visible == nil then return nil, true end
+			if visible then return button end
+		end, RaidGroup, shown)
+	end
+
+	function M:UpdateTestRaidGroupNumbers(fakes, count, per, available, db)
+		if not db.groupNumbers or SortFor("raid", db).groupBy ~= "GROUP" then return end
+		NumberColumns(count, per, db.growth == "UP", function(index)
+			return fakes[index]
+		end, function(_, index)
+			if db.sortDir == "DESC" then index = available - index + 1 end
+			return math.ceil(index / 5)
+		end)
+	end
+end
 
 -- "1,2,3" for the first three raid groups.
 local function GroupList(db)
@@ -2817,6 +2972,7 @@ function M:Apply()
 	end
 	self:ApplyFaders()
 	self:ApplyBlizzard()
+	self:UpdateRaidGroupNumbers()
 	self:ScheduleCheck()
 end
 
@@ -3084,6 +3240,16 @@ local function UpdateFake(button, sample, index, db)
 		for _, icon in ipairs(button.buffIcons) do icon.texture:SetVertexColor(1, 1, 1, 1) end
 	end
 	ShowMissingBuff(button.missingBuff, showAuras and buffs.missing and index % 5 == 4 or nil, buffs.missingColor)
+	if GFX.RenewEnabled(button, db) and index % 3 == 1 then
+		if not button.renewSample then
+			local marker = button.auraHolder:CreateTexture(nil, "ARTWORK")
+			marker:SetColorTexture(unpack(GFX.renew.color))
+			marker:SetSize(GFX.renew.width - 2 * E.pixel, GFX.renew.height - 2 * E.pixel)
+			marker:SetPoint("LEFT", button.auraHolder, "LEFT", E.pixel, 0)
+			button.renewSample = marker
+		end
+		button.renewSample:Show()
+	elseif button.renewSample then button.renewSample:Hide() end
 	-- No defensive icon yet: this section's auras have been off so far.
 	local defensiveIcon = button.defensiveIcon
 	if defensiveIcon and showAuras and defensives.enabled and role == "TANK" then
@@ -3144,6 +3310,8 @@ local function LayoutFakeGrid(fakes, first, holder, db, count, per, samples, off
 		local fake = fakes[slot]
 		if not fake then
 			fake = CreateFrame("Frame", nil, UIParent)
+			if holder == M.holders.raid then fake.headerKey = "raid"
+			elseif holder == M.holders.party then fake.headerKey = "party" end
 			CreateVisuals(fake, db)
 			E:AddMoverContent(holder.moverName, fake)
 			fake:SetFrameStrata("MEDIUM")
@@ -3151,6 +3319,7 @@ local function LayoutFakeGrid(fakes, first, holder, db, count, per, samples, off
 		end
 		fake:SetSize(db.width, db.height)
 		StyleButton(fake, db)
+		if fake.groupNumber then fake.groupNumber:Hide() end
 		local column, row = math.floor((index - 1) / per), (index - 1) % per
 		local x, y
 		if growth.vertical then
@@ -3182,6 +3351,7 @@ local function LayoutTestGroup(key, count)
 		if not db.showPlayer then count = math.min(count, 4) end
 	end
 	local per, columns = Grid(key, db, count)
+	local available = count
 	count = math.min(count, per * columns)
 	-- Show the test grid in the holder size it will have.
 	if key == "raid" then
@@ -3189,7 +3359,9 @@ local function LayoutTestGroup(key, count)
 		M.holders.raid:SetSize(HolderSize("raid"))
 		M:PlaceRaidForSize()
 	end
-	LayoutFakeGrid(FakeFrames(key), 1, M.holders[key], db, count, per, SAMPLES)
+	local fakes = FakeFrames(key)
+	LayoutFakeGrid(fakes, 1, M.holders[key], db, count, per, SAMPLES)
+	if key == "raid" then M:UpdateTestRaidGroupNumbers(fakes, count, per, available, db) end
 end
 
 function M:LayoutTest()
@@ -3238,6 +3410,7 @@ function M:ShowTest(state, all)
 	self.testAll = state and all and true or nil
 	if state then
 		if not self.holders.party then self:Build() end
+		self:UpdateRaidGroupNumbers()
 		self:LayoutTest()
 		self:Print(L["Showing test frames. Click the button again to hide them, or use /eui move to place them."])
 	else
@@ -3247,6 +3420,7 @@ function M:ShowTest(state, all)
 			self.raidKey = self:RaidKey()
 			if self.holders.raid then self.holders.raid:SetSize(HolderSize("raid")) end
 			self:PlaceRaidForSize()
+			self:UpdateRaidGroupNumbers()
 		end)
 	end
 end
@@ -3292,6 +3466,7 @@ function M:OnRosterUpdate()
 		self:ApplyBlizzard()
 	end
 	if self.skinActive and (self.skinActive.party or self.skinActive.raid) then M.inner.SkinAllCompactFrames() end
+	self:UpdateRaidGroupNumbers()
 	self:ScheduleCheck()
 end
 
@@ -3329,6 +3504,11 @@ function M:OnEnable()
 		end)
 	end)
 	self:RegisterEvent("PLAYER_ENTERING_WORLD", function() self:OnRosterUpdate() end)
+	self:RegisterEvent("UNIT_NAME_UPDATE", function()
+		if Plain(IsInRaid) then
+			E:Debounce("GroupFrames:groupNumbers", 0.1, function() self:UpdateRaidGroupNumbers() end)
+		end
+	end)
 	self:RegisterEvent("PLAYER_ROLES_ASSIGNED", function() UpdateEach(UpdateRole) end)
 	self:RegisterEvent("PARTY_LEADER_CHANGED", function() UpdateEach(UpdateGroupIcons) end)
 	self:RegisterEvent("PARTY_LOOT_METHOD_CHANGED", function() UpdateEach(UpdateGroupIcons) end)
@@ -3351,10 +3531,12 @@ function M:OnEnable()
 	end)
 	self:RegisterEvent("PLAYER_REGEN_DISABLED", function()
 		if self.testing then self:ShowTest(false) end
+		self:UpdateRaidGroupNumbers()
 		if MissingBuffsWanted() then UpdateEach(UpdateAuras) end
 	end)
 	self:RegisterEvent("PLAYER_REGEN_ENABLED", function()
 		self:ScheduleCheck()
+		self:UpdateRaidGroupNumbers()
 		if MissingBuffsWanted() then UpdateEach(UpdateAuras) end
 	end)
 

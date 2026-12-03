@@ -1491,7 +1491,7 @@ M.options = {
 	{ type = "toggle", key = "quickKeybindPresets", label = "Key sets under Quick Keybind",
 		desc = L["EldoUI's key sets in a strip under the window. Each opens a preview of every key before anything changes."], disabled = E:BlizzardNeeds("keybindings", "improve") },
 	{ type = "execute", label = "EldoUI keybind mode", width = 200,
-		desc = "Hover any EldoUI button and press a key. Out of combat only.",
+		desc = "Hover a supported EldoUI button and press a key. Available outside combat.",
 		func = function() E:ToggleKeybindMode() end },
 
 	{ type = "tab", label = "Macros" },

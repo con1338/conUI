@@ -159,28 +159,32 @@ local function FactionShown(self, faction)
 	return not mine or faction == mine
 end
 
-local NODE_FACTION = { [1] = "Horde", [2] = "Alliance" }
+-- This read does not depend on the map pin visibility or filter settings.
+function M:ZoneFlightMasters(mapID)
+	local faction = PlayerFaction()
+	if not faction then return end
+	local known, masters, seen = Known(), {}, {}
+	for _, point in ipairs(E.WorldPlaces:FlightNodes(mapID)) do
+		local id, missing = point.nodeID, point.isUndiscovered
+		if point.faction == faction and not seen[id] and (type(missing) == "boolean" or known[id]) then
+			seen[id] = true
+			masters[#masters + 1] = { id = id, name = point.name, found = known[id] == true or missing == false }
+		end
+	end
+	table.sort(masters, function(a, b)
+		if a.name == b.name then return a.id < b.id end
+		return a.name < b.name
+	end)
+	return masters
+end
 
 local function FlightPoints(self, uiMapID, out)
-	if not self.db.kinds.flight or not (C_TaxiMap and C_TaxiMap.GetTaxiNodesForMap) then return end
-	local nodes = Try(C_TaxiMap.GetTaxiNodesForMap, uiMapID)
-	for _, node in ipairs(type(nodes) == "table" and nodes or {}) do
-		local id, name = Clean(node.nodeID), Clean(node.name)
-		local pos = node.position
-		local x, y
-		if type(pos) == "table" then
-			if pos.GetXY then x, y = Try(pos.GetXY, pos) else x, y = pos.x, pos.y end
-		end
-		x, y = Clean(x), Clean(y)
-		local faction = NODE_FACTION[Clean(node.faction) or 0]
-		local undiscovered = Clean(node.isUndiscovered) == true and not (id and Known()[id])
-		if id and type(x) == "number" and type(y) == "number" and FactionShown(self, faction)
-			and (self.db.showUnknown or not undiscovered) then
-			out[#out + 1] = {
-				key = "f:" .. id, kind = "flight", uiMapID = uiMapID, x = x, y = y, nodeID = id,
-				name = type(name) == "string" and name or L["Flight master"], faction = faction,
-				unknown = undiscovered, checked = true, atlas = Clean(node.atlasName),
-			}
+	if not self.db.kinds.flight then return end
+	local known = Known()
+	for _, point in ipairs(E.WorldPlaces:FlightNodes(uiMapID)) do
+		if point.x and FactionShown(self, point.faction) then
+			point.unknown = point.isUndiscovered == true and not known[point.nodeID]
+			if self.db.showUnknown or not point.unknown then out[#out + 1] = point end
 		end
 	end
 end
@@ -514,6 +518,8 @@ function M:PinTooltip(pin)
 	if point.faction then kind = kind .. " · " .. (point.faction == "Alliance" and L["Alliance"] or L["Horde"]) end
 	tooltip:AddLine(kind, Secondary())
 	if point.kind == "flight" then
+		local source = E.WorldPlaces:Source(point)
+		if source then tooltip:AddLine(source, Secondary()) end
 		if point.unknown then
 			local warn = E.tokens.text.warn
 			tooltip:AddLine(L["Not learned yet: talk to this flight master to learn it."], warn[1], warn[2], warn[3], true)

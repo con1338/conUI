@@ -75,7 +75,8 @@ local function ItemHeight(item, _, width)
 	if item.kind == "tip" or item.kind == "notice" or item.kind == "alongNote" then
 		return UI.TextHeight(item.text, (width or WIDTH) - 2 * PAD, size - 1) + 6
 	end
-	return UI.TextHeight(M.EntryText(item.entry), GoalWidth(width), size) + 6
+	local countdown = item.entry.remaining and not item.entry.done and 4 or 0
+	return UI.TextHeight(M.EntryText(item.entry), GoalWidth(width), size) + 6 + countdown
 end
 
 local function ItemKind(item)
@@ -111,6 +112,12 @@ local function CreateRow(row, kind)
 	row.text:SetPoint("TOPLEFT", row.mark, "TOPRIGHT", 6, 1)
 	row.text:SetPoint("TOPRIGHT", row.count, "TOPLEFT", -2, 0)
 	row.text:SetWordWrap(true)
+	row.waitBar = CreateFrame("StatusBar", nil, row)
+	row.waitBar:SetPoint("BOTTOMLEFT", PAD + MARK + 6, 2)
+	row.waitBar:SetPoint("BOTTOMRIGHT", -PAD, 2)
+	row.waitBar:SetHeight(2)
+	E:UseBarTexture(row.waitBar)
+	row.waitBar:Hide()
 	row:RegisterForClicks("LeftButtonUp")
 	row:SetScript("OnClick", function(self, button)
 		if E:IsOptionsLinkClick(self, button) then return end
@@ -143,6 +150,15 @@ local function UpdateRow(row, item, _, kind)
 	E:SetFont(row.count, math.max(size - 1, 9))
 	row.text:SetText(M.EntryText(entry))
 	row.count:SetText(CountText(entry) or "")
+	if row.waitBar then
+		local waiting = entry.remaining and not entry.done
+		row.waitBar:SetShown(waiting == true)
+		if waiting then
+			row.waitBar:SetMinMaxValues(0, entry.goal.seconds)
+			row.waitBar:SetValue(entry.remaining)
+			row.waitBar:SetStatusBarColor(UI.Accent())
+		end
+	end
 	row.mark:SetShown(not note)
 	if entry.done then
 		UI.SetGlyph(row.mark, "check")

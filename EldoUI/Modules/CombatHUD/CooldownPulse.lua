@@ -91,22 +91,6 @@ E:RegisterGlowUser("cooldownPulse", {
 -- Plain numbers and names are spells (your own rank); "item:<id>", item
 -- links and item names that are no spell are items.
 ---------------------------------------------------------------------------
-local function Known(id)
-	local book = C_SpellBook and C_SpellBook.IsSpellKnownOrInSpellBook
-	if not book then return true end
-	local ok, known = pcall(book, id)
-	if not ok or not K.Plain(known) then return true end
-	return known and true or false
-end
-
--- The player's own rank of a spell, by name (the game resolves it).
-local function OwnSpell(id)
-	local name = C_Spell.GetSpellName and C_Spell.GetSpellName(id)
-	local resolved = name and C_Spell.GetSpellIDForSpellIdentifier and C_Spell.GetSpellIDForSpellIdentifier(name)
-	if resolved and K.Plain(resolved) and Known(resolved) then return resolved end
-	return id
-end
-
 local function ItemByName(word)
 	if not C_Item.GetItemInfoInstant then return nil end
 	local ok, found = pcall(C_Item.GetItemInfoInstant, word)
@@ -125,7 +109,9 @@ local function ParseWord(word)
 		if ok and found and K.Plain(found) then spell = found end
 	end
 	if not spell and E.ResolveSpell then spell = E:ResolveSpell(word) end
-	if spell and K.Plain(spell) and C_Spell.GetSpellTexture(spell) then return "spell", OwnSpell(spell) end
+	if K.Plain(spell) and spell and C_Spell.GetSpellTexture(spell) then
+		return "spell", K.ResolveKnownCooldownSpell(spell) or spell
+	end
 	item = ItemByName(word)
 	if item then return "item", item end
 end

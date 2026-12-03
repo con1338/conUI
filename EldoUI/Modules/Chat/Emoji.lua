@@ -545,16 +545,21 @@ end
 
 -- The chat edit box that is open now, or nil. Never opens one.
 local function OpenBox(preferred)
-	local active = ChatFrameUtil and ChatFrameUtil.GetActiveWindow and ChatFrameUtil.GetActiveWindow()
+	local active = ChatFrameUtil and E.PlainCall(ChatFrameUtil.GetActiveWindow)
 	if active then return active end
-	if preferred and preferred:IsShown() and preferred:IsVisible() then return preferred end
+	if preferred and E.PlainCall(preferred.IsShown, preferred) == true
+		and E.PlainCall(preferred.IsVisible, preferred) == true then return preferred end
 	return nil
 end
 
 -- Lines that start with "/" are commands: nothing goes in (taint rule).
+local function EditableText(box)
+	local text = E.PlainCall(box.GetText, box)
+	if type(text) == "string" and text:sub(1, 1) ~= "/" then return text end
+end
+
 local function IsCommand(box)
-	local text = box:GetText()
-	return type(text) ~= "string" or IsSecret(text) or text:sub(1, 1) == "/"
+	return EditableText(box) == nil
 end
 
 local function AddRecent(text)
@@ -574,8 +579,11 @@ function Emoji:Insert(index, preferred)
 	AddRecent(D.list[index][1])
 	local box = OpenBox(preferred)
 	if box then
-		if IsCommand(box) then return "command" end
-		local before = box:GetText():sub(1, box:GetCursorPosition())
+		local current = EditableText(box)
+		if not current then return "command" end
+		local cursor = E.PlainCall(box.GetCursorPosition, box)
+		if type(cursor) ~= "number" then return nil end
+		local before = current:sub(1, cursor)
 		if before ~= "" and not before:find("%s$") then text = " " .. text end
 		box:Insert(text)
 		pendingInsert = nil
@@ -629,6 +637,7 @@ end
 -- The :token right before the cursor, with its byte range, or nil.
 function Emoji:TokenAt(text, cursor)
 	if type(text) ~= "string" or IsSecret(text) or text:sub(1, 1) == "/" then return nil end
+	if IsSecret(cursor) or (cursor ~= nil and type(cursor) ~= "number") then return nil end
 	local before = text:sub(1, cursor or #text)
 	local first, query = before:match("():([%w_+%-]+)$")
 	if not first then return nil end
@@ -709,7 +718,7 @@ function Emoji:ShowSuggestions(box, first, last, results)
 	suggest.box, suggest.first, suggest.last, suggest.results = box, first, last, results
 	suggest.selected = 1
 	popup:ClearAllPoints()
-	local _, centre = box:GetCenter()
+	local _, centre = E.PlainCallAll(box.GetCenter, box)
 	if centre and centre > (UIParent:GetHeight() or 768) / 2 then
 		popup:SetPoint("TOPLEFT", box, "BOTTOMLEFT", 0, -2)
 	else
@@ -724,8 +733,9 @@ function Emoji:OnEditText(box)
 		if suggest.box then self:HideSuggestions() end
 		return
 	end
-	local text = box:GetText()
-	local first, last, query = self:TokenAt(text, box:GetCursorPosition())
+	local cursor = E.PlainCall(box.GetCursorPosition, box)
+	local first, last, query
+	if type(cursor) == "number" then first, last, query = self:TokenAt(EditableText(box), cursor) end
 	local results = first and self:Suggest(query) or nil
 	if results and #results > 0 then
 		self:ShowSuggestions(box, first, last, results)
@@ -739,8 +749,9 @@ function Emoji:AcceptSuggestion(box, slot)
 	if not box or box ~= suggest.box then return false end
 	local item = suggest.results[slot or suggest.selected or 1]
 	if not item then return false end
-	local text = box:GetText()
-	if IsCommand(box) or #text < suggest.last then
+	local text = EditableText(box)
+	local cursor = E.PlainCall(box.GetCursorPosition, box)
+	if not text or cursor ~= suggest.last or #text < suggest.last then
 		self:HideSuggestions()
 		return false
 	end
@@ -1059,7 +1070,7 @@ function Emoji:TogglePicker(box)
 	end
 	self.pickerBox = box
 	picker:ClearAllPoints()
-	local _, centre = box:GetCenter()
+	local _, centre = E.PlainCallAll(box.GetCenter, box)
 	if centre and centre > (UIParent:GetHeight() or 768) / 2 then
 		picker:SetPoint("TOPRIGHT", box, "BOTTOMRIGHT", 0, -2)
 	else
@@ -1078,9 +1089,11 @@ local RIGHT_INSET = 13 -- Blizzard's own right inset (ChatFrameEditBox UpdateHea
 local function FixInsets(box)
 	local info = attached[box]
 	if not info or not box.GetTextInsets then return end
-	local left, _, top, bottom = box:GetTextInsets()
+	-- The native header can make the current insets unreadable.
+	local left, _, top, bottom = E.PlainCallAll(box.GetTextInsets, box)
+	if type(left) ~= "number" or type(top) ~= "number" or type(bottom) ~= "number" then return end
 	local right = RIGHT_INSET + (info.button:IsShown() and BUTTON + 4 or 0)
-	box:SetTextInsets(left or 0, right, top or 0, bottom or 0)
+	box:SetTextInsets(left, right, top, bottom)
 end
 
 function Emoji:AttachEditBox(box)

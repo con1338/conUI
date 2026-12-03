@@ -240,6 +240,23 @@ local function UpgradeSection(tooltip, link, id, add, info)
 		local label = result.usable and (result.worn and L["Worn"] or L["Not an upgrade"]) or L["Not usable"]
 		add(label, right, GREY[1], GREY[2], GREY[3], 1, 1, 1)
 	end
+	if result.setChanges then
+		local r, g, b = E:TokenColor("secondary")
+		for _, change in ipairs(result.setChanges) do
+			local label
+			if type(change.name) == "string" and change.name ~= "" then
+				label = (change.gained and L["Completes %s (%d)"] or L["Breaks %s (%d)"]):format(change.name, change.count)
+			else
+				label = (change.gained and L["Completes a %d-piece set bonus"] or L["Breaks a %d-piece set bonus"]):format(change.count)
+			end
+			local value = result.rater == "weights" and change.delta
+			add(label, value and value ~= 0 and ("%+.1f"):format(value) or nil, r, g, b, r, g, b)
+			local effect = E.Plain(change.text)
+			if shift and (not value or value == 0) and type(effect) == "string" and effect ~= "" then
+				add(effect, nil, r, g, b, nil, nil, nil, true)
+			end
+		end
+	end
 end
 
 ---------------------------------------------------------------------------
@@ -344,17 +361,25 @@ function E:SetUpgradeArrow(button, link, opts)
 	local ok, result = pcall(Evaluate, link)
 	if not ok then result = nil end
 	local upgrade = result and result.upgrade and (M.db.icons or opts.quest)
+	local neutral = result and result.rater == "weights" and result.setBlocksUpgrade and (M.db.icons or opts.quest)
 	local tint = result and not result.usable and M.db.tintUnusable and not opts.noTint
 	local coin = opts.coin and true or false
-	if not upgrade and not tint and not coin and not opts.best then
+	if not upgrade and not neutral and not tint and not coin and not opts.best then
 		ClearOverlay(button)
 		return result
 	end
 	local overlay = Overlay(button)
 	local r, g, b = Green()
 	PlaceArrow(overlay, opts.arrowPoint or "TOPLEFT")
-	overlay.arrow:SetShown(upgrade and true or false)
-	if overlay.arrow.SetTextColor then overlay.arrow:SetTextColor(r, g, b) end
+	overlay.arrow:SetShown(upgrade or (neutral and not coin) or false)
+	local ar, ag, ab = r, g, b
+	if neutral then ar, ag, ab = E:TokenColor("secondary") end
+	if overlay.arrow.SetTextColor then
+		overlay.arrow:SetTextColor(ar, ag, ab)
+	else
+		overlay.arrow:SetDesaturated(neutral and true or false)
+		if neutral then overlay.arrow:SetVertexColor(ar, ag, ab) else overlay.arrow:SetVertexColor(1, 1, 1) end
+	end
 	overlay.tint:SetShown(tint and true or false)
 	overlay.coin:SetShown(coin and not upgrade)
 	overlay.best:SetBackdropBorderColor(r, g, b, 1)

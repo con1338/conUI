@@ -2920,19 +2920,6 @@ ChatParse:AddKind("lootOthers", {
 	{ "CREATED_ITEM", { "name", "link" } },
 })
 
--- The quality an item link carries in its color, for an item the client
--- has not loaded yet.
-local function LinkQuality(link)
-	local hex = link:match("|c(%x%x%x%x%x%x%x%x)")
-	if not (hex and ITEM_QUALITY_COLORS) then return nil end
-	hex = hex:lower()
-	for quality = 0, 8 do
-		local color = ITEM_QUALITY_COLORS[quality]
-		if color and type(color.hex) == "string" and color.hex:lower():find(hex, 1, true) then return quality end
-	end
-	return nil
-end
-
 ---------------------------------------------------------------------------
 -- Entries: { kind, key, icon, name, r, g, b, count, amount, link, ilvl, value }
 ---------------------------------------------------------------------------
@@ -2943,7 +2930,7 @@ local function ItemEntry(link, count, floor)
 		-- Not cached yet: show the link as it came, in its link's color.
 		local id = tonumber(link:match("item:(%d+)"))
 		texture = id and C_Item.GetItemIconByID and C_Item.GetItemIconByID(id) or FEED.UNKNOWN_ICON
-		quality = LinkQuality(link) or 1
+		quality = ChatParse:ItemLinkQuality(link) or 1
 	end
 	if quality < (floor or M.db.toastQuality) then return nil end
 	local r, g, b = QualityColor(quality)

@@ -183,6 +183,7 @@ end
 --                 the version check, which older EldoUI versions also read)
 --   done = fn     fn(status, reason) once the message left ("ok") or the
 --                 game refused it ("fail", e.g. the player is offline)
+--   canSend = fn  optional check before dispatch; drops the message when it no longer applies
 function E:SendComm(prefix, payload, channel, target, opts)
 	if type(prefix) ~= "string" or prefix == "" or #prefix > 16 then return false, "prefix" end
 	local raw = type(opts) == "table" and opts.raw
@@ -206,9 +207,10 @@ function E:SendComm(prefix, payload, channel, target, opts)
 		order[#order + 1] = prefix
 	end
 	local done = type(opts) == "table" and type(opts.done) == "function" and opts.done or nil
+	local canSend = type(opts) == "table" and type(opts.canSend) == "function" and opts.canSend or nil
 	for index, text in ipairs(parts) do
 		queue[#queue + 1] = { prefix = prefix, text = text, channel = resolved, target = (resolved == "WHISPER" or resolved == "CHANNEL") and target or nil, id = id,
-			done = index == #parts and done or nil }
+			done = index == #parts and done or nil, canSend = canSend }
 	end
 	queued = queued + #parts
 	pump:Show()
@@ -296,6 +298,7 @@ local THROTTLED = { AddonMessageThrottle = true, ChannelThrottle = true }
 -- prefix waits) or "fail".
 local function SendOne(message)
 	if E:CommRestricted() then return "locked", RESTRICTED_POLL end
+	if message.canSend and E.PlainCall(message.canSend) ~= true then return "fail", "scope" end
 	local ok, result = pcall(C_ChatInfo.SendAddonMessage, message.prefix, message.text, message.channel, message.target)
 	if not ok then return "fail" end
 	if result == nil or result == true then return "ok" end
@@ -389,7 +392,7 @@ function E:CommTrusted(sender, scope)
 end
 
 -- handler(payload, sender, channel, prefix); opts: trusted (see above),
--- self (also get your own messages).
+-- self (also get your own messages), single (only accept whole packets).
 function E:RegisterComm(prefix, handler, opts)
 	if type(prefix) ~= "string" or prefix == "" or #prefix > 16 or type(handler) ~= "function" then return false end
 	handlers[prefix] = { fn = handler, opts = opts or {} }
@@ -426,7 +429,7 @@ local function OnAddonMessage(_, _, prefix, text, channel, sender)
 		Deliver(entry, prefix, text:sub(2), sender, channel)
 		return
 	end
-	if mark ~= "P" then return end
+	if mark ~= "P" or opts.single then return end
 	local id, index, total, part = text:match("^P(%x+)\t(%d+)\t(%d+)\t(.*)$")
 	index, total = tonumber(index), tonumber(total)
 	if not (id and index and total) or total < 1 or total > MAX_PARTS or index < 1 or index > total then return end

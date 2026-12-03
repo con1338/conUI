@@ -78,6 +78,12 @@ function M:BuildOptions()
 		{ type = "header", label = L["Leaving"] },
 		{ type = "toggle", key = "summary", label = L["Run summary"], desc = L["When you leave, one line with what the run gave you: time, XP kills, experience, gold and reputation."],
 			cog = ShowOptions() },
+		{ type = "toggle", key = "showLoot", label = L["Personal loot"], desc = L["Show your recorded drops in the run summary and log tooltip."],
+			cog = { { type = "select", key = "lootQuality", label = L["Minimum item quality"],
+				values = { [0] = L["Poor (gray)"], [1] = L["Common (white)"], [2] = L["Uncommon (green)"], [3] = L["Rare (blue)"], [4] = L["Epic (purple)"] },
+				desc = L["Record items of this quality or higher when the game shows that you received them."] } } },
+		{ type = "toggle", key = "showWishlist", label = L["Remaining wishlist sources"],
+			desc = L["Show wishlist items from known bosses without a recorded kill in that run."] },
 		{ type = "toggle", key = "summaryOnlyActivity", label = L["Only when something happened"], dependsOn = "summary",
 			desc = L["Leaves the summary out when the run gave no experience, kills, gold, reputation or currency."] },
 	}

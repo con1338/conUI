@@ -300,8 +300,11 @@ function Kit.ItemCell(parent)
 			GameTooltip:SetHyperlink(link)
 		elseif data.itemID then
 			GameTooltip:SetItemByID(data.itemID)
+		elseif data.text then
+			E.UIKit.TipTitle(GameTooltip, data.text, true)
 		end
 		GameTooltip:Show()
+		if not link then return end
 		UpdateCursor(self)
 		self:SetScript("OnUpdate", function(own)
 			if IsControlKeyDown() ~= own.ctrl then UpdateCursor(own) end
@@ -317,10 +320,10 @@ function Kit.ItemCell(parent)
 		if not data then return end
 		local link = CellLink(data)
 		if button == "RightButton" then
-			Kit.ItemMenu(self, data.itemID, link)
+			if link then Kit.ItemMenu(self, data.itemID, link) end
 			return
 		end
-		if LG.IsCheckClick and LG:IsCheckClick() then
+		if link and LG.IsCheckClick and LG:IsCheckClick() then
 			LG:OpenCheck(link)
 			return
 		end
@@ -360,18 +363,22 @@ function Kit.SetItem(cell, data)
 		return
 	end
 	local itemID = tonumber(data.itemID)
-	local name, link, quality, _, _, _, _, _, _, icon = C_Item.GetItemInfo(data.link or itemID)
-	if Secret(name) then name, link, quality, icon = nil, nil, nil, nil end
-	if not name then
-		local record = LG.ItemRecord and LG:ItemRecord(itemID)
-		name = record and record.name
-		quality = quality or (record and record.quality)
-		-- Ask for the item once; the page redraws when it arrives.
-		if LG.RequestItem then LG:RequestItem(itemID) end
+	local name, link, quality, icon
+	if data.link or itemID then
+		local itemName, itemLink, itemQuality, _, _, _, _, _, _, itemIcon = C_Item.GetItemInfo(data.link or itemID)
+		name, link, quality, icon = itemName, itemLink, itemQuality, itemIcon
+		if Secret(name) then name, link, quality, icon = nil, nil, nil, nil end
+		if not name then
+			local record = LG.ItemRecord and LG:ItemRecord(itemID)
+			name = record and record.name
+			quality = quality or (record and record.quality)
+			-- Ask for the item once; the page redraws when it arrives.
+			if LG.RequestItem then LG:RequestItem(itemID) end
+		end
 	end
-	icon = icon or (itemID and C_Item.GetItemIconByID and C_Item.GetItemIconByID(itemID)) or 134400
+	icon = icon or data.icon or (itemID and C_Item.GetItemIconByID and C_Item.GetItemIconByID(itemID)) or 134400
 	cell.icon:SetTexture(icon)
-	cell.name:SetText(name or (itemID and ("item:" .. itemID) or "?"))
+	cell.name:SetText(name or data.text or (itemID and ("item:" .. itemID) or "?"))
 	local r, g, b = Kit.QualityColor(quality)
 	cell.name:SetTextColor(r, g, b)
 	if type(quality) == "number" and quality >= 2 then

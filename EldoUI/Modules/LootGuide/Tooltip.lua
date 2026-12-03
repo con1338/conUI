@@ -1,6 +1,6 @@
 -- EldoUI Loot Guide: item tooltip lines.
 --
--- Three sections in EldoUI's one info area under the tooltip divider (no
+-- Sections in EldoUI's one info area under the tooltip divider (no
 -- own hook on GameTooltip; Modules/Tooltip.lua draws them). Each has its own
 -- Always / Shift / Ctrl / Alt / Never setting on the Tooltip settings page:
 --   lootPlan   (order 12, always)  "Best in Slot", plan sets, "On your
@@ -18,6 +18,7 @@
 --              Dawn · Revered", "PvP: 7,650 honor · Rank 8", "Part of: <set>
 --              (2/8)", "Already learned", the content phase of loot that is
 --              not out yet and the tank note on close Best in Slot picks
+--   lootCreature (order 52, shift) known, relevant drops for a visible creature
 -- The gain line ("+6.2%", "+12.4 DPS", "BiS") is the Upgrades module's
 -- `upgrade` section (order 10), so there is one gain number everywhere.
 -- MobInfo's "Dropped by" (order 50) steps aside for items this file shows a
@@ -106,7 +107,7 @@ end
 ---------------------------------------------------------------------------
 local function ChanceRight(entry, itemID)
 	if entry.kind == "observed" then return (L["%d seen by you"]):format(entry.count) end
-	local mode = LG.db.dropRates
+	local mode = LG.db and LG.db.dropRates or "both"
 	if mode == "off" then return end
 	local Kit = LG.Kit
 	local parts = {}
@@ -125,6 +126,7 @@ local function ChanceRight(entry, itemID)
 	if #parts == 0 then return end
 	return table.concat(parts, "  ")
 end
+LG.DropChanceText = ChanceRight
 
 -- "Ras Frostwhisper · Scholomance", "Mor'Ladim · Rare · 35", "Chest · Stratholme"
 local function SourceLeft(entry)
@@ -203,15 +205,28 @@ end
 -- Vendor rows: { left, right } for up to `limit` vendors, and how many more.
 local function VendorRows(itemID, limit)
 	local npcs, more = LG:Vendors(itemID)
+	npcs = npcs or {}
+	local listed, observed = {}, {}
+	for _, id in ipairs(npcs) do listed[id] = true end
+	for _, entry in ipairs(LG:ItemSources(itemID) or {}) do
+		if (entry.seen or entry.seenSource)
+			and (entry.kind == "vendor" or entry.kind == "repvendor" or entry.kind == "pvpvendor") then
+			observed[entry.id] = entry
+			if listed[entry.id] == nil then
+				npcs[#npcs + 1] = entry.id
+				listed[entry.id] = false
+			end
+		end
+	end
+	if #npcs == 0 then return end
 	local seen = LG:SeenVendorCost(itemID)
-	if (not npcs or #npcs == 0) and seen and seen.npc then npcs = { seen.npc } end
-	if not npcs or #npcs == 0 then return end
-	local price = LG:Price(itemID)
 	local rows = {}
 	for index = 1, math.min(limit, #npcs) do
 		local npc = npcs[index]
 		local mob = LG:Mob(npc)
-		local name = mob and mob.name or (seen and seen.npc == npc and seen.name) or L["NPC #%s"]:format(tostring(npc))
+		local entry = observed[npc]
+		local live = seen and seen.npc == npc and seen or nil
+		local name = mob and mob.name or (entry and entry.name) or (live and live.name) or L["NPC #%s"]:format(tostring(npc))
 		local zone
 		if mob and mob.instance then
 			zone = LG:InstanceName(mob.instance)
@@ -220,7 +235,9 @@ local function VendorRows(itemID, limit)
 			zone = camp and LG:SpawnZone(camp)
 		end
 		local left = L["Vendor"] .. ": " .. name .. (zone and (Hex(GREY) .. " · " .. zone .. "|r") or "")
-		rows[#rows + 1] = { left, CostText(seen and seen.npc == npc and seen or (index == 1 and seen) or nil, price), WHITE[1], WHITE[2], WHITE[3] }
+		if entry and entry.seenSource then left = left .. Hex(GREY) .. " · " .. L["Seen by you"] .. "|r" end
+		local price = listed[npc] and LG:Price(itemID, npc) or nil
+		rows[#rows + 1] = { left, CostText(live, price), WHITE[1], WHITE[2], WHITE[3] }
 	end
 	return rows, #npcs - math.min(limit, #npcs) + (more or 0)
 end
@@ -250,7 +267,7 @@ local function SourceSection(tooltip, link, itemID, add, info)
 				last[1] = last[1] .. Hex(GREY) .. " " .. (L["(+%d more)"]):format(hidden) .. "|r"
 			end
 		end
-		if LG:HasData() and SourceOn("vendors") then
+		if SourceOn("vendors") then
 			local vendors, hidden = VendorRows(itemID, limit)
 			for _, row in ipairs(vendors or {}) do rows[#rows + 1] = row end
 			if vendors and hidden > 0 then
@@ -273,20 +290,20 @@ local function QuestList(ids, limit)
 end
 
 local function QuestSection(tooltip, link, itemID, add)
-	if not LG.active or IsCompare(tooltip) or not LG:HasData() or not SourceOn("quests") then return end
+	if not LG.active or IsCompare(tooltip) or not SourceOn("quests") then return end
 	itemID = ItemID(link, itemID)
 	if not itemID then return end
+	local quests = LG:ItemQuests(itemID)
+	if not quests then return end
 	-- Quests the Quest use row already names (with their count) stay out
 	-- of "Needed for"; the cache is kept per set of such quests.
 	local named, variant = {}, ""
-	if E.QuestUse and E:TooltipSectionShown("questUse") then
+	if #quests.needed > 0 and E.QuestUse and E:TooltipSectionShown("questUse") then
 		local ids = E.QuestUse.Shown(itemID, link)
 		for _, questID in ipairs(ids) do named[questID] = true end
 		variant = table.concat(ids, ",")
 	end
 	Emit(CachedRows("quests", itemID, variant, function()
-		local quests = LG:ItemQuests(itemID)
-		if not quests then return end
 		local rows = {}
 		local needed = {}
 		for _, questID in ipairs(quests.needed) do
@@ -294,9 +311,13 @@ local function QuestSection(tooltip, link, itemID, add)
 		end
 		if #quests.rewards > 0 then rows[#rows + 1] = { L["Reward from"], QuestList(quests.rewards, MAX_QUESTS) } end
 		if #needed > 0 then rows[#rows + 1] = { L["Needed for"], QuestList(needed, MAX_QUESTS) } end
-		if quests.starts then rows[#rows + 1] = { L["Starts"], QuestList({ quests.starts }, 1) } end
 		return #rows > 0 and rows or nil
 	end), add)
+	-- Native quest text can become available after the item was first hovered.
+	if type(quests.seenRewards) == "table" and #quests.seenRewards > 0 then
+		add(L["Quest rewards"] .. " · " .. L["Seen by you"], QuestList(quests.seenRewards, MAX_QUESTS))
+	end
+	if quests.starts then add(L["Starts"], QuestList({ quests.starts }, 1)) end
 end
 
 local function PlanSection(tooltip, link, itemID, add)
@@ -446,11 +467,172 @@ local function CatalogueSection(tooltip, link, itemID, add)
 	end), add)
 end
 
-LG.TooltipSections = { plan = PlanSection, source = SourceSection, quests = QuestSection, catalogue = CatalogueSection }
+---------------------------------------------------------------------------
+-- Exact creature drops for the player's class and current equipment.
+---------------------------------------------------------------------------
+local LOOT_CLASSIFICATIONS = { rare = true, rareelite = true, elite = true, worldboss = true }
+local MAX_PACKED_DROPS = 128
+local MAX_OBSERVED_DROPS = 64
+local MAX_UPGRADE_RATINGS = 8
+local MAX_CREATURE_ROWS = 3
+local MAX_CREATURE_SHIFT_ROWS = 8
+
+local function ReadPackedDrops(packed, out)
+	if type(packed) ~= "string" then return end
+	local count = 0
+	for id, chanceText in packed:gmatch("(%d+):(%-?[%d%.]+)") do
+		local chance, questOnly = LG.ParseChance(chanceText)
+		if not questOnly and chance and chance > 0 then
+			local itemID = tonumber(id)
+			out[itemID] = out[itemID] or { chance = chance }
+		end
+		count = count + 1
+		if count == MAX_PACKED_DROPS then break end
+	end
+end
+
+local function CreatureDrops(npc)
+	local out = {}
+	local _, _, data = LG:DataStatus()
+	local mob = LG:Mob(npc)
+	local instance = mob and mob.instance
+	if not (instance and LG.NOT_ON_FOREVER and LG.NOT_ON_FOREVER[instance]) then
+		ReadPackedDrops(data and data.loot and data.loot[npc], out)
+		local info = instance and LG:Instance(instance)
+		for _, boss in ipairs(info and info.bosses or {}) do
+			if boss.npc == npc and not boss.also and not boss.object then
+				ReadPackedDrops(boss.loot, out)
+				break
+			end
+		end
+	end
+	local observed, kills = LG:SeenItems(npc)
+	if observed then
+		local count = 0
+		for itemID, drops in pairs(observed) do
+			if not Secret(itemID) and type(itemID) == "number" and itemID > 0
+				and not Secret(drops) and type(drops) == "number" and drops > 0 then
+				local drop = out[itemID] or {}
+				drop.seen, out[itemID] = drops, drop
+			end
+			count = count + 1
+			if count == MAX_OBSERVED_DROPS then break end
+		end
+	end
+	return out, kills
+end
+
+local function CreatureChance(drop, kills)
+	local mode = LG.db.dropRates
+	local parts = {}
+	if drop.chance and (mode == "classic" or mode == "both") then
+		parts[#parts + 1] = L["Classic"] .. " " .. LG.Kit.ChanceText(drop.chance)
+	end
+	if drop.seen and (mode == "seen" or mode == "both") then
+		parts[#parts + 1] = kills and kills > 0 and L["seen %d/%d"]:format(drop.seen, kills)
+			or L["%d seen by you"]:format(drop.seen)
+	end
+	return #parts > 0 and table.concat(parts, " · ") or nil
+end
+
+local function CreatureWished(itemSets, itemID)
+	for _, items in ipairs(itemSets) do
+		if items[itemID] then return true end
+	end
+	return false
+end
+
+local function CreatureRows(npc, set, limit)
+	local player = LG:Player()
+	if not player.classID or player.classMask <= 0 then return end
+	local drops, kills = CreatureDrops(npc)
+	local candidates, toRate, bis = {}, {}, {}
+	for _, itemID in pairs(set or {}) do bis[itemID] = true end
+	local wishlist = LG:WishlistOn() and LG:MarkedWishItemSets() or {}
+	local engine = LG:BiSOn() and E.ItemScore
+	for itemID, drop in pairs(drops) do
+		local record = LG:ItemRecord(itemID)
+		if record and record.name and LG:CanUseRecord(record, true) then
+			local entry = { id = itemID, name = record.name, drop = drop, gain = 0 }
+			if CreatureWished(wishlist, itemID) then
+				entry.priority, entry.label = 1, L["On your wishlist"]
+			elseif bis[itemID] then
+				entry.priority, entry.label = 2, L["Best in Slot"]
+			elseif engine and (record.invType or 0) > 0 and (record.reqLevel or 0) <= player.level and LG:CanUseRecord(record) then
+				toRate[#toRate + 1] = entry
+			end
+			if entry.priority then candidates[#candidates + 1] = entry end
+		end
+	end
+	-- A cold hover can read item tooltips for scoring. Prefer the most
+	-- frequent sourced drops and allow only a few independent ratings.
+	table.sort(toRate, function(a, b)
+		local first, second = a.drop.chance or 0, b.drop.chance or 0
+		if first ~= second then return first > second end
+		first, second = a.drop.seen or 0, b.drop.seen or 0
+		if first ~= second then return first > second end
+		return a.id < b.id
+	end)
+	for index = 1, math.min(MAX_UPGRADE_RATINGS, #toRate) do
+		local entry = toRate[index]
+		local rating = engine:Rate("item:" .. entry.id, "player")
+		if rating and rating.usable and rating.upgrade then
+			entry.priority, entry.label = 3, L["Upgrade"]
+			if rating.rater == "weights" and rating.percent then
+				entry.label = L["Upgrade +%.1f%%"]:format(rating.percent)
+			end
+			entry.gain = rating.rater == "weights" and (rating.delta or 0) or 0
+			candidates[#candidates + 1] = entry
+		end
+	end
+	if #candidates == 0 then return end
+	table.sort(candidates, function(a, b)
+		if a.priority ~= b.priority then return a.priority < b.priority end
+		if a.gain ~= b.gain then return a.gain > b.gain end
+		return a.id < b.id
+	end)
+	local rows = { { L["Known drops"], nil, GOLD[1], GOLD[2], GOLD[3] } }
+	for index = 1, math.min(limit, #candidates) do
+		local entry = candidates[index]
+		local title = entry.name .. " · " .. entry.label
+		rows[#rows + 1] = { title, CreatureChance(entry.drop, kills), WHITE[1], WHITE[2], WHITE[3] }
+	end
+	if #candidates > limit then
+		rows[#rows + 1] = { L["(+%d more)"]:format(#candidates - limit), nil, GREY[1], GREY[2], GREY[3] }
+	end
+	return rows
+end
+
+local function CreatureSection(_, unit, add, data)
+	if not LG.active or not SourceOn("drops") or InCombatLockdown() then return end
+	if Secret(unit) or type(unit) ~= "string" or Secret(data) or type(data) ~= "table" then return end
+	if E.PlainCall(C_Secrets and C_Secrets.ShouldUnitIdentityBeSecret, unit) ~= false then return end
+	local displayedGUID = E.Plain(data.guid)
+	if type(displayedGUID) ~= "string" or E.PlainCall(UnitGUID, unit) ~= displayedGUID then return end
+	local classification = E.PlainCall(UnitClassification, unit)
+	if not LOOT_CLASSIFICATIONS[classification] then return end
+	local npc = LG.NpcFromGUID(displayedGUID)
+	if not npc then return end
+	local set = LG:BiSOn() and LG:ReadResolvedBiS()
+	local limit = IsShiftKeyDown() and MAX_CREATURE_SHIFT_ROWS or MAX_CREATURE_ROWS
+	local variant = (set and "ranked" or "unranked") .. limit
+	Emit(CachedRows("creatureLoot", npc, variant, function() return CreatureRows(npc, set, limit) end), add)
+end
+
+LG.TooltipSections = { plan = PlanSection, source = SourceSection, quests = QuestSection, catalogue = CatalogueSection,
+	creature = CreatureSection }
 
 ---------------------------------------------------------------------------
 -- Registration and cache upkeep
 ---------------------------------------------------------------------------
+local function ForeverChangesSection(tooltip, link, itemID, add)
+	if not LG.active or IsCompare(tooltip) then return end
+	local labels = LG:ForeverItemChangeLabels(ItemID(link, itemID))
+	if not labels or #labels == 0 then return end
+	add(L["Changed in WoW: Forever"], nil, unpack(GREY))
+	add(table.concat(labels, ", "), nil, nil, nil, nil, nil, nil, nil, true)
+end
+
 function LG:OnEnableTooltip()
 	self:ClearTooltipCache()
 	if self.sectionsRegistered or not E.RegisterTooltipSection then return end
@@ -464,9 +646,14 @@ function LG:OnEnableTooltip()
 	E:RegisterTooltipSection("lootQuests", { order = 49, title = L["Loot Guide: quests"], default = "shift",
 		desc = L["Quests that reward the item, need it, or start from it."],
 		item = QuestSection })
+	E:RegisterTooltipSection("lootForeverChanges", { order = 46, title = L["Changed in WoW: Forever"], default = "never",
+		desc = L["Show verified item differences from the Classic catalog."], module = "LootGuide", item = ForeverChangesSection })
 	E:RegisterTooltipSection("lootCatalogue", { order = 47, title = L["Loot Guide: crafting, reputation, PvP, sets"], default = "always",
 		desc = L["Crafted by, or what a recipe teaches and whether you know it; what a token buys; the reputation or PvP rank it needs; the set it is part of; already learned; a later phase and the tank note."],
 		item = CatalogueSection })
+	E:RegisterTooltipSection("lootCreature", { order = 52, title = L["Loot Guide: creature drops"], default = "shift", module = "LootGuide",
+		desc = L["Show wishlist items, Best in Slot picks, and upgrades among known drops from rares, elites, and bosses."],
+		unit = CreatureSection })
 end
 
 function LG:OnDisableTooltip()
@@ -475,13 +662,17 @@ end
 
 LG:On("tooltip", function(changed)
 	if changed.data or changed.wishlist or changed.sets or changed.settings or changed.list or changed.pages or changed.rank
-		or changed.spec or changed.gear or changed.learned or changed.crafts or changed.wallet or changed.reputation or changed.bags then
+		or changed.spec or changed.gear or changed.learned or changed.crafts or changed.wallet or changed.reputation or changed.bags
+		or changed.player or changed.items or changed.itemnames or changed.sim then
 		LG:ClearTooltipCache()
 	end
 end)
 
 -- Seen counts change when you loot.
 LG:Listen("LOOT_CLOSED", "tooltip", function() LG:ClearTooltipCache() end)
+
+-- The same rating refresh covers item details, gear, and the upgrade threshold.
+E:RegisterUpgradeRefresh(function() if LG.active then LG:ClearTooltipCache() end end)
 
 -- A sample item for the "Show sample tooltip" button: one LootData knows,
 -- else something you wear.

@@ -127,7 +127,7 @@ M.options = {
 		desc = "Seconds the ready check result stays before it fades out.", hidden = function() return not M.db.indicators.readyCheck end },
 	{ type = "toggle", key = "indicators.resurrect", label = "Resurrection coming", desc = "Someone is casting a resurrection on this member." },
 	{ type = "toggle", key = "indicators.summon", label = "Summon", desc = "A summon is pending, accepted or declined." },
-	{ type = "toggle", key = "indicators.phase", label = "Other phase", desc = "The member is in another phase or war mode state." },
+	{ type = "toggle", key = "indicators.phase", label = "Other phase", desc = "Highlights members on another layer. Their tooltip explains the reason. Use the game's Transfer Now button when it is available." },
 	{ type = "toggle", key = "indicators.afk", label = "AFK text", desc = "Shows AFK in place of the health text." },
 	{ type = "header", label = "Borders" },
 	{ type = "select", key = "indicators.aggroSource", label = "Threat border on", values = { any = "Any enemy", target = "Your target" },
@@ -136,6 +136,9 @@ M.options = {
 	{ type = "toggle", key = "indicators.target", label = "Target border", desc = "Accent border on the member you have targeted." },
 	{ type = "toggle", key = "indicators.mouseover", label = "Mouse-over highlight", desc = "Light accent tint on the frame under the mouse." },
 	{ type = "header", label = "Highlights" },
+	{ type = "toggle", key = "indicators.renew", label = "Your Renew mark",
+		desc = "Shows a green mark on the left edge of a party or raid frame while your Renew is active.",
+		hidden = function() return not (E.AuraWidget and E.AuraWidget.SlotsAvailable()) end },
 	{ type = "toggle", key = "dispel.enabled", label = "Dispellable debuff highlight", desc = "Marks members with a debuff that can be dispelled. The game decides which debuffs count." },
 	{ type = "toggle", key = "dispel.mine", label = "Only debuffs you can dispel", desc = "Off: any debuff someone in the group can dispel.",
 		hidden = function() return not M.db.dispel.enabled end },
@@ -219,6 +222,9 @@ local function AddSection(section)
 	if section == "raid" or raidBand then
 		Add({ type = "range", key = "maxGroups", label = "Groups shown", min = 1, max = 8, step = 1,
 			desc = "Show raid groups 1 to this number, e.g. 5 to leave out bench groups 6 to 8." })
+		Add({ type = "toggle", key = "groupNumbers", label = "Raid group numbers",
+			hidden = function() return DB().sortBy ~= "GROUP" end,
+			desc = "Show the group numbers beside each row or above each column when sorting by group." })
 	end
 	if section == "party" then
 		Add({ type = "toggle", key = "showPlayer", label = "Show yourself", desc = "Your own frame in the party frames." })

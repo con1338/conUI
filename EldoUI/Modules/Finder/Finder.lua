@@ -2,10 +2,9 @@
 -- settings, mounts, toys, bag items, macros, places and EldoUI commands,
 -- plus a small calculator ("= 12*35+4").
 --
--- Results open things. A result that uses something (a mount, a toy, an
--- item, a macro) sits on a secure action button the player clicks or
--- presses Enter on: one press, one action, set out of combat only. In
--- combat the box shows only results that need no secure button.
+-- Results open things. A result that needs a protected action sits on a
+-- secure action button the player clicks or activates with Enter. One
+-- press runs one action. In combat, only ordinary results remain.
 --
 -- Providers (modules and plugins add their own):
 --   E:RegisterFinderProvider(kind, fn, opts)
@@ -372,17 +371,16 @@ local function Global(name)
 	return rawget(_G, name)
 end
 
--- Game panels: the same calls as the game's own key bindings
--- (Bindings_Camelot.xml). `fn` names a global; `util` a PlayerSpellsUtil
--- function; `map` the world map. combat = false: the panel is protected in
--- combat.
+-- Routes for game panels. `fn` names a global, `util` a
+-- PlayerSpellsUtil function, `map` the world map and `button` a native
+-- button clicked securely. combat = false hides the result in combat.
 local PANELS = {
 	{ text = "Character", fn = "ToggleCharacter", arg = "PaperDollFrame", icon = "Interface\\Icons\\INV_Chest_Chain" }, -- no-L (translated where shown)
 	{ text = "Reputation", fn = "ToggleCharacter", arg = "ReputationFrame", icon = "Interface\\Icons\\INV_BannerPVP_02" }, -- no-L (translated where shown)
 	{ text = "Spellbook", util = "ToggleSpellBookFrame", icon = "Interface\\Icons\\INV_Misc_Book_09", combat = false }, -- no-L (translated where shown)
 	{ text = "Talents", util = "ToggleClassTalentOrSpecFrame", icon = "Interface\\Icons\\INV_Misc_Book_11", combat = false }, -- no-L (translated where shown)
 	{ text = "Professions", fn = "ToggleProfessionsBook", icon = "Interface\\Icons\\Trade_BlackSmithing" }, -- no-L (translated where shown)
-	{ text = "Quest log", fn = "ToggleQuestLog", icon = "Interface\\Icons\\INV_Misc_Note_01" }, -- no-L (translated where shown)
+	{ text = "Quest log", button = "questlog", icon = "Interface\\Icons\\INV_Misc_Note_01" }, -- no-L (translated where shown)
 	{ text = "World map", map = true, icon = "Interface\\Icons\\INV_Misc_Map_01", combat = false }, -- no-L (translated where shown)
 	{ text = "Bags", fn = "ToggleAllBags", icon = "Interface\\Icons\\INV_Box_02" }, -- no-L (translated where shown)
 	{ text = "Friends", fn = "ToggleFriendsFrame", icon = "Interface\\Icons\\INV_Letter_15" }, -- no-L (translated where shown)
@@ -433,10 +431,15 @@ end
 E:RegisterFinderProvider("panel", function()
 	local list = {}
 	for _, panel in ipairs(PANELS) do
-		local call = PanelCall(panel)
-		if call then
+		local click, call
+		if panel.button then
+			click = E.UIKit.GameButton(panel.button)
+		else
+			call = PanelCall(panel)
+		end
+		if click or call then
 			list[#list + 1] = { id = "panel:" .. panel.text, text = L[panel.text], icon = panel.icon, keywords = panel.keywords,
-				combat = panel.combat ~= false, open = call }
+				combat = not click and panel.combat ~= false, open = call, secure = click and { type = "click", clickbutton = click } }
 		end
 	end
 	list[#list + 1] = { id = "panel:EldoUI", text = L["EldoUI options"], icon = "Interface\\Icons\\Trade_Engineering", keywords = "eui config settings",

@@ -213,6 +213,68 @@ function P.Art(parent, size)
 	return box
 end
 
+-- A Journal heading keeps its text on the card surface. Wide headings can
+-- show a crop of the dungeon finder art in a separate part of the card.
+local JOURNAL_ICON = 40
+local JOURNAL_INSET = 8
+local JOURNAL_TEXT_LEFT = JOURNAL_INSET + JOURNAL_ICON + 8
+
+function P.JournalHeading(parent)
+	local heading = E.UIKit.SectionCard(parent)
+	heading.art = P.Art(heading.body, JOURNAL_ICON)
+	heading.art:SetPoint("TOPLEFT", JOURNAL_INSET, -JOURNAL_INSET)
+	heading.scene = heading.body:CreateTexture(nil, "ARTWORK")
+	heading.scene:SetPoint("TOPRIGHT", -JOURNAL_INSET, -JOURNAL_INSET)
+	heading.scene:SetPoint("BOTTOMRIGHT", -JOURNAL_INSET, JOURNAL_INSET)
+	heading.scene:Hide()
+	heading.headline = E.UIKit.Title(heading.body, E.tokens.size.display, "LEFT")
+	heading.headline:SetPoint("TOPLEFT", JOURNAL_TEXT_LEFT, -JOURNAL_INSET)
+	heading.headline:SetWordWrap(true)
+	heading.sub = Kit.Text(heading.body, E.tokens.size.small, "LEFT", "secondary")
+	heading.sub:SetPoint("TOPLEFT", heading.headline, "BOTTOMLEFT", 0, -4)
+	heading.sub:SetWordWrap(true)
+	heading.sub:SetSpacing(2)
+
+	function heading:Fit(width)
+		if width <= 0 then return self:GetHeight() end
+		local wide = self.hasScene and width >= 368 * E:TextScale()
+		local sceneWidth = wide and math.min(208, math.floor(width * 0.30)) or 0
+		self.scene:SetShown(wide and true or false)
+		if wide then self.scene:SetWidth(sceneWidth) end
+		local textWidth = math.max(1, width - JOURNAL_TEXT_LEFT - JOURNAL_INSET - (wide and sceneWidth + 12 or 0))
+		self.headline:SetWidth(textWidth)
+		self.sub:SetWidth(textWidth)
+		local height = self.headline:GetStringHeight()
+		if self.sub:IsShown() then height = height + 4 + self.sub:GetStringHeight() end
+		height = math.ceil(math.max(height, JOURNAL_ICON, wide and 60 or 0)) + JOURNAL_INSET * 2
+		self:SetBodyHeight(height)
+		return height
+	end
+
+	function heading:SetContent(title, sub, icon, scene, dimmed)
+		E:SetClientFile(self.art.icon, icon or LG.ICON, LG.ICON)
+		E:TrimIcon(self.art.icon)
+		self.art.icon:SetDesaturated(dimmed and true or false)
+		self.hasScene = scene and E:SetClientFile(self.scene, scene)
+		if self.hasScene then
+			self.scene:SetTexCoord(0.22, 0.98, 0.12, 0.72)
+		else
+			self.scene:SetTexture(nil)
+		end
+		self.scene:SetDesaturated(dimmed and true or false)
+		self.headline:SetText(title or "")
+		self.sub:SetText(sub or "")
+		self.sub:SetShown(sub ~= nil and sub ~= "")
+	end
+	return heading
+end
+
+function P.FlowJournalHeading(flow, title, sub, icon, scene)
+	local heading = flow:Take("journalHeading", P.JournalHeading)
+	heading:SetContent(title, sub, icon, scene)
+	return flow:Place(heading, heading:Fit(flow:Width()), 0, 8)
+end
+
 function P.Back(parent, label, onClick)
 	local button = CreateFrame("Button", nil, parent)
 	button:SetSize(120, 18)
@@ -240,6 +302,10 @@ function P.Back(parent, label, onClick)
 end
 
 -- A text-only toggle chip (filters): accent text when on.
+function P.JournalControlHeight()
+	return math.max(18, math.ceil(E.tokens.size.small * E:TextScale()) + 6)
+end
+
 function P.Toggle(parent, label, onClick, tipTitle, tipText)
 	local button = CreateFrame("Button", nil, parent)
 	button:SetHeight(18)
@@ -543,7 +609,7 @@ function P.ItemCell(parent)
 	end)
 	Kit.Tooltip(cell.starButton, L["Wishlist"], nil, { { L["Click"], L["add or remove this item"] }, { L["Right-click the row"], L["notes and more"] } })
 	cell:HookScript("OnEnter", function(self)
-		if self.data and LG:WishlistOn() and not LG:IsWished(self.data.itemID) then
+		if self.data and self.data.itemID and LG:WishlistOn() and not LG:IsWished(self.data.itemID) then
 			self.star:SetShown(true)
 			self.star:SetAlpha(0.35)
 		end
@@ -559,7 +625,7 @@ end
 function P.SetItem(cell, data)
 	Kit.SetItem(cell, data)
 	if not data then return end
-	cell.starButton:SetShown(LG:WishlistOn())
+	cell.starButton:SetShown(data.itemID ~= nil and LG:WishlistOn())
 	local right = cell.right:GetText() or ""
 	local extra = {}
 	if data.seen then extra[#extra + 1] = E:TextHex("secondary") .. data.seen .. "|r" end
@@ -651,7 +717,7 @@ function P.FlowCaption(flow, text, note)
 	local caption = E:TextHex("accent") .. E:CaptionText(E:Translate(text) or "") .. "|r"
 	local tail = note and (E:TextHex("secondary") .. E:Translate(note) .. "|r")
 	block.text:SetText(tail and (caption .. "  " .. tail) or caption)
-	local height = 14
+	local height = math.max(14, math.ceil(block.text:GetStringHeight() or 0) + 2)
 	if tail and block.text:GetStringWidth() > width then
 		block.text:SetWordWrap(true)
 		block.text:SetText(caption .. "\n" .. tail)
@@ -689,11 +755,12 @@ local function LineBlock(child)
 	return row
 end
 
--- A one-line row: text, an optional click on the row and an optional
--- button on the right ({ label, fn, tipTitle, tipText, disabled }).
-function P.FlowLine(flow, text, onClick, button, tipTitle, tipText, indent)
-	local row = flow:Take("line", LineBlock)
-	flow:Place(row, 20, indent, 2)
+-- An optional row click and a right-hand button
+-- ({ label, fn, tipTitle, tipText, disabled }). Detail rows can wrap.
+function P.FlowLine(flow, text, onClick, button, tipTitle, tipText, indent, wrap)
+	local row = flow:Take(wrap and "wrappedLine" or "line", LineBlock)
+	local height, rightInset = 20, 4
+	row.text:SetWordWrap(wrap == true)
 	row.text:SetText(text or "")
 	row:SetScript("OnClick", onClick)
 	row.hover:SetShown(onClick ~= nil)
@@ -708,12 +775,21 @@ function P.FlowLine(flow, text, onClick, button, tipTitle, tipText, indent)
 		Kit.Tooltip(row.button, E:Translate(button[3] or button[1]), E:Translate(button[4]))
 		row.button:SetEnabled(not button[5])
 		row.button:Show()
-		row.text:SetPoint("RIGHT", row.button, "LEFT", -6, 0)
+		rightInset = row.button:GetWidth() + 8
 	else
 		row.button:Hide()
-		row.text:SetPoint("RIGHT", -4, 0)
 	end
-	return row
+	if wrap then
+		row.text:SetWidth(math.max(1, flow:Width() - (indent or 0) - 4 - rightInset))
+		height = math.max(height, math.ceil(row.text:GetStringHeight()) + 4)
+		if button then
+			row.button:SetHeight(P.JournalControlHeight())
+			height = math.max(height, row.button:GetHeight() + 2)
+		end
+	else
+		row.text:SetPoint("RIGHT", -rightInset, 0)
+	end
+	return flow:Place(row, height, indent, 2)
 end
 
 -- A Map button for a creature or object: pins its camp (the next camp on

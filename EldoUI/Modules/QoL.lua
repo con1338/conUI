@@ -1063,8 +1063,35 @@ end
 -- Sound and graphics
 ---------------------------------------------------------------------------
 local muted = {}
+local audioRestartTimer
+local restartingAudio
+
+local function AudioSyncAllowed()
+	return M.active and M.db.enabled and M.db.keepAudioSynced and Mine("audiosync")
+		and type(Sound_GameSystem_RestartSoundSystem) == "function"
+end
+
+local function CancelAudioRestart()
+	if not audioRestartTimer then return end
+	audioRestartTimer:Cancel()
+	audioRestartTimer = nil
+end
+
+local function OnAudioDevicesChanged()
+	if audioRestartTimer or restartingAudio or not AudioSyncAllowed() then return end
+	audioRestartTimer = C_Timer.NewTimer(0.5, function()
+		audioRestartTimer = nil
+		if not AudioSyncAllowed() then return end
+		-- A restart can send another device notification before it returns.
+		restartingAudio = true
+		local ok, err = pcall(Sound_GameSystem_RestartSoundSystem)
+		restartingAudio = false
+		if not ok then geterrorhandler()(err) end
+	end)
+end
 
 function M:ApplySounds()
+	if audioRestartTimer and not AudioSyncAllowed() then CancelAudioRestart() end
 	for id in pairs(muted) do
 		if UnmuteSoundFile then UnmuteSoundFile(id) end
 		muted[id] = nil
@@ -1308,9 +1335,7 @@ local EVENTS = {
 	GUILD_INVITE_REQUEST = function(_, _, name, guild) M:OnGuildInvite(name, guild) end,
 	QUEST_DETAIL = function() M:OnQuestDetail() end,
 	PLAYER_UPDATE_RESTING = function() M:ApplySounds() end,
-	VOICE_CHAT_OUTPUT_DEVICES_UPDATED = function()
-		if M.db.keepAudioSynced and Mine("audiosync") and Sound_GameSystem_RestartSoundSystem then Sound_GameSystem_RestartSoundSystem() end
-	end,
+	VOICE_CHAT_OUTPUT_DEVICES_UPDATED = OnAudioDevicesChanged,
 	CVAR_UPDATE = function(_, _, name)
 		if M.volumePanel and M.volumePanel:IsShown() and type(name) == "string" and name:find("^Sound_") then M:UpdateVolumePanel() end
 	end,
@@ -1422,6 +1447,7 @@ function M:OnEnable()
 end
 
 function M:OnDisable()
+	CancelAudioRestart()
 	for event in pairs(EVENTS) do self:UnregisterEvent(event) end
 	E.Ticker:Unsubscribe(FLIGHT_WATCH)
 	SetChatFilters(false)

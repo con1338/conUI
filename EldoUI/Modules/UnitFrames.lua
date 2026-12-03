@@ -51,6 +51,8 @@ local goneUntilReload = {}                          -- element id -> true once o
 local placed = setmetatable({}, { __mode = "k" })   -- frame -> { id, mover, scale }
 local skinned = setmetatable({}, { __mode = "k" })  -- bar/frame -> element id
 local hookedShow = setmetatable({}, { __mode = "k" })
+Blizz.castSkinOwners = setmetatable({}, { __mode = "k" })
+Blizz.castbarParts = { player = "playerCastbar", target = "targetCastbar", focus = "focusCastbar" }
 
 local function Usable(frame)
 	return type(frame) == "table" and type(frame.GetObjectType) == "function"
@@ -96,9 +98,9 @@ end
 -- Element `id` gives its hidden frames back: every one that kept its
 -- events returns to its own parent (out of combat). A frame whose events
 -- were stopped stays out of sight until the next reload.
-function Blizz.Unhide(id)
+function Blizz.Unhide(id, only)
 	for frame, owner in pairs(hidden) do
-		if owner == id then
+		if owner == id and (not only or only == frame) then
 			hidden[frame] = nil
 			if not stopped[frame] then E:UnhideBlizzardFrame(frame) end
 		end
@@ -156,7 +158,7 @@ end
 ---------------------------------------------------------------------------
 local function Allowed(bar)
 	local id = skinned[bar]
-	return id and E:BlizzardAllowed(id, "skin") and Blizz.SkinActive(id)
+	return id and E:BlizzardAllowed(id, "skin") and Blizz.SkinActive(Blizz.castSkinOwners[bar] or id)
 end
 
 local function SkinFont(fontString, size)
@@ -273,9 +275,10 @@ end
 -- A Blizzard casting bar (PlayerCastingBarFrame, TargetFrameSpellBar ...).
 local castHooked = setmetatable({}, { __mode = "k" })
 local castRestyling = setmetatable({}, { __mode = "k" })
-function Blizz.SkinCastBar(id, bar)
+function Blizz.SkinCastBar(id, bar, recordId)
 	if not Usable(bar) then return end
 	skinned[bar] = id
+	Blizz.castSkinOwners[bar] = recordId
 	E:SkinAlphaZero(bar.Border, bar.TextBorder, bar.BorderShield, bar.DropShadow, bar.Background)
 	bar:SetStatusBarTexture(E.media.statusbar)
 	bar:SetStatusBarColor(unpack(E.media.accentColor))
@@ -1244,7 +1247,7 @@ local function UpdateIndicators(frame)
 		ind.readyCheck:Hide()
 	end
 	-- Summon first, then resurrection, then phasing (Blizzard's order).
-	local atlas
+	local atlas, shard
 	if db.summon and C_IncomingSummon and Flag(C_IncomingSummon.HasIncomingSummon, unit) then
 		local status = Plain(C_IncomingSummon.IncomingSummonStatus, unit)
 		local states = Enum.SummonStatus or {}
@@ -1257,9 +1260,18 @@ local function UpdateIndicators(frame)
 		end
 	end
 	if not atlas and db.resurrect and Flag(UnitHasIncomingResurrection, unit) then atlas = STATUS_ATLAS.resurrect end
-	if not atlas and db.phase and Flag(UnitPhaseReason, unit) then atlas = STATUS_ATLAS.phase end
+	if not atlas and db.phase then
+		local reason
+		reason, shard = E.ReadUnitPhase(unit)
+		if reason ~= nil then atlas = STATUS_ATLAS.phase end
+	end
 	if atlas and AtlasExists(atlas) then
 		ind.status:SetAtlas(atlas)
+		if shard then
+			ind.status:SetVertexColor(unpack(E.media.accentColor))
+		else
+			ind.status:SetVertexColor(1, 1, 1)
+		end
 		ind.status:Show()
 	else
 		ind.status:Hide()
@@ -3351,6 +3363,13 @@ local function LayoutCastbar(frame, db)
 	local CAST_TARGET_SHARE, CAST_TARGET_MIN_BAR = 0.35, 140
 	local castbar = frame.castbar
 	local cast = db.castbar
+	local competitor = Blizz.castbarParts[frame.key]
+	if competitor and E:StandsBack(M, competitor) then
+		castbar.enabled = false
+		castbar:Hide()
+		if frame.key == "player" then HidePowerCost(frame) end
+		return
+	end
 	local valid, amount, phase, fallback
 	local stack, usesBody, entryRequest, entryCurrent
 	if not issecret(frame.unit) and frame.unit == "player" and not issecret(cast.detached) and cast.detached
@@ -3735,7 +3754,8 @@ local function LayoutAuras(frame, db, fontSize)
 	for which in pairs(AURA_KIND) do
 		local aura = frame.auras[which]
 		if not aura then
-			aura = { holder = CreateFrame("Frame", nil, frame) }
+			-- Inherit the art fade. AnchorHolder still positions both rows.
+			aura = { holder = CreateFrame("Frame", nil, frame.art) }
 			frame.auras[which] = aura
 		end
 		local block = db[which]
@@ -4658,7 +4678,10 @@ function M:Activate()
 end
 
 function M:OnStandBack(feature)
-	if feature ~= "player" then return end
+	if feature ~= "player" then
+		CastX.RefreshOwnership(feature)
+		return
+	end
 	partRequest = partRequest + 1
 	if not self.active then return end
 	local frame = self.frames and self.frames.player
@@ -4728,7 +4751,42 @@ local function KeepEvents(id)
 	return id == "player-cast-bar" or not E:BlizzardAllowed(id, "replace")
 end
 
+function Blizz.TargetCastbar(unit)
+	if unit == "target" then return _G.TargetFrameSpellBar end
+	return _G.FocusFrameSpellBar
+end
+
+function Blizz.RestoreTargetCastbar(unit)
+	local bar = Blizz.TargetCastbar(unit)
+	E:SkinRecordOff(SkinKey(unit .. "-cast-bar"))
+	if bar then
+		Blizz.Unhide("target-focus-frames", bar)
+		local backdrop = Blizz.castBackdrops and Blizz.castBackdrops[bar]
+		if backdrop then backdrop:Hide() end
+	end
+end
+
+function Blizz.ApplyTargetCastbar(unit)
+	local id = "target-focus-frames"
+	if not E:BlizzardAllowed(id) or E:StandsBack(M, Blizz.castbarParts[unit]) then
+		Blizz.RestoreTargetCastbar(unit)
+		return
+	end
+	local bar = Blizz.TargetCastbar(unit)
+	if not Usable(bar) then return end
+	if M.db.blizzard.targetCastbar == "HIDDEN" and not E:BlizzardHidden(id) then
+		Blizz.Hide(id, bar, true)
+	elseif E:BlizzardAllowed(id, "skin") then
+		local recordId = unit .. "-cast-bar"
+		Skin(recordId, bar, Blizz.SkinCastBar, id, bar, recordId)
+	end
+end
+
 function M:ApplyBlizzard(id)
+	if id == "player-cast-bar" and E:StandsBack(self, Blizz.castbarParts.player) then
+		self.RestoreBlizzard(id)
+		return
+	end
 	local list = ELEMENT_FRAMES[id] and ELEMENT_FRAMES[id]() or {}
 	local flat = self.db.blizzard.flatArt
 	for _, entry in ipairs(list) do
@@ -4757,15 +4815,8 @@ function M:ApplyBlizzard(id)
 	end
 	-- Extras per element.
 	if id == "target-focus-frames" then
-		for _, bar in ipairs({ _G.TargetFrameSpellBar, _G.FocusFrameSpellBar }) do
-			if Usable(bar) then
-				if self.db.blizzard.targetCastbar == "HIDDEN" and not E:BlizzardHidden(id) then
-					Blizz.Hide(id, bar, true)
-				elseif E:BlizzardAllowed(id, "skin") then
-					Skin(id, bar, Blizz.SkinCastBar, id, bar)
-				end
-			end
-		end
+		Blizz.ApplyTargetCastbar("target")
+		Blizz.ApplyTargetCastbar("focus")
 	elseif id == "pet-frame" then
 		if Usable(PetCastingBarFrame) then
 			if E:BlizzardHidden(id) or not self.db.blizzard.petCastbar then
@@ -4843,10 +4894,38 @@ local function Restore(id)
 			Blizz.FlatArt(entry[1], false)
 		end
 	end
+	if id == "target-focus-frames" then
+		Blizz.RestoreTargetCastbar("target")
+		Blizz.RestoreTargetCastbar("focus")
+	end
 	E:SkinRecordOff(SkinKey(id))
 	Blizz.Unhide(id)
 end
 M.RestoreBlizzard = Restore
+
+function CastX.RefreshOwnership(feature)
+	for unit, part in pairs(Blizz.castbarParts) do
+		if part == feature then
+			E:RunOutOfCombat(function()
+				if not M.active then return end
+				if unit == "player" then
+					M:ApplyBlizzard("player-cast-bar")
+				else
+					Blizz.ApplyTargetCastbar(unit)
+				end
+				local frame = M.frames[unit]
+				if not frame or not frame.db or (not frame.testing and not EnabledFor(M.db.units, frame)) then return end
+				CastX.LayoutCastbar(frame, frame.db)
+				if frame.testing and frame.castbar.enabled then
+					ShowTest(frame, 1)
+				else
+					UpdateCast(frame)
+				end
+			end, "UnitFrames:" .. part)
+			return
+		end
+	end
+end
 
 -- v0.5.0 hid Blizzard's frame for every enabled EldoUI unit when
 -- hideBlizzard was on; keep that after the update to the element switches.

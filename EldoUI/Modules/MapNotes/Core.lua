@@ -61,10 +61,8 @@ local M = E:NewModule("MapNotes", {
 		worldPins = true,
 		minimapPins = true,
 		minimapEdge = false,      -- far notes on the minimap's edge
-		groups = {                -- false hides a group (Core/MapPins.lua)
-			user = true, classicRares = true, metRares = true,
-			waypoints = true, gathering = true, entrances = true, handynotes = true,
-		},
+		detail = "custom",
+		groups = {},              -- overrides for individual groups (Core/MapPins.lua)
 		hideDone = true,
 		metRares = true,          -- remember rares you target outdoors (Met.lua)
 		continentPins = true,     -- your notes on continent maps too
@@ -254,7 +252,7 @@ function M:RegisterPack(id, def)
 	self.packs[id] = def
 	local group = "pack:" .. id
 	E:RegisterMapPinLayer(group, {
-		title = def.title, order = 30,
+		title = def.title, desc = def.desc, order = 30,
 		continent = def.continent == "never" and "never" or def.continent == true,
 		available = function() return M.active and M.packs[id] ~= nil end,
 		count = function(uiMapID) return M:CountGroup(group, uiMapID) end,
@@ -266,6 +264,7 @@ end
 function M:UnregisterPack(id)
 	if not self.packs[id] then return end
 	self.packs[id] = nil
+	E:UnregisterMapPinLayer("pack:" .. id)
 	for i, other in ipairs(self.packOrder) do
 		if other == id then table.remove(self.packOrder, i) break end
 	end
@@ -709,6 +708,36 @@ local function LayerAvailable(id)
 	return ok and available and true or false
 end
 
+M.detailModes = { "clean", "standard", "everything" }
+M.detailLabels = { clean = L["Clean"], standard = L["Standard"], everything = L["Everything"], custom = L["Custom"] }
+
+function M:MapDetail()
+	if not self.db or (type(self.db.groups) == "table" and next(self.db.groups)) then return "custom" end
+	return self.detailLabels[self.db.detail] and self.db.detail or "custom"
+end
+
+function M:CanUndoMapDetail()
+	return self.detailUndo and self.detailUndo.profile == self.db
+		and self.detailUndo.appliedGroups == self.db.groups and not next(self.db.groups)
+end
+
+function M:ChangeMapDetail(detail)
+	if not self.db then return end
+	if detail == "undo" then
+		if not self:CanUndoMapDetail() then return end
+		self.db.detail, self.db.groups = self.detailUndo.detail, self.detailUndo.groups
+		self.detailUndo = nil
+	elseif self.detailLabels[detail] and detail ~= "custom" and self:MapDetail() ~= detail then
+		local groups = {}
+		self.detailUndo = { profile = self.db, detail = self.db.detail, groups = self.db.groups, appliedGroups = groups }
+		self.db.detail, self.db.groups = detail, groups
+	else
+		return
+	end
+	E:RefreshAllMapPins()
+	E:RefreshConfig()
+end
+
 local function HandyNotesLoaded()
 	return C_AddOns and C_AddOns.IsAddOnLoaded and C_AddOns.IsAddOnLoaded("HandyNotes") and true or false
 end
@@ -723,17 +752,14 @@ M.options = {
 	{ type = "toggle", key = "minimapEdge", label = L["Far notes on the minimap's edge"], desc = L["Notes out of the minimap's range sit on its edge. Off hides them, so they don't pile up under the minimap's buttons."], dependsOn = "minimapPins" },
 	{ type = "toggle", key = "hideDone", label = L["Hide completed"], desc = L["Hide a rare or treasure when its quest is done, or when it drops a mount, pet or toy and you have all of them. Points with neither, like most Classic rares, always show."] },
 	{ type = "header", label = L["Groups"] },
-	{ type = "toggle", key = "groups.user", label = L["My notes"], desc = L["Notes you added with Alt+right-click or /eui mapnote add."] },
-	{ type = "toggle", key = "groups.classicRares", label = L["Rares (Classic zones)"], desc = L["Rare creatures from the Loot Guide's data, with their drops. Needs the Loot Guide and its data; values are Classic's, WoW: Forever may differ."] },
-	{ type = "toggle", key = "groups.metRares", label = L["Rares you've met"], desc = L["Pins where you stood when you targeted or pointed at a rare creature outdoors. Kept for all your characters. Right-click a pin to forget it."] },
+	{ type = "preview", label = L["Map detail"], noCaption = true,
+		height = function(canvas, width) return canvas and M:LayoutGroupOptions(canvas, width) or 0 end,
+		update = function(canvas) if canvas and canvas.rows then M:UpdateGroupOptions(canvas) end end },
 	{ type = "toggle", key = "metRares", label = L["Remember rares you meet"], desc = L["When you target or point at a rare creature outdoors, remember where you stood, its name and when. Nothing is kept in dungeons, raids, battlegrounds or arenas."] },
 	{ type = "execute", confirm = true, label = L["Forget all rares you've met"], desc = L["Delete every remembered rare and its pin, for all your characters."], func = function() M:ForgetAllMet() end },
-	{ type = "toggle", key = "groups.waypoints", label = L["Waypoints"], desc = L["Pins of the Waypoints module. Its own settings decide which waypoints exist."] },
-	{ type = "toggle", key = "groups.gathering", label = L["Gathering nodes"], desc = L["Pins of the Gathering module. Its own settings decide which nodes it records."] },
-	{ type = "toggle", key = "groups.entrances", label = L["Instance entrances"], desc = L["The Loot Guide's dungeon and raid entrance pins on the world map."] },
 	{ type = "execute", label = L["Show hidden points again"], desc = L["Bring back every point you hid with \"Hide this point\" on this character."], func = function() M:ResetHidden() end },
 	{ type = "header", label = L["Also on continent maps"] },
-	{ type = "description", label = L["Zone and city maps show every group. Continent and world maps show only the groups checked here. City services stay on zone and city maps."] },
+	{ type = "description", label = L["Choose extra groups to show on continent and world maps. City services stay on zone and city maps."] },
 	{ type = "toggle", key = "continentPins", label = L["My notes"], desc = L["Your notes on Kalimdor and the Eastern Kingdoms: the ones you added there, and the zone notes with \"Show on the continent map\" checked."] },
 	{ type = "toggle", key = "continentGroups.transport", label = L["Transport"], desc = L["Flight masters, boats, zeppelins, the tram and portals also show on continent maps. Needs Transport Maps."] }, -- lint: unused-key ok (read by E:MapPinGroupOnWideMaps in Core/MapPins.lua)
 	{ type = "toggle", key = "continentGroups.entrances", label = L["Instance entrances"], desc = L["Dungeon and raid entrances also show on continent maps."] }, -- lint: unused-key ok (read by E:MapPinGroupOnWideMaps in Core/MapPins.lua)
@@ -761,7 +787,6 @@ M.options = {
 	{ type = "toggle", key = "altClick", label = L["Alt+right-click adds a note"], desc = L["Hold Alt and right-click on the world map to add your own note there. While HandyNotes is loaded, its own Alt+right-click is used instead."] },
 	{ type = "header", label = L["HandyNotes"], hidden = function() return not HandyNotesLoaded() end },
 	{ type = "toggle", key = "handyNotesBridge", label = L["The switch controls HandyNotes"], desc = L["With HandyNotes installed, it becomes a group in the map button's menu, so one click hides EldoUI's and HandyNotes' pins together."], hidden = function() return not HandyNotesLoaded() end },
-	{ type = "toggle", key = "groups.handynotes", label = L["Show HandyNotes"], desc = L["Show HandyNotes' pins (with all its plugins). Off turns HandyNotes off until you check it again."], dependsOn = "handyNotesBridge", hidden = function() return not HandyNotesLoaded() end },
 	{ type = "execute", label = L["Open HandyNotes settings"], desc = L["HandyNotes' own settings, where its plugins are listed."], func = function() if M.OpenHandyNotes then M:OpenHandyNotes() end end, hidden = function() return not HandyNotesLoaded() end },
 }
 

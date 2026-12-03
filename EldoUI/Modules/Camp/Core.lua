@@ -380,19 +380,20 @@ end
 
 -- name: the tooltip's first line; data: the tooltip data (guid).
 -- Returns "fire", fireInfo | "feature", objectInfo | "utility", name | nil.
+-- An exact known entry may also return its verified recipe.
 -- Objects are known by their entry first, so every client language works;
 -- names are the fallback, and a name match teaches the entry.
 function M:Identify(name, data)
 	local entry = type(data) == "table" and ObjectEntry(data.guid)
-	if entry and D.fireByEntry[entry] then return "fire", D.fireByEntry[entry] end
+	if entry and D.fireByEntry[entry] then return "fire", D.fireByEntry[entry], D.recipeByObject[entry] end
 	name = Clean(name)
 	if type(name) ~= "string" or name == "" then name = nil end
 	if entry then
 		local known = D.featureByEntry[entry]
 		if known then
-			return "feature", { feature = known.feature, tier = known.tier, name = name or known.name }
+			return "feature", { feature = known.feature, tier = known.tier, name = name or known.name }, D.recipeByObject[entry]
 		end
-		if D.utilityByEntry[entry] then return "utility", D.utilityByEntry[entry] end
+		if D.utilityByEntry[entry] then return "utility", D.utilityByEntry[entry], D.recipeByObject[entry] end
 		local kind, info = FromLearned(entry, name)
 		if kind then return kind, info end
 	end
@@ -490,7 +491,7 @@ function M:IdentifyUnit(unit, data)
 	local id = CreatureID(unit, data)
 	if id then
 		local name = D.utilityByCreature[id]
-		if name then return "utility", name end
+		if name then return "utility", name, D.recipeByCreature[id] end
 		return nil
 	end
 	if E.PlainCall(UnitIsPlayer, unit) then return nil end
@@ -504,19 +505,28 @@ end
 
 function M:TooltipUnit(unit, add, data)
 	if not (self.active and self.db.tooltip) then return end
-	local kind, info = self:IdentifyUnit(unit, data)
+	local kind, info, recipe = self:IdentifyUnit(unit, data)
 	if not kind then return end
-	self:TooltipRows(kind, info, Clean(Try(UnitName, unit)), add)
+	self:TooltipRows(kind, info, Clean(Try(UnitName, unit)), add, recipe)
 end
 
 function M:TooltipObject(name, add, data)
 	if not (self.active and self.db.tooltip) then return end
-	local kind, info = self:Identify(name, data)
+	local kind, info, recipe = self:Identify(name, data)
 	if not kind then return end
-	self:TooltipRows(kind, info, name, add)
+	self:TooltipRows(kind, info, name, add, recipe)
 end
 
-function M:TooltipRows(kind, info, name, add)
+local function AddRecipeLines(recipe, add)
+	local lg = E.LootGuide
+	local craft = recipe and lg and lg:Craft(recipe.spell)
+	if not (D.IsFeatureCraft(craft) and craft.id == recipe.spell) then return end
+	add(L["Profession"], lg:ProfessionName(craft.skill))
+	local characters = E.modules.Characters
+	if characters and characters.AddKnownCrafters then characters:AddKnownCrafters(lg, craft, add) end
+end
+
+function M:TooltipRows(kind, info, name, add, recipe)
 	self:Remember(kind, info, name)
 	if not self.state.frozen then self:ReadState() end
 	local buffs = (self.db.clashMarks and not self.state.frozen) and self:PlayerBuffNames() or {}
@@ -551,6 +561,7 @@ function M:TooltipRows(kind, info, name, add)
 	else
 		add(Accent() .. L["Camp feature"] .. "|r", DIM .. L["utility"] .. "|r")
 	end
+	AddRecipeLines(recipe, add)
 end
 
 function M:RegisterTooltip()

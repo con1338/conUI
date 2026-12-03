@@ -20,6 +20,10 @@ local ORDER = {}
 C.Register({
 	key = "wowhead", site = "Wowhead", version = 1, order = ORDER,
 	find = function(text)
+		local foreverPath = text:match("^https://www%.wowhead%.com(/forever/talent%-calc/.*)$")
+			or text:match("^https://wowhead%.com(/forever/talent%-calc/.*)$")
+		local forever = foreverPath and #foreverPath <= 560 and C.ReadForeverWowhead and C.ReadForeverWowhead(foreverPath)
+		if forever then return forever end
 		local lower = text:lower()
 		if not lower:find("wowhead%.com") then return nil end
 		local slug, build = lower:match("talent%-calc/(%a+)/([%w%-_]*)")

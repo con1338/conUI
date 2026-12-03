@@ -36,11 +36,12 @@ local MAX_W, MAX_H = 1500, 1100
 local TOPBAR = E.UIKit.TOOL_HEADER
 local FOOTER = 26
 local SIDE = 270
+local ROSTER_WIDTH = 182
 
 local DM = E.DungeonMaps
 local window
 
-local Secret = E.Secret
+local Plain, PlainCall = E.Plain, E.PlainCall
 
 ---------------------------------------------------------------------------
 -- Layout source: where the creatures of an instance stand (LootData spawns)
@@ -88,16 +89,18 @@ end
 ---------------------------------------------------------------------------
 -- Bosses of the shown instance and their places
 ---------------------------------------------------------------------------
--- { { index, npc, name, level, loot, world = { x, y } or nil } }
+-- { { index, encounter, npc, name, level, loot, world = { x, y } or nil } }
 local function Bosses(key)
 	local list = {}
 	local info = LG:InstanceInfo(key)
 	if not info then return list end
+	local map = info.forever and info.forever.map or info.map
 	for index, boss in ipairs(LG:InstanceLoot(key).bosses) do
-		local entry = { index = index, npc = boss.npc, name = boss.name, level = boss.level, loot = boss.loot, rare = boss.rare }
+		local entry = { index = index, encounter = boss.encounter, npc = boss.npc, name = boss.name,
+			level = boss.level, loot = boss.loot, rare = boss.rare }
 		local kind, id = boss.npc and "npc" or "object", boss.npc or boss.object
 		for _, point in ipairs(id and LG:SpawnPoints(kind, id) or {}) do
-			if point.map == info.map then
+			if point.map == map then
 				entry.world = { x = point.x, y = point.y }
 				break
 			end
@@ -105,6 +108,13 @@ local function Bosses(key)
 		list[#list + 1] = entry
 	end
 	return list
+end
+
+local function RosterMap(key)
+	local info = LG:InstanceInfo(key)
+	local map = info and info.kind == "dungeon" and info.forever and info.forever.map
+	local roster = map and E.ForeverDungeons and E.ForeverDungeons[map]
+	if roster and type(roster.bosses) == "table" and #roster.bosses > 0 and not LG:MapShared(map) then return map end
 end
 
 local bossProvider = {
@@ -210,11 +220,82 @@ local function Select(index)
 		window.side:Hide()
 	end
 	if window.noMap:IsShown() then window.noMap.draw() end
+	if window.roster:IsShown() then window.roster.draw() end
 end
 
 ---------------------------------------------------------------------------
--- The designed "no map" view: bosses in order and the entrance
+-- Boss list beside the art, or on its own when the client has no map.
 ---------------------------------------------------------------------------
+local function BossRow(child)
+	local row = CreateFrame("Button", nil, child)
+	row.text = Kit.Text(row, E.tokens.size.label, "LEFT")
+	row.text:SetPoint("LEFT", 4, 0)
+	row.text:SetWordWrap(true)
+	local hover = row:CreateTexture(nil, "HIGHLIGHT")
+	hover:SetAllPoints()
+	hover:SetColorTexture(1, 1, 1, E.tokens.hover.row)
+	row:SetScript("OnHide", function(self)
+		if PlainCall(GameTooltip.IsOwned, GameTooltip, self) == true then GameTooltip:Hide() end
+	end)
+	return row
+end
+
+local function RecordedKill(kills, encounter)
+	encounter = Plain(encounter)
+	if not kills or type(encounter) ~= "number" or encounter < 1 or encounter >= math.huge or encounter % 1 ~= 0 then return false end
+	local result = Plain(rawget(kills, encounter))
+	-- A false value is a recorded kill with no readable name.
+	return type(result) == "string" or result == false
+end
+
+local function DrawBossRows(flow, bosses)
+	local map = RosterMap(window.key)
+	local I = E.Instances
+	-- Only the open run on this exact map. A saved lockout, a name match or
+	-- observations from another character do not mark a boss in this view.
+	local kills = map and I and not InCombatLockdown() and PlainCall(I.CurrentBossEncounters, I, map)
+	if type(kills) ~= "table" or (canaccesstable and PlainCall(canaccesstable, kills) ~= true) then kills = nil end
+	P.FlowCaption(flow, L["Bosses"])
+	for _, boss in ipairs(bosses) do
+		local killed = RecordedKill(kills, boss.encounter)
+		local text = ("%d.  %s"):format(boss.index, boss.name or "?")
+		if window.canvas.selected == boss.index then text = E:TextHex("accent") .. text .. "|r" end
+		if boss.level then text = text .. "  " .. E:TextHex("secondary") .. boss.level .. "|r" end
+		if killed then text = E.UIKit.InlineGlyph("check", 12, Kit.GOOD) .. " " .. text end
+		local row = flow:Take("mapBoss", BossRow)
+		row.text:SetWidth(flow:Width() - 8)
+		row.text:SetText(text)
+		flow:Place(row, math.max(20, math.ceil((row.text:GetStringHeight() or 0) + 4)), 0, 2)
+		row:SetScript("OnClick", function() Select(boss.index) end)
+		Kit.Tooltip(row, boss.name, function(tip)
+			if killed then tip:AddLine(L["Killed this run"], unpack(Kit.GOOD)) end
+			Kit.TooltipHint(tip, { L["Click"], L["its loot; click again to close it"] })
+		end)
+		E:BindOptionsLink(row, { page = "module:LootGuide" })
+	end
+	if #bosses == 0 then P.FlowText(flow, L["The loot data lists no bosses here."], 11, "secondary") end
+end
+
+local function HasVisibleBossPosition(bosses)
+	for _, boss in ipairs(bosses) do
+		local pin = window.canvas:PinAt("boss:" .. boss.index)
+		local data = pin and pin.data
+		if data and data.provider == "lootguide-bosses" and data.world and pin:IsShown() then return true end
+	end
+	return false
+end
+
+local function DrawRoster()
+	local flow = window.roster.flow
+	local bosses = Bosses(window.key)
+	flow:Begin()
+	if not HasVisibleBossPosition(bosses) then
+		P.FlowText(flow, L["No boss positions shown on this map view."], 11, "secondary")
+	end
+	DrawBossRows(flow, bosses)
+	flow:Finish(true)
+end
+
 local function DrawNoMap()
 	local flow = window.noMap.flow
 	local key = window.key
@@ -223,14 +304,7 @@ local function DrawNoMap()
 	P.FlowCaption(flow, L["No map art for this instance"])
 	P.FlowText(flow, L["The game has no map picture for this place. Here are its bosses in order; click one for its loot."], 11, "secondary")
 	flow:Space(4)
-	P.FlowCaption(flow, L["Bosses"])
-	local bosses = Bosses(key)
-	for _, boss in ipairs(bosses) do
-		local text = ("%d.  %s%s"):format(boss.index, boss.name or "?", boss.level and ("  " .. E:TextHex("secondary") .. boss.level .. "|r") or "")
-		if window.canvas.selected == boss.index then text = E:TextHex("accent") .. ("%d.  %s"):format(boss.index, boss.name or "?") .. "|r" end
-		P.FlowLine(flow, text, function() Select(boss.index) end, nil, boss.name, function(tip) Kit.TooltipHint(tip, { L["Click"], L["its loot; click again to close it"] }) end)
-	end
-	if #bosses == 0 then P.FlowText(flow, L["The loot data lists no bosses here."], 11, "secondary") end
+	DrawBossRows(flow, Bosses(key))
 	P.FlowCaption(flow, L["Entrance"])
 	local point = info and LG:EntrancePoint(key)
 	if point then
@@ -242,12 +316,18 @@ local function DrawNoMap()
 	flow:Finish(true)
 end
 
+local function RefreshBossList()
+	if not (window and window:IsShown() and window.key and RosterMap(window.key)) or InCombatLockdown() then return end
+	if window.noMap:IsShown() then DrawNoMap() end
+	if window.roster:IsShown() then DrawRoster() end
+end
+
 ---------------------------------------------------------------------------
 -- Floors and views
 ---------------------------------------------------------------------------
 local function HintText(ctx, hasArt)
 	local parts = {}
-	if window.noMap:IsShown() then
+	if window.noMap:IsShown() or window.roster:IsShown() then
 		parts[#parts + 1] = L["Click a boss for its loot."]
 	elseif ctx and ctx.view == "layout" then
 		parts[#parts + 1] = L["Schematic: markers placed by where the creatures stand (Classic data, approximate)."]
@@ -301,12 +381,22 @@ function LG:ShowDungeonMapFloor(floor)
 	if view ~= "layout" then view = hasArt and "art" or "nomap" end
 	window.view = view
 	local noMap = view == "nomap"
+	local showRoster = not noMap and RosterMap(window.key) ~= nil
 	window.noMap:SetShown(noMap)
+	if window.roster:IsShown() ~= showRoster then
+		window.roster:SetShown(showRoster)
+		if showRoster then
+			window.canvas:SetPoint("BOTTOMRIGHT", window.roster, "BOTTOMLEFT", -8, 0)
+		else
+			window.canvas:SetPoint("BOTTOMRIGHT", -8, FOOTER + 4)
+		end
+	end
 	window.canvas:SetShown(not noMap)
 	local ctx
 	if not noMap then
 		window.canvas.lgKey = window.key
 		ctx = window.canvas:SetMap(mapKey, floor, view)
+		if showRoster then DrawRoster() end
 	else
 		DrawNoMap()
 	end
@@ -365,6 +455,15 @@ local function Build()
 	frame.noMap.draw = DrawNoMap
 	frame.noMap:Hide()
 
+	frame.roster = CreateFrame("Frame", nil, frame)
+	frame.roster:SetWidth(ROSTER_WIDTH)
+	frame.roster:SetPoint("TOPRIGHT", -8, -(TOPBAR + 6))
+	frame.roster:SetPoint("BOTTOMRIGHT", -8, FOOTER + 4)
+	frame.roster.flow = P.Flow(frame.roster)
+	frame.roster.flow:SetAllPoints()
+	frame.roster.draw = DrawRoster
+	frame.roster:Hide()
+
 	frame.hint = Kit.Text(frame, 11, "LEFT", "secondary")
 	frame.hint:SetPoint("BOTTOMLEFT", 12, 8)
 	frame.hint:SetPoint("BOTTOMRIGHT", -28, 8)
@@ -384,6 +483,13 @@ local function Build()
 		frame.side:Hide()
 		frame.canvas.selected = nil
 	end)
+	if E.Instances then
+		E.Instances:OnChange("lootguideDungeonMapBosses", function(what)
+			if (what == "runs" or what == "reset") and window:IsShown() and RosterMap(window.key) then
+				LG:Fire("dungeonBossKills")
+			end
+		end)
+	end
 	return frame
 end
 
@@ -399,7 +505,7 @@ function LG:OpenDungeonMap(key, boss)
 	if self.LoadData then self:LoadData() end
 	Build()
 	window.key = key
-	window.mapKey = DM:KeyFor(key) or DM:KeyForMap(info.map)
+	window.mapKey = DM:KeyFor(key) or DM:KeyForMap(RosterMap(key) or info.map)
 	if window.mapKey and not DM:Get(window.mapKey) then window.mapKey = nil end
 	window.view = nil
 	window.canvas.selected = nil
@@ -421,12 +527,15 @@ end
 LG:On("dungeonmap", function(changed)
 	if not (window and window:IsShown()) then return end
 	if changed.settings or changed.data or changed.gear then LG:ShowDungeonMapFloor(window.floor) end
+	if changed.forever or changed.dungeonBossKills then RefreshBossList() end
 	if window.side:IsShown() and window.canvas.selected and (changed.wishlist or changed.gear or changed.items) then
 		for _, boss in ipairs(Bosses(window.key)) do
 			if boss.index == window.canvas.selected then DrawSide(boss) end
 		end
 	end
 end)
+
+LG:Listen("PLAYER_REGEN_ENABLED", "dungeonmap", RefreshBossList)
 
 -- Entering a dungeon: the floor the client reports may give that floor
 -- real edges (no position is read).

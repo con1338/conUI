@@ -208,7 +208,7 @@ end
 Add({ type = "tab", label = "General" })
 Add({ type = "description", label = "What EldoUI may change on Blizzard's own bars is set on the Blizzard UI page, bar by bar. A bar at Blizzard default stays exactly as it is." })
 Add({ type = "execute", label = "Open Blizzard UI switches", desc = "The per-element switches (skin, move, hide, replace, improve).", func = function() E:ToggleConfig("blizzard") end })
-Add({ type = "execute", label = "Keybind mode", desc = "Hover any EldoUI button and press a key to bind it.", func = function() E:ToggleKeybindMode() end })
+Add({ type = "execute", label = "Keybind mode", desc = "Hover a supported EldoUI button and press a key to bind it.", func = function() E:ToggleKeybindMode() end })
 Add({ type = "header", label = "Bar 1" })
 Add({ type = "toggle", key = "pageVehicle", label = "Vehicle actions on bar 1", desc = "Bar 1 shows the actions of vehicles, override bars and possessed units, like Blizzard's main bar, and stays shown in vehicles. Always on while EldoUI hides Blizzard's override bar." })
 Add({ type = "toggle", key = "pageForms", label = "Stance and form pages", desc = "Bar 1 switches page with stance, form and stealth, like Blizzard's main bar." })
@@ -344,9 +344,12 @@ Add({ type = "select", key = "endCaps", label = "Main bar end caps", values = { 
 Add({ type = "toggle", key = "hudTray", label = "Tray behind bars 1 and 2",
 	desc = "One panel in your skin's material behind bars 1 and 2, so both rows sit in a single tray. Twin Orbs turns it on; Vanilla Original keeps its classic tray under bar 1." })
 Add({ type = "header", label = "State colors" })
-Add({ type = "select", key = "rangeColoring", label = "Out of range", values = { button = L["Tint the icon"], hotkey = "Tint the keybind", off = "No tint" }, desc = "How a button shows that the target is out of range." })
-Add({ type = "color", key = "rangeColor", label = "Out of range color", desc = "Tint for actions whose target is out of range." })
-Add({ type = "color", key = "manaColor", label = "Not enough power color", desc = "Tint for actions you lack the mana, rage or energy for." })
+Add({ type = "select", key = "rangeColoring", label = "Out of range", values = { button = L["Tint the icon"], hotkey = "Tint the keybind", off = "No tint" },
+	desc = "Tint the keybind leaves the icon unchanged when the target is out of range." })
+Add({ type = "color", key = "rangeColor", label = "Out of range color",
+	desc = "Color-blind safe colors change the default range tint. Your custom tint takes priority." })
+Add({ type = "color", key = "manaColor", label = "Not enough power color",
+	desc = "Color-blind safe colors change the default tint for low mana, rage, or energy. Your custom tint takes priority." })
 Add({ type = "color", key = "unusableColor", label = "Not usable color", desc = "Tint for actions you can't use right now for another reason (wrong form, missing target type, and so on)." })
 Add({ type = "toggle", key = "equippedBorder", label = "Equipped item border", desc = "A colored border on buttons that hold an item you are wearing (trinkets, for example)." })
 Add({ type = "color", key = "equippedColor", label = "Equipped color", dependsOn = "equippedBorder", desc = "Border color for equipped items." })

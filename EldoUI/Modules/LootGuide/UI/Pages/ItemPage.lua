@@ -60,6 +60,7 @@ function LG:ItemRoute(itemID)
 	if bestBoss and self:IsPageOn("journal") then return "journal", { key = bestBoss.instance, npc = bestBoss.id } end
 	for _, entry in ipairs(sources) do
 		if entry.kind == "quest" or entry.kind == "choice" then
+			if entry.seenSource then return "item", itemID end
 			local quest = self:Quest(entry.id)
 			if quest and quest.instance and self:InstanceInfo(quest.instance) and self:IsPageOn("journal") then
 				return "journal", { key = quest.instance, quest = entry.id }
@@ -210,9 +211,11 @@ local function DrawItem(page)
 		P.FlowCaption(flow, L["Quest rewards"], tostring(#quests))
 		for _, entry in ipairs(quests) do
 			local quest = LG:Quest(entry.id)
-			local status = LG:QuestStatus(entry.id)
+			local status
+			if not entry.seenSource then status = LG:QuestStatus(entry.id) end
 			local title = LG:QuestTitle(entry.id) or ("#" .. entry.id)
 			local tag = entry.kind == "choice" and L["choice"] or L["reward"]
+			if entry.seenSource then tag = tag .. " · " .. L["Seen by you"] end
 			if quest and quest.instance and LG:InstanceInfo(quest.instance) then
 				local text = ("%s  " .. E:TextHex("secondary") .. "%s · %s|r"):format(title, tag, LG:InstanceInfo(quest.instance).name)
 				P.FlowLine(flow, text, function() LG:Open("journal", { key = quest.instance, quest = entry.id }) end, nil,
@@ -237,7 +240,10 @@ local function DrawItem(page)
 				local button = giver and giver.kind ~= "item" and P.MapButton(giver.kind, giver.id, giverName or title) or nil
 				local id = entry.id
 				P.FlowLine(flow, text, function() LG:Open("detail", { quest = id }) end, button, title,
-					function(tip) E.UIKit.TipText(tip, LG.QUEST_STATUS_TITLE[status] .. ".") Kit.TooltipHint(tip, { L["Click"], L["see the quest"] }) end)
+					function(tip)
+						if status then E.UIKit.TipText(tip, LG.QUEST_STATUS_TITLE[status] .. ".") end
+						Kit.TooltipHint(tip, { L["Click"], L["see the quest"] })
+					end)
 			end
 		end
 	end
@@ -245,6 +251,7 @@ local function DrawItem(page)
 		P.FlowCaption(flow, L["Other sources"], tostring(#other))
 		for _, entry in ipairs(other) do
 			local text = P.SourceLine(entry)
+			if entry.seenSource then text = text .. "  " .. E:TextHex("secondary") .. L["Seen by you"] .. "|r" end
 			if entry.price and P.MoneyText(entry.price) then text = text .. "  " .. P.MoneyText(entry.price) end
 			P.FlowLine(flow, text, nil)
 		end
@@ -432,3 +439,9 @@ LG:RegisterPage("detail", {
 		end
 	end,
 })
+
+LG:Listen("QUEST_LOG_UPDATE", "native-quest-detail", function()
+	local page = LG:GetPage("detail")
+	local pane = page and page.frame and page.frame.quest
+	if pane and pane:IsVisible() and pane.questID and not LG:Quest(pane.questID) then pane:Redraw(true) end
+end)

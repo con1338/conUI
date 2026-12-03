@@ -903,7 +903,7 @@ end
 -- Only anchor points are managed here. A later drag or another owner's anchor change
 -- is kept; neither the foreign window's size nor its visibility is owned here.
 local rxpPlacements = setmetatable({}, { __mode = "k" })
-local function RXPPoints(frame)
+local function ReadFramePoints(frame)
 	if not Usable(frame) then return end
 	local count = E.PlainCall(frame.GetNumPoints, frame)
 	if type(count) ~= "number" or count < 0 or count > 32 or count ~= math.floor(count) then return end
@@ -920,7 +920,7 @@ local function RXPPoints(frame)
 	return result
 end
 
-local function SameRXPPoints(a, b)
+local function SameFramePoints(a, b)
 	if not a or not b or a.parent ~= b.parent or #a.points ~= #b.points then return false end
 	for index, point in ipairs(a.points) do
 		for field = 1, 5 do if point[field] ~= b.points[index][field] then return false end end
@@ -953,25 +953,25 @@ function M:ReleaseRXPPlacement()
 	local context = RXPPlacementContext()
 	for frame, lease in pairs(rxpPlacements) do
 		if frame ~= keep then
-			local current = RXPPoints(frame)
+			local current = ReadFramePoints(frame)
 			if not current or not lease.after then
 				self.rxpReleaseBlocked = true
 			else
-				if SameRXPPoints(current, lease.after) then
+				if SameFramePoints(current, lease.after) then
 					self.rxpAnchorWrite = true
 					local expected = { parent = current.parent, points = {} }
 					local complete = false
 					local ok, err = pcall(function()
 						frame:ClearAllPoints()
-						local changed = RXPPoints(frame)
-						if not SameRXPPoints(changed, expected) then return end
+						local changed = ReadFramePoints(frame)
+						if not SameFramePoints(changed, expected) then return end
 						lease.after = changed
 						if not SameRXPContext(context) then return end
 						for index, point in ipairs(lease.before.points) do
 							frame:SetPoint(unpack(point, 1, 5))
 							expected.points[index] = point
-							changed = RXPPoints(frame)
-							if not SameRXPPoints(changed, expected) then return end
+							changed = ReadFramePoints(frame)
+							if not SameFramePoints(changed, expected) then return end
 							lease.after = changed
 							if not SameRXPContext(context) then return end
 						end
@@ -1081,10 +1081,10 @@ function M:PlaceRXP()
 		M:ReleaseRXPPlacement()
 		if not M:RXPWanted() then return end
 		M:FollowStepCard()
-		local before = RXPPoints(frame)
+		local before = ReadFramePoints(frame)
 		if not before then return end
 		local lease = rxpPlacements[frame]
-		if not lease or not SameRXPPoints(before, lease.after) then lease = { before = before } end
+		if not lease or not SameFramePoints(before, lease.after) then lease = { before = before } end
 		-- The beta window may have come since the last time.
 		M:HookRXP()
 		local left, bottom, width, height, fLeft, fTop, scale = M.RXPFootprint(frame)
@@ -1108,14 +1108,14 @@ function M:PlaceRXP()
 		local complete = false
 		local ok, err = pcall(function()
 			frame:ClearAllPoints()
-			local cleared = RXPPoints(frame)
-			if not SameRXPPoints(cleared, empty) then return end
+			local cleared = ReadFramePoints(frame)
+			if not SameFramePoints(cleared, empty) then return end
 			lease.after = cleared
 			if not SameRXPContext(context) then return end
 			local point = { "TOPLEFT", UIParent, "TOPLEFT", x / scale, (top - UIParent:GetHeight()) / scale }
 			frame:SetPoint(unpack(point, 1, 5))
-			local placed = RXPPoints(frame)
-			if not SameRXPPoints(placed, { parent = before.parent, points = { point } }) then return end
+			local placed = ReadFramePoints(frame)
+			if not SameFramePoints(placed, { parent = before.parent, points = { point } }) then return end
 			lease.after = placed
 			if not SameRXPContext(context) then return end
 			complete = true
@@ -1675,26 +1675,30 @@ end)
 -- Questie on its own mover (Blizzard UI "objective-tracker" move switch and
 -- its Questie option), this integration stands back.
 local function QuestieTracker()
-	local frame = _G.Questie_BaseFrame
+	local frame = E.Plain(_G.Questie_BaseFrame)
 	if Usable(frame) then return frame end
 end
 
 local function QuestieProfile()
-	local questie = _G.Questie
-	local db = type(questie) == "table" and rawget(questie, "db")
-	return type(db) == "table" and type(db.profile) == "table" and db.profile or nil
+	local questie = E.Plain(_G.Questie)
+	if type(questie) ~= "table" or (canaccesstable and not canaccesstable(questie)) then return end
+	local db = E.Plain(rawget(questie, "db"))
+	if type(db) ~= "table" or (canaccesstable and not canaccesstable(db)) then return end
+	local profile = E.Plain(db.profile)
+	if type(profile) == "table" and (not canaccesstable or canaccesstable(profile)) then return profile end
 end
 
 function M:TrackerModuleOwnsQuestie()
 	local tracker = E:GetModule("ObjectiveTracker")
-	return tracker and tracker.active and tracker.db and tracker.db.questie and tracker.db.questie.move
-		and E:BlizzardAllowed("objective-tracker", "move") and true or false
+	return tracker and tracker.ClaimsQuestie and tracker:ClaimsQuestie() or false
 end
 
 function M:QuestieWanted()
 	if not (self:On("questie") and self.db.questie.move) or self:TrackerModuleOwnsQuestie() then return false end
 	local profile = QuestieProfile()
-	return not (profile and profile.trackerEnabled == false)
+	if not profile then return true end
+	local enabled = profile.trackerEnabled
+	return not E.Secret(enabled) and enabled ~= false
 end
 
 -- The corner on the layout's side of the screen.
@@ -1708,7 +1712,7 @@ end
 -- changes it only through the change below, after the player applied it.
 local function QuestieCorner()
 	local profile = QuestieProfile()
-	local corner = profile and profile.trackerSetpoint
+	local corner = profile and E.Plain(profile.trackerSetpoint)
 	return type(corner) == "string" and corner or "TOPLEFT"
 end
 
@@ -1756,21 +1760,106 @@ function M:KeepQuestieCorner()
 	end
 end
 
+local questiePlacement
+local questieWriting
+local questieHooks = setmetatable({}, { __mode = "k" })
+
+-- Validate each anchor change so a failed call or a newer drag can leave
+-- its own geometry. Only undo partial writes we can still identify.
+local function SetQuestiePoints(frame, before, goal, owns)
+	local last = before
+	local function Write(target, guarded)
+		if not SameFramePoints(ReadFramePoints(frame), last) then return end
+		if InCombatLockdown() or (guarded and not owns()) then return end
+		local nextPoints = { parent = before.parent, points = {} }
+		frame:ClearAllPoints()
+		if not SameFramePoints(ReadFramePoints(frame), nextPoints) then return end
+		last = nextPoints
+		for index, point in ipairs(target.points) do
+			if InCombatLockdown() or (guarded and not owns()) then return end
+			frame:SetPoint(unpack(point, 1, 5))
+			local current = ReadFramePoints(frame)
+			local actual = current and current.points[index]
+			if not actual or point[1] ~= actual[1] or point[2] ~= actual[2] or point[3] ~= actual[3]
+				or math.abs(point[4] - actual[4]) > 0.001 or math.abs(point[5] - actual[5]) > 0.001 then return end
+			nextPoints.points[index] = actual
+			if not SameFramePoints(current, nextPoints) then
+				nextPoints.points[index] = nil
+				return
+			end
+		end
+		return last
+	end
+	questieWriting = true
+	local ok, applied = pcall(Write, goal, true)
+	if (not ok or not applied) and not InCombatLockdown() and not SameFramePoints(last, before) then
+		pcall(Write, before, false)
+	end
+	questieWriting = nil
+	return ok and applied or nil
+end
+
+function M:ReleaseQuestiePlacement()
+	if questieWriting then return false end
+	local lease = questiePlacement
+	if not lease then return true end
+	if InCombatLockdown() then
+		E:RunOutOfCombat(function()
+			if not M:QuestieWanted() then M:ReleaseQuestiePlacement() end
+		end, "integration:questieRelease")
+		return false
+	end
+	local frame = lease.frame
+	if lease.provider ~= E.Plain(_G.Questie) or lease.profile ~= QuestieProfile() or not Usable(frame) then
+		questiePlacement = nil
+		return true
+	end
+	local current = ReadFramePoints(frame)
+	if not current then return false end
+	if SameFramePoints(current, lease.after) and not SetQuestiePoints(frame, current, lease.before, function()
+		return questiePlacement == lease and lease.provider == E.Plain(_G.Questie) and lease.profile == QuestieProfile()
+	end) then return false end
+	questiePlacement = nil
+	return true
+end
+
 function M:PlaceQuestie()
-	if not self:QuestieWanted() then return end
+	if questieWriting or not self:QuestieWanted() then return end
 	Queue("EldoUI_Questie", function()
 		local frame, mover = QuestieTracker(), E.movers.EldoUI_Questie
-		if not (frame and mover and M:QuestieWanted() and mover:GetLeft()) then return end
+		if not (frame and mover and M:QuestieWanted()) or E:IsBlizzardFramePinned(frame) then return end
+		local left, bottom, width, height = RectOf(mover)
+		local frameLeft, _, _, _, scale = RectOf(frame)
+		local screenW, screenH = E.PlainCallAll(UIParent.GetSize, UIParent)
+		if not (left and frameLeft and scale and scale > 0 and scale < math.huge
+			and type(screenW) == "number" and type(screenH) == "number") then return end
 		M:KeepQuestieCorner()
 		local corner = QuestieCorner()
-		local _, _, _, _, scale = RectOf(frame)
-		scale = scale or 1
-		local screenW, screenH = UIParent:GetSize()
-		local x = corner:find("LEFT") and mover:GetLeft() or (mover:GetRight() - screenW)
-		local y = corner:find("TOP") and (mover:GetTop() - screenH) or mover:GetBottom()
-		-- Questie keeps whatever spot the frame has when it next saves.
-		frame:ClearAllPoints()
-		frame:SetPoint(corner, UIParent, corner, x / scale, y / scale)
+		if not CORNER_WORDS[corner] then return end
+		local provider, profile = E.Plain(_G.Questie), QuestieProfile()
+		if type(provider) ~= "table" or not profile then return end
+		local lease = questiePlacement
+		if lease and (lease.frame ~= frame or lease.profile ~= profile or lease.provider ~= provider) then
+			if not M:ReleaseQuestiePlacement() then return end
+			lease = nil
+		end
+		local before = ReadFramePoints(frame)
+		if not before or #before.points == 0 then return end
+		if not lease or not SameFramePoints(before, lease.after) then
+			lease = { frame = frame, provider = provider, profile = profile, before = before }
+		end
+		local x = corner:find("LEFT") and left or (left + width - screenW)
+		local y = corner:find("TOP") and (bottom + height - screenH) or bottom
+		x, y = x / scale, y / scale
+		if x ~= x or y ~= y or math.abs(x) == math.huge or math.abs(y) == math.huge then return end
+		local after = { parent = before.parent, points = { { corner, UIParent, corner, x, y } } }
+		local function Owns()
+			return M:QuestieWanted() and frame == QuestieTracker() and provider == E.Plain(_G.Questie)
+				and profile == QuestieProfile() and not E:IsBlizzardFramePinned(frame) and not InCombatLockdown()
+		end
+		local placed = Owns() and (SameFramePoints(before, after) and before or SetQuestiePoints(frame, before, after, Owns))
+		if placed then lease.after, questiePlacement = placed, lease end
+		if not Owns() then M:ReleaseQuestiePlacement() end
 	end)
 end
 
@@ -1788,10 +1877,14 @@ end
 
 function M:HookQuestie()
 	local frame = QuestieTracker()
-	if not frame or self.questieHooked then return frame ~= nil end
-	self.questieHooked = true
+	if not frame or questieHooks[frame] then return frame ~= nil end
+	questieHooks[frame] = true
 	hooksecurefunc(frame, "StopMovingOrSizing", function()
-		C_Timer.After(0.2, function() M:PullQuestie() end)
+		local ownerProfile, provider, profile = E.db, E.Plain(_G.Questie), QuestieProfile()
+		C_Timer.After(0.2, function()
+			if frame == QuestieTracker() and E.db == ownerProfile and provider == E.Plain(_G.Questie)
+				and profile == QuestieProfile() then M:PullQuestie() end
+		end)
 	end)
 	return true
 end
@@ -1817,6 +1910,7 @@ end
 
 function M:SetupQuestie()
 	if not self:QuestieWanted() then
+		self:ReleaseQuestiePlacement()
 		self:HideProxy("EldoUI_Questie")
 		return
 	end
@@ -2052,6 +2146,7 @@ end
 
 function M:OnDisable()
 	self:ReleaseRXPPlacement()
+	self:ReleaseQuestiePlacement()
 	-- The Questie watcher stops with the module; it starts again on enable.
 	if self.questieTicker then
 		self.questieTicker:Cancel()

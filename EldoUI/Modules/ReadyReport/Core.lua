@@ -49,7 +49,12 @@ local M = E:NewModule("ReadyReport", {
 		autoClose = true,         -- close after the ready check ends
 		closeDelay = 10,          -- seconds after the ready check ends
 		answerLine = "lead",      -- one chat line with the answers after the check: "lead", "always" or "never"
-		checks = { ready = true, buffs = true, flask = true, food = true, durability = true, version = true },
+		checks = { ready = true, buffs = true, flask = true, food = true, durability = true, version = true,
+			protection = false, resistance = false },
+		protection = { Fire = false, Nature = false, Frost = false, Shadow = false, Arcane = false, Holy = false },
+		resistanceSchool = "Fire",
+		resistanceMinimum = { Fire = 0, Nature = 0, Frost = 0, Shadow = 0 },
+		shareResistance = false,
 		buffs = { FORT = true, INT = true, MOTW = true, BLESSING = true, SPIRIT = false, SHADOW = false },
 		onlyGivers = true,        -- a buff counts only when a class that gives it is in the group
 		share = false,            -- show a Share mine button that sends my durability and version once per click
@@ -112,6 +117,7 @@ M.ELIXIRS = Flat({
 	{ 1250972, 1250974, 1250976, 1250978, 1250979 },  -- Nature Power, Minor, Lesser, plain and Greater Spirit
 	{ 1250981, 1250984, 1250985, 1250986, 1250988 },  -- Whale, Strength, Ferocity, Grizzly, Lesser Intellect
 	{ 1250989 },                                      -- Intellect
+	{ 11396, 17535, 11348, 16323, 16329, 17038, 10692, 22789, 24417 }, -- Additional elixirs and raid consumables
 })
 M.WELL_FED = 19705 -- any "Well Fed" aura; its name stands for the rest
 -- Food auras by spell ID: the "Well Fed" ones of WoW: Forever, then the
@@ -127,7 +133,10 @@ M.FOOD = Flat({
 })
 -- Potions whose aura has a class buff's name (Shadow Protection Potion and
 -- its Greater version): never read as the buff.
-M.LOOKALIKES = { 7242, 17548 }
+M.LOOKALIKES = { 7242 }
+M.RESISTANCE_SCHOOLS = { "Fire", "Nature", "Frost", "Shadow" }
+M.PROTECTION_SCHOOLS = { "Fire", "Nature", "Frost", "Shadow", "Arcane", "Holy" }
+M.PROTECTION_SPELLS = { Fire = 17543, Nature = 17546, Frost = 17544, Shadow = 17548, Arcane = 17549, Holy = 17545 }
 
 local Secret = E.Secret
 M.Secret = Secret
@@ -162,7 +171,7 @@ local function Names()
 	names = { buffs = {}, flask = {}, elixir = {}, food = SpellName(M.WELL_FED),
 		eating = SpellName(433), drinking = SpellName(430),
 		flaskIds = IdSet(M.FLASKS), elixirIds = IdSet(M.ELIXIRS), foodIds = IdSet(M.FOOD),
-		notBuff = IdSet(M.FLASKS, M.ELIXIRS, M.FOOD, M.LOOKALIKES) }
+		protectionIds = {}, protectionNames = {}, notBuff = IdSet(M.FLASKS, M.ELIXIRS, M.FOOD, M.LOOKALIKES) }
 	for _, buff in ipairs(M.BUFFS) do
 		local set = {}
 		for _, id in ipairs(buff.spells) do
@@ -179,12 +188,24 @@ local function Names()
 		local name = SpellName(id)
 		if name then names.elixir[name] = true end
 	end
+	for school, id in pairs(M.PROTECTION_SPELLS) do
+		names.protectionIds[id], names.notBuff[id] = school, true
+		local name = SpellName(id)
+		if name then
+			names.protectionNames[name] = names.protectionNames[name] or {}
+			names.protectionNames[name][school] = true
+		end
+	end
 	return names
 end
 M.Names = Names
 
 function M.BuffIcon(buff)
 	return SpellIcon(buff.spells[1]) or 136243
+end
+
+function M.ProtectionIcon(school)
+	return SpellIcon(M.PROTECTION_SPELLS[school]) or 136243
 end
 
 function M.BuffByKey(key)
@@ -255,6 +276,7 @@ function M.AuraKind(set, aura)
 		if set.flaskIds[id] then return "flask" end
 		if set.elixirIds[id] then return "elixir" end
 		if set.foodIds[id] then return "food" end
+		if set.protectionIds[id] then return "protection", set.protectionIds[id] end
 		-- Every "Well Fed" is food, a newer one too.
 		if set.food and name == set.food then return "food" end
 		if (set.eating and name == set.eating) or (set.drinking and name == set.drinking) then return "eating" end
@@ -284,12 +306,42 @@ end
 ---------------------------------------------------------------------------
 -- Shared lines (opt-in comms)
 ---------------------------------------------------------------------------
-M.shared = {} -- short name -> { durability, version, at } (this session only)
+M.shared = {} -- Same-session durability and version from the original format.
+M.sharedResistances = {} -- Exact public sender names for the current check.
+
+local function ResistanceValue(value)
+	if type(value) ~= "number" or value ~= value or value < -9999 or value > 9999 then return nil end
+	return math.floor(value)
+end
+
+function M.OwnResistances()
+	if E.PlainCall(InCombatLockdown) ~= false then return nil end
+	local schools = Enum and Enum.Damageclass
+	if not schools or type(UnitResistance) ~= "function" then return nil end
+	local values = {}
+	for _, school in ipairs(M.RESISTANCE_SCHOOLS) do
+		local id = schools[school]
+		if type(id) == "number" then
+			local _, _, effective = E.PlainCallEach(UnitResistance, "player", id)
+			values[school] = ResistanceValue(effective)
+		end
+	end
+	return next(values) and values or nil
+end
 
 function M:SharePayload()
 	local durability = M.OwnDurability()
 	local version = type(E.version) == "string" and E.version:gsub("[;%s]", "") or ""
-	return ("%s;%s;%s"):format(FORMAT, durability and tostring(durability) or "", version)
+	local legacy = ("%s;%s;%s"):format(FORMAT, durability and tostring(durability) or "", version)
+	local values = self.db.shareResistance and M.OwnResistances()
+	if not values then return legacy end
+	local fields = {}
+	for index, school in ipairs(M.RESISTANCE_SCHOOLS) do
+		fields[index] = values[school] and tostring(values[school]) or ""
+	end
+	local extended = ("2;%s;%s;%s"):format(durability and tostring(durability) or "", version, table.concat(fields, ","))
+	if #extended <= 64 then return extended, true end
+	return legacy
 end
 
 -- Only from the player's click on Share mine (Forever forbids automated
@@ -297,10 +349,12 @@ end
 function M:SendShare()
 	if not (self.active and self.db.share) then return false end
 	if not IsInGroup() or self.sharedThisCheck then return false end
-	local ok = E:SendComm(PREFIX, self:SharePayload(), "GROUP") and true or false
+	local payload, hasResistance = self:SharePayload()
+	local ok = E:SendComm(PREFIX, payload, "GROUP") and true or false
 	if ok then
 		self.sharedThisCheck = true
-		self:Toast(L["Durability and version shared with the group."])
+		self:Toast(hasResistance and L["Durability, version, and resistances shared with the group."]
+			or L["Durability and version shared with the group."])
 	end
 	self:QueueRefresh()
 	return ok
@@ -309,7 +363,27 @@ end
 function M:OnShare(payload, sender)
 	if type(payload) ~= "string" or Secret(payload) or #payload > 64 then return end
 	local format, durability, version = payload:match("^(%d+);(%d*);([%w%.%-_]*)$")
-	if format ~= FORMAT then return end
+	if format ~= FORMAT then
+		local encoded
+		durability, version, encoded = payload:match("^2;(%d*);([%w%.%-_]*);([^;]+)$")
+		if not encoded or type(sender) ~= "string" or Secret(sender) or sender == "" then return end
+		local fire, nature, frost, shadow = encoded:match("^(%-?%d*),(%-?%d*),(%-?%d*),(%-?%d*)$")
+		if not fire then return end
+		local fields, values = { fire, nature, frost, shadow }, {}
+		for index, school in ipairs(M.RESISTANCE_SCHOOLS) do
+			if fields[index] ~= "" then
+				local value = ResistanceValue(tonumber(fields[index]))
+				if value == nil then return end
+				values[school] = value
+			end
+		end
+		if not next(values) then return end
+		local percent = tonumber(durability)
+		self.sharedResistances[sender] = { resistances = values, durability = percent and math.min(100, percent),
+			version = version ~= "" and version or nil }
+		self:QueueRefresh()
+		return
+	end
 	local name = ShortName(sender)
 	if not name then return end
 	durability = tonumber(durability)
@@ -373,22 +447,32 @@ function M:Row(unit, wanted)
 			-- Class buffs go by name (every rank shares it), leaving out a
 			-- consumable that has the same name.
 			local buffNames = {}
+			row.protection, row.uncertainProtection = {}, {}
 			for _, aura in ipairs(entries) do
-				if not (aura.id and set.notBuff[aura.id]) then buffNames[aura.name] = true end
+				local possible = not aura.id and set.protectionNames[aura.name]
+				if possible then
+					for school in pairs(possible) do row.uncertainProtection[school] = true end
+				elseif not (aura.id and set.notBuff[aura.id]) then
+					buffNames[aura.name] = true
+				end
 			end
 			for _, buff in ipairs(wanted) do
 				local has = false
 				for buffName in pairs(set.buffs[buff.key] or {}) do
 					if buffNames[buffName] then has = true break end
 				end
-				if not has then row.missing[#row.missing + 1] = buff.key end
+				if not has then
+					if buff.key == "SHADOW" and row.uncertainProtection.Shadow then row.uncertainBuff = true
+					else row.missing[#row.missing + 1] = buff.key end
+				end
 			end
 			row.elixirs, row.food, row.eating = 0, false, false
 			for _, aura in ipairs(entries) do
-				local kind = M.AuraKind(set, aura)
+				local kind, school = M.AuraKind(set, aura)
 				if kind == "flask" then row.flask = true
 				elseif kind == "elixir" then row.elixirs = row.elixirs + 1
 				elseif kind == "food" then row.food = true
+				elseif kind == "protection" then row.protection[school] = true
 				elseif kind == "eating" then row.eating = true end
 			end
 		end
@@ -397,10 +481,21 @@ function M:Row(unit, wanted)
 		row.durability = M.OwnDurability()
 		row.version = E.version
 		row.shared = true
+		if self.db.checks.resistance then row.resistances = M.OwnResistances() end
 	else
-		local entry = self.shared[ShortName(name) or ""]
+		local entry
+		if next(self.sharedResistances) then
+			local full = Read(E.UnitWhisperName, E, unit)
+			entry = full and self.sharedResistances[full]
+			if not entry and not E.SurnameClient() then
+				local key = Read(E.UnitNameKey, E, unit, true)
+				entry = key and self.sharedResistances[key]
+			end
+		end
+		entry = entry or self.shared[ShortName(name) or ""]
 		if entry then
 			row.durability, row.version, row.shared = entry.durability, entry.version, true
+			row.resistances = entry.resistances
 		end
 	end
 	return row
@@ -418,10 +513,23 @@ function M:Collect()
 	return rows, self:Summary(rows)
 end
 
+function M:SelectedProtectionSchools()
+	local list = {}
+	if self.db.checks.protection then
+		for _, school in ipairs(self.PROTECTION_SCHOOLS) do
+			if self.db.protection[school] then list[#list + 1] = school end
+		end
+	end
+	return list
+end
+
 -- Counts for the summary line, in a fixed order.
 function M:Summary(rows)
 	local db = self.db
 	local counts, order = {}, {}
+	local protection = self:SelectedProtectionSchools()
+	local school = db.resistanceSchool
+	local minimum = db.checks.resistance and db.resistanceMinimum[school] or 0
 	local function Add(key, text)
 		if not counts[key] then
 			counts[key] = { key = key, count = 0, text = text }
@@ -440,6 +548,16 @@ function M:Summary(rows)
 			end
 			if db.checks.flask and not row.flask and (row.elixirs or 0) == 0 then Add("flask", L["flask or elixir"]) end
 			if db.checks.food and not row.food and not row.eating then Add("food", L["food"]) end
+			local unreadable = db.checks.buffs and row.uncertainBuff
+			for _, choice in ipairs(protection) do
+				if not (row.protection and row.protection[choice]) then
+					if row.uncertainProtection and row.uncertainProtection[choice] then unreadable = true
+					else Add("protection:" .. choice, L[choice]) end
+				end
+			end
+			if unreadable then unknown = unknown + 1 end
+			local resistance = row.resistances and row.resistances[school]
+			if minimum > 0 and resistance and resistance < minimum then Add("resistance", L[school]) end
 		elseif row.state == "combat" or row.state == "restricted" then
 			unknown = unknown + 1
 		end
@@ -454,6 +572,10 @@ function M:Summary(rows)
 			text = L["%d missing %s"]:format(item.count, item.text)
 		elseif item.key == "durability" then
 			text = L["%d at or below %d%% durability"]:format(item.count, E.db.general.durabilityWarn)
+		elseif item.key == "resistance" then
+			text = L["%d below %d %s resistance"]:format(item.count, minimum, item.text)
+		elseif item.key:find("^protection:") then
+			text = L["%d without %s protection"]:format(item.count, item.text)
 		else
 			text = L["%d without %s"]:format(item.count, item.text)
 		end
@@ -484,9 +606,14 @@ function M.GroupChannel()
 end
 
 function M:PostText()
-	-- After a check: its answers. Before or during one: what is missing.
-	if self.answers and not self.checking then return self.answers end
-	local _, line = self:Summary(self.rows or {})
+	local order, line = self:Summary(self.rows or {})
+	if self.answers and not self.checking then
+		local prep = {}
+		for _, item in ipairs(order) do
+			if item.key == "resistance" or item.key:find("^protection:") then prep[#prep + 1] = item.line end
+		end
+		return #prep > 0 and (self.answers .. " · " .. table.concat(prep, ", ")) or self.answers
+	end
 	return L["Ready check: %s"]:format(line)
 end
 
@@ -498,7 +625,9 @@ function M:Post()
 		self:Toast(L["You are not in a group."], true)
 		return false
 	end
-	if not E:TryChatPost(self:PostText(), channel) then
+	local text = self:PostText()
+	if #text > 255 then text = E:Utf8Clip(text, 252) .. "..." end
+	if not E:TryChatPost(text, channel) then
 		self:Toast(E:ChatRefusedText(), true)
 		return false
 	end
@@ -560,6 +689,7 @@ function M:OnReadyCheck()
 	end
 	-- Nothing is sent here: sharing waits for the player's click on Share mine.
 	self.sharedThisCheck = false
+	wipe(self.sharedResistances)
 	if self:ShouldOpen() then self:Open() else self:QueueRefresh() end
 end
 
@@ -739,6 +869,7 @@ function M:OnEnable()
 end
 
 function M:OnDisable()
+	wipe(self.sharedResistances)
 	E:UnregisterComm(PREFIX)
 	self:SyncAuraUnits()
 	self.checking = false

@@ -86,6 +86,17 @@ function LG:BiSSet(phase)
 	return entry.set, entry.total, entry.rank
 end
 
+-- A tooltip can use an existing plan without starting a catalog ranking.
+function LG:ReadResolvedBiS()
+	if self.SimMode and self:SimMode() then
+		local status, record = self:SimStatus()
+		if status == "ready" and record and type(record.set) == "table" then return record.set end
+	end
+	if not next(resolved) then return end
+	local entry = resolved[self:RankKey(nil, self:PlanPhase())]
+	return entry and entry.set
+end
+
 -- "Protection · Phase 2" when the item is best in slot for your spec at
 -- the plan phase (our engine; no curated lists), else nil. Second value:
 -- the slot.

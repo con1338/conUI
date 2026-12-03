@@ -85,12 +85,12 @@ end
 local ICONS = J.ICON or {}
 local KIND_ICON = {
 	dungeon = ICONS.dungeon, attune = ICONS.attune, turnin = "Interface/GossipFrame/ActiveQuestIcon",
-	logzone = ICONS.scroll, zone = ICONS.zone, chain = "Interface/GossipFrame/AvailableQuestIcon",
+	logzone = ICONS.scroll, zone = ICONS.zone, levelzone = ICONS.zone, chain = "Interface/GossipFrame/AvailableQuestIcon",
 	goal = ICONS.goal, rare = ICONS.rare, rep = ICONS.rep, train = ICONS.spell, event = ICONS.summary,
 }
 local KIND_NAME = {
 	dungeon = Key("Dungeon"), attune = Key("Attunement"), turnin = Key("Hand in"), logzone = Key("In your log"),
-	zone = Key("Zone"), chain = Key("Quest chain"), goal = Key("Goal"), rare = Key("Rare"), rep = Key("Reputation"),
+	zone = Key("Zone"), levelzone = Key("Zone"), chain = Key("Quest chain"), goal = Key("Goal"), rare = Key("Rare"), rep = Key("Reputation"),
 	train = Key("Trainer"), event = Key("World event"),
 }
 
@@ -100,12 +100,12 @@ local FILTERS = {
 	{ "dungeons", Key("Dungeons"), Key("Dungeons that fit your level, with their quests to take along.") },
 	{ "quests", Key("Quests"), Key("Quests to hand in, quests in your log by zone, and quest chains to go on with.") },
 	{ "attune", Key("Attunements"), Key("The next open step of each attunement and key.") },
-	{ "zones", Key("Zones"), Key("Zones with quests for your level that you have not done yet.") },
+	{ "zones", Key("Zones"), Key("Zones with quests or areas that fit your level.") },
 	{ "other", Key("Other"), Key("Suggestions from other parts of EldoUI and from plugins.") },
 }
 local FILTER_KINDS = {
 	dungeons = { dungeon = true }, quests = { turnin = true, logzone = true, chain = true },
-	attune = { attune = true }, zones = { zone = true },
+	attune = { attune = true }, zones = { zone = true, levelzone = true },
 }
 local FILTER_NAME = {}
 for _, entry in ipairs(FILTERS) do FILTER_NAME[entry[1]] = entry[2] end
@@ -347,6 +347,7 @@ NX.Toast = Toast
 
 local ACTION_TIP = {
 	map = Key("Pins the place on your map and turns on the arrow."),
+	zoneMap = Key("Opens the world map on this zone (out of combat)."),
 	open = Key("Opens its page in the Journal."),
 	track = Key("Puts its quests that are already in your log on the objective tracker. Nothing is accepted for you."),
 	group = Key("Opens the game's group finder window. Nothing is listed or queued for you."),

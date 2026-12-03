@@ -69,7 +69,7 @@ function E:InitializeOptions()
 	local quick = {
 		{ L["Move mode"], L["Drag EldoUI's frames where you want them. Right-click a frame for its exact position."],
 			function() CloseSettingsThen(function() E:ToggleMoveMode() end) end },
-		{ L["Keybind mode"], L["Hover any EldoUI button and press a key to bind it. Out of combat only."],
+		{ L["Keybind mode"], L["Hover a supported EldoUI button and press a key to bind it. Available outside combat."],
 			function() CloseSettingsThen(function() E:ToggleKeybindMode() end) end },
 		{ L["Run the setup again"], L["The setup again: scale, layout, look, role and chat. It asks before it changes anything."],
 			function() CloseSettingsThen(function() E:ShowInstaller() end) end },

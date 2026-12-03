@@ -161,15 +161,48 @@ local function TabLabel(page)
 	return label
 end
 
+local TAB_ICON = {
+	adventure = "Interface\\Icons\\INV_Misc_Book_09",
+	foryou = "Interface\\Icons\\INV_Misc_Spyglass_03",
+	journal = "Interface\\Icons\\INV_Misc_Bone_Skull_01",
+	catalogue = "Interface\\Icons\\Trade_BlackSmithing",
+	database = "Interface\\Icons\\INV_Misc_Book_11",
+	world = "Interface\\Icons\\INV_Misc_Map_01",
+	bis = "Interface\\Icons\\INV_Sword_04",
+	wishlist = "Interface\\Icons\\INV_Misc_Note_01",
+}
+local TAB_ICON_SIZE = 14
+local TAB_ICON_SPACE = TAB_ICON_SIZE + 5
+
+local function PlaceNavigation(frame, journal)
+	if frame.journalNavigation == journal then return end
+	frame.journalNavigation = journal
+	frame.titleIcon:SetShown(journal)
+	frame.tabRule:SetShown(journal)
+	frame.title:ClearAllPoints()
+	frame.tabBar:ClearAllPoints()
+	if journal then
+		frame.title:SetPoint("LEFT", frame.titleIcon, "RIGHT", 8, 0)
+		frame.tabBar:SetPoint("TOPLEFT", frame, "TOPLEFT", PAD, -TOPBAR)
+		frame.tabBar:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -PAD, -TOPBAR)
+	else
+		frame.title:SetPoint("LEFT", 12, 0)
+		frame.tabBar:SetPoint("LEFT", frame.title, "RIGHT", 16, 0)
+		frame.tabBar:SetPoint("RIGHT", frame.help, "LEFT", -190, 0)
+	end
+end
+
 local function LayoutTabs()
 	if not window then return end
 	LG:SyncWindowNames()
 	local list = LG:Pages()
-	local x = 0
-	-- Seven pages fit: the padding around each label shrinks (24 down to
-	-- 10 px) when the labels would run past the search box.
+	local journal = AdventureOn()
+	PlaceNavigation(window, journal)
+	local x, y = 0, 0
+	local height = journal and math.ceil(E.tokens.height.tab * E:TextScale()) or E.tokens.height.tab
+	-- Fit the labels before wrapping the Journal's full-width navigation.
 	local pad, minimum = 24, 64
-	local room = window.tabBar:GetWidth() or 0
+	local room = journal and ((window:GetWidth() or 0) - 2 * PAD) or (window.tabBar:GetWidth() or 0)
 	if room > 0 then
 		local measure = window.tabBar.measure
 		if not measure then
@@ -181,6 +214,7 @@ local function LayoutTabs()
 		for _, page in ipairs(list) do
 			measure:SetText(TabLabel(page))
 			text = text + math.ceil(measure:GetStringWidth() or 60)
+			if journal and TAB_ICON[page.key] then text = text + TAB_ICON_SPACE end
 		end
 		local spare = room - text - 2 * #list
 		if #list > 0 and spare < #list * pad then
@@ -192,24 +226,48 @@ local function LayoutTabs()
 		local tab = tabs[index]
 		if not tab then
 			tab = CreateFrame("Button", nil, window.tabBar)
-			tab:SetHeight(E.tokens.height.tab)
 			tab:SetScript("OnClick", function(self) LG:Open(self.pageKey) end)
 			-- The skin gives the tab the theme font (and Large text) before its first text.
 			E:SkinTabs({ tab }, { isSelected = function(self) return self.pageKey == current end, size = E.tokens.size.body })
 			tab:SetText(" ")
+			tab.icon = tab:CreateTexture(nil, "ARTWORK")
+			tab.icon:SetSize(TAB_ICON_SIZE, TAB_ICON_SIZE)
+			E:TrimIcon(tab.icon)
 			tabs[index] = tab
 		end
 		tab.pageKey = page.key
 		tab:SetText(TabLabel(page))
 		local text = tab:GetFontString()
-		tab:SetWidth(math.max(minimum, math.ceil((text and text:GetStringWidth() or 60) + pad)))
+		local art = journal and TAB_ICON[page.key]
+		local iconSpace = art and TAB_ICON_SPACE or 0
+		if art and tab.iconPath ~= art then
+			E:SetClientFile(tab.icon, art, LG.ICON)
+			tab.iconPath = art
+		end
+		tab.icon:SetShown(art and true or false)
+		if text then
+			text:ClearAllPoints()
+			text:SetPoint("CENTER", tab, "CENTER", iconSpace * 0.5, 0)
+			tab.icon:ClearAllPoints()
+			tab.icon:SetPoint("RIGHT", text, "LEFT", -5, 0)
+		end
+		local width = math.max(minimum, math.ceil((text and text:GetStringWidth() or 60) + pad + iconSpace))
+		tab:SetSize(width, height)
 		tab:ClearAllPoints()
-		tab:SetPoint("LEFT", window.tabBar, "LEFT", x, 0)
-		x = x + tab:GetWidth() + 2
+		if journal then
+			if x > 0 and x + width > room then x, y = 0, y + height end
+			tab:SetPoint("TOPLEFT", window.tabBar, "TOPLEFT", x, -y)
+		else
+			tab:SetPoint("LEFT", window.tabBar, "LEFT", x, 0)
+		end
+		x = x + width + 2
 		Kit.Tooltip(tab, page.title, page.desc)
 		tab:Show()
 	end
 	for index = #list + 1, #tabs do tabs[index]:Hide() end
+	window.tabBar:SetHeight(y + height)
+	local navigationHeight = journal and (y + height) or 0
+	window.content:SetPoint("TOPLEFT", window, "TOPLEFT", PAD, -(TOPBAR + PAD + navigationHeight))
 	E:UpdateTabs()
 end
 
@@ -485,6 +543,10 @@ local function BuildWindow()
 	frame.title = Kit.Text(bar, 16, "LEFT")
 	frame.title:SetPoint("LEFT", 12, 0)
 	frame.title:SetText(LG:WindowTitle())
+	frame.titleIcon = E.UIKit.Icon(bar, 22)
+	frame.titleIcon:SetPoint("LEFT", 12, 0)
+	E:SetClientFile(frame.titleIcon.icon, LG.ICON)
+	frame.titleIcon:Hide()
 
 	frame.close = CreateFrame("Button", nil, bar, "UIPanelCloseButton")
 	frame.close:SetPoint("RIGHT", -4, 0)
@@ -509,10 +571,14 @@ local function BuildWindow()
 	end, "?", { options = { page = "module:LootGuide" } })
 	frame.help:SetPoint("RIGHT", frame.close, "LEFT", -4, 0)
 
-	frame.tabBar = CreateFrame("Frame", nil, bar)
-	frame.tabBar:SetPoint("LEFT", frame.title, "RIGHT", 16, 0)
-	frame.tabBar:SetPoint("RIGHT", frame.help, "LEFT", -190, 0)
-	frame.tabBar:SetHeight(24)
+	frame.tabBar = CreateFrame("Frame", nil, frame)
+	frame.tabRule = Kit.Divider(frame.tabBar)
+	frame.tabRule:SetPoint("BOTTOMLEFT")
+	frame.tabRule:SetPoint("BOTTOMRIGHT")
+	frame.tabRule:Hide()
+	frame:HookScript("OnSizeChanged", function(self)
+		if self:IsShown() and self.journalNavigation then LayoutTabs() end
+	end)
 
 	-- Page area.
 	frame.content = CreateFrame("Frame", nil, frame)

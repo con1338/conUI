@@ -90,6 +90,53 @@ local function OnMoney(_, text)
 	if copper and copper > 0 then run.money = (run.money or 0) + copper end
 end
 
+local PERSONAL_LOOT_LIMIT, PERSONAL_LOOT_VISIBLE = 20, 4
+
+local function RecordLoot(run, item)
+	local items = run.personalLoot
+	if not items then
+		items = {}
+		run.personalLoot = items
+	end
+	for _, row in ipairs(items) do
+		if row.key == item.key then
+			row.count = row.count + item.count
+			return
+		end
+	end
+	if #items >= PERSONAL_LOOT_LIMIT then
+		run.personalLootOverflow = (run.personalLootOverflow or 0) + item.count
+		return
+	end
+	items[#items + 1] = { key = item.key, link = item.link, quality = item.quality, count = item.count }
+end
+
+function M:MergePersonalLoot(older, newer)
+	for _, item in ipairs(newer.personalLoot or {}) do RecordLoot(older, item) end
+	if newer.personalLootOverflow then
+		older.personalLootOverflow = (older.personalLootOverflow or 0) + newer.personalLootOverflow
+	end
+end
+
+local function OnLoot(_, text)
+	local run = M:CurrentInstanceRun()
+	if not run then return end
+	local fields, format = P:Parse("item", text)
+	if not fields or format:find("^LOOT_ITEM_CREATED") then return end
+	local display = fields.link
+	if type(display) ~= "string" or #display > 512 then return end
+	local link = E.PlainCall(P.ItemLink, P, display)
+	if type(link) ~= "string" or #link > 512 then return end
+	local key = link:match("|Hitem:([%-%d:]+)|h") or link:match("^item:([%-%d:]+)$")
+	if not key then return end
+	local _, _, quality = E.PlainCallEach(C_Item and C_Item.GetItemInfo, link)
+	quality = quality or P:ItemLinkQuality(link)
+	if type(quality) ~= "number" or quality % 1 ~= 0 or quality < (M.db.lootQuality or 2) or quality > 8 then return end
+	local count = fields.count and Number(fields.count) or 1
+	if not count or count < 1 then return end
+	RecordLoot(run, { key = key, link = link == "item:" .. key and display or link, quality = quality, count = math.min(count, 9999) })
+end
+
 local function OnRep(_, text)
 	local run = M.current
 	if not run then return end
@@ -216,6 +263,7 @@ end
 M:Listen("PLAYER_XP_UPDATE", "stats", OnXP)
 M:Listen("CHAT_MSG_COMBAT_XP_GAIN", "stats", OnXPLine)
 M:Listen("CHAT_MSG_MONEY", "stats", OnMoney)
+M:Listen("CHAT_MSG_LOOT", "stats", OnLoot)
 M:Listen("CHAT_MSG_COMBAT_FACTION_CHANGE", "stats", OnRep)
 M:Listen("CURRENCY_DISPLAY_UPDATE", "stats", OnCurrency)
 M:Listen("GROUP_ROSTER_UPDATE", "stats", OnRoster)
@@ -250,8 +298,42 @@ function M:RunMoney(run)
 end
 
 function M:HasActivity(run)
-	return (run.xp or 0) > 0 or (run.kills or 0) > 0 or (run.money or 0) > 0 or (run.honor or 0) > 0
+	return (run.bosses or 0) > 0 or (run.deaths or 0) > 0 or (run.bossResults and run.bossResults[1] ~= nil)
+		or (run.personalLoot and #run.personalLoot > 0)
+		or (run.xp or 0) > 0 or (run.kills or 0) > 0 or (run.money or 0) > 0 or (run.honor or 0) > 0
 		or next(run.rep or {}) ~= nil or next(run.currency or {}) ~= nil
+end
+
+local function BossCount(count)
+	return E:Plural(count, "%d boss", "%d bosses"):format(count)
+end
+
+local function BossResultText(row)
+	local attempts = (row.wipes or 0) + (row.at ~= nil and 1 or 0)
+	local tries = E:Plural(attempts, "%d attempt", "%d attempts"):format(attempts)
+	if row.at == nil then return (L["%s without a kill"]):format(tries) end
+	local seconds = max(0, floor(row.at))
+	return ("%d:%02d · %s"):format(floor(seconds / 60), seconds % 60, tries)
+end
+
+local function BossResultName(row)
+	return row.name or (L["Boss %d"]):format(row.id)
+end
+
+function M:AddEncounterResults(tooltip, run)
+	if (run.bosses or 0) > 0 then E.UIKit.TipPair(tooltip, L["Bosses"], tostring(run.bosses)) end
+	if (run.deaths or 0) > 0 then E.UIKit.TipPair(tooltip, L["Deaths"], tostring(run.deaths)) end
+	for _, row in ipairs(run.bossResults or {}) do
+		E.UIKit.TipPair(tooltip, BossResultName(row), BossResultText(row))
+	end
+end
+
+local function ReportEncounterResults(self, run)
+	local details = {}
+	for _, row in ipairs(run.bossResults or {}) do
+		details[#details + 1] = ("%s %s"):format(BossResultName(row), BossResultText(row))
+	end
+	if #details > 0 then self:Notice(table.concat(details, "  |  ")) end
 end
 
 -- Pieces of the stat line: { key, text }. opts.all ignores the toggles,
@@ -268,6 +350,8 @@ function M:StatPieces(run, opts)
 		if self.PvPPieces then self:PvPPieces(run, Add, On, opts) end
 		return pieces
 	end
+	if (run.bosses or 0) > 0 then Add("bosses", BossCount(run.bosses)) end
+	if (run.deaths or 0) > 0 then Add("deaths", E:Plural(run.deaths, "%d death", "%d deaths"):format(run.deaths)) end
 	local xp, kills = run.xp or 0, run.kills or 0
 	if On("kills") and kills > 0 then Add("kills", (L["%d XP kills"]):format(kills)) end
 	if On("xp") and xp > 0 then
@@ -312,6 +396,40 @@ function M:StatLine(run, opts)
 	return table.concat(texts, " · ")
 end
 
+local function LootDetails(run)
+	local parts, more = {}, run.personalLootOverflow or 0
+	for index, item in ipairs(run.personalLoot or {}) do
+		if index <= PERSONAL_LOOT_VISIBLE then
+			parts[#parts + 1] = item.count > 1 and (item.link .. " ×" .. item.count) or item.link
+		else
+			more = more + item.count
+		end
+	end
+	if more > 0 then parts[#parts + 1] = "+" .. more end
+	if #parts > 0 then return table.concat(parts, " ") end
+end
+
+local function WishlistDetails(run)
+	local LG = E.LootGuide
+	if not (LG and LG.WishedFromUnclearedBosses) then return nil end
+	local total, names = LG:WishedFromUnclearedBosses(run)
+	if not total or total == 0 then return nil end
+	local count = E:Plural(total, "%d wishlist item", "%d wishlist items"):format(total)
+	local text = count .. " · " .. table.concat(names, ", ", 1, math.min(3, #names))
+	return #names > 3 and (text .. " +" .. (#names - 3)) or text
+end
+
+local function PersonalDetails(self, run, output)
+	if self.db.showLoot ~= false then
+		local loot = LootDetails(run)
+		if loot then output(L["Loot"], loot) end
+	end
+	if self.db.showWishlist ~= false then
+		local wanted = WishlistDetails(run)
+		if wanted then output(L["Wishlist bosses without a recorded kill"], wanted) end
+	end
+end
+
 -- The open run's block in the datatext tooltip (live), or a row's details.
 function M:AddRunStats(tooltip, run, live)
 	local function Line(label, value)
@@ -336,6 +454,8 @@ function M:AddRunStats(tooltip, run, live)
 	end
 	local money, change = self:RunMoney(run)
 	if money > 0 then Line(change and L["Money change"] or L["Gold from mobs"], self:Money(money)) end
+	self:AddEncounterResults(tooltip, run)
+	PersonalDetails(self, run, Line)
 	if not live then return end
 	for faction, amount in pairs(run.rep or {}) do Line(faction, (amount >= 0 and "+" or "") .. Big(amount)) end
 	for _, entry in pairs(run.currency or {}) do Line(entry.name or "?", "+" .. Big(entry.count or 0)) end
@@ -349,8 +469,9 @@ function M:OnRunLeft(run)
 	if run.kind == "pvp" and self.PvPSummary then return self:PvPSummary(run) end
 	if self.db.summaryOnlyActivity and not self:HasActivity(run) then return end
 	local line = self:StatLine(run)
-	if line == "" then return end
-	self:Notice((L["Left %s: %s"]):format(self:RunTitle(run), line))
+	if line ~= "" then self:Notice((L["Left %s: %s"]):format(self:RunTitle(run), line)) end
+	ReportEncounterResults(self, run)
+	PersonalDetails(self, run, function(label, value) self:Notice(("%s: %s"):format(label, value)) end)
 end
 
 function M:PrintRun(id)
@@ -358,12 +479,24 @@ function M:PrintRun(id)
 	if not run then return end
 	local line = self:StatLine(run, { all = true })
 	self:Notice(("%s, %s: %s"):format(self:RunTitle(run), self:ShortName(run), line ~= "" and line or L["nothing recorded"]))
+	ReportEncounterResults(self, run)
+	PersonalDetails(self, run, function(label, value) self:Notice(("%s: %s"):format(label, value)) end)
 end
 
 -- Plain text for a chat message: no color codes or links, no gold, at
 -- most 255 characters.
 function M:PostText(run)
-	local text = ("%s: %s"):format(self:RunTitle(run), self:StatLine(run, { all = true, plain = true })) -- no-L: punctuation only, sent to chat
+	local line
+	if run.kind == "party" or run.kind == "raid" then
+		line = self:Duration(self:RunDuration(run)) .. " · " .. BossCount(run.bosses or 0)
+	else
+		line = self:StatLine(run, { all = true, plain = true })
+	end
+	local text = ("%s: %s"):format(self:RunTitle(run), line) -- no-L: punctuation only, sent to chat
+	if self.db.shareLoot then
+		local loot = LootDetails(run)
+		if loot then text = text .. " · " .. L["Loot"] .. ": " .. loot end
+	end
 	text = text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("|T.-|t", ""):gsub("|H.-|h(.-)|h", "%1")
 	if #text > 255 then text = E:Utf8Clip(text, 252) .. "..." end
 	return text

@@ -291,10 +291,14 @@ D.TALENTS = {
 		["Ferocity"] = { cost = { "spell:maul", 1 }, cost2 = { "spell:swipe", 1 }, cost3 = { "spell:claw", 1 } },
 		["Blood Frenzy"] = { special = "sealFate", per = 50 },
 		["Vengeance"] = { crit = { "spell:starfire", 0.2 }, crit2 = { "spell:moonfire", 0.2 }, crit3 = { "spell:wrath", 0.2 } },
-		["Moonfury"] = { dmg = { "spell:starfire", 0.02 }, dmg2 = { "spell:moonfire", 0.02 }, dmg3 = { "spell:wrath", 0.02 } },
-		["Improved Wrath"] = { cast = { "spell:wrath", 0.1 } },
-		["Improved Starfire"] = { cast = { "spell:starfire", 0.1 } },
+		["Starlight Wrath"] = { cast = { "spell:wrath", 0.1 }, cast2 = { "spell:starfire", 0.1 } },
+		["Eclipse"] = { critChance = { "spell:wrath", { 7, 13, 20 } } },
 	},
+}
+
+-- The Wrath cast-time talent keeps its spell ID when the client renames it.
+D.TALENT_CLIENT_KEYS = {
+	DRUID = { [16814] = "Starlight Wrath", ["Improved Wrath"] = "Starlight Wrath" },
 }
 
 -- Buffs on you that change damage the character sheet does not show (by

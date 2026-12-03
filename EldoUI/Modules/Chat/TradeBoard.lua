@@ -280,6 +280,8 @@ function M:SyncTradeBoard()
 	end
 	if state and not Current(state) then ResetBoard() end
 	if not state then state = NewState() end
+	state.channels = {}
+	for zone, key in pairs(CHANNELS) do state.channels[zone] = self.db[key] == true end
 	local signature = Policy(self.db)
 	if signature ~= state.policy then ResetOffers() state.policy = signature end
 	local watchText = Plain(self.db.tradeWatchWords)
@@ -291,31 +293,44 @@ end
 
 -- The native formatter and metadata arrive only on the original chat line.
 -- Its metadata preserves raw event arguments even when a filter replaced
--- what the player sees. Qualify the rendered line before reading an offer.
-function M:ReadTradeLine(text, args, formatter)
-	local current = state
-	if not (Enabled() and Current(current) and type(formatter) == "function"
-		and not E.Secret(formatter) and PlainTable(args)) then return end
+-- what the player sees. Qualify the rendered line before either board reads it.
+M.PublicChatOpen, M.PublicChatIgnored = ChatOpen, IsIgnored
+M.PublicChatChannel = ReadChannel
+
+function M:QualifyPublicChannelLine(text, args, formatter, channels, seen, includeOwn)
+	if E.Secret(formatter) or type(formatter) ~= "function" or not PlainTable(args) then return end
 	if E.Secret(text) or type(text) ~= "string" then return end
 	local zone, slot, lineID = Plain(args[7]), Plain(args[8]), Plain(args[11])
-	if not PositiveInteger(zone) or not PositiveInteger(slot) or not PositiveInteger(lineID) or current.lines[lineID] then return end
-	local channel = CHANNELS[zone]
-	if not channel or self.db[channel] ~= true then return end
+	if not PositiveInteger(zone) or not PositiveInteger(slot) or not PositiveInteger(lineID) or seen[lineID] then return end
+	if not channels[zone] then return end
 	local body, sender, flags, guid = Plain(args[1]), Plain(args[2]), Plain(args[6]), Plain(args[12])
 	if type(body) ~= "string" or type(sender) ~= "string" or #sender == 0 or #sender > 128 or sender:find("[|:%c]") then return end
 	if type(flags) ~= "string" or flags == "GM" or flags == "DEV" or E.Secret(args[13]) then return end
 	if args[13] ~= nil and args[13] ~= 0 then return end
-	if type(guid) ~= "string" or not guid:match("^Player%-%d+%-%x+$") or guid == Call(UnitGUID, "player") then return end
+	if type(guid) ~= "string" or not guid:match("^Player%-%d+%-%x+$") then return end
+	local ownGUID = Call(UnitGUID, "player")
+	if includeOwn and type(ownGUID) ~= "string" then return end
+	local own = guid == ownGUID
+	if own and not includeOwn then return end
 	local shown = DisplayedSender(text, body, sender, slot, lineID)
 	if not shown then return end
-	local epoch = current.epoch
 	if not ChatOpen() then return end
 	local chat = C_ChatInfo
-	if Call(chat.IsChatLineCensored, lineID) ~= false or Call(chat.GetChatLineSenderGUID, lineID) ~= guid or IsIgnored(guid) then return end
+	if Call(chat.IsChatLineCensored, lineID) ~= false or Call(chat.GetChatLineSenderGUID, lineID) ~= guid then return end
+	if not own and IsIgnored(guid) then return end
+	return body, sender, shown, guid, zone, slot, lineID, own
+end
+
+function M:ReadTradeLine(text, args, formatter)
+	local current = state
+	if not (Enabled() and Current(current)) then return end
+	local epoch = current.epoch
+	local body, sender, shown, guid, zone, slot, lineID = self:QualifyPublicChannelLine(text, args, formatter, current.channels, current.lines)
+	if not body then return end
 	local visible, items, kind, service, price = OfferParts(body, current)
 	if not items then return end
 	local name = ReadChannel(zone, slot)
-	if not name or state ~= current or not Current(current) or current.epoch ~= epoch or not Enabled() or self.db[channel] ~= true then return end
+	if not name or state ~= current or not Current(current) or current.epoch ~= epoch or not Enabled() or self.db[CHANNELS[zone]] ~= true then return end
 	RememberLine(current, lineID)
 	local now, search = GetTime(), E:FoldText(visible)
 	Expire(current, now)

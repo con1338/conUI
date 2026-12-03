@@ -818,6 +818,9 @@ end)
 
 function M:OnEnable()
 	self:BuildBar()
+	for _, button in ipairs(self.buttons or {}) do
+		E:RegisterKeybindButton(button, "CLICK " .. button:GetName() .. ":LeftButton")
+	end
 	for _, event in ipairs({ "BAG_UPDATE_DELAYED", "PLAYER_LEVEL_UP", "PLAYER_ENTERING_WORLD",
 		"GET_ITEM_INFO_RECEIVED", "PLAYER_REGEN_ENABLED", "PLAYER_REGEN_DISABLED", "NEW_MOUNT_ADDED", "SKILL_LINES_CHANGED" }) do
 		pcall(events.RegisterEvent, events, event)
@@ -832,6 +835,7 @@ function M:OnEnable()
 end
 
 function M:OnDisable()
+	for _, button in ipairs(self.buttons or {}) do E:UnregisterKeybindButton(button) end
 	shapeRequest = shapeRequest + 1
 	local request, bar, db, root, profile = shapeRequest, self.bar, self.db, E.db, E.profileName
 	events:UnregisterAllEvents()

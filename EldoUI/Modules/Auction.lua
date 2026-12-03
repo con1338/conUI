@@ -89,6 +89,7 @@ local M = E:NewModule("Auction", {
 
 local floor, max, min = math.floor, math.max, math.min
 local AH = C_AuctionHouse
+local auctionVisit = 0
 local RECENT_MAX = 30
 local HISTORY_DAYS, WEEK_DAYS = 14, 7
 local MIN_USUAL_DAYS = 3
@@ -581,6 +582,26 @@ local SAVES_PER_FRAME = 500
 -- copies nothing); saveKey is the last key written of the first one.
 local saveQueue, saveKey = {}, nil
 local saveNext = false               -- a step is scheduled
+local neutralPack
+
+local function PackClosedNeutral()
+	local request = neutralPack
+	if not request or not request.ready or saveQueue[1] then return end
+	neutralPack = nil
+	local currentKey = RealmKey()
+	if currentKey and currentKey ~= request.key then PackHouse(request.key) end
+end
+
+local function ScheduleNeutralPack(key)
+	local request = { key = key }
+	neutralPack = request
+	C_Timer.After(1, function()
+		if neutralPack ~= request then return end
+		request.ready = true
+		PackClosedNeutral()
+	end)
+end
+
 local function SaveSome(limit)
 	while limit > 0 do
 		local queued = saveQueue[1]
@@ -603,6 +624,9 @@ local function SaveStep()
 	if not SaveSome(SAVES_PER_FRAME) then
 		saveNext = true
 		C_Timer.After(0, SaveStep)
+	elseif neutralPack and neutralPack.ready then
+		-- Keep the final price slice and packing on separate frames.
+		C_Timer.After(0, PackClosedNeutral)
 	end
 end
 
@@ -698,6 +722,9 @@ local EPIC = {
 	{ 80, { { MAT.nexus, 100, 1, 2 } } },
 }
 
+-- The first Epic armor and weapon bands in ItemDisenchantLoot (1.60.1.71139) start at item level 40.
+local FOREVER_EPIC_MIN_LEVEL = 40
+
 local function Band(list, level)
 	for _, band in ipairs(list) do
 		if level <= band[1] then return band end
@@ -706,16 +733,18 @@ end
 
 -- { { itemID, chance (0-1), average amount } } for an item, or nil.
 function M:DisenchantResults(item)
-	if not item then return nil end
-	local _, _, quality, baseLevel, _, _, _, _, _, _, _, classID = C_Item.GetItemInfo(item)
-	if not quality or quality < 2 or quality > 4 then return nil end
+	if IsSecret(item) or not item then return nil end
+	local _, _, quality, baseLevel, _, _, _, _, _, _, _, classID = E.PlainCallEach(C_Item.GetItemInfo, item)
+	if quality ~= 2 and quality ~= 3 and quality ~= 4 then return nil end
 	if classID ~= Enum.ItemClass.Armor and classID ~= Enum.ItemClass.Weapon then return nil end
 	local level = baseLevel
 	if C_Item.GetDetailedItemLevelInfo then
-		local detailed = C_Item.GetDetailedItemLevelInfo(item)
+		local ok, detailed = pcall(C_Item.GetDetailedItemLevelInfo, item)
+		if not ok or IsSecret(detailed) then return nil end
 		if type(detailed) == "number" and detailed > 0 then level = detailed end
 	end
-	if not level or level < 5 then return nil end
+	if type(level) ~= "number" or level < 5 then return nil end
+	if quality == 4 and level < FOREVER_EPIC_MIN_LEVEL and E:IsForeverClient() then return nil end
 	local out = {}
 	if quality == 2 then
 		local band = Band(UNCOMMON, level)
@@ -1174,6 +1203,12 @@ function ListView:SetItems(items)
 	self.items = items or {}
 	self:ApplySort()
 	self:Refresh()
+end
+
+-- Drop a closed view's model without sorting, laying out or repainting it.
+function ListView:ReleaseItems()
+	self.items, self.shown, self.offset, self.emptyText = {}, {}, 0, nil
+	for _, row in ipairs(self.rows) do row.item = nil end
 end
 
 function ListView:SortBy(index)
@@ -1904,7 +1939,12 @@ function M:SetupAuctionHouse()
 		end)
 	end
 	Deals:HookNativeSell(AuctionHouseFrame)
-	AuctionHouseFrame:HookScript("OnHide", function() M:HidePanel(); M.lastPage = nil end)
+	AuctionHouseFrame:HookScript("OnHide", function(frame)
+		if frame ~= AuctionHouseFrame then return end
+		auctionVisit = auctionVisit + 1
+		M:HidePanel()
+		M.lastPage = nil
+	end)
 	-- On every show the tabs fit the window again (its first show places
 	-- them), and tabs left unpainted while it was away are painted.
 	AuctionHouseFrame:HookScript("OnShow", function()
@@ -2346,7 +2386,16 @@ end
 ---------------------------------------------------------------------------
 -- Shopping
 ---------------------------------------------------------------------------
-local shop = { results = {}, byKey = {}, queue = {}, terms = {} }
+local function NewShoppingVisit()
+	return { results = {}, byKey = {}, queue = {}, terms = {}, searching = false }
+end
+local shop = NewShoppingVisit()
+
+function Shopping:ReleaseVisit()
+	shop = NewShoppingVisit()
+	if self.results then self.results:ReleaseItems() end
+	if Deals.dealList then Deals.dealList:ReleaseItems() end
+end
 
 -- Results you already know (recipes, mounts, pets, toys) get
 -- a green icon. What counts as known is what the game reports.
@@ -4245,12 +4294,19 @@ end
 ---------------------------------------------------------------------------
 -- Events
 ---------------------------------------------------------------------------
-local itemInfoQueued = false
+local function SameAuctionVisit(visit, frame)
+	return M.active and auctionVisit == visit and frame and frame == AuctionHouseFrame
+		and E.PlainCall(frame.IsShown, frame) == true
+end
+
+local itemInfoQueued
 local function RefreshNames()
-	if itemInfoQueued then return end
-	itemInfoQueued = true
+	local visit, frame, profile = auctionVisit, AuctionHouseFrame, M.db
+	if not house or itemInfoQueued == visit or not SameAuctionVisit(visit, frame) then return end
+	itemInfoQueued = visit
 	C_Timer.After(0.2, function()
-		itemInfoQueued = false
+		if itemInfoQueued == visit then itemInfoQueued = nil end
+		if M.db ~= profile or not SameAuctionVisit(visit, frame) then return end
 		local pending = false
 		for _, entry in ipairs(shop.results) do
 			if entry.pending then ResolveEntry(entry); pending = true end
@@ -4270,55 +4326,55 @@ end
 -- come back without drawing or asking the server anything, instead of
 -- refreshing all at once while the window closes.
 function M:OnAuctionHouseClosed()
+	auctionVisit = auctionVisit + 1
+	local visit = auctionVisit
 	self:StopFullScan()
 	Deals.search, Deals.nativePending, Deals.nativeSearch, Deals.shoppingSearch, Deals.selected = nil, nil, nil, nil, nil
-	shop.dealResults, Deals.nativeItemSearch = nil, nil
-	wipe(shop.results)
-	wipe(shop.byKey)
-	shop.done, shop.last = nil, nil
+	Deals.nativeItemSearch = nil
+	Shopping:ReleaseVisit()
 	local neutralKey = house == "Neutral" and RealmKey()
 	house = nil
-	if neutralKey then
-		C_Timer.After(1, function()
-			local currentKey = RealmKey()
-			if currentKey and currentKey ~= neutralKey then PackHouse(neutralKey) end
-		end)
-	end
+	if neutralKey then ScheduleNeutralPack(neutralKey) end
 	ClearWaiter()
 	itemSearch = nil
-	shop.searching, shop.queue, shop.current = false, {}, nil
 	if Shopping.searchButton then Shopping.searchButton:Enable() end
 	if Cancelling.scanButton then Cancelling.scanButton:Enable() end
 	local ahf = AuctionHouseFrame
-	if not (self.attached and ahf and ahf:IsShown()) then
+	if not (self.attached and ahf and E.PlainCall(ahf.IsShown, ahf) == true) then
 		self:HidePanel()
 		return
 	end
 	-- A window still open a frame later (another addon keeping it up)
 	-- gets its screens back the usual way.
 	C_Timer.After(0, function()
-		if AuctionHouseFrame and AuctionHouseFrame:IsShown() then M:HidePanel() end
+		if SameAuctionVisit(visit, ahf) then self:HidePanel() end
 	end)
 end
 
 local AH_EVENTS = {
 	AUCTION_HOUSE_SHOW = function()
+		auctionVisit = auctionVisit + 1
+		local visit, frame, profile = auctionVisit, AuctionHouseFrame, M.db
 		M.SetHouse(ReadHouse())
 		M:ApplyBlizzard()
 		owned.loadedThisVisit = false
-		if not M.panel or not Allowed("improve") or not Additions() then return end
+		if not M.panel or not Allowed("improve") or not Additions() or E:StandsBack(M, "tabs") then return end
+		local function StillOpen()
+			return M.db == profile and SameAuctionVisit(visit, frame) and Allowed("improve")
+				and Additions() and not E:StandsBack(M, "tabs")
+		end
 		-- The first visit with EldoUI's tabs: a tour help, once the window
 		-- has stayed open a moment.
 		if not E.Tour:Seen("auction:tabs") then
 			C_Timer.After(1, function()
-				if AuctionHouseFrame and AuctionHouseFrame:IsShown() then E.Tour:Offer("auction:tabs") end
+				if StillOpen() then E.Tour:Offer("auction:tabs") end
 			end)
 		end
 		local tab = M.db.defaultTab
 		if pages[tab] then
 			-- After Blizzard has opened its own first screen.
 			C_Timer.After(0, function()
-				if AuctionHouseFrame and AuctionHouseFrame:IsShown() then M:ShowPage(tab) end
+				if StillOpen() and M.db.defaultTab == tab then M:ShowPage(tab) end
 			end)
 		end
 	end,
@@ -4590,12 +4646,13 @@ function M:OnEnable()
 end
 
 function M:OnDisable()
+	auctionVisit = auctionVisit + 1
 	ClearWaiter()
 	self:StopFullScan()
 	M.SetHouse(nil)
 	Deals.search, Deals.scan, Deals.nativePending, Deals.nativeSearch, Deals.shoppingSearch = nil, nil, nil, nil, nil
 	Deals.nativeItemSearch = nil
-	shop.searching, shop.queue, shop.current, shop.dealResults = false, {}, nil, nil
+	Shopping:ReleaseVisit()
 	itemSearch = nil
 	if Shopping.searchButton then Shopping.searchButton:Enable() end
 	self:RestoreBlizzard()

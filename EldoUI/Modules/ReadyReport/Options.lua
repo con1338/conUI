@@ -4,6 +4,29 @@ local L = E.L
 local M = E.ReadyReport
 
 local function NoBuffs() return not M.db.checks.buffs end
+local function NoProtection() return not M.db.checks.protection end
+local function NoResistance() return not M.db.checks.resistance end
+local resistanceNames = { Fire = "Fire", Nature = "Nature", Frost = "Frost", Shadow = "Shadow" }
+
+local prep = {
+	{ type = "tab", label = "Raid preparation" },
+	{ type = "toggle", key = "checks.protection", label = "Protection potions",
+		desc = "Show which members have the selected greater protection potions active." },
+}
+for _, school in ipairs(M.PROTECTION_SCHOOLS) do
+	prep[#prep + 1] = { type = "toggle", key = "protection." .. school, label = school, hidden = NoProtection,
+		desc = "Count members without an active greater protection potion of this school." }
+end
+prep[#prep + 1] = { type = "toggle", key = "checks.resistance", label = "Resistance",
+	desc = "Show your own resistance and values that other members chose to share." }
+prep[#prep + 1] = { type = "select", key = "resistanceSchool", label = "Resistance school",
+	order = M.RESISTANCE_SCHOOLS, values = resistanceNames, hidden = NoResistance,
+	desc = "The school whose resistance the report shows and compares with the minimum." }
+for _, school in ipairs(M.RESISTANCE_SCHOOLS) do
+	prep[#prep + 1] = { type = "range", key = "resistanceMinimum." .. school, label = "Minimum resistance",
+		min = 0, max = 1000, step = 1, hidden = function() return NoResistance() or M.db.resistanceSchool ~= school end,
+		desc = "Values below this number are highlighted. Set it to zero to turn highlighting off." }
+end
 
 M.options = {
 	{ type = "description", label = "Buffs are read out of combat; the panel closes when combat starts. Nothing is sent unless you click. /eui readycheck opens it." },
@@ -37,6 +60,8 @@ M.options = {
 	{ type = "tab", label = "Sharing" },
 	{ type = "header", label = "Sharing and posting" },
 	{ type = "toggle", key = "share", label = "Share mine button", desc = "Adds a Share mine button that sends your lowest durability and EldoUI version to the group once per ready check, for their report. Nothing is sent without your click." },
+	{ type = "toggle", key = "shareResistance", label = "Include my resistances", dependsOn = "share",
+		desc = "Include your readable Fire, Nature, Frost, and Shadow resistance when you click Share mine." },
 	{ type = "toggle", key = "postButton", label = "Post to group button", desc = "A button that sends the summary line to party or raid chat when you click it." },
 	{ type = "tab", label = "Look" },
 	{ type = "header", label = "Panel" },
@@ -48,6 +73,8 @@ M.options = {
 	{ type = "execute", label = "Open the report", desc = "Open the panel now with your group (out of combat).",
 		func = function() if M.active then M:Open() end end },
 }
+
+for _, option in ipairs(prep) do M.options[#M.options + 1] = option end
 
 -- Looks only: no positions, no sharing.
 E:RegisterStyles("ReadyReport", {

@@ -28,15 +28,107 @@ local function ShownMap()
 	return id
 end
 
+local GROUP_DESCRIPTIONS = {
+	user = L["Notes you added with Alt+right-click or /eui mapnote add."],
+	classicRares = L["Rare creatures from the Loot Guide's data, with their drops. Needs the Loot Guide and its data; values are Classic's, WoW: Forever may differ."],
+	metRares = L["Pins where you stood when you targeted or pointed at a rare creature outdoors. Kept for all your characters. Right-click a pin to forget it."],
+	waypoints = L["Pins of the Waypoints module. Its own settings decide which waypoints exist."],
+	gathering = L["Pins of the Gathering module. Its own settings decide which nodes it records."],
+	entrances = L["The Loot Guide's dungeon and raid entrance pins on the world map."],
+	transport = L["Flight masters, boats, zeppelins, the tram and portals from Transport Maps."],
+	zonequests = L["Quest givers shown by the Leveling and quests settings."],
+	attunements = L["Attunement steps from the Journal."],
+	["pack:journal"] = L["Notes you saved in your Journal."],
+	["pack:services"] = L["City services on the world map and minimap. Flight masters use the game map when available. Other locations use the Loot Guide's data."],
+	handynotes = L["Show HandyNotes' pins (with all its plugins). Off turns HandyNotes off until you check it again."],
+}
+
+local function GroupAvailable(layer)
+	return not layer.available or E.PlainCall(layer.available)
+end
+
 local function GroupLabel(layer, uiMapID)
 	local label = E:Translate(layer.title) or layer.id
-	-- No count for a group this continent or world map doesn't draw.
-	if uiMapID and not E:MapPinGroupOnMap(layer.id, uiMapID) then return label end
-	if layer.count and uiMapID then
-		local ok, n = pcall(layer.count, uiMapID)
-		if ok and type(n) == "number" and n > 0 then label = ("%s  " .. E:TextHex("secondary") .. "%d|r"):format(label, n) end
+	if not (layer.count and uiMapID and GroupAvailable(layer) and E:MapPinGroupOnMap(layer.id, uiMapID)) then return label end
+	local count = E.PlainCall(layer.count, uiMapID)
+	if type(count) == "number" and count > 0 then
+		return ("%s  %s%d|r"):format(label, E:TextHex("secondary"), count)
 	end
 	return label
+end
+
+function M:BuildDetailMenu(menu)
+	local selected = self:MapDetail()
+	for _, detail in ipairs(self.detailModes) do
+		menu:CreateRadio(self.detailLabels[detail], function() return selected == detail end, function()
+			self:ChangeMapDetail(detail)
+		end)
+	end
+	if self:CanUndoMapDetail() then
+		menu:CreateDivider()
+		menu:CreateButton(L["Undo"], function() self:ChangeMapDetail("undo") end)
+	end
+end
+
+function M:UpdateGroupOptions(canvas)
+	local uiMapID = ShownMap()
+	canvas.detail:SetText(self.detailLabels[self:MapDetail()])
+	E.UIKit.RefitButton(canvas.detail)
+	for _, layer in ipairs(E:MapPinLayers()) do
+		local row = canvas.rows[layer.id]
+		if row then
+			row.label:SetText(GroupLabel(layer, uiMapID))
+			row.switch:SetChecked(E:MapPinGroupConfigured(layer.id))
+		end
+	end
+end
+
+function M:LayoutGroupOptions(canvas, width)
+	local Kit = E.UIKit
+	-- Tall enough for the switch with its padded hit area, so rows never share clicks.
+	local rowHeight = math.max(E.tokens.height.row, Kit.SWITCH_HEIGHT + 6, math.ceil(E.tokens.size.body * E:TextScale()) + 8)
+	if not canvas.rows then
+		canvas.rows = {}
+		canvas.heading = Kit.Text(canvas, E.tokens.size.body, "LEFT")
+		canvas.heading:SetText(L["Map detail"])
+		canvas.detail = Kit.Button(canvas, { minWidth = 100, onClick = function(button)
+			Kit.ContextMenu(button, function(_, root) self:BuildDetailMenu(root) end, { at = "owner" })
+		end })
+	end
+	canvas.heading:SetPoint("TOPLEFT", 0, -6)
+	canvas.detail:SetPoint("TOPRIGHT")
+	local layers = E:MapPinLayers()
+	local visible = {}
+	for index, layer in ipairs(layers) do
+		local id = layer.id
+		local row = canvas.rows[id]
+		if not row then
+			row = CreateFrame("Frame", nil, canvas)
+			canvas.rows[id] = row
+			row.label = Kit.Text(row, E.tokens.size.body, "LEFT")
+			row.label:SetWordWrap(false)
+			row.switch = Kit.Switch(row, {
+				tipTitle = E:Translate(layer.title), tip = GROUP_DESCRIPTIONS[id] or E:Translate(layer.desc),
+				onChange = function(on)
+					E:SetMapPinGroupShown(id, on, true)
+					E:RefreshConfig()
+				end,
+			})
+			row.switch:SetPoint("RIGHT", 0, 0)
+			row.label:SetPoint("LEFT", 0, 0)
+			row.label:SetPoint("RIGHT", row.switch, "LEFT", -8, 0)
+		end
+		visible[id] = true
+		row:SetSize(width, rowHeight)
+		row:ClearAllPoints()
+		row:SetPoint("TOPLEFT", 0, -(index * rowHeight))
+		row:Show()
+	end
+	for id, row in pairs(canvas.rows) do
+		if not visible[id] then row:Hide() end
+	end
+	self:UpdateGroupOptions(canvas)
+	return (#layers + 1) * rowHeight
 end
 
 function M:BuildMenu(root, uiMapID, compact)
@@ -44,26 +136,23 @@ function M:BuildMenu(root, uiMapID, compact)
 	root:CreateCheckbox(L["Show map notes"], function() return E:MapPinsShown() end, function()
 		M:Toggle(not E:MapPinsShown())
 	end)
+	self:BuildDetailMenu(root:CreateButton(L["Map detail"]))
 	root:CreateDivider()
 	for _, layer in ipairs(E:MapPinLayers()) do
-		local ok, available = pcall(layer.available or function() return true end)
-		if ok and available then
+		if GroupAvailable(layer) then
 			local id = layer.id
 			root:CreateCheckbox(GroupLabel(layer, uiMapID), function()
-				local groups = M.db.groups
-				return not (type(groups) == "table" and groups[id] == false)
+				return E:MapPinGroupConfigured(id)
 			end, function()
-				local groups = M.db.groups
-				local on = type(groups) == "table" and groups[id] == false
-				E:SetMapPinGroupShown(id, on)
-				M:UpdateButton()
+				E:SetMapPinGroupShown(id, not E:MapPinGroupConfigured(id))
+				self:UpdateButton()
+				E:RefreshConfig()
 			end)
 		end
 	end
 	local continent
 	for _, layer in ipairs(E:MapPinLayers()) do
-		local ok, available = pcall(layer.available or function() return true end)
-		if ok and available and E:MapPinGroupWideTick(layer.id) then
+		if GroupAvailable(layer) and E:MapPinGroupWideTick(layer.id) then
 			local id = layer.id
 			continent = continent or root:CreateButton(L["Also on continent maps"])
 			continent:CreateCheckbox(E:Translate(layer.title) or id, function() return E:MapPinGroupOnWideMaps(id) end, function()

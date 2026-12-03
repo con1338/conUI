@@ -34,6 +34,8 @@
 --       "player" = the player's spec; a spec key ("ROGUE_COMBAT") or a scale
 --       key. result = { score, base, delta, percent, dps, upgrade, usable,
 --       worn, slot, scale (name), scaleKey, spec, model, rater, bis }.
+--       setChanges records completed and broken bonuses, and setDelta is
+--       their known stat contribution to delta. The item score stays bare.
 --       percent is nil when the slot is empty; dps/bis come from a rater.
 --   :RegisterRater(key, { title, desc, rate = function(rater, link, spec, result) end })
 --       a rating mode ("sim" by EldoUI_LootSim). rate returns fields that
@@ -231,6 +233,9 @@ local partsCache = {}      -- scaleKey .. role -> { link -> { gems, enchant } }
 local equippedCache = {}   -- scaleKey .. role -> { slot -> score }
 local usableCache = {}     -- link -> true/false
 local enchantCache = {}    -- link -> { [stat key] = amount } or false
+local setIDCache = {}      -- link -> set ID, or 0 for an item without a set
+local setBonusCache = {}   -- link -> tooltip bonus lines for the current gear
+local wornSets, wornSetCounts
 local playerSpec           -- detected spec, until talents change
 
 local function Invalidate()
@@ -238,6 +243,8 @@ local function Invalidate()
 	wipe(scoreCache)
 	wipe(equippedCache)
 	wipe(partsCache)
+	wipe(setBonusCache)
+	wornSets, wornSetCounts = nil, nil
 end
 
 -- Item data arrives one item at a time (GET_ITEM_INFO_RECEIVED comes in
@@ -270,7 +277,7 @@ end
 local LINK_CAP = 3000
 local held = { links = {}, count = 0 }
 local function Rollover()
-	for _, cache in ipairs({ statCache, providerCache, equipLineCache, usableCache, enchantCache, linksById, held.links }) do
+	for _, cache in ipairs({ statCache, providerCache, equipLineCache, usableCache, enchantCache, setIDCache, linksById, held.links }) do
 		wipe(cache)
 	end
 	held.count = 0
@@ -614,8 +621,8 @@ end
 -- "Equip:" lines in the client's language: each ITEM_MOD_* long string
 -- ("Increases your hit rating by %s.") as a Lua pattern with one capture.
 local equipPatterns
-local function FormatToPattern(format)
-	local out, index, captures = {}, 1, 0
+local function FormatToPattern(format, setLine)
+	local out, index, captures, textIndex = {}, 1, 0, nil
 	while index <= #format do
 		local char = format:sub(index, index)
 		if char == "%" then
@@ -625,8 +632,14 @@ local function FormatToPattern(format)
 				out[#out + 1] = "%%"
 			elseif conv == "c" then
 				out[#out + 1] = "[%+%-]?"
+			elseif setLine and conv == "s" then
+				if textIndex then return end
+				out[#out + 1] = "(.+)"
+				captures = captures + 1
+				textIndex = captures
 			else
-				out[#out + 1] = "([%d%.,]+)"
+				if setLine and conv ~= "d" then return end
+				out[#out + 1] = setLine and "(%d+)" or "([%d%.,]+)"
 				captures = captures + 1
 			end
 			index = index + #spec + 1
@@ -635,8 +648,8 @@ local function FormatToPattern(format)
 			index = index + 1
 		end
 	end
-	if captures ~= 1 then return end
-	return "^" .. table.concat(out) .. "$"
+	if captures ~= (setLine == "inactive" and 2 or 1) or (setLine and not textIndex) then return end
+	return "^" .. table.concat(out) .. "$", textIndex
 end
 
 ItemScore.StatFormatPattern = FormatToPattern
@@ -718,6 +731,14 @@ local function ParseNumber(text)
 	return tonumber((text:gsub(",", "")))
 end
 
+local function MatchTooltipStat(text, patterns)
+	for _, entry in ipairs(patterns) do
+		local value = text:match(entry.pattern)
+		value = value and ParseNumber(value)
+		if value then return entry.key, value * (entry.sign or 1) end
+	end
+end
+
 -- Stats the item's "Equip:" lines give that GetItemStats left out.
 local function EquipLineStats(link, known)
 	local cached = equipLineCache[link]
@@ -729,30 +750,15 @@ local function EquipLineStats(link, known)
 			if ok and type(data) == "table" and type(data.lines) == "table" then
 				for _, line in ipairs(data.lines) do
 					local text = Safe(line.leftText)
-					local percent
 					if type(text) == "string" then
 						text = strtrim(text)
-						for _, entry in ipairs(PercentPatterns()) do
-							local value = text:match(entry.pattern)
-							value = value and ParseNumber(value)
-							if value then
-								cached = cached or {}
-								cached[entry.key] = (cached[entry.key] or 0) + value * entry.sign
-								percent = true
-								break
-							end
+						local key, value = MatchTooltipStat(text, PercentPatterns())
+						if not key and text:sub(1, #trigger) == trigger then
+							key, value = MatchTooltipStat(strtrim(text:sub(#trigger + 1)), EquipPatterns())
 						end
-					end
-					if not percent and type(text) == "string" and text:sub(1, #trigger) == trigger then
-						text = strtrim(text:sub(#trigger + 1))
-						for _, entry in ipairs(EquipPatterns()) do
-							local value = text:match(entry.pattern)
-							value = value and ParseNumber(value)
-							if value then
-								cached = cached or {}
-								cached[entry.key] = (cached[entry.key] or 0) + value
-								break
-							end
+						if key then
+							cached = cached or {}
+							cached[key] = (cached[key] or 0) + value
 						end
 					end
 				end
@@ -989,6 +995,32 @@ local function SpecWeighted(stats, scale, role, which)
 	return total
 end
 
+-- Read one passive stat from the bonus text, using the same formats
+-- and weights as the item's own stats.
+local function SetBonusWeight(text, scale)
+	local trigger = Safe(_G.ITEM_SPELL_TRIGGER_ONEQUIP)
+	local stat, value = MatchTooltipStat(text, PercentPatterns())
+	if not stat and type(trigger) == "string" then
+		stat, value = MatchTooltipStat(trigger .. " " .. text, PercentPatterns())
+	end
+	if not stat then stat, value = MatchTooltipStat(text, EquipPatterns()) end
+	if not stat then
+		local amount, label = text:match("^%+([%d%.,]+)%s+(.+)$")
+		if not amount then return end
+		label = label:lower()
+		for _, pair in ipairs(EnchantLabels()) do
+			if label == pair[1] then
+				stat, value = STAT_BY_KEY[pair[2]].read[1], ParseNumber(amount)
+				break
+			end
+		end
+	end
+	if not stat or not value then return end
+	local stats = { [stat] = value }
+	if scale.model == "spec" then return SpecWeighted(stats, scale, "main", "stats") end
+	return PlainWeighted(stats, scale.weights, "stats")
+end
+
 ---------------------------------------------------------------------------
 -- Scoring
 ---------------------------------------------------------------------------
@@ -1098,6 +1130,167 @@ ItemScore.EQUIP = EQUIP
 local OFFHAND_TYPES = { INVTYPE_WEAPONOFFHAND = true, INVTYPE_SHIELD = true, INVTYPE_HOLDABLE = true }
 local RANGED_TYPES = { INVTYPE_RANGED = true, INVTYPE_RANGEDRIGHT = true, INVTYPE_THROWN = true }
 local DUAL_TYPES = { INVTYPE_WEAPON = true, INVTYPE_WEAPONOFFHAND = true }
+
+-- A loaded item without a set returns 0. Unknown item data stays nil.
+local function ItemSetID(link)
+	local cached = setIDCache[link]
+	if cached ~= nil then return cached end
+	local ok, name, _, _, _, _, _, _, _, _, _, _, _, _, _, _, setID = pcall(C_Item.GetItemInfo, link)
+	if not ok or E:IsSecret(setID) then return end
+	if type(Safe(name)) ~= "string" then
+		Wait(link)
+		return
+	end
+	local id = type(setID) == "number" and setID > 0 and setID or 0
+	Track(link)
+	setIDCache[link] = id
+	return id
+end
+
+local function WornSet(slot)
+	local entry = wornSets and wornSets[slot]
+	if entry then return entry.id, entry.link end
+	local link = GetInventoryItemLink("player", slot)
+	if E:IsSecret(link) then return end
+	local id = 0
+	if link then
+		id = ItemSetID(link)
+	elseif GetInventoryItemID then
+		local ok, itemID = pcall(GetInventoryItemID, "player", slot)
+		if not ok or E:IsSecret(itemID) then return end
+		if type(itemID) == "number" and itemID > 0 then
+			Wait("item:" .. itemID)
+			return
+		end
+	end
+	if id == nil then return end
+	wornSets = wornSets or {}
+	wornSets[slot] = { id = id, link = link }
+	return id, link
+end
+
+local function WornSetCounts()
+	if wornSetCounts then return wornSetCounts end
+	local counts = {}
+	local first = rawget(_G, "INVSLOT_FIRST_EQUIPPED") or 1
+	local last = rawget(_G, "INVSLOT_LAST_EQUIPPED") or 19
+	for slot = first, last do
+		local id = WornSet(slot)
+		if not id then return end
+		if id > 0 then counts[id] = (counts[id] or 0) + 1 end
+	end
+	wornSetCounts = counts
+	return counts
+end
+
+local function SetBonusLines(link)
+	local cached = setBonusCache[link]
+	if cached then return cached end
+	local result = { byCount = {}, active = {}, readable = true }
+	local data = E.PlainCall(C_TooltipInfo and C_TooltipInfo.GetHyperlink, link)
+	local lines = type(data) == "table" and Safe(data.lines)
+	if type(lines) ~= "table" then return result end
+	local inactiveFormat = Safe(_G.ITEM_SET_BONUS_GRAY)
+	local activeFormat = Safe(_G.ITEM_SET_BONUS)
+	local inactive, textIndex
+	if type(inactiveFormat) == "string" then inactive, textIndex = FormatToPattern(inactiveFormat, "inactive") end
+	local active = type(activeFormat) == "string" and FormatToPattern(activeFormat, "active")
+	for _, entry in ipairs(lines) do
+		local line = Safe(entry)
+		local text = type(line) == "table" and line.leftText
+		if type(line) ~= "table" or E:IsSecret(text) then
+			result.readable = false
+		elseif type(text) == "string" then
+			local first, second
+			if inactive then first, second = text:match(inactive) end
+			if first then
+				local count = tonumber(textIndex == 1 and second or first)
+				local description = textIndex == 1 and first or second
+				if count and count > 0 then
+					result.byCount[count] = result.byCount[count] == nil and strtrim(description) or false
+				end
+			elseif active then
+				local description = text:match(active)
+				if description then result.active[#result.active + 1] = strtrim(description) end
+			end
+		end
+	end
+	Track(link)
+	setBonusCache[link] = result
+	return result
+end
+
+local function ChangedSetBonuses(setID, link, before, after, scale, changes)
+	local data = E.ItemSetThresholds
+	local _, build = GetBuildInfo()
+	local verified = data and tonumber(Safe(build)) == data.build and data[setID]
+	local lines = SetBonusLines(link)
+	local counts = {}
+	if verified then
+		for _, count in ipairs(verified) do counts[#counts + 1] = count end
+	end
+	for count in pairs(lines.byCount) do
+		local found = false
+		for _, known in ipairs(counts) do
+			if count == known then found = true break end
+		end
+		if not found then counts[#counts + 1] = count end
+	end
+	table.sort(counts)
+
+	-- Active text omits its threshold. Attach it only when exactly one
+	-- active threshold and one readable unnumbered line can be paired.
+	local soleActive
+	if lines.readable and #lines.active == 1 then
+		for _, count in ipairs(counts) do
+			if count <= before and lines.byCount[count] == nil then
+				if soleActive then soleActive = nil break end
+				soleActive = count
+			end
+		end
+	end
+	local name = E.PlainCall(C_Item.GetItemSetInfo, setID)
+	local delta = 0
+	for _, count in ipairs(counts) do
+		if (before >= count) ~= (after >= count) then
+			local gained = after >= count
+			local text = lines.byCount[count] or (count == soleActive and lines.active[1])
+			local value = text and SetBonusWeight(text, scale)
+			if value then value = gained and value or -value end
+			changes[#changes + 1] = { name = name, count = count, gained = gained, delta = value or nil, text = text or nil }
+			delta = delta + (value or 0)
+		end
+	end
+	return delta
+end
+
+local function CompareSetBonuses(link, equipLoc, slot, scale)
+	if not (C_Item and C_Item.GetItemInfo and slot) then return end
+	local newSet = ItemSetID(link)
+	if not newSet then return end
+	local oldSet, oldLink = WornSet(slot)
+	local offSet, offLink = 0, nil
+	if equipLoc == "INVTYPE_2HWEAPON" then offSet, offLink = WornSet(SLOT.OFFHAND) end
+	if not (oldSet and offSet) or (newSet == oldSet and offSet == 0) then return end
+	local counts = WornSetCounts()
+	if not counts then return end
+
+	local changes, delta = {}, 0
+	local affected = { { oldSet, oldLink }, { offSet, offLink }, { newSet, link } }
+	local seen = {}
+	for _, pair in ipairs(affected) do
+		local id = pair[1]
+		if id > 0 and not seen[id] then
+			seen[id] = true
+			local before = counts[id] or 0
+			local after = before - (oldSet == id and 1 or 0) - (offSet == id and 1 or 0) + (newSet == id and 1 or 0)
+			if before ~= after then
+				delta = delta + ChangedSetBonuses(id, pair[2], before, after, scale, changes)
+			end
+		end
+	end
+	if #changes > 0 then return changes, delta end
+end
 
 local function EquipLoc(link)
 	if not link then return end
@@ -1250,11 +1443,20 @@ function ItemScore:SetThreshold(fn)
 	if type(fn) == "function" then threshold = fn end
 end
 
-local function Finish(result)
+local function Finish(result, link, equipLoc, scale)
 	if result.base then
-		result.delta = result.score - result.base
+		if result.usable then
+			local ok, changes, delta = pcall(CompareSetBonuses, link, equipLoc, result.slot, scale)
+			if ok then result.setChanges, result.setDelta = changes, delta end
+		end
+		local itemDelta = result.score - result.base
+		local minPercent = tonumber(threshold()) or 0
+		result.delta = itemDelta + (result.setDelta or 0)
 		if result.base > 0 then result.percent = result.delta / result.base * 100 end
-		result.upgrade = result.usable and result.delta > 0 and (not result.percent or result.percent >= (tonumber(threshold()) or 0))
+		result.upgrade = result.usable and result.delta > 0 and (not result.percent or result.percent >= minPercent)
+		if result.delta <= 0 and itemDelta > 0 and (result.base <= 0 or itemDelta / result.base * 100 >= minPercent) then
+			result.setBlocksUpgrade = true
+		end
 	end
 	return result
 end
@@ -1282,7 +1484,7 @@ local function EvaluateSpec(link, equipLoc, key, result)
 		end
 	end
 	result.score, result.base, result.worn, result.slot = score, base, worn, slot
-	return Finish(result)
+	return Finish(result, link, equipLoc, GetScale(key))
 end
 
 -- The built-in "weights" rating of an item for one scale.
@@ -1303,7 +1505,7 @@ local function Evaluate(link, key, tooltip)
 	local base, worn, slot = BaseScore(link, equipLoc, key)
 	if tooltip then usable = UsableFromTooltip(tooltip) else usable = UsableFromData(link) end
 	result.score, result.base, result.worn, result.usable, result.slot = score, base, worn, usable, slot
-	return Finish(result)
+	return Finish(result, link, equipLoc, scale)
 end
 
 ---------------------------------------------------------------------------
@@ -1565,6 +1767,7 @@ function ItemScore:ScaleKeyFor(spec)
 end
 
 function ItemScore:Rate(link, spec, tooltip)
+	link = Safe(link)
 	if type(link) ~= "string" then return end
 	local key = self:ScaleKeyFor(spec)
 	if not key then return end
@@ -1756,7 +1959,7 @@ local function DropItem(itemID)
 			for link in pairs(links) do bucket[link] = nil end
 		end
 	end
-	for _, cache in ipairs({ providerCache, equipLineCache, enchantCache, usableCache }) do
+	for _, cache in ipairs({ providerCache, equipLineCache, enchantCache, usableCache, setIDCache, setBonusCache }) do
 		for link in pairs(links) do cache[link] = nil end
 	end
 	for _, bucket in pairs(equippedCache) do
@@ -1765,6 +1968,7 @@ local function DropItem(itemID)
 			if worn and links[worn] then bucket[slot] = nil end
 		end
 	end
+	wornSets, wornSetCounts = nil, nil
 	return true
 end
 

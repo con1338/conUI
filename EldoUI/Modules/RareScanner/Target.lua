@@ -12,13 +12,14 @@ local L = E.L
 local M = E.RareScanner
 
 local BUTTON = "EldoUI_RareTargetButton"
+local TARGET_BINDING = "CLICK " .. BUTTON .. ":LeftButton"
 local MACRO_NAME = "EldoUI Rares"
 local MACRO_ICON = "INV_MISC_QUESTIONMARK"
 local MAX_TEXT = 255
 M.TARGET_BUTTON, M.MACRO_NAME = BUTTON, MACRO_NAME
 
 E:NameBinding("BINDING_HEADER_ELDOUIRARES", E.Key("EldoUI Rare Alerts"))
-E:NameBinding("BINDING_NAME_CLICK " .. BUTTON .. ":LeftButton", E.Key("Target a rare nearby"))
+E:NameBinding("BINDING_NAME_" .. TARGET_BINDING, E.Key("Target a rare nearby"))
 
 -- The zone map (mapType Zone) of a uiMapID, walking up the parents.
 local function ZoneMap(uiMapID)
@@ -110,8 +111,37 @@ function M:EnsureTargetButton()
 	return button
 end
 
+-- The action stays hidden. Bind its existing command through a separate
+-- control that only appears in EldoUI's Keybind mode.
+local function HideTargetBinding()
+	local button = M.targetBindingControl
+	if not button or not button:IsShown() then return end
+	E:UnregisterKeybindButton(button)
+	button:Hide()
+end
+
+local function SyncTargetBinding()
+	if not (E:IsKeybindMode() and M.active and M.db.targetButton) then
+		HideTargetBinding()
+		return
+	end
+	local banner = _G.EldoUI_KeybindBanner
+	if not banner then return end
+	local button = M.targetBindingControl
+	if not button then
+		button = E.UIKit.Button(banner, L["Target a rare nearby"], 168, 24)
+		button:SetPoint("TOP", banner, "BOTTOM", 0, -6)
+		M.targetBindingControl = button
+	end
+	E.UIKit.FitButton(button, 168)
+	E:RegisterKeybindButton(button, TARGET_BINDING)
+	button:Show()
+end
+hooksecurefunc(E, "ToggleKeybindMode", SyncTargetBinding)
+
 -- Refill the button's lines (zone change, login, new sighting, option).
 function M:RefillTargetButton()
+	SyncTargetBinding()
 	E:RunOutOfCombat(function()
 		local button = M.active and M:EnsureTargetButton() or M.targetButton
 		if not button then return end
@@ -126,6 +156,7 @@ function M:EnableTargetButton()
 end
 
 function M:DisableTargetButton()
+	HideTargetBinding()
 	E:RunOutOfCombat(function()
 		if M.targetButton then M.targetButton:SetAttribute("macrotext", nil) end
 		M.targetText = nil

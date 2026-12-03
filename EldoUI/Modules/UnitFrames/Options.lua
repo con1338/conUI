@@ -765,7 +765,7 @@ Row({ type = "range", key = I("readyHold"), label = "Ready check result stays", 
 	desc = "Seconds the ready check result stays before it fades out." }, function(db) return not db.indicators.readyCheck end)
 Row({ type = "toggle", key = I("resurrect"), label = "Resurrection", desc = "An icon while a resurrection is on its way to this unit." })
 Row({ type = "toggle", key = I("summon"), label = "Summon", desc = "Pending, accepted or declined summon." })
-Row({ type = "toggle", key = I("phase"), label = "Other phase", desc = "An icon when this unit is in another phase." })
+Row({ type = "toggle", key = I("phase"), label = "Other phase", desc = "Shows a phase icon, tinted when the unit is on another layer." })
 Row({ type = "toggle", key = I("combat"), label = "Combat", desc = "Crossed swords while this unit is in combat." })
 local function NoCombat(db) return not db.indicators.combat end
 Row({ type = "select", key = I("combatStyle"), label = "Combat look", values = { MODERN = "Modern", CLASSIC = "Classic" },

@@ -60,6 +60,8 @@ local M = E:NewModule("Social", {
 		calendar = { flatDays = true, dateSize = 13, weekdaySize = 12, dialogs = true },
 		-- Group finder
 		lfg = { whoSkin = true, whoClassColors = true, whoLevelColors = true, rowSize = 12, sideTabs = true },
+		groupBoard = { enabled = false, looking = true, trade = false, general = false, minutes = 15, fits = true, role = false,
+			hideAvoided = true, matchCue = false, template = true },
 		-- PvP
 		pvp = { classColors = true, rowSize = 12, highlightSelf = true },
 	},
@@ -1759,6 +1761,7 @@ end
 
 function M:OnEnable()
 	self:SyncGuildHistory()
+	if self.SyncGroupBoard then self:SyncGroupBoard() end
 	self:RegisterPlayerMenuActions()
 	self:ApplyAll()
 	self:RegisterEvent("FRIENDLIST_UPDATE", function() M:QueueRows() end)
@@ -1767,6 +1770,7 @@ end
 
 function M:OnDisable()
 	self:SyncGuildHistory()
+	if self.SyncGroupBoard then self:SyncGroupBoard() end
 	self:UnregisterEvent("FRIENDLIST_UPDATE")
 	self:UnregisterEvent("BN_FRIEND_INFO_CHANGED")
 	for _, part in ipairs(parts) do self:UndoPart(part) end
@@ -1775,6 +1779,7 @@ end
 function M:OnProfileChanged()
 	if not self.active then return end
 	self:SyncGuildHistory()
+	if self.SyncGroupBoard then self:SyncGroupBoard() end
 	self:RegisterPlayerMenuActions()
 	self:ApplyAll()
 end

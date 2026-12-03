@@ -98,6 +98,24 @@ local function GuideRow(guide, current)
 	}
 end
 
+local function ClassQuestRows(facts)
+	local A = E.Attunements
+	local rows = {}
+	if not (facts.levelKnown and A and A.OpenClassQuests and A:Running()) then return rows end
+	for _, quest in ipairs(A:OpenClassQuests(facts.level)) do
+		local key = quest.key
+		local title = A:Name(key)
+		rows[#rows + 1] = {
+			icon = ICON, title = title, sub = A:ClassChainLine(key), time = tostring(quest.level),
+			tipTitle = title, tip = L["Opens the class quest in the Journal."],
+			onClick = function(_, button)
+				if button ~= "RightButton" then A:Open(key) end
+			end,
+		}
+	end
+	return rows
+end
+
 local function Shown(guide, facts, words, mode)
 	if mode == "mine" then
 		if not M:GuideFits(guide, facts) or M.LevelFit(guide, facts.level) == "past" then return false end
@@ -162,6 +180,11 @@ local function Draw(frame)
 			LP.AddFold(items, "eldostar:next", L["Up next"], nil, LP.Ledger({ GuideRow(suggest) }),
 				true, function() frame:Draw(true) end)
 		end
+		local classQuests = ClassQuestRows(facts)
+		if #classQuests > 0 then
+			LP.AddFold(items, "eldostar:classquests", L["Class quests"], tostring(#classQuests), LP.Ledger(classQuests),
+				false, function() frame:Draw(true) end)
+		end
 	end
 	local byCategory, categories = {}, {}
 	for _, entry in ipairs(M:Guides()) do
@@ -187,8 +210,7 @@ local function Draw(frame)
 	local count = 0
 	for _, category in ipairs(categories) do count = count + #byCategory[category] end
 	frame.shownCategories, frame.shownCount = categories, count
-	if #categories == 0 then
-		items = {}
+	if #items == 0 then
 		frame.list:SetEmpty(L["Nothing matches"], filter == "mine"
 			and L["No guide for this character matches. All guides lists every guide."]
 			or L["No guide matches that search."], ICON)
@@ -226,7 +248,13 @@ local function Build(parent)
 		self.search:SetText(text or "")
 		self.search:GetScript("OnTextChanged")(self.search, true)
 	end
-	frame:SetScript("OnShow", function(self) if self.dirty then self:Draw(true) end end)
+	-- New spells change which class quests are open; the list listens for
+	-- them only while it is on screen.
+	frame:HookScript("OnShow", function(self)
+		M:RegisterEvent("SPELLS_CHANGED", function() M:RefreshPicker() end)
+		if self.dirty then self:Draw(true) end
+	end)
+	frame:HookScript("OnHide", function() M:UnregisterEvent("SPELLS_CHANGED") end)
 	M.pickerFrame = frame
 	return frame
 end
@@ -246,7 +274,7 @@ local SECTION = {
 		frame:Draw(type(arg) ~= "table")
 	end,
 	refresh = function(frame, changed)
-		if changed.settings or changed.data then frame:Draw(true) end
+		if changed.settings or changed.data or changed.attune then frame:Draw(true) end
 	end,
 	hidden = function() return not M:IsLive() end,
 	search = function(text)
@@ -280,6 +308,7 @@ end
 function M:UnregisterPicker()
 	if not self.pickerRegistered then return end
 	self.pickerRegistered = nil
+	self:UnregisterEvent("SPELLS_CHANGED")
 	local LG = Hub()
 	if LG and LG.UnregisterHubSection then LG:UnregisterHubSection(HUB, KEY) end
 end

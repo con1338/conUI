@@ -58,6 +58,45 @@ function K.Plain(...)
 	return true
 end
 
+-- Bloodrage and Blood Fury are separate unranked abilities with the same
+-- name in Simplified Chinese. Only the game can supply an override for them.
+local EXACT_COOLDOWN_SPELLS = {
+	[2687] = true,  -- Bloodrage
+	[20572] = true, -- Blood Fury
+}
+
+function K.IsExactCooldownSpell(id)
+	return K.Plain(id) and type(id) == "number" and EXACT_COOLDOWN_SPELLS[id] == true
+end
+
+local function KnownCooldownSpell(id)
+	local book = C_SpellBook and C_SpellBook.IsSpellKnownOrInSpellBook
+	if not book then return true end
+	local ok, known = pcall(book, id)
+	if not ok or not K.Plain(known) then return true end
+	return known and true or false
+end
+
+-- Use the known rank of an ordinary spell and the native override of an
+-- ability whose localized name cannot identify it.
+function K.ResolveKnownCooldownSpell(id)
+	if not (K.Plain(id) and type(id) == "number") then return end
+	local resolved
+	if C_Spell then
+		if K.IsExactCooldownSpell(id) then
+			resolved = E.PlainCall(C_Spell.GetOverrideSpell, id)
+		else
+			local name = E.PlainCall(C_Spell.GetSpellName, id)
+			if type(name) == "string" and name ~= "" then
+				resolved = E.PlainCall(C_Spell.GetSpellIDForSpellIdentifier, name)
+				if K.IsExactCooldownSpell(resolved) then resolved = nil end
+			end
+		end
+	end
+	if type(resolved) == "number" and resolved ~= id and KnownCooldownSpell(resolved) then return resolved end
+	if KnownCooldownSpell(id) then return id end
+end
+
 function K.EditModeActive()
 	local manager = EditModeManagerFrame
 	return manager and manager.IsEditModeActive and manager:IsEditModeActive() or false
@@ -581,7 +620,7 @@ end
 --   SpellFlags(id[, skipCharges])  K.SpellFlags
 --   SpellCharges(id)       the game's charge info; give currentCharges to
 --                          SetText as it is (it may be secret)
---   SpellDuration(id[, charge])  the game's duration object for the swipe
+--   SpellDuration(id[, charge[, ignoreGCD]])  the game's duration object
 --   GCDDuration()          the same for the global cooldown
 --   ItemFlags(itemID)      active, gcd: the game's own flags
 --   ItemActive(item[, isSlot])     K.ItemActive
@@ -728,12 +767,17 @@ function CD.SpellCharges(spellID)
 end
 
 -- The game's duration object of a spell's cooldown (charge: of the next
--- charge coming back), or nil.
-function CD.SpellDuration(spellID, charge)
+-- charge coming back), or nil. Only regular cooldowns can ignore the GCD.
+function CD.SpellDuration(spellID, charge, ignoreGCD)
 	if not K.Plain(spellID) or type(spellID) == "nil" or not C_Spell then return nil end
 	local get = charge and C_Spell.GetSpellChargeDuration or C_Spell.GetSpellCooldownDuration
 	if not get then return nil end
-	local ok, duration = pcall(get, spellID)
+	local ok, duration
+	if not charge and ignoreGCD then
+		ok, duration = pcall(get, spellID, true)
+	else
+		ok, duration = pcall(get, spellID)
+	end
 	return ok and duration or nil
 end
 

@@ -83,6 +83,7 @@ local function Palette(kind)
 		status = { lowHealth = SAFE.vermilion, lowPower = SAFE.orange, trail = SAFE.vermilion, execute = SAFE.orange,
 			offTank = SAFE.purple, gradientLow = SAFE.vermilion, gradientMid = SAFE.yellow, gradientHigh = good },
 		prediction = { healMine = SAFE.sky, healOther = SAFE.blue, healAbsorb = SAFE.vermilion },
+		action = { range = SAFE.vermilion, mana = SAFE.sky },
 		difficulty = { trivial = SAFE.gray, standard = good, difficult = SAFE.yellow, verydifficult = SAFE.orange, impossible = SAFE.vermilion },
 	}
 end

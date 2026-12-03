@@ -650,16 +650,19 @@ function J:OpenQuests()
 	if not (log and log.GetNumQuestLogEntries and log.GetInfo) then return out end
 	local rec = S.Own()
 	for index = 1, Number(Call(log.GetNumQuestLogEntries)) or 0 do
-		local info = Call(log.GetInfo, index)
-		if type(info) == "table" and not info.isHeader then
+		local info = E.Plain(Call(log.GetInfo, index))
+		if type(info) == "table" and not E:IsSecret(info.isHeader) and not info.isHeader then
 			local questID = Number(info.questID)
 			local title = Text(info.title)
 			if questID and title then
 				local have, need = 0, 0
-				local list = Call(log.GetQuestObjectives, questID)
-				for _, objective in ipairs(type(list) == "table" and list or {}) do
-					have = have + (Number(objective.numFulfilled) or 0)
-					need = need + (Number(objective.numRequired) or 0)
+				local list = E.Plain(Call(log.GetQuestObjectives, questID))
+				for _, value in ipairs(type(list) == "table" and list or {}) do
+					local objective = E.Plain(value)
+					if type(objective) == "table" then
+						have = have + (Number(objective.numFulfilled) or 0)
+						need = need + (Number(objective.numRequired) or 0)
+					end
 				end
 				local complete = Call(log.IsComplete, questID)
 				local start = rec and rec.questStart[questID]

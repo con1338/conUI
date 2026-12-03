@@ -157,7 +157,8 @@ local function Shape(unit, run, place)
 	local facts = R.Facts(unit, run)
 	return { id = run.src or run.id, jid = run.id, place = place, instance = R.Str(unit, run.inst), enter = enter or 0, leave = leave,
 		duration = enter and leave and leave > enter and leave - enter or nil, level = facts.level, leaveLevel = facts.levelOut,
-		bosses = facts.bosses or 0, xp = facts.xp, money = facts.money, kills = facts.kills,
+		bosses = facts.bosses or 0, deaths = facts.deaths, bossResults = facts.bossResults,
+		xp = facts.xp, money = facts.money, kills = facts.kills,
 		with = with, kind = facts.kind, instanceID = facts.instanceID, record = run }
 end
 
@@ -468,6 +469,7 @@ local function RunTip(run)
 		local money = LP.Money(run.money)
 		if money then tooltip:AddDoubleLine(L["Gold"], money, unpack(T.text.body)) end
 		if #run.with > 0 then tooltip:AddLine((L["With %s"]):format(Names(run.with, 10)), unpack(T.text.body)) end
+		if E.Instances then E.Instances:AddEncounterResults(tooltip, run) end
 		LootTip(tooltip, run)
 		local source = J:Source("instances")
 		if source then tooltip:AddLine((L["from %s"]):format(source.title), unpack(T.text.dim)) end

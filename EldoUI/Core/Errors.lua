@@ -39,8 +39,9 @@ local Errors = {
 E.errors = Errors
 
 local function Truncate(text, size)
-	if #text > size then return text:sub(1, size - 3) .. "..." end
-	return text
+	if #text <= size then return text end
+	if size <= 3 then return ("..."):sub(1, math.max(size, 0)) end
+	return text:sub(1, size - 3) .. "..."
 end
 
 local function Safe(value)
@@ -48,32 +49,58 @@ local function Safe(value)
 	return tostring(value)
 end
 
--- debuglocals output with every quoted string replaced by its length, so
--- names and chat text never reach the saved log. Upper-case
--- identifiers with an underscore (event and constant names) stay.
-local function ScrubLocals(text)
-	return (text:gsub('"([^"\n]*)"', function(value)
-		if value:find("^[A-Z][A-Z0-9]*_[A-Z0-9_]+$") then return '"' .. value .. '"' end
-		return ("<text, %d chars>"):format(#value)
-	end))
-end
-Errors.ScrubLocals = ScrubLocals
-
--- A Lua file name or chunk name ("@Interface/AddOns/...lua", "=[C]",
--- "Interface\AddOns\...lua"): code, never personal, and needed to find
--- where an error comes from.
+-- Keep game source paths and the C chunk so a stack can identify its code.
 local function IsCodePath(value)
 	if value == "=[C]" then return true end
-	return value:find("^@?[%w_%-%./\\]+%.lua$") ~= nil
+	local path = value:gsub("\\", "/"):gsub("/+", "/"):gsub("^@", "")
+	if path:find("..", 1, true) then return false end
+	return path:find("^Interface/AddOns/[%w_%-%./]+%.lua$") ~= nil
+		or path:find("^Interface/FrameXML/[%w_%-%./]+%.lua$") ~= nil
+		or path:find("^Interface/SharedXML/[%w_%-%./]+%.lua$") ~= nil
 end
+
+-- Quoted Lua string data can contain escaped quotes and span lines.
+-- Scan a bounded prefix. An incomplete quote hides the rest of that prefix.
+local function ScrubStrings(text, keepCodePaths)
+	local clipped = #text > MAX_TEXT
+	text = text:sub(1, MAX_TEXT)
+	local output, start = {}, 1
+	while start <= #text do
+		local opening = text:find('"', start, true)
+		if not opening then
+			output[#output + 1] = text:sub(start)
+			break
+		end
+		output[#output + 1] = text:sub(start, opening - 1)
+		local closing = opening + 1
+		while closing <= #text do
+			local byte = text:byte(closing)
+			if byte == 34 then break end
+			closing = closing + (byte == 92 and 2 or 1)
+		end
+		local closed = closing <= #text
+		local value = text:sub(opening + 1, closed and closing - 1 or #text)
+		if closed and (value:find("^[A-Z][A-Z0-9]*_[A-Z0-9_]+$") or (keepCodePaths and IsCodePath(value))) then
+			output[#output + 1] = text:sub(opening, closing)
+		else
+			output[#output + 1] = ("<text, %d chars>"):format(#value)
+		end
+		start = closing + 1
+	end
+	if clipped then output[#output + 1] = "..." end
+	return Truncate(table.concat(output), MAX_TEXT)
+end
+
+-- Local string values are scrubbed before saving. Event names stay.
+local function ScrubLocals(text)
+	return ScrubStrings(text, false)
+end
+Errors.ScrubLocals = ScrubLocals
 
 -- An error message or stack with quoted text (chat lines, names) replaced
 -- by its length, like ScrubLocals, but file and chunk names stay.
 local function ScrubQuoted(text)
-	return (text:gsub('"([^"\n]*)"', function(value)
-		if IsCodePath(value) or value:find("^[A-Z][A-Z0-9]*_[A-Z0-9_]+$") then return '"' .. value .. '"' end
-		return ("<text, %d chars>"):format(#value)
-	end))
+	return ScrubStrings(text, true)
 end
 Errors.ScrubQuoted = ScrubQuoted
 
@@ -315,6 +342,13 @@ function Errors:ScrubReport(text)
 	return text
 end
 
+local function ReportField(value)
+	local kind = type(value)
+	if kind ~= "number" and kind ~= "string" then return end
+	local text = Truncate(ScrubQuoted(Safe(value)), 600):gsub("[%c|]", " ")
+	if text ~= "" then return text end
+end
+
 -- One entry as a bug report body (Markdown). Quoted text in the message
 -- and stack is cut to its length; the signature still comes from the
 -- full message, so the same error groups the same way.
@@ -325,25 +359,32 @@ function Errors:FormatIssue(entry)
 		local ok, version, number, _, interface = pcall(GetBuildInfo)
 		if ok then build = ("%s (%s), interface %s"):format(Safe(version), Safe(number), Safe(interface)) end
 	end
-	local function row(name, value)
-		return value ~= nil and value ~= "" and ("| %s | %s |"):format(name, tostring(value)) or nil
-	end
+	local signature = self:Signature(entry)
 	local lines = {
-		("**%s** in %s, seen %d %s."):format(entry.kind, entry.addon or "?", entry.count, entry.count == 1 and "time" or "times"),
+		("**%s** in %s, seen %d %s."):format(entry.kind, ReportField(entry.addon) or "?", entry.count, entry.count == 1 and "time" or "times"),
 		"",
 		"| | |", "|---|---|",
 	}
-	for _, line in ipairs({
-		row("EldoUI", entry.version or context.version or E.version),
-		row("Game build", build),
-		row("Error signature", self:Signature(entry)),
-		row("Locale", context.locale),
-		row("Character", context.class and ("level %s %s"):format(context.level or "?", context.class)),
-		row("Zone", entry.zone and (entry.zone .. (entry.instance and entry.instance ~= "none" and (" (" .. entry.instance .. ")") or ""))),
-		row("In combat", entry.combat and "yes" or "no"),
-		row("First / last seen", date("%Y-%m-%d %H:%M", entry.first) .. " / " .. date("%Y-%m-%d %H:%M", entry.last)),
-		row("Enabled modules", context.modules),
-	}) do table.insert(lines, line) end
+	local function AddRow(name, value)
+		local text = ReportField(value)
+		if text then lines[#lines + 1] = ("| %s | %s |"):format(name, text) end
+	end
+	-- Use the context captured with this error. Session diagnostics can
+	-- contain a profile name and arbitrary details contributed by modules.
+	AddRow("EldoUI", entry.version or context.version or E.version)
+	AddRow("Game build", build)
+	AddRow("Error signature", signature)
+	AddRow("Locale", context.locale)
+	if context.class then AddRow("Character", ("level %s %s"):format(context.level or "?", context.class)) end
+	if entry.zone then
+		local instance = entry.instance
+		AddRow("Zone", entry.zone .. (instance and instance ~= "none" and (" (" .. instance .. ")") or ""))
+	end
+	if type(entry.combat) == "boolean" then AddRow("In combat", entry.combat and "yes" or "no") end
+	local first = type(entry.first) == "number" and date("%Y-%m-%d %H:%M", entry.first)
+	local last = type(entry.last) == "number" and date("%Y-%m-%d %H:%M", entry.last)
+	if first or last then AddRow("First / last seen", (first or "?") .. " / " .. (last or "?")) end
+	AddRow("Enabled modules", context.modules)
 	table.insert(lines, "")
 	table.insert(lines, "```")
 	table.insert(lines, ScrubQuoted(entry.message))
@@ -354,17 +395,9 @@ function Errors:FormatIssue(entry)
 	if type(entry.locals) == "string" and entry.locals ~= "" then
 		table.insert(lines, "<details><summary>Local variables</summary>\n\n```\n" .. ScrubLocals(entry.locals) .. "\n```\n</details>")
 	end
-	-- /eui diag of the session the report is made in (client, modules,
-	-- restrictions, secret value probes): often the missing context.
-	if E.GetDiagnosticsText then
-		local ok, diag = pcall(E.GetDiagnosticsText, E)
-		if ok and type(diag) == "string" and diag ~= "" then
-			table.insert(lines, "<details><summary>Diagnostics (session of this report)</summary>\n\n```\n" .. ScrubLocals(diag) .. "\n```\n</details>")
-		end
-	end
 	-- Lets the issue tracker group reports of the same error.
 	table.insert(lines, "")
-	table.insert(lines, ("<!-- eldoui-error-sig: %s -->"):format(self:Signature(entry)))
+	table.insert(lines, ("<!-- eldoui-error-sig: %s -->"):format(signature))
 	return table.concat(lines, "\n")
 end
 

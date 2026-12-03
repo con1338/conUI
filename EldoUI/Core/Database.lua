@@ -3104,7 +3104,12 @@ function E:SetProfile(name, silent)
 	-- A saved profile that is not a table is set aside and the name starts
 	-- over as a new profile.
 	local fresh = EldoUIDB.profiles[name] == nil
-	if fresh then EldoUIDB.profiles[name] = { needsSetup = true, schema = self.PROFILE_SCHEMA, profileBaseline = self.PROFILE_BASELINE } end
+	if fresh then
+		EldoUIDB.profiles[name] = {
+			needsSetup = true, schema = self.PROFILE_SCHEMA, profileBaseline = self.PROFILE_BASELINE,
+			modules = { MapNotes = { detail = "clean" } },
+		}
+	end
 	local profile, root = EldoUIDB.profiles[name], EldoUIDB
 	local generation = self:NewApplyGeneration("profile")
 	local function Current()

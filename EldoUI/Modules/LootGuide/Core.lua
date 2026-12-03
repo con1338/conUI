@@ -177,9 +177,8 @@ function M:Char()
 	return data
 end
 
--- EldoUIDB.lootGuideCache: window geometry and caches keyed by game build
--- and client language (a new build or language starts the caches over,
--- geometry is kept).
+-- EldoUIDB.lootGuideCache keeps window geometry and observed source identities
+-- alongside transient data for the current build and client language.
 function M:Cache()
 	if type(EldoUIDB) ~= "table" then return {} end
 	local cache = EldoUIDB.lootGuideCache
@@ -194,8 +193,11 @@ function M:Cache()
 		if cache.schema ~= CACHE_SCHEMA or cache.build ~= build or cache.locale ~= locale then
 			local window = type(cache.window) == "table" and cache.window or nil
 			local simWindow = type(cache.simWindow) == "table" and cache.simWindow or nil
+			local vendorSources = type(cache.vendorSources) == "table" and cache.vendorSources or nil
+			local questItemSources = type(cache.questItemSources) == "table" and cache.questItemSources or nil
 			wipe(cache)
 			cache.window, cache.simWindow = window, simWindow
+			cache.vendorSources, cache.questItemSources = vendorSources, questItemSources
 			cache.schema, cache.build, cache.locale = CACHE_SCHEMA, build, locale
 		end
 	end
@@ -763,6 +765,7 @@ end
 
 function M:OnDisable()
 	UnregisterAll()
+	if self.ForgetNativeWaypoint then self:ForgetNativeWaypoint() end
 	if self.ClearForeverKills then self:ClearForeverKills() end
 	if self.OnDisableWindow then self:OnDisableWindow() end
 	if self.OnDisableTooltip then self:OnDisableTooltip() end
@@ -774,6 +777,7 @@ end
 -- Settings, styles, profile switches and theme changes (accent, art style)
 -- all land here.
 function M:OnProfileChanged()
+	if self.ForgetNativeWaypoint then self:ForgetNativeWaypoint(self.db) end
 	if not self.active then return end
 	if self.ApplyWindowSettings then self:ApplyWindowSettings() end
 	if self.ClearTooltipCache then self:ClearTooltipCache() end
