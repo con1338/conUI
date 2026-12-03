@@ -14,7 +14,7 @@ Das Plugin erscheint unter **Plugins** in den EldoUI-Optionen und lässt sich do
 
 ## Bedienung
 
-- **Öffnen:** `/eui board`, der Block „Gruppen-Pinnwand“ in der Infoleiste (in einem Slot auswählen),
+- **Öffnen:** `/eui board`, der Block „Gruppen-Pinnwand (Plugin)“ in der Infoleiste (in einem Slot auswählen),
   der Finder (`/eui go`) oder der Knopf auf der Optionsseite.
 - **Filter (Chips oben):** Gruppen (LFM) / Spieler (LFG), „Meine Stufe“, Tank / Heiler / Schaden,
   Dungeons / Schlachtzüge / Quests / Anderes. Ist in einer Reihe nichts an, gilt die ganze Reihe.

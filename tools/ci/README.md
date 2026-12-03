@@ -102,7 +102,7 @@ Lokal: `python3 tools/ci/build_zip.py` → `dist/`.
 
 **Versions-Endung `-pN`:** Der Fork hängt an die EldoUI-Version eine Endung an (`0.7.4003-p1`). EldoUIs
 Versionscheck liest nur die Zahlen davor. Andere EldoUI-Spieler in Gilde und Gruppe bekommen so keinen falschen
-Hinweis „neuere Version“, und eine echte neue EldoUI-Version (0.7.4002) wird weiter gemeldet. Der Hinweis
+Hinweis „neuere Version“, und eine echte neue EldoUI-Version (0.7.4004) wird weiter gemeldet. Der Hinweis
 „Was ist neu“ nach einem Update gehört zur EldoUI-Version vor der Endung (`EldoUI/Core/Config.lua`).
 
 ## Neue EldoUI-Version übernehmen

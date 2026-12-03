@@ -424,6 +424,8 @@ function M:OnChannel(started, spellID)
 	self.bobber = started and true or false
 	-- A new cast is a new catch, also when the last loot never sent LOOT_CLOSED.
 	if started then self.lootCounted = nil end
+	-- When your cast ended (fork, F21): LOOT_READY counts only right after it.
+	self.castEnded = not started and GetTime() or nil
 	if started and self.session and self.fishingMode then
 		self.session.casts = self.session.casts + 1
 		self.session.firstCast = self.session.firstCast or GetTime()
@@ -513,10 +515,21 @@ end
 -- never LOOT_OPENED), so a catch log that waited for LOOT_OPENED stayed at
 -- 0. LOOT_READY can come more than once for one loot: it counts once, on
 -- the first with a slot, until LOOT_CLOSED or the next cast. isFromItem is
--- LOOT_OPENED's (true: loot from an item, never counted); LOOT_READY has no
--- such flag and passes false, so IsFishingLoot alone decides there.
-function M:OnLootOpened(isFromItem)
-	if not self.active or self.lootCounted or Clean(isFromItem) ~= false then return end
+-- LOOT_OPENED's (true: loot from an item, never counted). LOOT_READY has no
+-- such flag (ready = true): its loot counts only while your Fishing channel
+-- runs or up to CAST_LOOT_SECONDS after it ended, so a container opened from
+-- the bags stays out there too. In the game the channel ends just before
+-- LOOT_READY.
+local CAST_LOOT_SECONDS = 5
+
+function M:OnLootOpened(isFromItem, ready)
+	if not self.active or self.lootCounted then return end
+	if ready then
+		local ended = self.castEnded
+		if not (self.bobber or (ended and GetTime() - ended <= CAST_LOOT_SECONDS)) then return end
+	elseif Clean(isFromItem) ~= false then
+		return
+	end
 	if Clean(Try(IsFishingLoot)) ~= true then return end
 	local slots = Clean(Try(GetNumLootItems))
 	if type(slots) ~= "number" or slots >= math.huge then slots = 0 end
@@ -537,7 +550,7 @@ function M:OnLootOpened(isFromItem)
 		end
 		self:RecordLoot(items)
 	end
-	self.bobber = false
+	self.bobber, self.castEnded = false, nil
 	if not self.fishingMode then return end
 	self:UpdateBindings()
 	self:RefreshBar()
@@ -1112,7 +1125,7 @@ local function OnEvent(_, event, unit, source, spellID)
 	elseif event == "UNIT_SPELLCAST_CHANNEL_STOP" then
 		if unit == "player" then M:OnChannel(false, spellID) end
 	elseif event == "LOOT_READY" then
-		M:OnLootOpened(false) -- LOOT_READY: autoLoot only (fork, F21)
+		M:OnLootOpened(nil, true) -- LOOT_READY: autoLoot only (fork, F21)
 	elseif event == "LOOT_OPENED" then
 		M:OnLootOpened(source) -- LOOT_OPENED: autoLoot, isFromItem
 	elseif event == "LOOT_CLOSED" then

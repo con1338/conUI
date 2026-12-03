@@ -466,7 +466,7 @@ end
 
 M.options = {
 	{ type = "execute", label = "Open the group board", func = Open,
-		desc = "Opens the board window. /eui board and the Group board block on the info bar open it too." },
+		desc = "Opens the board window. /eui board and the Group board (plugin) block on the info bar open it too." },
 	{ type = "header", label = "Channels" },
 	{ type = "toggle", key = "channels.lfg", label = "LookingForGroup channel",
 		desc = "Reads group posts in the LookingForGroup channel, when you have joined it." },
@@ -502,8 +502,9 @@ E:AddCommand("board", "open or close the group board", function()
 end)
 
 if E.RegisterDataText then
+	-- "(plugin)": since 0.7.4003 EldoUI has its own Group board block.
 	E:RegisterDataText("GroupBoard", {
-		title = "Group board",
+		title = "Group board (plugin)",
 		label = "LFG",
 		icon = "Interface\\Icons\\INV_Misc_GroupNeedMore",
 		poll = true,

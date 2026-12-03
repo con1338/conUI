@@ -15,11 +15,12 @@ E:RegisterLocale("deDE", function()
 		-- The module and its page
 		["Group Board"] = "Gruppen-Pinnwand",
 		["Group board"] = "Gruppen-Pinnwand",
+		["Group board (plugin)"] = "Gruppen-Pinnwand (Plugin)",
 		["Collects group posts from the public chat channels in one window: who looks for which dungeon, which roles a group needs, how long ago."] =
 			"Sammelt Gruppenbeiträge aus den öffentlichen Chat-Kanälen in einem Fenster: wer für welchen Dungeon sucht, welche Rollen eine Gruppe braucht und wie lange das her ist.",
 		["Open the group board"] = "Gruppen-Pinnwand öffnen",
-		["Opens the board window. /eui board and the Group board block on the info bar open it too."] =
-			"Öffnet das Fenster der Pinnwand. Auch /eui board und der Block Gruppen-Pinnwand in der Infoleiste öffnen es.",
+		["Opens the board window. /eui board and the Group board (plugin) block on the info bar open it too."] =
+			"Öffnet das Fenster der Pinnwand. Auch /eui board und der Block Gruppen-Pinnwand (Plugin) in der Infoleiste öffnen es.",
 		["Channels"] = "Kanäle",
 		["LookingForGroup channel"] = "Kanal SucheNachGruppe",
 		["Reads group posts in the LookingForGroup channel, when you have joined it."] =
