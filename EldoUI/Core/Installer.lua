@@ -753,7 +753,7 @@ function Installer.BackupProfile()
 	if not isCurrent() or session ~= run then return nil end
 	local profiles = rawget(context.root, "profiles")
 	local name, count = base, 1
-	while rawget(profiles, name) do
+	while E:FindProfileName(name) do
 		count = count + 1
 		name = ("%s (%d)"):format(base, count)
 	end

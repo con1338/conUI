@@ -3368,16 +3368,34 @@ local PROFILE_CHANGE_TEXT = {
 	import = E.Key("Settings from a string were imported into your profile %s."),
 	delete = E.Key("The profile %s was deleted."),
 }
+
+-- An alert belongs to the copy it offered, even after its profile is renamed.
+local function ProfileChangeName(name, copy)
+	if not CurrentAccount() then return nil end
+	local backups = rawget(EldoUIDB, "backups")
+	local restored = ProfileTable(backups) and rawget(backups, "restored")
+	if not ProfileTable(restored) then return nil end
+	local original = rawget(restored, UnitId("profile", name))
+	if not E.Secret(original) and rawequal(original, copy) then return name end
+	for id, entry in pairs(restored) do
+		if not E.Secret(entry) and rawequal(entry, copy) and not E.Secret(id) and type(id) == "string" then
+			local target = id:match("^profile:(.+)$")
+			if target then return target end
+		end
+	end
+end
+
 function E:ChangeProfileWithUndo(name, why, fn)
 	local id = self:SnapshotBeforeChange(name, why)
+	local copy = id and self:ProfileChangeCopy(name)
 	local changed = fn()
 	if changed ~= true then
 		-- Nothing changed: the copy is not offered.
-		local backups = id and EldoUIDB.backups
-		if backups and backups.restored[id] and backups.restored[id].why == why then backups.restored[id] = nil end
+		local target = copy and ProfileChangeName(name, copy)
+		if target then EldoUIDB.backups.restored[UnitId("profile", target)] = nil end
 		return changed
 	end
-	if id and self.PushAlert then
+	if copy and self.PushAlert then
 		local L = self.L
 		self:PushAlert({ key = "profile-undo", title = L["Profiles"], options = { page = "profiles" },
 			text = L[PROFILE_CHANGE_TEXT[why]]:format(self:Highlight(name)) .. " " .. L["A copy from before is on the Saved data page."],
@@ -3385,9 +3403,11 @@ function E:ChangeProfileWithUndo(name, why, fn)
 				{ label = L["Undo"], tip = L["Put the profile %s back the way it was."]:format(name),
 					func = function()
 						self:RunOutOfCombat(function()
-							local ok, err = self:UndoProfileChange(name)
+							local target = ProfileChangeName(name, copy)
+							if not target then return end
+							local ok, err = self:UndoProfileChange(target)
 							if ok then
-								self:Print(L["Profile %s is back the way it was."]:format(name))
+								self:Print(L["Profile %s is back the way it was."]:format(target))
 								if self.RefreshConfig then self:RefreshConfig() end
 							elseif err then
 								self:Print(err)
@@ -3412,16 +3432,35 @@ function E:RenameProfile(old, new)
 	if EldoUIDB.profiles[name] or self:FindProfileName(name, old) then
 		return false, self.L["A profile with that name already exists."]
 	end
-	EldoUIDB.profiles[name] = EldoUIDB.profiles[old]
+	local backups = rawget(EldoUIDB, "backups")
+	local beforeUpdate = ProfileTable(backups) and rawget(backups, "profiles")
+	local restored = ProfileTable(backups) and rawget(backups, "restored")
+	local hold = HoldTable()
+	local oldId, newId = UnitId("profile", old), UnitId("profile", name)
+	local records = { { beforeUpdate, old, name }, { restored, oldId, newId }, { hold, oldId, newId } }
+	local L = self.L
+	for _, record in ipairs(records) do
+		local list, _, key = unpack(record, 1, 3)
+		if ProfileTable(list) and type(rawget(list, key)) ~= "nil" then
+			return false, L["That name already has saved recovery data."]
+		end
+	end
+	local profile = EldoUIDB.profiles[old]
+	EldoUIDB.profiles[name] = profile
 	EldoUIDB.profiles[old] = nil
-	for char, profile in pairs(EldoUIDB.profileKeys) do
-		if profile == old then EldoUIDB.profileKeys[char] = name end
+	for char, assigned in pairs(EldoUIDB.profileKeys) do
+		if assigned == old then EldoUIDB.profileKeys[char] = name end
 	end
 	ForEachProfileReference(function(list, key, value)
 		if value == old then list[key] = name end
 	end)
+	for _, record in ipairs(records) do
+		local list, from, to = unpack(record, 1, 3)
+		if ProfileTable(list) then list[to], list[from] = rawget(list, from), nil end
+	end
 	if self.RenameSetupHistory then self:RenameSetupHistory(old, name) end
 	if self.profileName == old then self.profileName = name end
+	if self.Import and self.Import.RenameProfileLayout then self.Import.RenameProfileLayout(profile, old, name) end
 	return true
 end
 

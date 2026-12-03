@@ -1649,11 +1649,13 @@ local function Confirm(text, func, danger)
 	E:ShowConfirm({ title = L["Profiles"], text = text, accept = ACCEPT, onAccept = func, danger = danger })
 end
 
-local function ProfileValues(exceptCurrent)
+local function ProfileValues(exceptCurrent, markShared)
 	return function()
 		local values = {}
 		for _, name in ipairs(E:GetProfileList()) do
-			if not (exceptCurrent and name == E.profileName) then values[name] = name end
+			if not (exceptCurrent and name == E.profileName) then
+				values[name] = markShared and #E:ProfileUsers(name) > 1 and L["%s (shared)"]:format(name) or name
+			end
 		end
 		return E:RawValues(values)
 	end
@@ -1704,20 +1706,34 @@ function E:ProfileConfirmText(text, name, why)
 	return table.concat(lines, "\n\n")
 end
 
-local function PrintUsers()
+local function ProfileUserNames()
 	local users = E:ProfileUsers(E.profileName)
 	for index, key in ipairs(users) do users[index] = key == E.charKey and (key .. L[" (this character)"]) or key end
-	E:Print(L["Characters using %s: %s"]:format(E.profileName, table.concat(users, ", ")))
+	return table.concat(users, ", ")
+end
+
+local function PrintUsers()
+	E:Print(L["Characters using %s: %s"]:format(E.profileName, ProfileUserNames()))
+end
+
+local function SaveProfileCopy()
+	local name = E.Installer and E.Installer.BackupProfile()
+	if not name then return end
+	E:RefreshConfig()
+	E:ConfigNotice(L["Saved a copy as %s. It is in /eui > Profiles."]:format(E:Highlight(name)))
 end
 
 local profileOptions = {
 	{ type = "header", label = L["This character"] },
 	{ type = "description", tone = "body", hidden = function() return not (E.ProfileRulesOn and E:ProfileRulesOn()) end,
 		label = L["Profile rules are on: the profile follows your content or talent group. A pick here holds until one of them changes."] },
-	{ type = "select", key = "current", label = L["Profile for this character"], values = ProfileValues(),
+	{ type = "select", key = "current", label = L["Profile for this character"], values = ProfileValues(false, true),
 		desc = L["The profile this character uses. Every character can use any profile."] },
+	{ type = "description", label = function()
+		return L["Used by: %s"]:format(ProfileUserNames())
+	end },
 	{ type = "input", key = "new", label = L["New profile"], noUndo = true,
-		desc = L["Type a name and press Enter: a new profile with default settings, used by this character from now on."] },
+		desc = L["Type a name and press Enter. Your character switches to the new profile and opens the setup wizard."] },
 	{ type = "toggle", key = "perCharacter", label = L["Module on/off per character"],
 		desc = L["Keep which modules are on for this character only, instead of in the profile. Handy when several characters share a profile but use different modules."] },
 	{ type = "execute", label = L["Attach this character to..."],
@@ -1726,6 +1742,8 @@ local profileOptions = {
 			if E.Installer and E.Installer.ShowAlt then E.Installer.ShowAlt() end
 		end },
 	{ type = "header", label = L["This profile"] },
+	{ type = "execute", label = L["Save a copy"],
+		desc = L["Saves a named copy of this profile and keeps your current profile selected."], func = SaveProfileCopy },
 	{ type = "input", key = "rename", label = L["Rename"], noUndo = true,
 		desc = L["Type a new name for this profile and press Enter. Characters, profile rules and class defaults follow the new name."] },
 	{ type = "select", key = "copyParts", label = L["Copy parts from"], noUndo = true, values = ProfileValues(true),
@@ -1745,7 +1763,7 @@ local profileOptions = {
 		end },
 	{ type = "execute", label = L["Who uses it?"], desc = L["Lists the characters that use this profile in chat."], func = PrintUsers, testSafe = true },
 	{ type = "header", label = L["Other profiles"] },
-	{ type = "select", key = "delete", label = L["Delete a profile"], noUndo = true, values = ProfileValues(true),
+	{ type = "select", key = "delete", label = L["Delete a profile"], noUndo = true, values = ProfileValues(true, true),
 		desc = L["Delete a profile you don't use any more (asks first). Characters that used it go back to Default. A copy stays on the Saved data page."] },
 	{ type = "header", label = L["Send to a player"] },
 	{ type = "description", label = L["Send settings to a group member, guild member or friend. They see what changes before anything is applied."] },

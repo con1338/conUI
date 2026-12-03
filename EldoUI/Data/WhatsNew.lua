@@ -18,6 +18,15 @@ local Key = E.Key
 
 E.whatsNew = {
 	{
+		version = "0.7.4002",
+		date = Key("November 2026"),
+		summary = Key("1 improvement and 1 fix."),
+		items = {
+			Key("Setup and profiles: The Profiles page saves a named copy in one click and shows who shares a profile."),
+			Key("Setup and profiles: Renaming a profile keeps its recovery copies and updates the name of its imported layout."),
+		},
+	},
+	{
 		version = "0.7.4001",
 		date = Key("November 2026"),
 		summary = Key("2 fixes."),

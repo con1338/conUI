@@ -2246,6 +2246,22 @@ function Ingress.CurrentLayout(id)
 end
 Import.CurrentLayout = Ingress.CurrentLayout
 
+-- Keep the layout ID and its settings when the profile that named it is renamed.
+function Import.RenameProfileLayout(profile, old, name)
+	if not E:IsCurrentProfile(profile, name) then return end
+	local general = rawget(profile, "general")
+	if not Ingress.Plain(general) then return end
+	local id = rawget(general, "layout")
+	local layout = Ingress.CurrentLayout(id)
+	if not layout then return end
+	local own = Ingress.layouts[layout]
+	local title = own.saved.title
+	local suffix = title:sub(#old + 1)
+	if title:sub(1, #old) ~= old or not suffix:match("^ %([^()]+%)$") then return end
+	own.saved.title = name .. suffix
+	Import.RegisterImportedLayouts()
+end
+
 
 -- Native strings carry only the selected saved layout and its base chain.
 -- A detached description never becomes registered-layout authority.
