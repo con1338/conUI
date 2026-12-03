@@ -45,12 +45,13 @@ local M = E:NewModule("Gathering", {
 	frames = {},
 	movers = {},
 	blizzard = {},
-	savedKeys = { "profile.modules.Gathering", "global.GatherNodes", "global.gatherNodeNames" },
+	savedKeys = { "profile.modules.Gathering", "global.GatherNodes", "global.GatherSeen", "global.gatherNodeNames" },
 	optionsPage = "module:Gathering",
 	presets = { "Angler", "Dots", "Herbalist", "HighContrast", "Miner", "MinimapOnly", "Standard" },
 	reload = false,
 	defaults = {
 		record = true,
+		rememberSeen = false,
 		herb = true,
 		ore = true,
 		treasure = true,
@@ -63,6 +64,7 @@ local M = E:NewModule("Gathering", {
 		iconStyle = "icons",  -- icons | dots | contrast
 		mergeYards = 20,
 		recordNote = false,   -- a chat line for every new node
+		onlyMyProfessions = true,
 		skillFilter = "all",  -- all | canGather | skillUp (Skill.lua)
 		hiddenNames = {},     -- node name -> true: hidden from the pins
 		shareSend = false,    -- sending to other players is opt-in
@@ -159,13 +161,53 @@ local function Yards(mapID, x1, y1, x2, y2)
 	return sqrt(dx * dx + dy * dy)
 end
 
--- The node of this name within the merge distance, if any.
-function M:FindNear(mapID, x, y, name)
-	local list = self:Store().maps[mapID]
+local function FindNear(list, mapID, x, y, name, distance)
 	if not list then return nil end
 	for _, node in ipairs(list) do
-		if node.n == name and Yards(mapID, node.x, node.y, x, y) <= self.db.mergeYards then return node end
+		if node.n == name and Yards(mapID, node.x, node.y, x, y) <= distance then return node end
 	end
+end
+
+-- The collected or imported node of this name within the merge distance.
+function M:FindNear(mapID, x, y, name)
+	return FindNear(self:Store().maps[mapID], mapID, x, y, name, self.db.mergeYards)
+end
+
+-- Cursor estimates are local. The findings, counts and routes use GatherNodes.
+local MAX_SEEN_MAPS, MAX_SEEN_PER_MAP = 32, 64
+
+function M:SeenMaps()
+	local maps = Clean(E:GetGlobal("GatherSeen"))
+	if type(maps) == "table" then return maps end
+end
+
+-- Keep the zones with the most recent new sightings. Only a new zone
+-- checks the other zones, and ordinary deletions need no bookkeeping.
+local function StartSeenMap(maps, mapID)
+	local count, oldestMap, oldestAt = 0
+	for id, list in pairs(maps) do
+		count = count + 1
+		local latest = list[#list]
+		local at = latest and latest.seenAt or 0
+		if not oldestMap or at < oldestAt or (at == oldestAt and id < oldestMap) then
+			oldestMap, oldestAt = id, at
+		end
+	end
+	if count >= MAX_SEEN_MAPS and oldestMap then maps[oldestMap] = nil end
+	local list = {}
+	maps[mapID] = list
+	return list
+end
+
+function M:RememberSeen(mapID, x, y, name, kind)
+	local maps = self:SeenMaps()
+	if not (maps and self.active and self.db.rememberSeen and self.kindByKey[kind]) or self:FindNear(mapID, x, y, name) then return end
+	local list = maps[mapID]
+	if FindNear(list, mapID, x, y, name, self.db.mergeYards) then return end
+	list = list or StartSeenMap(maps, mapID)
+	if #list >= MAX_SEEN_PER_MAP then table.remove(list, 1) end
+	list[#list + 1] = { x = x, y = y, n = name, k = kind, seenAt = time() }
+	return true
 end
 
 -- A lookup of one map's nodes for many FindNear calls in a row (an
@@ -283,18 +325,31 @@ function M:Gathered(charKey)
 	return type(list) == "table" and list or {}
 end
 
-function M:RemoveNode(mapID, node)
-	local list = self:Nodes(mapID)
+local function RemoveFromList(list, node)
 	for i = #list, 1, -1 do
 		if list[i] == node then table.remove(list, i) end
+	end
+end
+
+function M:RemoveNode(mapID, node, seen)
+	local maps = self:Store().maps
+	if seen then maps = self:SeenMaps() end
+	local list = maps and maps[mapID]
+	if list then
+		RemoveFromList(list, node)
+		if #list == 0 then maps[mapID] = nil end
 	end
 	self:RefreshPins()
 end
 
 function M:ClearMap(mapID)
-	local maps = self:Store().maps
+	local maps, seen = self:Store().maps, self:SeenMaps()
 	local removed = maps[mapID] and #maps[mapID] or 0
 	maps[mapID] = nil
+	if seen and seen[mapID] then
+		removed = removed + #seen[mapID]
+		seen[mapID] = nil
+	end
 	self:RefreshPins()
 	return removed
 end
@@ -302,6 +357,11 @@ end
 function M:ClearAll()
 	local removed = self:Count()
 	self:Store().maps = {}
+	local seen = self:SeenMaps()
+	for mapID, list in pairs(seen or {}) do
+		removed = removed + #list
+		seen[mapID] = nil
+	end
 	self:RefreshPins()
 	return removed
 end
@@ -390,6 +450,13 @@ end
 function M:Record(cast, mapID, x, y)
 	local node, new = self:AddNode(mapID, x, y, cast.name, cast.kind.key)
 	if node then
+		local maps = self:SeenMaps()
+		local list = maps and maps[mapID]
+		local found = FindNear(list, mapID, x, y, cast.name, self.db.mergeYards)
+		if found then
+			RemoveFromList(list, found)
+			if #list == 0 then maps[mapID] = nil end
+		end
 		self:CountGather(cast.name)
 		if new then node.w, node.f = E.charKey, node.t end
 		local J = E.Journal
@@ -510,6 +577,7 @@ local FISH_REACH = 15   -- yards from you to the bobber
 local HOVER_KEEP = 90   -- seconds before a cast a hovered object may still be the pool
 local CLICK_WINDOW = 3  -- the object hovered this close to the loot is the clicked bobber
 local HOVER_MAX = 12
+local FISHING_BOBBER_ENTRY = 35591
 local BOBBER_NAMES = { ["Fishing Bobber"] = true } -- English; other languages are learned
 
 local hovered = {} -- recent world objects you pointed at: { name, entry, time }, newest last
@@ -535,7 +603,8 @@ function M:FishMeta()
 end
 
 local function IsBobber(meta, name, entry)
-	return (name and (BOBBER_NAMES[name] or meta.bobberNames[name])) or (entry and meta.bobberEntries[entry]) or false
+	return entry == FISHING_BOBBER_ENTRY or (entry and meta.bobberEntries[entry])
+		or (name and (BOBBER_NAMES[name] or meta.bobberNames[name])) or false
 end
 
 -- GameTooltip showed a world object (TooltipDataProcessor, Object type).
@@ -592,7 +661,7 @@ function M:PoolName(wait)
 	-- 1. The loot's source object, when it is a pool you hovered once.
 	local source = rawget(_G, "GetLootSourceInfo") and Try(GetLootSourceInfo, 1)
 	local entry = EntryOf(source)
-	if entry and not meta.bobberEntries[entry] then
+	if entry and not IsBobber(meta, nil, entry) then
 		local name = meta.pools[entry] or seenEntry[entry]
 		if name and not IsBobber(meta, name) then return name, entry end
 	end
@@ -749,6 +818,7 @@ end
 
 function M:OnInitialize()
 	E:RegisterGlobal("GatherNodes", { maps = {} })
+	E:RegisterGlobal("GatherSeen", {}, { share = false })
 	RegisterJournalSource()
 end
 
@@ -793,10 +863,12 @@ M.options = {
 	{ type = "description", label = "Every herb, ore, chest and fishing pool you gather shows on the world map and minimap; finds close together are one node. Also: /eui gather." },
 	{ type = "header", label = "Nodes" },
 	{ type = "toggle", key = "record", label = "Remember new finds", desc = "Record a node each time you gather. Off keeps the nodes you have but adds no new ones." },
+	{ type = "toggle", key = "rememberSeen", label = "Remember nodes you point at on the minimap", desc = "Save approximate spots from the minimap tooltip on your own maps." },
 	{ type = "toggle", key = "herb", label = "Herbs", desc = "Show herb nodes." },
 	{ type = "toggle", key = "ore", label = "Ore", desc = "Show mining nodes." },
 	{ type = "toggle", key = "treasure", label = "Treasure", desc = "Show chests you opened. An opened object counts only when it gave a loot window without quest items, so quest objects are left out." },
 	{ type = "toggle", key = "fish", label = "Fishing pools", desc = "Show fishing pools you fished. Point at the pool before you cast so its name is known; catches in open water are not recorded." },
+	{ type = "toggle", key = "onlyMyProfessions", label = L["Only my professions"], desc = L["Show herb and ore pins for your learned professions. Treasure and fishing pools follow their own settings."] },
 	{ type = "select", key = "skillFilter", label = "Skill filter", values = {
 		all = "Show all nodes",
 		canGather = "Hide nodes above my skill",

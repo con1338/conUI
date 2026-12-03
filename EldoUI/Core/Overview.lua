@@ -473,11 +473,14 @@ end
 ---------------------------------------------------------------------------
 function OV.IdentityLines()
 	local id = E:SetupIdentity()
-	return {
+	local lines = {
 		L["Layout: %s"]:format(id.text),
 		table.concat({ L["Role: %s"]:format(id.role), L["Skin: %s"]:format(id.skin),
 			L["Blizzard windows: %s"]:format(id.windows) }, "  ·  "),
 	}
+	local _, experience = E:GameExperiencePreset()
+	if experience then lines[#lines + 1] = ("%s: %s"):format(L["Game experience"], experience) end
+	return lines
 end
 
 function OV.UpdateIdentity(canvas, width)
@@ -486,7 +489,8 @@ function OV.UpdateIdentity(canvas, width)
 	width = width or canvas.width or 400
 	canvas.width = width
 	local y = 0
-	for index, text in ipairs(OV.IdentityLines()) do
+	local lines = OV.IdentityLines()
+	for index, text in ipairs(lines) do
 		local line = canvas.lines[index]
 		if not line then
 			line = E:CreateText(canvas, E.tokens.size.body, "LEFT")
@@ -494,11 +498,13 @@ function OV.UpdateIdentity(canvas, width)
 			canvas.lines[index] = line
 		end
 		line:SetText(text)
+		line:Show()
 		line:SetWidth(math.max(width, 1))
 		line:ClearAllPoints()
 		line:SetPoint("TOPLEFT", canvas, "TOPLEFT", 0, -y)
 		y = y + math.ceil(line:GetStringHeight() or 14) + 4
 	end
+	for index = #lines + 1, #canvas.lines do canvas.lines[index]:Hide() end
 	return math.max(1, y - 4)
 end
 
@@ -520,7 +526,7 @@ end
 function OV.Options()
 	return {
 		{ type = "header", label = "Your setup" },
-		{ type = "preview", label = "Your setup", noCaption = true, keywords = "identity family role skin windows legacy",
+		{ type = "preview", label = "Your setup", noCaption = true, keywords = "identity family role skin windows legacy game experience",
 			create = function(canvas) OV.UpdateIdentity(canvas) end,
 			height = function(canvas, width) return OV.UpdateIdentity(canvas, width) end,
 			update = function(canvas) OV.UpdateIdentity(canvas) end },

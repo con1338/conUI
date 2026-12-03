@@ -105,6 +105,67 @@ Add({ addon = "TPerl_Player", module = "UnitFrames", feature = "player", scope =
 	label = Key("Player"), note = "TPerl's loaded player component owns the player frame." }) -- no-L (maintainer note, never shown)
 
 ---------------------------------------------------------------------------
+-- Quartz can enable its player, target, and focus bars independently.
+local quartzParts = {
+	{ "Player", "playerCastbar", Key("Player Cast Bar") },
+	{ "Target", "targetCastbar", Key("Target Cast Bar") },
+	{ "Focus", "focusCastbar", Key("Focus Cast Bar") },
+}
+
+local function QuartzAddon()
+	local library = LibStub and LibStub:GetLibrary("AceAddon-3.0", true)
+	return library and library:GetAddon("Quartz3", true)
+end
+
+local function QuartzModule(name)
+	return function()
+		local addon = QuartzAddon()
+		local module = addon and addon:GetModule(name, true)
+		if module then return E.PlainCall(module.IsEnabled, module) end
+	end
+end
+
+for _, row in ipairs(quartzParts) do
+	Add({ addon = "Quartz", module = "UnitFrames", feature = row[2], scope = "overlap", exclusive = true, covers = "part",
+		label = row[3], active = QuartzModule(row[1]), note = "The enabled cast bar component owns that unit's cast presentation." }) -- no-L (maintainer note, never shown)
+end
+
+-- Quartz applies its component and profile choices through ApplySettings.
+-- Only changes in cast-bar ownership need to refresh EldoUI's frames.
+local quartzHooks = setmetatable({}, { __mode = "k" })
+local function WatchQuartz()
+	if not C_AddOns.IsAddOnLoaded("Quartz") then return end
+	local addon = QuartzAddon()
+	if not addon or quartzHooks[addon] or type(addon.ApplySettings) ~= "function" then return end
+	local held = {}
+	quartzHooks[addon] = true
+	for _, row in ipairs(quartzParts) do held[row[2]] = E:StandsBack("UnitFrames", row[2]) end
+
+	local function RefreshQuartz()
+		local frames = E.modules.UnitFrames
+		local changed
+		for _, row in ipairs(quartzParts) do
+			local part = row[2]
+			local current = E:StandsBack("UnitFrames", part)
+			if held[part] ~= current then
+				held[part] = current
+				changed = true
+				if frames and frames.active then frames:OnStandBack(part) end
+			end
+		end
+		if changed and E.RefreshConfig then E:RefreshConfig() end
+	end
+
+	hooksecurefunc(addon, "ApplySettings", RefreshQuartz)
+	C_Timer.After(0, RefreshQuartz)
+end
+
+E:RegisterEvent("PLAYER_LOGIN", WatchQuartz, quartzHooks, "engines")
+E:RegisterEvent("ADDON_LOADED", function(_, _, addon)
+	if addon == "Quartz" then WatchQuartz() end
+end, quartzHooks)
+
+---------------------------------------------------------------------------
 -- TradeSkillMaster: Mail and Auction House stand back only for the parts
 -- TSM brings its own screens for.
 ---------------------------------------------------------------------------

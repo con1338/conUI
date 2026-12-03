@@ -37,7 +37,7 @@ end
 -- The list: { header = status, count } and { row = InstanceQuests row }
 ---------------------------------------------------------------------------
 function P.QuestItems(key, faction)
-	local items = {}
+	local items, open = {}, 0
 	local rows = LG:InstanceQuests(key, { faction = faction })
 	local current, header
 	for _, row in ipairs(rows) do
@@ -48,15 +48,25 @@ function P.QuestItems(key, faction)
 		end
 		header.count = header.count + 1
 		items[#items + 1] = { row = row }
+		if LG:QuestOpen(row.status) then open = open + 1 end
 	end
-	return items, #rows
+	return items, #rows, open
 end
+
+local QUEST_MARKERS = {
+	available = "Interface\\GossipFrame\\AvailableQuestIcon",
+	turnin = "Interface\\GossipFrame\\ActiveQuestIcon",
+}
+local QUEST_ART = "Interface\\Icons\\INV_Misc_Note_01"
 
 function P.QuestRowCreate(row)
 	row:RegisterForClicks("LeftButtonUp")
 	row.glyph = Kit.Text(row, 13, "CENTER")
 	row.glyph:SetPoint("LEFT", 2, 0)
 	row.glyph:SetWidth(14)
+	row.marker = row:CreateTexture(nil, "ARTWORK")
+	row.marker:SetSize(14, 14)
+	row.marker:SetPoint("CENTER", row.glyph, "CENTER")
 	row.level = Kit.Text(row, 11, "RIGHT")
 	row.level:SetPoint("RIGHT", -4, 0)
 	row.tag = Kit.Chip(row, "")
@@ -68,6 +78,11 @@ function P.QuestRowCreate(row)
 	row.select = row:CreateTexture(nil, "BACKGROUND")
 	row.select:SetAllPoints()
 	E:AccentTexture(row.select, 0.15)
+	row.edge = row:CreateTexture(nil, "ARTWORK")
+	row.edge:SetPoint("TOPLEFT")
+	row.edge:SetPoint("BOTTOMLEFT")
+	E:Hairline(row.edge, "w", 2)
+	row.edge:Hide()
 	row.hover = row:CreateTexture(nil, "HIGHLIGHT")
 	row.hover:SetAllPoints()
 	row.hover:SetColorTexture(1, 1, 1, E.tokens.hover.row)
@@ -95,12 +110,14 @@ end
 -- selected: the quest id on show in the detail pane.
 function P.QuestRowUpdate(row, item, selected)
 	if item.header then
+		row.marker:Hide()
 		row.glyph:SetText("")
 		row.name:SetText(E:TextHex("accent") .. E:CaptionText(LG.QUEST_STATUS_TITLE[item.header] or item.header) .. "|r  " .. E:TextHex("secondary") .. item.count .. "|r")
 		E:SetFont(row.name, E.tokens.size.tiny)
 		row.level:SetText("")
 		row.tag:Hide()
 		row.select:Hide()
+		row.edge:Hide()
 		row.hover:Hide()
 		row:EnableMouse(false)
 		return
@@ -110,7 +127,10 @@ function P.QuestRowUpdate(row, item, selected)
 	E:SetFont(row.name, E.tokens.size.label)
 	row:EnableMouse(true)
 	row.hover:Show()
-	row.glyph:SetText(P.QUEST_GLYPH[data.status] or "")
+	local marker = QUEST_MARKERS[data.status]
+	local hasMarker = marker and E:SetClientFile(row.marker, marker)
+	row.marker:SetShown(hasMarker and true or false)
+	row.glyph:SetText(not hasMarker and P.QUEST_GLYPH[data.status] or "")
 	row.glyph:SetTextColor(P.QuestStatusColor(data.status))
 	local name = quest and quest.title or ("#" .. data.id)
 	if (data.chainLength or 1) > 1 then name = name .. " " .. E:TextHex("secondary") .. "(" .. data.chainLength .. ")|r" end
@@ -126,7 +146,10 @@ function P.QuestRowUpdate(row, item, selected)
 	end
 	row.tag:SetShown(data.key)
 	if data.key then row.tag:SetLabel(L["Key"], 1, 0.82, 0) end
+	row.name:SetPoint("RIGHT", data.key and row.tag or row.level, "LEFT", -4, 0)
 	row.select:SetShown(selected == data.id)
+	E:AccentTexture(row.edge)
+	row.edge:SetShown(selected == data.id)
 end
 
 ---------------------------------------------------------------------------
@@ -176,7 +199,7 @@ local function PlaceLine(flow, label, place)
 	end
 	local text = (E:TextHex("secondary") .. "%s|r  %s%s"):format(label, name, zone and ("  " .. E:TextHex("secondary") .. zone .. "|r") or "")
 	local button = place.kind ~= "item" and P.MapButton(place.kind, place.id, name) or nil
-	P.FlowLine(flow, text, nil, button)
+	P.FlowLine(flow, text, nil, button, nil, nil, nil, true)
 end
 
 ---------------------------------------------------------------------------
@@ -273,6 +296,27 @@ function P.AddQuestDetailExtra(key, fn)
 	detailExtras[key] = fn
 end
 
+local function DrawObjectives(flow, rows, live)
+	if not rows or #rows == 0 then return false end
+	P.FlowCaption(flow, L["Objectives"], live and L["from your quest log"] or nil)
+	for _, row in ipairs(rows) do
+		if row.text then
+			local color = row.done and E:TextHex("good") or E:TextHex("body")
+			P.FlowText(flow, color .. row.text .. "|r", 12, nil, 4, 2)
+		elseif row.itemID then
+			local chance = P.BestChance(row.itemID)
+			P.FlowItem(flow, { itemID = row.itemID, tag = row.need and ("x" .. row.need) or nil,
+				sub = chance and (L["drops %s"]):format(Kit.ChanceText(chance)) or nil,
+				onClick = function() P.OpenItem(row.itemID) end })
+		else
+			local name = row.npc and PlaceName({ kind = "npc", id = row.npc }) or PlaceName({ kind = "object", id = row.object })
+			local verb = row.npc and L["Kill %d x %s"] or L["Use %d x %s"]
+			P.FlowText(flow, verb:format(row.need or 1, name), 12, nil, 4, 2)
+		end
+	end
+	return true
+end
+
 function P.QuestDetail(parent)
 	local pane = CreateFrame("Frame", nil, parent)
 	pane.flow = P.Flow(pane)
@@ -300,7 +344,7 @@ function P.QuestDetail(parent)
 
 	-- onOpen(questID): a chain step was clicked.
 	function pane:SetQuest(questID, onOpen)
-		self.questID, self.onOpen = questID, onOpen or self.onOpen
+		self.questID, self.onOpen = tonumber(E.Plain(questID)), onOpen or self.onOpen
 		self:Redraw()
 	end
 
@@ -310,8 +354,32 @@ function P.QuestDetail(parent)
 		local questID = self.questID
 		local quest = questID and LG:Quest(questID)
 		if not quest then
-			P.FlowText(flow, L["Pick a quest on the left to see its chain, objectives and rewards."], 12, "secondary")
-			flow:Finish()
+			self.graph, self.statuses = nil, {}
+			self.chainView, self.chart, self.choice = nil, nil, nil
+			local title = LG:LiveQuestTitle(questID)
+			if title then
+				P.FlowJournalHeading(flow, title, L["In your quest log"], QUEST_MARKERS.active)
+				if not DrawObjectives(flow, LG:LiveQuestObjectiveRows(questID), true) then
+					P.FlowText(flow, L["No readable objectives in your quest log."], 12, "secondary")
+				end
+				if LG:LiveQuestPoint(questID) then
+					local function OpenMap() LG:OpenLiveQuestMap(questID, title) end
+					P.FlowLine(flow, L["Where the game marks this quest"], nil,
+						{ L["Map"], OpenMap, L["Map"], L["Opens the quest's current location on the map."] })
+				end
+			elseif questID then
+				local objectives = LG:QuestObjectives(questID)
+				local journey = LG:JourneyQuest(questID)
+				if journey and not objectives.live and #objectives.rows > 0 then
+					P.FlowJournalHeading(flow, journey.title or ("#" .. questID), L["Classic data"], QUEST_ART)
+					DrawObjectives(flow, objectives.rows, false)
+				else
+					P.FlowJournalHeading(flow, L["Quest details"], L["This quest's details are unavailable."], QUEST_ART)
+				end
+			else
+				P.FlowJournalHeading(flow, L["Quests"], L["Pick a quest on the left to see its chain, objectives and rewards."], QUEST_ART)
+			end
+			flow:Finish(keepScroll)
 			return
 		end
 		local status, detail = LG:QuestStatus(questID)
@@ -322,11 +390,6 @@ function P.QuestDetail(parent)
 		if xp and xp > 0 then reward[#reward + 1] = (L["%s XP"]):format(BreakUpLargeNumbers and BreakUpLargeNumbers(xp) or tostring(xp)) end
 		local coins = P.MoneyText(money)
 		if coins then reward[#reward + 1] = coins end
-		P.FlowText(flow, quest.title or ("#" .. questID), 16, nil, 0, 2)
-		if #reward > 0 then
-			P.FlowText(flow, table.concat(reward, "   ") .. (live and "" or ("  " .. E:TextHex("dim") .. L["(Classic data)"] .. "|r")), 12, nil, 0, 4)
-		end
-
 		-- Status.
 		local r, g, b = P.QuestStatusColor(status)
 		local statusText = Kit.Hex(r, g, b) .. (LG.QUEST_STATUS_TITLE[status] or status) .. "|r"
@@ -338,8 +401,6 @@ function P.QuestDetail(parent)
 			local why = { race = L["another race or faction"], class = L["another class"], skill = L["a profession you do not have"] }
 			statusText = statusText .. "  " .. E:TextHex("secondary") .. (L["For %s"]):format(why[detail] or detail) .. "|r"
 		end
-		P.FlowText(flow, statusText, 12, nil, 0, 6)
-
 		-- Facts.
 		local facts = {}
 		if quest.level and quest.level > 0 then facts[#facts + 1] = (L["Level %d"]):format(quest.level) end
@@ -351,11 +412,26 @@ function P.QuestDetail(parent)
 		if LG:IsKeyQuest(questID) then facts[#facts + 1] = L["gives a key"] end
 		if quest.instance then facts[#facts + 1] = LG:InstanceName(quest.instance) or quest.instance end
 		facts[#facts + 1] = live and L["Seen in Forever"] or L["Classic data"]
-		P.FlowText(flow, table.concat(facts, "  ·  "), 11, "secondary", 0, 4)
+		local details = { statusText, table.concat(facts, "  ·  ") }
+		if #reward > 0 then
+			details[#details + 1] = table.concat(reward, "   ") .. (live and "" or ("  " .. E:TextHex("dim") .. L["(Classic data)"] .. "|r"))
+		end
+		P.FlowJournalHeading(flow, quest.title or ("#" .. questID), table.concat(details, "\n"), QUEST_MARKERS[status] or QUEST_ART)
 		for _, key in ipairs(detailExtraOrder) do
 			local ok, err = pcall(detailExtras[key], flow, questID, self)
 			if not ok then geterrorhandler()(err) end
 		end
+
+		-- Start and finish.
+		if #quest.starts > 0 or #quest.ends > 0 then
+			P.FlowCaption(flow, L["Start and finish"])
+			for _, place in ipairs(quest.starts) do PlaceLine(flow, L["Starts"], place) end
+			for _, place in ipairs(quest.ends) do PlaceLine(flow, L["Ends"], place) end
+		end
+
+		-- Objectives.
+		local objectives = LG:QuestObjectives(questID)
+		DrawObjectives(flow, objectives.rows, objectives.live)
 
 		-- Rewards.
 		if #quest.rewards > 0 or #quest.choice > 0 or #quest.reputation > 0 then
@@ -389,7 +465,12 @@ function P.QuestDetail(parent)
 			P.FlowCaption(flow, L["Chain"], E:Plural(parts, "%d part", "%d parts"):format(parts))
 			if view then
 				local bar = flow:Take("chainChoice", ChoiceBar)
-				flow:Place(bar, 18, 0, 6)
+				local height = P.JournalControlHeight()
+				bar.chart:SetLabel(L["Flowchart"])
+				bar.list:SetLabel(L["Step list"])
+				bar.chart:SetHeight(height)
+				bar.list:SetHeight(height)
+				flow:Place(bar, height, 0, 6)
 				bar.pane = self
 				bar.chart:SetOn(useChart)
 				bar.list:SetOn(not useChart)
@@ -412,37 +493,9 @@ function P.QuestDetail(parent)
 					local id = step.id
 					P.FlowLine(flow, text, step.step ~= "current" and function()
 						if self.onOpen then self.onOpen(id) else self:SetQuest(id) end
-					end or nil, nil, name, LG.QUEST_STATUS_TITLE[stepStatus])
+					end or nil, nil, name, LG.QUEST_STATUS_TITLE[stepStatus], nil, true)
 				end
 			end
-		end
-
-		-- Objectives.
-		local objectives = LG:QuestObjectives(questID)
-		if #objectives.rows > 0 then
-			P.FlowCaption(flow, L["Objectives"], objectives.live and L["from your quest log"] or nil)
-			for _, row in ipairs(objectives.rows) do
-				if row.text then
-					local color = row.done and E:TextHex("good") or E:TextHex("body")
-					P.FlowText(flow, color .. row.text .. "|r", 12, nil, 4, 2)
-				elseif row.itemID then
-					local chance = P.BestChance(row.itemID)
-					P.FlowItem(flow, { itemID = row.itemID, tag = row.need and ("x" .. row.need) or nil,
-						sub = chance and (L["drops %s"]):format(Kit.ChanceText(chance)) or nil,
-						onClick = function() P.OpenItem(row.itemID) end })
-				else
-					local name = row.npc and PlaceName({ kind = "npc", id = row.npc }) or PlaceName({ kind = "object", id = row.object })
-					local verb = row.npc and L["Kill %d x %s"] or L["Use %d x %s"]
-					P.FlowText(flow, verb:format(row.need or 1, name), 12, nil, 4, 2)
-				end
-			end
-		end
-
-		-- Start and finish.
-		if #quest.starts > 0 or #quest.ends > 0 then
-			P.FlowCaption(flow, L["Start and finish"])
-			for _, place in ipairs(quest.starts) do PlaceLine(flow, L["Starts"], place) end
-			for _, place in ipairs(quest.ends) do PlaceLine(flow, L["Ends"], place) end
 		end
 
 		-- Notes: the quest text from the data.
@@ -451,6 +504,9 @@ function P.QuestDetail(parent)
 			P.FlowText(flow, quest.text, 12, "secondary")
 		end
 		flow:Finish(keepScroll)
+	end
+	pane.flow.onResize = function()
+		if pane:IsVisible() then pane:Redraw(true) end
 	end
 	return pane
 end

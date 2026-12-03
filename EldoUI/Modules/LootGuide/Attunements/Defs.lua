@@ -41,7 +41,7 @@ A.DESC = {
 	onyxia_h = Key("The Warlord's Command chain through Blackrock Spire ends with the Drakefire Amulet you need for Onyxia's Lair."),
 	bwl = Key("A letter from the Scarshield Quartermaster in Blackrock Spire sends you to the orb behind General Drakkisath, which opens Blackwing Lair."),
 	naxx = Key("The Argent Dawn sends you to Naxxramas once you are Honored or better; each rank makes the way in cheaper."),
-	ubrs_seal = Key("The Seal of Ascension opens the doors of Upper Blackrock Spire for your whole group."),
+	ubrs_seal = Key("In Classic, the Seal of Ascension opens the doors of Upper Blackrock Spire for your group."),
 	brd_key = Key("The Shadowforge Key opens the gates deeper in Blackrock Depths."),
 	scholo_key_a = Key("The Skeleton Key opens the gates of Scholomance."),
 	scholo_key_h = Key("The Skeleton Key opens the gates of Scholomance."),
@@ -94,7 +94,42 @@ A.FOREVER = {
 		ready = { level = 60, factions = { 2765 } } },
 	{ key = "dalaran_sewer_key_h", name = Key("Dalaran Sewer Key"), kind = "key", side = "Horde",
 		instanceName = Key("City of Dalaran"), goalItems = { 277507 },
-		desc = "Tracks whether you have the Dalaran Sewer Key. One key holder can open the gate for the group; you do not need to finish the dungeon quest first." },
+		desc = Key("The Horde route to the sewers starts with Magus Wordeen Voidglare in Tarren Mill.") },
+	{ key = "dalaran_sewer_key_a", name = Key("Dalaran Sewer Key"), kind = "key", side = "Alliance",
+		instanceName = Key("City of Dalaran"), goalItems = { 277507 },
+		desc = Key("The Alliance route to the sewers starts with An Alarming Request from Emissary Jacques in Southshore.") },
+}
+
+-- Key items from the client data. An instance link describes where the item
+-- is used, and does not turn the item into a requirement for entering.
+local trackedKeys = {
+	{ key = "scarlet_key", item = 7146, name = Key("The Scarlet Key"),
+		desc = Key("In Classic, the key is in a chest in Scarlet Monastery Library and opens the Armory and Cathedral doors.") },
+	{ key = "workshop_key", item = 6893, name = Key("Workshop Key"), instance = "gnomeregan",
+		desc = Key("In Classic, Electrocutioner 6000 drops the key for the workshop entrance.") },
+	{ key = "zulfarrak_mallet", item = 9240, name = Key("Mallet of Zul'Farrak"), instance = "zulfarrak",
+		desc = Key("In Classic, the mallet lets you ring the gong to summon Gahz'rilla.") },
+	{ key = "brd_prison_key", item = 11140, name = Key("Prison Cell Key"), instance = "brd",
+		desc = Key("In Classic, High Interrogator Gerstahn drops the key for the Detention Block cells.") },
+	{ key = "viewing_room_key", item = 13873, name = Key("Viewing Room Key"), instance = "scholomance" },
+	{ key = "gordok_shackle_key", item = 18250, name = Key("Gordok Shackle Key"), instance = "dm_north", drop = true },
+	{ key = "gordok_courtyard_key", item = 18266, name = Key("Gordok Courtyard Key"), instance = "dm_north",
+		desc = Key("In Classic, a chest in Dire Maul North holds this key.") },
+	{ key = "gordok_inner_key", item = 18268, name = Key("Gordok Inner Door Key"), instance = "dm_north",
+		desc = Key("In Classic, Guard Mol'dar drops the key for the inner door.") },
+	{ key = "searing_gorge_key", item = 5396, name = Key("Key to Searing Gorge"), side = "Alliance",
+		desc = Key("In Classic, Mountaineer Pebblebitty gives the key in Loch Modan after her quest chain.") },
+	{ key = "celebras_scepter", item = 17191, name = Key("Scepter of Celebras"), instance = "maraudon", quests = { 7044, 7046 },
+		desc = Key("In Classic, Celebras the Redeemed gives the scepter, which opens a portal to the inner part of Maraudon.") },
+	{ key = "eternal_quintessence", item = 22754, name = Key("Eternal Quintessence"), instance = "mc",
+		desc = Key("In Classic, Eternal Quintessence is the reusable item for the runes in Molten Core.") },
+	{ key = "kroldok_compound_key", item = 267089, name = Key("Krol'dok Compound Key"), forever = true },
+	{ key = "kroldok_ogre_key", item = 271721, name = Key("Krol'dok Ogre Key"), forever = true },
+	{ key = "gordok_inner_key_forever", item = 245675, name = Key("Gordok Inner Door Key"), forever = true, alternate = true },
+	{ key = "portcullis_key", item = 237011, name = Key("Portcullis Key"), forever = true },
+	{ key = "stone_key", item = 281358, name = Key("Stone Key"), forever = true },
+	{ key = "overseer_keyring", item = 263992, name = Key("Overseer's Keyring"), forever = true },
+	{ key = "warden_brooch", item = 277136, name = Key("Brooch of the Wardens"), forever = true },
 }
 
 local function Split(text, sep)
@@ -189,6 +224,15 @@ function A:CollectEntries(LD)
 			end
 		end
 	end
+	local forever = E:IsForeverClient()
+	for _, def in ipairs(trackedKeys) do
+		if not def.forever or forever then
+			Add({ key = def.key, kind = "key", group = "keys", side = def.side, instance = def.instance,
+				itemName = def.name, goalItems = { def.item }, quests = def.quests or {}, goalQuests = {}, links = {},
+				drop = def.drop, alternate = def.alternate, desc = def.desc or (def.forever and Key("The game has this item. Its use has yet to be confirmed.") or nil),
+			})
+		end
+	end
 	-- Dungeon quests: one entry per instance with quests in the data.
 	if LD and type(LD.instances) == "table" then
 		for _, info in ipairs(LG:Catalog()) do
@@ -231,13 +275,17 @@ function A:CollectEntries(LD)
 						if quest and quest.minLevel and quest.minLevel > 0 then level = math.min(level or 99, quest.minLevel) end
 					end
 					local races
+					local side = LG:QuestSide(ids[1])
 					for _, q in ipairs(ids) do
 						classic[q] = true
-						races = races or racesOf[q]
+						if not races and racesOf[q] then
+							races = racesOf[q]
+							side = LG:QuestSide(q) or side
+						end
 					end
-					-- Its side: the first quest's (class quests differ per faction).
+					-- A class reward can be faction-specific even when its starter's data disagrees.
 					Add({ key = ("cq:%s:%d"):format(token, index), kind = "class", group = "class", class = token,
-						minLevel = level, maxLevel = level, side = LG:QuestSide(ids[1]), races = races,
+						minLevel = level, maxLevel = level, side = side, races = races,
 						quests = ids, goalQuests = { ids[#ids] }, goalItems = {}, links = {} })
 				end
 			end
@@ -279,8 +327,10 @@ function A:CollectEntries(LD)
 		local instance = (def.instanceName or def.kind == "dungeon") and byName[Fold(def.instanceName or def.name)] or nil
 		-- An announced raid is listed from the schedule before the game has it.
 		if def.catalog and LG:InstanceInfo(def.catalog) then instance = def.catalog end
-		Add({ key = def.key, kind = "forever", subKind = def.kind, group = "forever", side = def.side, fixedName = def.name,
-			instance = instance, forever = true, hand = HandSteps(hand[def.key]), quests = {}, goalQuests = {}, goalItems = CopyTable(def.goalItems or {}),
+		local isKey = def.kind == "key"
+		Add({ key = def.key, kind = isKey and "key" or "forever", subKind = def.kind, group = isKey and "keys" or "forever",
+			side = def.side, fixedName = def.name, instance = instance, forever = true,
+			hand = HandSteps(hand[def.key]), quests = {}, goalQuests = {}, goalItems = CopyTable(def.goalItems or {}),
 			desc = def.desc, ready = def.ready, minLevel = def.ready and def.ready.level, maxLevel = def.ready and def.ready.level,
 			links = {}, inGame = instance ~= nil })
 	end

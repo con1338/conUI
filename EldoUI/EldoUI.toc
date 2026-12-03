@@ -4,7 +4,7 @@
 ## Author: Eldodeldo
 ## X-License: Apache-2.0
 ## X-Copyright: Copyright 2026 Eldodeldo
-## Version: 0.7.4001-p1
+## Version: 0.7.4003-p1
 ## IconTexture: Interface\AddOns\EldoUI\Media\Textures\EldoIcon.tga
 ## AddonCompartmentFunc: EldoUI_OnAddonCompartmentClick
 ## AddonCompartmentFuncOnEnter: EldoUI_OnAddonCompartmentEnter
@@ -96,6 +96,7 @@ Data\ImportMaps.lua
 Core\Import.lua
 Data\Profiles.lua
 Data\StatWeights.lua
+Data\ItemSetThresholds.lua
 Core\ItemScore.lua
 Core\ItemProtect.lua
 Core\ChatParse.lua
@@ -113,13 +114,17 @@ Data\DungeonFloors.lua
 Data\DungeonFloorEdges.lua
 Data\ItemLimitGroups.lua
 Data\QuestLines.lua
+Data\ForeverQuestStarters.lua
 Data\PvPRewards.lua
 Data\ForeverFactions.lua
 Data\ForeverDungeons.lua
+Data\ClassicDungeonEncounters.lua
 Data\LevelXP.lua
 Core\DungeonMaps.lua
 Core\MinimapHost.lua
 Core\MapPins.lua
+Data\WorldPlaceFactions.lua
+Core\WorldPlaces.lua
 Core\PixelShift.lua
 Core\Accessibility.lua
 Core\UnitGraphics.lua
@@ -150,6 +155,7 @@ Modules\InfoBar\Rolls.lua
 Modules\InfoBar\Broker.lua
 Modules\InfoBar\Group.lua
 Modules\InfoBar\Calendar.lua
+Modules\InfoBar\WeaponSkill.lua
 Modules\Minimap.lua
 Modules\StatusBars.lua
 Modules\MicroMenu.lua
@@ -219,6 +225,8 @@ Modules\ClickCast.lua
 Modules\RaidTools.lua
 Modules\RaidTools\Markers.lua
 Modules\RaidTools\HealerMana.lua
+Modules\RaidTools\Summons.lua
+Modules\RaidTools\Note.lua
 Modules\Nameplates.lua
 Modules\Nameplates\Options.lua
 Modules\Nameplates\Size.lua
@@ -296,6 +304,7 @@ Modules\Social.lua
 Modules\Social\Guild.lua
 Modules\Social\Calendar.lua
 Modules\Social\GroupFinder.lua
+Modules\Social\GroupBoard.lua
 Modules\Social\PvP.lua
 Modules\Setups.lua
 Modules\Integrations.lua
@@ -355,6 +364,7 @@ Modules\LootGuide\UI\Catalogue.lua
 Modules\LootGuide\UI\Pages\Common.lua
 Modules\LootGuide\UI\Pages\QuestPane.lua
 Modules\LootGuide\UI\Pages\Journal.lua
+Modules\LootGuide\UI\Pages\Access.lua
 Modules\LootGuide\UI\Pages\Wishlist.lua
 Modules\LootGuide\UI\Pages\ForYou.lua
 Modules\LootGuide\UI\Pages\Search.lua
@@ -470,6 +480,10 @@ Modules\Talents\Calc\Wowhead.lua
 Modules\Talents\Calc\TalentString.lua
 Modules\Talents\Calc\Loadout.lua
 Modules\Talents\Calc\Pending.lua
+Modules\Talents\Calc\ForeverData.lua
+Modules\Talents\Calc\Forever.lua
+Modules\Talents\Calc\IcyVeins.lua
+Modules\Talents\Calc\Zockify.lua
 Modules\Talents\LevelUp.lua
 Modules\Talents\Window.lua
 Modules\Talents\BuildBar.lua

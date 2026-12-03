@@ -1,8 +1,8 @@
 -- EldoUI Loot Guide: the Journal page.
 --
 -- Home: Dungeons / Raids, "My level only", a card for the best instance
--- for you, then tiles for your level, coming up, the rest and the
--- dungeons only WoW: Forever knows.
+-- for you, then searchable level bands with live quest progress and
+-- direct links to quests and maps.
 --
 -- Instance: back link, art, name, level, zone and size, Entrance (map pin
 -- at the entrance). Left: Bosses / Quests with counts. Bosses: one row per
@@ -23,7 +23,6 @@ local L = E.L
 local Key = E.Key
 local LEFT_WIDTH = 240
 local MODEL_WIDTH = 170
-local TOP = 26
 local PlainCall, PlainCallEach = E.PlainCall, E.PlainCallEach
 
 -- One extra line in an instance's header from another module (the
@@ -131,40 +130,166 @@ end
 ---------------------------------------------------------------------------
 local OpenInstance -- forward
 
-local function TileRow(child)
-	local row = CreateFrame("Frame", nil, child)
-	row.tiles = {}
-	for index = 1, 3 do
-		row.tiles[index] = P.InstanceTile(row, function(key) OpenInstance(row.page, key) end)
-	end
-	row:SetScript("OnSizeChanged", function(self)
-		local width = math.floor(((self:GetWidth() or 600) - 16) / 3)
-		for index, tile in ipairs(self.tiles) do
-			tile:ClearAllPoints()
-			tile:SetPoint("TOPLEFT", (index - 1) * (width + 8), 0)
-			tile:SetWidth(width)
-		end
+local QUEST_ART = "Interface\\GossipFrame\\AvailableQuestIcon"
+local MAP_ART = "Interface\\Icons\\INV_Misc_Map02"
+
+local function BrowseFeatured(child)
+	local row = CreateFrame("Button", nil, child)
+	row.heading = P.JournalHeading(row)
+	row.heading:SetAllPoints()
+	row:SetScript("OnClick", function(self) OpenInstance(self.page, self.key) end)
+	row:SetScript("OnEnter", function(self)
+		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+		P.InstanceTooltip(GameTooltip, self.key)
+		GameTooltip:Show()
 	end)
+	row:SetScript("OnLeave", function() GameTooltip:Hide() end)
 	return row
 end
 
-local function PlaceTiles(page, flow, list)
-	for start = 1, #list, 3 do
-		local row = flow:Take("tiles", TileRow)
-		row.page = page
-		flow:Place(row, 64, 0, 8)
-		local width = math.floor((flow:Width() - 16) / 3)
-		for index, tile in ipairs(row.tiles) do
-			tile:ClearAllPoints()
-			tile:SetPoint("TOPLEFT", (index - 1) * (width + 8), 0)
-			tile:SetWidth(width)
-			local info = list[start + index - 1]
-			if info then tile:SetInstance(info.key) else tile:Hide() end
-		end
+local function PlaceFeatured(flow, page, info)
+	local icon, scene = LG:InstanceArt(info.key)
+	local stats = P.InstanceStats(info.key)
+	local facts = { P.LevelText(info), P.SizeText(info) }
+	local zone = LG:InstanceZone(info.key)
+	if zone then facts[#facts + 1] = zone end
+	if stats.open > 0 then facts[#facts + 1] = L["%d open"]:format(stats.open) end
+	if stats.upgrades > 0 then
+		facts[#facts + 1] = E:Plural(stats.upgrades, "%d upgrade", "%d upgrades"):format(stats.upgrades)
 	end
+	if stats.wished > 0 and LG:WishlistOn() then facts[#facts + 1] = L["%d wished"]:format(stats.wished) end
+	local row = flow:Take("feature", BrowseFeatured)
+	row.page, row.key = page, info.key
+	row.heading:SetContent(info.name, table.concat(facts, "  ·  "), icon, scene)
+	flow:Place(row, row.heading:Fit(flow:Width()), 0, 8)
 end
 
-local function DrawHome(page)
+local function Matches(info, query)
+	if query == "" then return true end
+	local function Has(value)
+		return value and E:FoldText(value):find(query, 1, true)
+	end
+	if Has(info.name) or Has(LG:InstanceZone(info.key)) then return true end
+	for _, alias in ipairs(info.aliases or {}) do
+		if Has(alias) then return true end
+	end
+	for _, boss in ipairs(LG:InstanceLoot(info.key).bosses) do
+		if Has(boss.name) then return true end
+	end
+	return false
+end
+
+local function BrowseGroups(kind, onlyLevel, level, query)
+	local groups, order, total = {}, {}, 0
+	for _, info in ipairs(LG:Catalog()) do
+		if info.kind == kind then
+			local fit = LG:FitsLevel(info, level)
+			if (not onlyLevel or fit == "fit" or fit == "near") and Matches(info, query) then
+				local band
+				if info.status == "notforever" then
+					band = math.huge
+				elseif kind ~= "dungeon" or not info.min or info.min <= 0 then
+					band = 0
+				else
+					band = info.min == 60 and 50 or math.max(1, math.floor(info.min / 10) * 10)
+				end
+				if not groups[band] then
+					groups[band] = {}
+					order[#order + 1] = band
+				end
+				local group = groups[band]
+				group[#group + 1] = info
+				total = total + 1
+			end
+		end
+	end
+	table.sort(order)
+	for _, group in pairs(groups) do
+		table.sort(group, function(a, b)
+			if (a.min or 0) ~= (b.min or 0) then return (a.min or 0) < (b.min or 0) end
+			return a.name < b.name
+		end)
+	end
+	return groups, order, total
+end
+
+local function BrowseRow(child)
+	local row = E.UIKit.ListRow2(child, {
+		iconSize = 36,
+		actions = {
+			{ key = "quests", art = QUEST_ART, tipTitle = L["Quests"],
+				onClick = function(info, owner) OpenInstance(owner.page, info.key, { mode = "quests" }) end },
+			{ key = "map", art = MAP_ART, tipTitle = L["Dungeon map"],
+				onClick = function(info) if LG.OpenDungeonMap then LG:OpenDungeonMap(info.key) end end },
+		},
+	})
+	row.name:SetWordWrap(false)
+	row.name:ClearAllPoints()
+	row.name:SetPoint("TOPLEFT", row, "TOPLEFT", row.kitTextLeft, -4)
+	row.sub:ClearAllPoints()
+	row.sub:SetPoint("TOPLEFT", row.name, "BOTTOMLEFT", 0, -2)
+	row.sub:SetWordWrap(true)
+	row.sub:SetMaxLines(2)
+	local line = Kit.Divider(row)
+	line:SetPoint("BOTTOMLEFT", row, "BOTTOMLEFT", 4, 0)
+	line:SetPoint("BOTTOMRIGHT", row, "BOTTOMRIGHT", -4, 0)
+	row:SetScript("OnClick", function(self) OpenInstance(self.page, self.item.key) end)
+	row:HookScript("OnEnter", function(self)
+		if not self.item then return end
+		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+		P.InstanceTooltip(GameTooltip, self.item.key)
+		GameTooltip:Show()
+	end)
+	row:HookScript("OnLeave", function() GameTooltip:Hide() end)
+	return row
+end
+
+local function Band(child)
+	local band = E.UIKit.SectionCard(child)
+	band.label = Kit.Text(band.body, E.tokens.size.section, "LEFT", "secondary")
+	band.label:SetPoint("LEFT", 8, 0)
+	band.count = Kit.Text(band.body, E.tokens.size.small, "RIGHT", "secondary")
+	band.count:SetPoint("RIGHT", -8, 0)
+	band.label:SetWordWrap(false)
+	return band
+end
+
+local function PlaceBand(flow, title, count)
+	local band = flow:Take("instanceBand", Band)
+	band.label:SetText(title)
+	band.count:SetText(tostring(count))
+	local countWidth = math.ceil(32 * E:TextScale())
+	band.count:SetWidth(countWidth)
+	band.label:SetWidth(math.max(1, flow:Width() - countWidth - 24))
+	local height = math.max(E.tokens.height.tab, math.ceil(band.label:GetStringHeight()) + 8)
+	band:SetBodyHeight(height)
+	flow:Place(band, height, 0, 4)
+end
+
+local function PlaceBrowseRow(flow, page, info, height)
+	local row = flow:Take("instance", BrowseRow)
+	row.page, row.item = page, info
+	flow:Place(row, height, 0, 1)
+	local total, open, done = LG:InstanceQuestCounts(info.key)
+	local hasQuestData = #LG:InstanceQuestIDs(info.key) > 0
+	local questText = total > 0 and E:Plural(total, "%d/%d quest done", "%d/%d quests done"):format(done, total)
+		or (hasQuestData and L["No quests for you"] or L["No quests listed"])
+	local openText = open > 0 and (L["%d open"]):format(open) or nil
+	local source = LG:InstanceArt(info.key)
+	local bits = { P.LevelText(info) }
+	local zone = LG:InstanceZone(info.key)
+	if zone then bits[#bits + 1] = zone end
+	bits[#bits + 1] = questText
+	if openText then bits[#bits + 1] = openText end
+	row:SetRow({
+		icon = source, name = info.name, sub = table.concat(bits, "  ·  "),
+		dimmed = not LG:OpenNow(info),
+		hide = { map = info.world or not LG.OpenDungeonMap, quests = not hasQuestData },
+	})
+	row.icon.icon:SetDesaturated(not LG:OpenNow(info))
+end
+
+local function DrawHome(page, keepScroll)
 	local s = State()
 	local home = page.home
 	home.dungeons:SetOn(s.kind == "dungeon")
@@ -173,65 +298,48 @@ local function DrawHome(page)
 	local flow = home.flow
 	flow:Begin()
 	local level = LG:Player().level
-	local groups = { fit = {}, up = {}, below = {}, forever = {}, later = {} }
-	local total = 0
-	for _, info in ipairs(LG:Catalog()) do
-		if info.kind == s.kind then
-			total = total + 1
-			local fit = LG:FitsLevel(info, level)
-			local mine = fit == "fit" or fit == "near"
-			if not s.levelOnly or mine then
-				if info.status == "notforever" then
-					table.insert(groups.later, info)
-				elseif info.status ~= "classic" then
-					table.insert(groups.forever, info)
-				elseif mine then
-					table.insert(groups.fit, info)
-				elseif fit == "up" then
-					table.insert(groups.up, info)
-				else
-					table.insert(groups.below, info)
-				end
+	local query = E:FoldText(home.search:GetText() or "")
+	local groups, order, total = BrowseGroups(s.kind, s.levelOnly, level, query)
+	home.count:SetText(total > 0 and (L["%d known"]):format(total) or "")
+	if query == "" then
+		local best = P.RankInstances(s.kind == "raid", level)
+		for _, info in ipairs(best) do
+			if info.kind == s.kind then
+				P.FlowCaption(flow, L["Best for you now"], L["most upgrades, then most open quests"])
+				PlaceFeatured(flow, page, info)
+				break
 			end
 		end
 	end
-	home.count:SetText(total > 0 and (L["%d known"]):format(total) or "")
-	local best = P.RankInstances(s.kind == "raid", level)
-	local feature
-	for _, info in ipairs(best) do
-		if info.kind == s.kind then feature = info break end
-	end
-	if feature then
-		P.FlowCaption(flow, L["Best for you now"], L["most upgrades, then most open quests"])
-		local card = flow:Take("feature", function(child) return P.InstanceTile(child, function(key) OpenInstance(page, key) end) end)
-		flow:Place(card, 64, 0, 8)
-		card:SetInstance(feature.key)
-	end
-	local sections = {
-		{ "fit", L["For your level"] }, { "up", L["Coming up"] }, { "below", L["Below your level"] },
-		{ "forever", L["WoW: Forever"] }, { "later", L["Not in WoW: Forever yet"] },
-	}
-	local any = false
-	for _, section in ipairs(sections) do
-		local list = groups[section[1]]
-		if #list > 0 then
-			any = true
-			table.sort(list, function(a, b)
-				if (a.min or 0) ~= (b.min or 0) then return (a.min or 0) < (b.min or 0) end
-				return a.name < b.name
-			end)
-			P.FlowCaption(flow, section[2], tostring(#list))
-			PlaceTiles(page, flow, list)
+	local rowHeight = math.ceil(math.max(46, 42 * E:TextScale()))
+	for _, band in ipairs(order) do
+		local group = groups[band]
+		local title
+		if band == math.huge then
+			title = L["Not in WoW: Forever yet"]
+		elseif band == 0 then
+			title = s.kind == "raid" and L["Raids"] or L["Level unknown"]
+		else
+			local last = band == 50 and 60 or (band == 1 and 9 or band + 9)
+			title = (L["Levels %d–%d"]):format(band, last)
+		end
+		flow:Defer(E.tokens.height.tab + 4, function(target) PlaceBand(target, title, #group) end)
+		for _, info in ipairs(group) do
+			flow:Defer(rowHeight + 1, function(target) PlaceBrowseRow(target, page, info, rowHeight) end)
 		end
 	end
-	if not any and total > 0 then
-		P.FlowText(flow, L["Nothing here fits your level."], 12, "secondary")
-		P.FlowLine(flow, "", nil, { L["Show all"], function()
-			State().levelOnly = false
-			DrawHome(page)
-		end, L["Show all"], L["Turns off My level only."] })
+	if total == 0 then
+		if query ~= "" then
+			P.FlowJournalHeading(flow, L["No matching instances."], nil, MAP_ART)
+		elseif s.levelOnly then
+			P.FlowJournalHeading(flow, L["Nothing here fits your level."], nil, MAP_ART)
+			P.FlowLine(flow, "", nil, { L["Show all"], function()
+				State().levelOnly = false
+				DrawHome(page)
+			end, L["Show all"], L["Turns off My level only."] })
+		end
 	end
-	flow:Finish()
+	flow:Finish(keepScroll)
 end
 
 local function BuildHome(page)
@@ -248,19 +356,24 @@ local function BuildHome(page)
 		DrawHome(page)
 	end, L["Raids"], L["Raids and the world bosses."])
 	home.raids:SetPoint("LEFT", home.dungeons, "RIGHT", 4, 0)
-	home.count = Kit.Text(home, 11, "LEFT", "secondary")
-	home.count:SetPoint("LEFT", home.raids, "RIGHT", 10, 0)
 	home.levelOnly = P.Toggle(home, L["My level only"], function()
 		local s = State()
 		s.levelOnly = not s.levelOnly
 		DrawHome(page)
 	end, L["My level only"], L["Shows only instances within the level window of yours (Loot Guide settings)."])
 	home.levelOnly:SetPoint("TOPRIGHT", 0, 0)
-	home.flow = P.Flow(home)
-	home.flow:SetPoint("TOPLEFT", 0, -TOP)
-	home.flow:SetPoint("BOTTOMRIGHT")
+	home.search = E.UIKit.Input(home, { hint = L["Search dungeons, zones or bosses"], maxLetters = 96,
+		onChange = function() DrawHome(page) end })
+	home.search:SetPoint("TOPLEFT", home.dungeons, "BOTTOMLEFT", 0, -6)
+	home.search:SetPoint("TOPRIGHT", home.levelOnly, "BOTTOMRIGHT", -102, -6)
+	home.count = Kit.Text(home, E.tokens.size.small, "RIGHT", "secondary")
+	home.count:SetPoint("LEFT", home.search, "RIGHT", 8, 0)
+	home.count:SetWidth(94)
+	home.flow = P.Flow(home, { virtual = true })
+	home.flow:SetPoint("TOPLEFT", home.search, "BOTTOMLEFT", 0, -8)
+	home.flow:SetPoint("BOTTOMRIGHT", home, "BOTTOMRIGHT")
 	home.flow.onResize = function()
-		if home:IsVisible() then DrawHome(page) end
+		if home:IsVisible() then DrawHome(page, true) end
 	end
 end
 
@@ -434,7 +547,7 @@ local function BossItems(key)
 		items[#items + 1] = { select = "rewards", instanceKey = key, title = L["Quest rewards"], sub = E:Plural(#rewards, "%d item", "%d items"):format(#rewards),
 			icon = "Interface\\GossipFrame\\AvailableQuestIcon", upgrades = up, wished = wished }
 	end
-	return items, #loot.bosses
+	return items, not loot.roster and #loot.bosses or nil
 end
 
 ---------------------------------------------------------------------------
@@ -494,12 +607,23 @@ local function LootFor(key, select)
 			end
 		end
 		-- A WoW: Forever boss: what you saw it drop for your group.
+		local personal = {}
 		for itemID, drops in pairs(boss.seenLoot or {}) do
-			itemID = tonumber(itemID)
-			if itemID and not known[itemID] then
+			if not known[itemID] then
 				known[itemID] = true
-				rows[#rows + 1] = { itemID = itemID, seen = (L["seen %d/%d"]):format(tonumber(drops) or 0, tonumber(boss.kills) or 0),
+				local row = { itemID = itemID, seen = (L["seen %d/%d"]):format(drops, boss.kills),
 					badge = Kit.Hex(unpack(Kit.WARN)) .. L["Forever"] .. "|r" }
+				personal[itemID] = row
+				rows[#rows + 1] = row
+			end
+		end
+		for itemID, observation in pairs(boss.otherLoot or {}) do
+			local text = E:Plural(observation.characters, "%d seen on %d other character", "%d seen on %d other characters")
+				:format(observation.count, observation.characters)
+			if personal[itemID] then
+				personal[itemID].sub = text
+			elseif not known[itemID] then
+				rows[#rows + 1] = { itemID = itemID, sub = text, badge = Kit.Hex(unpack(Kit.WARN)) .. L["Forever"] .. "|r" }
 			end
 		end
 		return rows, boss
@@ -594,6 +718,28 @@ local function BuildModel(parent)
 	return model
 end
 
+local function FitLootFilters(pane)
+	local width = pane:GetWidth() or 0
+	if width <= 0 then return end
+	local x, y, rowHeight = 0, 0, 0
+	for index, control in ipairs(pane.filterControls) do
+		if control:IsShown() then
+			control:SetLabel(control.text:GetText())
+			local controlWidth = control:GetWidth()
+			local gap = index == 3 and 12 or 4
+			if x > 0 and x + gap + controlWidth > width then
+				x, y, rowHeight = 0, y + rowHeight + 4, 0
+			end
+			if x > 0 then x = x + gap end
+			control:SetHeight(math.max(E.tokens.height.button, math.ceil(control.text:GetStringHeight()) + 4))
+			control:ClearAllPoints()
+			control:SetPoint("TOPLEFT", pane.filters, "TOPLEFT", x, -y)
+			x, rowHeight = x + controlWidth, math.max(rowHeight, control:GetHeight())
+		end
+	end
+	pane.filters:SetHeight(y + rowHeight)
+end
+
 local function BuildLoot(page)
 	local pane = CreateFrame("Frame", nil, page.inst)
 	page.loot = pane
@@ -605,30 +751,32 @@ local function BuildLoot(page)
 	pane.sub:SetPoint("TOPLEFT", pane.title, "BOTTOMLEFT", 0, -3)
 	pane.sub:SetPoint("TOPRIGHT", pane.title, "BOTTOMRIGHT", 0, -3)
 	pane.sub:SetWordWrap(false)
-	pane.usable = P.Toggle(pane, L["Usable by me"], function()
+	pane.filters = CreateFrame("Frame", nil, pane)
+	pane.filters:SetPoint("TOPLEFT", pane.sub, "BOTTOMLEFT", 0, -6)
+	pane.filters:SetPoint("TOPRIGHT", pane.sub, "BOTTOMRIGHT", 4, -6)
+	pane.filters:SetHeight(E.tokens.height.button)
+	pane.usable = P.Toggle(pane.filters, L["Usable by me"], function()
 		local s = State()
 		s.usable = not s.usable
 		page:DrawLoot()
 	end, L["Usable by me"], L["Hides items your class cannot use (armor kind, weapon, class)."])
-	pane.usable:SetPoint("TOPLEFT", pane.sub, "BOTTOMLEFT", 0, -6)
-	pane.upgrades = P.Toggle(pane, L["Upgrades only"], function()
+	pane.upgrades = P.Toggle(pane.filters, L["Upgrades only"], function()
 		local s = State()
 		s.upgrades = not s.upgrades
 		page:DrawLoot()
 	end, L["Upgrades only"], L["Shows only items that beat what you wear, rated by the shared item engine."])
-	pane.upgrades:SetPoint("LEFT", pane.usable, "RIGHT", 4, 0)
 	-- The order: by chance, or grouped by kind (each kind by chance).
-	pane.byChance = P.Toggle(pane, L["By chance"], function()
+	pane.byChance = P.Toggle(pane.filters, L["By chance"], function()
 		State().lootOrder = "chance"
 		page:DrawLoot()
 	end, L["By chance"], L["One list, the most likely drop first."])
-	pane.byKind = P.Toggle(pane, L["By kind"], function()
+	pane.byKind = P.Toggle(pane.filters, L["By kind"], function()
 		State().lootOrder = "kind"
 		page:DrawLoot()
 	end, L["By kind"], L["Quest items, weapons, armor, accessories and the rest, each with the most likely drop first."])
-	pane.byKind:SetPoint("LEFT", pane.byChance, "RIGHT", 4, 0)
+	pane.filterControls = { pane.usable, pane.upgrades, pane.byChance, pane.byKind }
 	pane.model = BuildModel(pane)
-	pane.model:SetPoint("TOPRIGHT", 0, -44)
+	pane.model:SetPoint("TOPRIGHT", pane.filters, "BOTTOMRIGHT", 0, -8)
 	pane.model:SetSize(MODEL_WIDTH, 240)
 	pane.list = Kit.CreateList(pane, {
 		create = function(row)
@@ -652,58 +800,76 @@ local function BuildLoot(page)
 		end,
 		gap = 2,
 	})
-	pane.list:SetPoint("TOPLEFT", pane.usable, "BOTTOMLEFT", 0, -8)
+	pane.list:SetPoint("TOPLEFT", pane.filters, "BOTTOMLEFT", 0, -8)
 	pane.list:SetPoint("BOTTOMRIGHT")
 	pane.empty = Kit.EmptyState(pane)
 	pane.empty:ClearAllPoints()
 	pane.empty:SetPoint("TOPLEFT", pane.list, "TOPLEFT")
 	pane.empty:SetPoint("BOTTOMRIGHT", pane.list, "BOTTOMRIGHT")
 	pane.empty:Hide()
+	pane:SetScript("OnSizeChanged", function(self)
+		if self:IsVisible() then FitLootFilters(self) end
+	end)
 end
 
 ---------------------------------------------------------------------------
 -- Instance view
 ---------------------------------------------------------------------------
+local function FitInstanceHeading(inst, width)
+	if width <= 0 then return end
+	local height = math.max(inst.back:GetHeight(), inst.entrance:GetHeight(), inst.map:GetHeight())
+	inst.toolbar:SetHeight(height)
+	inst.heading:Fit(width)
+	local extraHeight = 0
+	if inst.extra:IsShown() then
+		local text = inst.extra.text
+		local available = math.max(1, width - 8)
+		text:SetWidth(available)
+		local textWidth = math.min(available, math.max(1, math.ceil(text:GetStringWidth())))
+		text:SetWidth(textWidth)
+		inst.extra:SetSize(textWidth + 8, math.max(E.tokens.height.row, math.ceil(text:GetStringHeight()) + 4))
+		extraHeight = inst.extra:GetHeight() + 4
+	end
+	inst.left:SetPoint("TOPLEFT", inst.heading, "BOTTOMLEFT", 0, -12 - extraHeight)
+end
+
 local function BuildInstance(page)
 	local inst = CreateFrame("Frame", nil, page)
 	inst:SetAllPoints()
 	inst:Hide()
 	page.inst = inst
-	inst.back = P.Back(inst, L["All instances"], function() page:ShowHome() end)
-	inst.back:SetPoint("TOPLEFT", 0, 0)
-	inst.art = P.Art(inst, 40)
-	inst.art:SetPoint("TOPLEFT", 0, -22)
-	inst.name = Kit.Text(inst, 16, "LEFT")
-	inst.name:SetPoint("TOPLEFT", inst.art, "TOPRIGHT", 10, -2)
-	inst.name:SetWordWrap(false)
-	inst.sub = Kit.Text(inst, 11, "LEFT", "secondary")
-	inst.sub:SetPoint("TOPLEFT", inst.name, "BOTTOMLEFT", 0, -4)
-	inst.sub:SetWordWrap(false)
-	inst.entrance = Kit.Button(inst, L["Entrance"], 90, 22, function()
-		LG:ShowEntrance(page.key)
-	end, L["Entrance"], L["Pins the instance entrance on your map, turns on the arrow and opens the map there (out of combat)."])
-	inst.entrance:SetPoint("TOPRIGHT", 0, -28)
-	inst.map = Kit.Button(inst, L["Dungeon map"], 110, 22, function()
-		if LG.OpenDungeonMap then LG:OpenDungeonMap(page.key) end
-	end, L["Dungeon map"], L["Opens the map of this instance with its bosses marked."])
-	inst.map:SetPoint("RIGHT", inst.entrance, "LEFT", -6, 0)
-	inst.name:SetPoint("TOPRIGHT", inst.map, "TOPLEFT", -10, 4) -- the name's top is 4 above the buttons'
-	inst.sub:SetPoint("TOPRIGHT", inst.name, "BOTTOMRIGHT", 0, -4)
-	inst.rule = Kit.Divider(inst)
-	inst.rule:SetPoint("TOPLEFT", 0, -68)
-	inst.rule:SetPoint("TOPRIGHT", 0, -68)
+	inst.toolbar = CreateFrame("Frame", nil, inst)
+	inst.toolbar:SetPoint("TOPLEFT")
+	inst.toolbar:SetPoint("TOPRIGHT")
+	inst.toolbar:SetHeight(E.tokens.height.button)
+	inst.back = P.Back(inst.toolbar, L["All instances"], function() page:ShowHome() end)
+	inst.back:SetPoint("LEFT")
+	inst.entrance = Kit.Button(inst.toolbar, {
+		text = L["Entrance"], onClick = function() LG:ShowEntrance(page.key) end,
+		tipTitle = L["Entrance"], tip = L["Pins the instance entrance on your map, turns on the arrow and opens the map there (out of combat)."],
+	})
+	inst.entrance:SetPoint("RIGHT")
+	inst.map = Kit.Button(inst.toolbar, {
+		text = L["Dungeon map"], onClick = function()
+			if LG.OpenDungeonMap then LG:OpenDungeonMap(page.key) end
+		end, tipTitle = L["Dungeon map"], tip = L["Opens the map of this instance with its bosses marked."],
+	})
+	inst.map:SetPoint("RIGHT", inst.entrance, "LEFT", -8, 0)
+	inst.heading = P.JournalHeading(inst)
+	inst.heading:SetPoint("TOPLEFT", inst.toolbar, "BOTTOMLEFT", 0, -8)
+	inst.heading:SetPoint("TOPRIGHT", inst.toolbar, "BOTTOMRIGHT", 0, -8)
 	inst.extra = CreateFrame("Button", nil, inst)
-	inst.extra:SetSize(200, 14)
-	inst.extra:SetPoint("TOPRIGHT", 0, -52)
+	inst.extra:SetPoint("TOPRIGHT", inst.heading, "BOTTOMRIGHT", 0, -4)
 	inst.extra.text = Kit.Text(inst.extra, 11, "RIGHT", "secondary")
-	inst.extra.text:SetAllPoints()
+	inst.extra.text:SetPoint("RIGHT", -4, 0)
+	inst.extra.text:SetWordWrap(true)
 	inst.extra:SetScript("OnEnter", function(self) self.text:SetTextColor(E:TokenColor("accent")) end)
 	inst.extra:SetScript("OnLeave", function(self) Kit.Paint(self.text, "secondary") end)
 	inst.extra:Hide()
 
 	-- Left: switch and list.
 	local left = CreateFrame("Frame", nil, inst)
-	left:SetPoint("TOPLEFT", 0, -76)
+	left:SetPoint("TOPLEFT", inst.heading, "BOTTOMLEFT", 0, -12)
 	left:SetPoint("BOTTOMLEFT")
 	left:SetWidth(LEFT_WIDTH)
 	inst.left = left
@@ -716,8 +882,7 @@ local function BuildInstance(page)
 	left.faction = P.Toggle(left, P.FACTION_TITLE.mine, function(self)
 		P.FactionMenu(self, State().faction, function(key)
 			State().faction = key
-			page:DrawLeft()
-			if State().mode == "bosses" then page:DrawLoot() elseif State().mode == "quests" then page.detail:Redraw(true) end
+			page:SetMode("quests")
 		end)
 	end, L["Faction"], L["Whose quests the list shows: yours, Alliance, Horde or both."])
 	left.faction:SetPoint("TOPRIGHT")
@@ -732,6 +897,9 @@ local function BuildInstance(page)
 		end)
 	end
 	left.quest = Kit.CreateList(left, {
+		rowHeight = function()
+			return math.max(Kit.RowHeight(), math.ceil((E.tokens.size.label + 6) * E:TextScale()))
+		end,
 		create = function(row)
 			P.QuestRowCreate(row)
 			row:SetScript("OnClick", function(self)
@@ -761,6 +929,7 @@ local function BuildInstance(page)
 	page.detail.onOpen = function(questID) page:OpenQuest(questID) end
 	page.detail.faction = function() return State().faction end
 	page.detail:Hide()
+	inst:HookScript("OnSizeChanged", function(self, width) FitInstanceHeading(self, width) end)
 end
 
 ---------------------------------------------------------------------------
@@ -806,7 +975,7 @@ function Page:RefreshBossKills(readLockouts, items)
 		if expiry and expiry > now then
 			item.killStatus = "lockout"
 			earliest = math.min(earliest or expiry, expiry)
-		elseif boss and current and ((boss.encounter and current[boss.encounter] ~= nil) or names[boss.name]) then
+		elseif boss and current and ((boss.encounter and current[boss.encounter] ~= nil) or (not boss.encounter and names[boss.name])) then
 			item.killStatus = "run"
 		end
 	end
@@ -842,22 +1011,20 @@ function Page:ShowHome()
 	State().view = "home"
 	self.inst:Hide()
 	self.home:Show()
-	DrawHome(self)
+	DrawHome(self, true)
 end
 
 function Page:DrawHeader()
 	local info = LG:InstanceInfo(self.key)
 	local inst = self.inst
-	inst.art.icon:SetTexture((LG:InstanceArt(self.key)))
-	inst.art.icon:SetDesaturated(not LG:OpenNow(info))
-	inst.name:SetText(info.name)
+	local icon, scene = LG:InstanceArt(self.key)
 	local bits = { P.LevelText(info), P.SizeText(info) }
 	local zone = LG:InstanceZone(self.key)
 	if zone then bits[#bits + 1] = zone end
 	if info.enterLevel then bits[#bits + 1] = (L["enter from level %d"]):format(info.enterLevel) end
 	local _, confidence = LG:Confidence(self.key)
 	bits[#bits + 1] = confidence
-	inst.sub:SetText(table.concat(bits, "  ·  "))
+	inst.heading:SetContent(info.name, table.concat(bits, "  ·  "), icon, scene, not LG:OpenNow(info))
 	local entrance = LG:EntrancePoint(self.key)
 	inst.entrance:SetShown(not info.world)
 	inst.entrance:SetEnabled(entrance ~= nil)
@@ -871,22 +1038,24 @@ function Page:DrawHeader()
 		inst.extra:SetScript("OnClick", extra.onClick)
 		Kit.Tooltip(inst.extra, extra.tipTitle, extra.tip)
 	end
+	FitInstanceHeading(inst, inst:GetWidth())
 end
 
 function Page:DrawLeft(readLockouts)
 	local s = State()
 	local left = self.inst.left
 	local bosses, bossCount = BossItems(self.key)
-	local quests, questCount = P.QuestItems(self.key, s.faction)
-	self.questCount = questCount
-	left.bosses:SetLabel(bossCount > 0 and (L["Bosses"] .. " " .. E:TextHex("secondary") .. bossCount .. "|r") or L["Bosses"])
-	local _, open = LG:InstanceQuestCounts(self.key)
-	left.quests:SetLabel(questCount > 0 and (L["Quests"] .. " " .. E:TextHex("secondary") .. (open > 0 and (open .. "/") or "") .. questCount .. "|r") or L["Quests"])
+	local quests, questCount, open = P.QuestItems(self.key, s.faction)
+	self.questItems, self.questCount = quests, questCount
+	left.bosses:SetLabel(bossCount and bossCount > 0 and (L["Bosses"] .. " " .. E:TextHex("secondary") .. bossCount .. "|r") or L["Bosses"])
+	local questCountText = questCount > 0 and (open > 0 and (open .. "/") or "") .. questCount
+	left.quests:SetLabel(questCountText and (L["Quests"] .. " " .. E:TextHex("secondary") .. questCountText .. "|r") or L["Quests"])
 	left.bosses:SetOn(s.mode == "bosses")
 	left.quests:SetOn(s.mode == "quests")
 	-- The extra views' switches; with any of them the faction choice sits
 	-- on its own line under the switch.
 	local anchor, extra = left.quests, false
+	local row, width = 0, left.bosses:GetWidth() + 4 + left.quests:GetWidth()
 	left.modes = left.modes or {}
 	for _, key in ipairs(modeOrder) do
 		local def = modes[key]
@@ -906,25 +1075,36 @@ function Page:DrawLeft(readLockouts)
 				or (def.label or key))
 			button:SetOn(s.mode == key)
 			button:ClearAllPoints()
-			button:SetPoint("LEFT", anchor, "RIGHT", 4, 0)
+			local buttonWidth = button:GetWidth()
+			if width + 4 + buttonWidth > LEFT_WIDTH then
+				row, width = row + 1, buttonWidth
+				button:SetPoint("TOPLEFT", left, "TOPLEFT", 0, -24 * row)
+			else
+				width = width + 4 + buttonWidth
+				button:SetPoint("LEFT", anchor, "RIGHT", 4, 0)
+			end
 			anchor = button
 		end
 	end
 	if modes[s.mode] then
 		if not ModeShown(s.mode, self.key) then s.mode = "bosses" end
 	end
+	left.modeTop = 26 + 24 * row
+	left.list:ClearAllPoints()
+	left.list:SetPoint("TOPLEFT", 0, -left.modeTop)
+	left.list:SetPoint("BOTTOMRIGHT")
 	left.faction:ClearAllPoints()
 	left.quest:ClearAllPoints()
-	if extra then
-		left.faction:SetPoint("TOPLEFT", 0, -24)
-		left.quest:SetPoint("TOPLEFT", 0, -48)
+	if extra or s.mode == "quests" then
+		left.faction:SetPoint("TOPLEFT", 0, -24 * (row + 1))
+		left.quest:SetPoint("TOPLEFT", 0, -24 * (row + 2))
 	else
 		left.faction:SetPoint("TOPRIGHT")
 		left.quest:SetPoint("TOPLEFT", 0, -26)
 	end
 	left.quest:SetPoint("BOTTOMRIGHT")
 	left.none:ClearAllPoints()
-	local noneY = (extra and s.mode == "quests") and -54 or -32
+	local noneY = (s.mode == "quests" and -54 or -32) - 24 * row
 	left.none:SetPoint("TOPLEFT", 4, noneY)
 	left.none:SetPoint("TOPRIGHT", -4, noneY)
 	left.faction:SetLabel(P.FACTION_TITLE[s.faction])
@@ -945,7 +1125,8 @@ function Page:DrawLeft(readLockouts)
 	else
 		left.quest:SetData(quests)
 		left.none:SetShown(#quests == 0)
-		left.none:SetText(L["No quests known for this instance."])
+		left.none:SetText(#LG:InstanceQuestIDs(self.key) > 0 and L["No quests for this faction."]
+			or L["No quests known for this instance."])
 	end
 end
 
@@ -961,15 +1142,18 @@ function Page:DrawLoot()
 	pane.upgrades:SetShown(bisOn)
 	pane.usable:SetOn(s.usable)
 	pane.upgrades:SetOn(s.upgrades and bisOn)
-	pane.byChance:ClearAllPoints()
-	pane.byChance:SetPoint("LEFT", bisOn and pane.upgrades or pane.usable, "RIGHT", 12, 0)
 	pane.byChance:SetOn(s.lootOrder == "chance")
 	pane.byKind:SetOn(s.lootOrder == "kind")
+	FitLootFilters(pane)
 	-- Title and line.
 	local title, bits = info.name, {}
 	if boss then
 		title = boss.name
-		if boss.rare then bits[#bits + 1] = L["Rare spawn"] else bits[#bits + 1] = (L["Boss %d of %d"]):format(s.boss, #loot.bosses) end
+		if boss.rare then
+			bits[#bits + 1] = L["Rare spawn"]
+		elseif not loot.roster then
+			bits[#bits + 1] = (L["Boss %d of %d"]):format(s.boss, #loot.bosses)
+		end
 		if boss.level then bits[#bits + 1] = (L["Level %d"]):format(boss.level) end
 	elseif s.boss == "trash" then
 		title = L["Trash and zone drops"]
@@ -991,8 +1175,6 @@ function Page:DrawLoot()
 		pane.model:SetDisplayInfo(display)
 		pane.model:SetFacing(pane.model.facing or 0)
 	end
-	pane.list:ClearAllPoints()
-	pane.list:SetPoint("TOPLEFT", pane.usable, "BOTTOMLEFT", 0, -8)
 	pane.list:SetPoint("BOTTOMRIGHT", showModel and -(MODEL_WIDTH + 10) or 0, 0)
 	pane.list:SetData(s.lootOrder == "kind" and GroupByKind(shown) or shown)
 	-- Empty states.
@@ -1004,7 +1186,7 @@ function Page:DrawLoot()
 		empty:Show()
 	elseif #rows == 0 and info.forever then
 		empty:Set(L["No drops recorded"], boss and L["The items you see this boss drop are added here."]
-			or L["Each boss is added here when you defeat it, with the items you see it drop."], LG:InstanceArt(self.key))
+			or L["Items you see drop are added as you play."], LG:InstanceArt(self.key))
 		empty:Show()
 	elseif #rows == 0 then
 		local observed = LG:ObservedAvailable()
@@ -1036,14 +1218,16 @@ function Page:DrawMode()
 		local ok, built = pcall(def.build, self.inst, self)
 		if not ok then geterrorhandler()(built) end
 		frame = ok and built or nil
-		if frame then
-			frame:ClearAllPoints()
-			frame:SetPoint("TOPLEFT", self.inst.left, "TOPLEFT", 0, -26)
-			frame:SetPoint("BOTTOMRIGHT", self.inst, "BOTTOMRIGHT")
-			self.modeFrames[s.mode] = frame
-		end
+		if frame then self.modeFrames[s.mode] = frame end
 	end
 	if not frame then return end
+	local modeTop = self.inst.left.modeTop or 26
+	if frame.modeTop ~= modeTop then
+		frame.modeTop = modeTop
+		frame:ClearAllPoints()
+		frame:SetPoint("TOPLEFT", self.inst.left, "TOPLEFT", 0, -modeTop)
+		frame:SetPoint("BOTTOMRIGHT", self.inst, "BOTTOMRIGHT")
+	end
 	frame:Show()
 	if def.draw then
 		local ok, err = pcall(def.draw, frame, self.key)
@@ -1069,7 +1253,7 @@ function Page:SetMode(mode)
 		self:DrawLoot()
 	else
 		local valid = false
-		for _, item in ipairs(P.QuestItems(self.key, s.faction)) do
+		for _, item in ipairs(self.questItems) do
 			if item.row and item.row.id == s.quest then valid = true end
 		end
 		-- A quest asked for by name (search, a chain step) stays even when
@@ -1077,7 +1261,7 @@ function Page:SetMode(mode)
 		if self.keepQuest and LG:Quest(s.quest) then valid = true end
 		self.keepQuest = nil
 		if not valid then
-			local first = P.QuestItems(self.key, s.faction)[2]
+			local first = self.questItems[2]
 			s.quest = first and first.row and first.row.id or nil
 			self.inst.left.quest:Refresh()
 		end
@@ -1164,6 +1348,7 @@ local function Refresh(page, changed)
 			if State().mode == "quests" then page.detail:Redraw(true) end
 			return
 		end
+		if changed.instanceAccess and not relevant and State().mode == "access" then page:DrawMode() end
 		if changed.attune and not relevant then
 			page:DrawHeader()
 			if modes[State().mode] then page:DrawMode() end
@@ -1181,7 +1366,7 @@ local function Refresh(page, changed)
 		page:DrawLeft(changed.bossLockouts)
 		if State().mode == "bosses" then page:DrawLoot() else page.detail:Redraw(true) end
 	elseif page.home:IsShown() and (relevant or changed.items) then
-		DrawHome(page)
+		DrawHome(page, true)
 	end
 end
 

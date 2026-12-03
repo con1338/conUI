@@ -115,7 +115,7 @@ N.ZONES, N.AREA_TO_MAP = ZONES, AREA_TO_MAP
 -- Kind weights and the "Suggestions lean to" presets.
 local KIND_WEIGHT = {
 	turnin = 1.0, attune = 0.9, dungeon = 0.85, chain = 0.8, logzone = 0.75, zone = 0.6, goal = 0.6,
-	train = 0.7, rep = 0.5, rare = 0.5, event = 0.5,
+	train = 0.7, rep = 0.5, rare = 0.5, event = 0.5, levelzone = 0.35,
 }
 local PRESET_SCALE = {
 	balanced = {},
@@ -129,7 +129,7 @@ N.KIND_WEIGHT, N.PRESET_SCALE = KIND_WEIGHT, PRESET_SCALE
 local FIT_FACTOR = { gray = 0.2, green = 0.8, yellow = 1.0, orange = 0.7, red = 0.3 }
 N.FIT_FACTOR = FIT_FACTOR
 
-local KIND_ORDER = { "turnin", "attune", "dungeon", "chain", "logzone", "zone", "goal", "train", "rep", "rare", "event" }
+local KIND_ORDER = { "turnin", "attune", "dungeon", "chain", "logzone", "zone", "levelzone", "goal", "train", "rep", "rare", "event" }
 N.KINDS = KIND_ORDER
 
 local NOT_NOW_SECONDS = 86400
@@ -415,7 +415,17 @@ function N.Proximity(uiMapID, ctx, instanceKey)
 	return 0.5
 end
 
--- Your recorded runs of an instance: total, at this level, median minutes.
+local function Median(values)
+	table.sort(values)
+	return values[floor((#values + 1) / 2)]
+end
+
+local function XPText(xp)
+	local rounded = floor(xp + 0.5)
+	return BreakUpLargeNumbers and BreakUpLargeNumbers(rounded) or tostring(rounded)
+end
+
+-- Your recorded runs of an instance, with XP from comparable finished runs.
 local function Runs(info, ctx)
 	local I = E.Instances
 	if not (I and I.Store and info and info.map) then return nil end
@@ -424,19 +434,58 @@ local function Runs(info, ctx)
 	local ok, store = pcall(I.Store, I)
 	if not ok or type(store) ~= "table" or type(store.runs) ~= "table" then return nil end
 	local me = I.CharKey and I:CharKey()
+	if not me then return nil end
 	local total, atLevel, times = 0, 0, {}
+	local compareXP = info.kind == "dungeon" and ctx.maxLevel and ctx.level < ctx.maxLevel and LG:MapShared(info.map) == false
+	local comparableXP, comparableTimes, sumXP, sumTime, low, high = {}, {}, 0, 0, nil, nil
 	for _, run in ipairs(store.runs) do
 		if run.char == me and run.instanceID == info.map then
 			total = total + 1
 			if run.enterLevel == ctx.level then atLevel = atLevel + 1 end
-			if run.enter and run.leave and run.leave > run.enter then times[#times + 1] = run.leave - run.enter end
+			if run.enter and run.leave and run.leave > run.enter then
+				local seconds = run.leave - run.enter
+				times[#times + 1] = seconds
+				local level, xp = Num(run.enterLevel), Num(run.xp)
+				if compareXP and run.kind == "party" and not run.uncounted and not run.logout and not run.ghostOut
+					and level and abs(level - ctx.level) <= 3 and xp and xp > 0 and seconds >= 60 then
+					comparableXP[#comparableXP + 1], comparableTimes[#comparableTimes + 1] = xp, seconds
+					sumXP, sumTime = sumXP + xp, sumTime + seconds
+					low, high = min(low or level, level), max(high or level, level)
+				end
+			end
 		end
 	end
-	table.sort(times)
-	local median = times[1] and times[floor((#times + 1) / 2)] or nil
-	return { total = total, atLevel = atLevel, median = median }
+	local result = { total = total, atLevel = atLevel, median = Median(times) }
+	if #comparableXP >= 2 then
+		result.xp = {
+			rate = sumXP / sumTime * 3600, count = #comparableXP, low = low, high = high,
+			typicalXP = Median(comparableXP), typicalTime = Median(comparableTimes),
+		}
+	end
+	return result
 end
 N.Runs = Runs
+
+local function AddDungeonXPRate(card, ctx, estimate)
+	local band = estimate.low == estimate.high and tostring(estimate.low) or ("%d-%d"):format(estimate.low, estimate.high)
+	local text = E:Plural(estimate.count, "Your runs average %s XP per hour (level %s, %d run).",
+		"Your runs average %s XP per hour (level %s, %d runs)."):format(XPText(estimate.rate), band, estimate.count)
+	if ctx.outdoorXP == nil then
+		local rates = E.PlayRates
+		ctx.outdoorXP = rates and rates:OutdoorXPRate() or false
+	end
+	local outdoor = ctx.outdoorXP
+	if outdoor then
+		text = text .. " " .. L["Recently outside instances, %s XP per hour."]:format(XPText(outdoor))
+		if estimate.rate >= outdoor * 1.2 then
+			N.Bonus(card, "dungeonXP", 6, L["Your recorded dungeon pace is higher than your pace outside instances."], 10)
+		elseif outdoor >= estimate.rate * 1.2 then
+			card.factors.freshness = card.factors.freshness * 0.9
+			N.Penalty(card, "dungeonXP", L["Your recorded dungeon pace is lower than your pace outside instances."])
+		end
+	end
+	card.subtitle = card.subtitle .. "\n" .. text
+end
 
 ---------------------------------------------------------------------------
 -- Cards and the score
@@ -471,6 +520,7 @@ end
 function N.Runnable(action)
 	if action.key == "goal" then return type(J.AddGoal) == "function" end
 	if action.key == "map" then return type(action.point) == "table" end
+	if action.key == "zoneMap" then return C_Map and type(C_Map.OpenWorldMap) == "function" end
 	return true
 end
 
@@ -483,7 +533,7 @@ end
 
 local ACTION_LABEL = {
 	map = Key("Map"), open = Key("Open"), track = Key("Track"), group = Key("Find a group"), copy = Key("Copy group line"),
-	goal = Key("Set as goal"), notnow = Key("Not now"),
+	goal = Key("Set as goal"), notnow = Key("Not now"), zoneMap = Key("Map"),
 }
 N.ACTION_LABEL = ACTION_LABEL
 
@@ -509,7 +559,9 @@ function N.Score(card, ctx)
 	for index = #card.actions, 1, -1 do
 		if not N.Runnable(card.actions[index]) then table.remove(card.actions, index) end
 	end
-	if not card.actions[1] or card.actions[#card.actions].key ~= "notnow" then N.Action(card, "notnow") end
+	if card.kind ~= "levelzone" and (not card.actions[1] or card.actions[#card.actions].key ~= "notnow") then
+		N.Action(card, "notnow")
+	end
 	for _, action in ipairs(card.actions) do action.label = action.label or ACTION_LABEL[action.key] end
 	return card.score
 end
@@ -728,6 +780,124 @@ builders.chain = function(ctx)
 	return cards
 end
 
+local function OutgrownZone(map, level)
+	if not map then return end
+	local _, high, source = ZoneRange(map)
+	local row = E.zoneData and E.zoneData.zones and E.zoneData.zones[map]
+	if high and level > high and (source == "game" or (row and row.checked ~= false)) then return level - high end
+end
+
+local function WorldPosition(map, point)
+	if type(point) ~= "table" then return end
+	local world, position = E.PlainCallEach(C_Map.GetWorldPosFromMapPos, map, point)
+	if type(world) ~= "number" or type(position) ~= "table" then return end
+	local x, y = E.PlainCallEach(position.GetXY, position)
+	if type(x) == "number" and type(y) == "number" then return world, x, y end
+end
+
+local function LevelZones(ctx)
+	local zones = E.zoneData and E.zoneData.zones
+	if not zones or (ctx.faction ~= "Alliance" and ctx.faction ~= "Horde") then return {} end
+	local world, x, y
+	if ctx.map and C_Map and C_Map.GetWorldPosFromMapPos then
+		local point = E.PlainCall(C_Map.GetPlayerMapPosition, ctx.map, "player")
+		if type(point) == "table" then
+			local px, py = E.PlainCallEach(point.GetXY, point)
+			if type(px) == "number" and type(py) == "number" and (px ~= 0 or py ~= 0) then
+				world, x, y = WorldPosition(ctx.map, point)
+			end
+		end
+	end
+	local center = world and E.PlainCall(CreateVector2D, 0.5, 0.5)
+	local matches = {}
+	for map, zone in pairs(zones) do
+		if map ~= ctx.map and zone.min and zone.checked ~= false and (zone.faction == ctx.faction or zone.faction == "contested") then
+			local low, high, source = ZoneRange(map)
+			if low and low <= ctx.level and ctx.level <= high then
+				local name = ZoneName(map)
+				if name then
+					local otherWorld, zx, zy = WorldPosition(map, center)
+					local distance = otherWorld and otherWorld == world and ((zx - x) ^ 2 + (zy - y) ^ 2) or math.huge
+					local sameContinent = ctx.continent and Continent(map) == ctx.continent and 1 or 0
+					matches[#matches + 1] = { map = map, name = name, low = low, high = high, source = source,
+						distance = distance, sameContinent = sameContinent, instances = zone.instances }
+				end
+			end
+		end
+	end
+	table.sort(matches, function(a, b)
+		if a.distance ~= b.distance then return a.distance < b.distance end
+		if a.sameContinent ~= b.sameContinent then return a.sameContinent > b.sameContinent end
+		return a.map < b.map
+	end)
+	return matches
+end
+
+local function LevelZoneNames(zones)
+	local names = {}
+	for i = 1, min(3, #zones) do
+		local zone = zones[i]
+		names[i] = ("%s (%d-%d)"):format(zone.name, zone.low, zone.high)
+	end
+	return List(names)
+end
+
+local function LevelZoneDungeon(zones, level)
+	for i = 1, min(3, #zones) do
+		local zone = zones[i]
+		for _, key in ipairs(zone.instances or {}) do
+			local instance = E.zoneData.instances[key]
+			if instance and instance.kind == "dungeon" and instance.min and instance.max
+				and instance.min <= level and level <= instance.max then
+				return L["%s (%d-%d) is in %s."]:format(E:Translate(instance.name), instance.min, instance.max, zone.name)
+			end
+		end
+	end
+end
+
+builders.levelzone = function(ctx)
+	if ctx.inInstance or InCombatLockdown() then return end
+	local above = OutgrownZone(ctx.map, ctx.level)
+	if not above and #Fitting(ctx) >= 2 then return end
+	local zones = LevelZones(ctx)
+	local first = zones[1]
+	if not first then return end
+	local card = N.Card("levelzone", first.map, L["Zones for level %d"]:format(ctx.level))
+	card.uiMapID, card.zone, card.subtitle = first.map, first.name, LevelZoneNames(zones)
+	card.level = { min = first.low, max = first.high }
+	card.provenance = first.source == "game" and "game" or "classic"
+	card.factors.proximity = N.Proximity(first.map, ctx)
+	local here = above and ZoneName(ctx.map)
+	if here then
+		N.Reason(card, "outgrown", E:Plural(above, "You are %d level above the range for %s.",
+			"You are %d levels above the range for %s."):format(above, here), 20)
+	else
+		N.Reason(card, "coverage", L["Few known quests fit your level here."], 20)
+	end
+	N.Reason(card, "dungeon", LevelZoneDungeon(zones, ctx.level), 10)
+	N.Action(card, "open", { address = J:Address("place", first.map) })
+	N.Action(card, "zoneMap", { map = first.map })
+	return { card }
+end
+
+-- The optional XP tooltip needs only zone data. Repeated tooltip refreshes
+-- share this read for a moment without touching the Journal's quest model.
+local tooltipZones
+function J:NextLevelZonesText(level)
+	level = Num(level)
+	if not level or InCombatLockdown() or E.PlainCall(IsInInstance) ~= false then return end
+	local map = Num(C_Map and E.PlainCall(C_Map.GetBestMapForUnit, "player"))
+	if not OutgrownZone(map, level) then return end
+	local faction = E.PlainCall(UnitFactionGroup, "player")
+	local now = GetTime()
+	if not tooltipZones or map ~= tooltipZones.map or level ~= tooltipZones.level or faction ~= tooltipZones.faction
+		or now - tooltipZones.at >= THROTTLE then
+		local zones = LevelZones({ map = map, level = level, faction = faction, continent = Continent(map) })
+		tooltipZones = { map = map, level = level, faction = faction, at = now, text = zones[1] and LevelZoneNames(zones) }
+	end
+	return tooltipZones.text
+end
+
 ---------------------------------------------------------------------------
 -- Candidates: dungeons (with their prep quests)
 ---------------------------------------------------------------------------
@@ -925,6 +1095,7 @@ builders.dungeon = function(ctx)
 					N.Penalty(card, "freshness", E:Plural(runs.atLevel, "You ran it once at this level.", "You ran it %d times at this level."):format(runs.atLevel))
 				end
 				if runs.total == 0 then N.Bonus(card, "first", 10, L["No run of yours here on record yet."], 10) end
+				if runs.xp then AddDungeonXPRate(card, ctx, runs.xp) end
 			end
 			-- Upgrades (the Loot Guide's own ranking, when it has one).
 			local upgrades = InstanceUpgrades(ctx)
@@ -1162,11 +1333,15 @@ function N:Build(opts)
 	opts = opts or {}
 	local ctx = self:Context(opts)
 	local cards = {}
+	local lowestQuestZoneScore
 	local function Take(list)
 		for _, card in ipairs(list or {}) do
 			if type(card) == "table" and card.kind and card.id then
 				if not card.score then N.Score(card, ctx) end
-				if card.score > 0 then cards[#cards + 1] = card end
+				if card.score > 0 then
+					cards[#cards + 1] = card
+					if card.kind == "zone" then lowestQuestZoneScore = min(lowestQuestZoneScore or card.score, card.score) end
+				end
 			end
 		end
 	end
@@ -1181,6 +1356,11 @@ function N:Build(opts)
 				local ok, list = pcall(fn, ctx, N)
 				if ok then Take(list) else geterrorhandler()(("EldoUI My Adventure next source (%s): %s"):format(kind, tostring(list))) end
 			end
+		end
+	end
+	if lowestQuestZoneScore then
+		for _, card in ipairs(cards) do
+			if card.kind == "levelzone" then card.score = min(card.score, lowestQuestZoneScore / 2) end
 		end
 	end
 	table.sort(cards, Compare)
@@ -1321,6 +1501,12 @@ function J:TripPlan(card)
 		end
 	end
 	-- Inside: your quests there, bosses with upgrades, attunement steps.
+	local estimate = card.runs and card.runs.xp
+	if estimate then
+		plan.inside[#plan.inside + 1] = {
+			text = L["A typical run lasts %s and gives %s XP."]:format(E:FormatDuration(estimate.typicalTime, "long"), XPText(estimate.typicalXP)),
+		}
+	end
 	for _, row in ipairs(prep.inLog) do plan.inside[#plan.inside + 1] = { text = (L["Finish %s."]):format(QuestTitle(row.id)), quest = row.id } end
 	local upgrades = InstanceUpgrades(ctx)
 	if upgrades and upgrades.key == key then
@@ -1478,6 +1664,8 @@ function J:NextAct(card, key)
 	if not action then return false end
 	if key == "map" then
 		return action.point and LG:SetWaypoint(action.point, action.title or card.title) or false
+	elseif key == "zoneMap" then
+		return LG:OpenWorldMapAt(action.map)
 	elseif key == "open" then
 		if action.attune and E.Attunements then
 			E.Attunements:Open(action.attune)
@@ -1533,6 +1721,7 @@ N.Changed = Changed
 A:AddPart("next", {
 	order = 60,
 	init = function()
+		E.PlayRates:OnChange(Changed)
 		for _, event in ipairs(EVENTS) do
 			LG:Listen(event, "adventure-next", function() Changed() end)
 		end

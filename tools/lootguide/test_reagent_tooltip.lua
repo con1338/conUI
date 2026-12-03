@@ -1,5 +1,5 @@
 -- Offline test for "Reagent for" in item tooltips (EldoUI/Modules/LootGuide/
--- Catalogue.lua LG:CraftsUsing, Tooltip.lua section lootReagent). Run from
+-- Catalogue.lua LG:ReagentUses, Tooltip.lua section lootReagent). Run from
 -- the repository root:
 --   lua5.1 tools/lootguide/test_reagent_tooltip.lua
 -- Asked for on 30.11.2026: which profession and which recipe a crafting
@@ -55,14 +55,14 @@ World.RunTimers(3)
 local LINEN, SILVERLEAF, PEACEBLOOM, HEARTHSTONE = 2589, 765, 2447, 6948
 
 local function Uses(itemID)
-	local list = LG:CraftsUsing(itemID)
+	local list = LG:ReagentUses(itemID)
 	local byID = {}
 	for _, use in ipairs(list) do byID[use.craft.id] = use end
 	return byID, list
 end
 
 ---------------------------------------------------------------------------
--- LG:CraftsUsing
+-- LG:ReagentUses
 ---------------------------------------------------------------------------
 local linen, linenList = Uses(LINEN)
 Check(linen[2737] and linen[2737].need == 2 and linen[2737].craft.skill == 164,
@@ -180,7 +180,7 @@ Check(#Rows(LINEN, false, "ShoppingTooltip1") == 0, "a comparison tooltip: no ro
 -- Rogue poisons only for rogues (the harness player is a warrior).
 local DUST_OF_DECAY = 2928
 local player = LG:Player()
-Check(#LG:CraftsUsing(DUST_OF_DECAY) == 3, "Dust of Decay: three Rogue poisons crafts")
+Check(#LG:ReagentUses(DUST_OF_DECAY) == 3, "Dust of Decay: three Rogue poisons crafts")
 Check(#Rows(DUST_OF_DECAY, false) == 0, "a warrior sees no Rogue poisons")
 local class = player.class
 player.class = "ROGUE"

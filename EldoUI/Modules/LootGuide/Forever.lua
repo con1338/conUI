@@ -136,6 +136,7 @@ end
 --   forever[key] = { bosses = { [encounterID] = { name, order, kills } },
 --                    loot = { [encounterID] = { [itemID] = drops } } }
 local Secret = E.Secret
+local Characters = E.Characters
 
 local function Fold(text)
 	return (E:FoldText(tostring(text or "")):gsub("^the ", ""):gsub(" ", ""))
@@ -148,59 +149,156 @@ local function Store()
 	return char.forever
 end
 
--- Index observed drops once for the account. Source identity is the dungeon
--- and encounter, so alts contribute to the same count without merging bosses.
-local indexedRecords, observedSources
+-- The two readers share a local account snapshot. Per-character records
+-- remain the only saved observations.
+local indexedRecords, indexedCharacter, indexedPersonal, observations
 local function InvalidateObservedSources()
-	observedSources = nil
+	observations = nil
 	if LG.ClearTooltipCache then LG:ClearTooltipCache() end
 end
 
-if E.Characters and E.Characters.RegisterCallback then
-	E.Characters.RegisterCallback(LG, "Forgotten", InvalidateObservedSources)
+local function ObservationScopeChanged()
+	InvalidateObservedSources()
+	LG:Fire("forever")
 end
 
-local function IndexDungeonDrops(index, dungeon, entry)
-	if type(entry) ~= "table" or type(entry.bosses) ~= "table" or type(entry.loot) ~= "table" then return end
-	for encounter, drops in pairs(entry.loot) do
-		local boss = entry.bosses[encounter]
-		if type(encounter) == "number" and type(drops) == "table"
-			and type(boss) == "table" and type(boss.name) == "string" and boss.name ~= "" then
-			local key = dungeon.key .. ":" .. encounter
-			for itemID, count in pairs(drops) do
-				if type(itemID) == "number" and type(count) == "number" and count > 0 and count < math.huge then
-					local item = index[itemID] or {}
-					index[itemID] = item
-					local row = item[key] or { kind = "observed", dungeon = dungeon, encounter = encounter, name = boss.name, count = 0 }
-					item[key] = row
-					row.count = row.count + count
-					if boss.name < row.name then row.name = boss.name end
-				end
+if Characters and Characters.RegisterCallback then
+	Characters.RegisterCallback(LG, "Forgotten", ObservationScopeChanged)
+	Characters.RegisterCallback(LG, "Updated", function(_, key, part)
+		if part == "skip" then
+			if key == E.charKey and LG.ClearForeverKills then LG:ClearForeverKills() end
+			ObservationScopeChanged()
+		end
+	end)
+end
+
+local function ObservationInteger(value)
+	local n = not Secret(value) and tonumber(value)
+	if n and n > 0 and n < math.huge and n % 1 == 0 then return n end
+end
+
+local function ObservationName(value)
+	value = E.Plain(value)
+	if type(value) == "string" and value ~= "" then return value end
+end
+
+local function SavedGuid(store, key)
+	local record = type(store) == "table" and store[key]
+	return type(record) == "table" and ObservationName(record.guid) or nil
+end
+
+local function ObservationOwner(db, key, record)
+	local inventory = SavedGuid(db.inventory, key)
+	local journal = SavedGuid(db.journal, key)
+	local guid = inventory or journal
+	if guid and (not inventory or not journal or inventory == journal) then return "guid:" .. guid end
+	return type(record) == "table" and record or key
+end
+
+-- Normalize old numeric strings and collapse duplicate records for one
+-- character using the highest count that was actually recorded.
+local function MergeObservations(bosses, entry)
+	if type(entry) ~= "table" or type(entry.bosses) ~= "table" then return end
+	local found = {}
+	for key, record in pairs(entry.bosses) do
+		local id = ObservationInteger(key)
+		local name = type(record) == "table" and ObservationName(record.name)
+		if id and name then
+			local boss = bosses[id] or { name = name, kills = 0, order = math.huge, drops = {} }
+			if name < boss.name then boss.name = name end
+			boss.kills = math.max(boss.kills, ObservationInteger(record.kills) or 0)
+			boss.order = math.min(boss.order, ObservationInteger(record.order) or 99)
+			bosses[id], found[id] = boss, boss
+		end
+	end
+	if type(entry.loot) ~= "table" then return end
+	for key, drops in pairs(entry.loot) do
+		local boss = found[ObservationInteger(key)]
+		if boss and type(drops) == "table" then
+			for item, value in pairs(drops) do
+				local id, count = ObservationInteger(item), ObservationInteger(value)
+				if id and count then boss.drops[id] = math.max(boss.drops[id] or 0, count) end
 			end
 		end
 	end
 end
 
-local function IndexObservedSources(records)
-	local index = {}
-	for _, data in pairs(records) do
-		local forever = type(data) == "table" and data.forever
-		if type(forever) == "table" then
-			for _, dungeon in ipairs(LG.FOREVER) do
-				IndexDungeonDrops(index, dungeon, forever[dungeon.key])
+local function AddOtherDrops(others, drops)
+	for item, count in pairs(drops) do
+		local entry = others[item] or { count = 0, characters = 0 }
+		entry.count = entry.count + count
+		entry.characters = entry.characters + 1
+		others[item] = entry
+	end
+end
+
+local function IndexDungeonObservations(index, dungeon, bosses)
+	for id, boss in pairs(bosses) do
+		local key = dungeon.key .. ":" .. id
+		local function Record(item, count)
+			local rows = index[item] or {}
+			local row = rows[key] or { kind = "observed", dungeon = dungeon, encounter = id, name = boss.name, count = 0 }
+			row.count = row.count + count
+			index[item], rows[key] = rows, row
+		end
+		for item, count in pairs(boss.mine and boss.mine.drops or {}) do Record(item, count) end
+		for item, entry in pairs(boss.others) do Record(item, entry.count) end
+	end
+end
+
+local function BuildObservations(db, records, current)
+	local skip = Characters and Characters:SkipList() or {}
+	local excluded, owners = {}, {}
+	for key, skipped in pairs(skip) do
+		if skipped == true and type(key) == "string" then excluded[ObservationOwner(db, key, records[key])] = true end
+	end
+	local mine = ObservationOwner(db, current, records[current])
+	for key, record in pairs(records) do
+		if type(key) == "string" and type(record) == "table" and type(record.forever) == "table" then
+			local owner = ObservationOwner(db, key, record)
+			if not excluded[owner] then
+				local entries = owners[owner] or {}
+				entries[record.forever] = true
+				owners[owner] = entries
 			end
 		end
 	end
-	return index
+	local result = { items = {}, dungeons = {} }
+	for _, dungeon in ipairs(LG.FOREVER) do
+		local bosses = {}
+		for owner, entries in pairs(owners) do
+			local seen = {}
+			for saved in pairs(entries) do MergeObservations(seen, saved[dungeon.key]) end
+			for id, data in pairs(seen) do
+				local row = bosses[id] or { name = data.name, order = data.order, others = {} }
+				if data.name < row.name then row.name = data.name end
+				row.order = math.min(row.order, data.order)
+				if owner == mine then row.mine = data else AddOtherDrops(row.others, data.drops) end
+				bosses[id] = row
+			end
+		end
+		IndexDungeonObservations(result.items, dungeon, bosses)
+		result.dungeons[dungeon.key] = bosses
+	end
+	return result
+end
+
+local function Observations()
+	local db = type(EldoUIDB) == "table" and EldoUIDB
+	local records, current = db and db.lootGuide, E.charKey
+	if type(records) ~= "table" or type(current) ~= "string" then return end
+	local record = records[current]
+	local personal = type(record) == "table" and record.forever
+	if not observations or indexedRecords ~= records or indexedCharacter ~= current or indexedPersonal ~= personal then
+		indexedRecords, indexedCharacter, indexedPersonal = records, current, personal
+		observations = BuildObservations(db, records, current)
+	end
+	return observations
 end
 
 local function ObservedItem(itemID)
-	local records = type(EldoUIDB) == "table" and EldoUIDB.lootGuide
-	if type(records) ~= "table" then return end
-	if not observedSources or indexedRecords ~= records then
-		indexedRecords, observedSources = records, IndexObservedSources(records)
-	end
-	return observedSources[itemID]
+	local data = Observations()
+	return data and data.items[itemID]
 end
 
 function LG:HasForeverItemSource(itemID)
@@ -261,7 +359,7 @@ end
 
 local function CurrentKill(kill)
 	return kill and kills[kill.encounter] == kill and LG.active
-		and LG:Char() == kill.character and LG:ForeverHere() == kill.key
+		and not (Characters and Characters:IsSkipped()) and LG:Char() == kill.character and LG:ForeverHere() == kill.key
 end
 
 local function QueueHistory(kill)
@@ -299,20 +397,24 @@ local function Entry(key)
 end
 
 function LG:LearnForeverBoss(encounterID, name, npc, cutoff)
-	encounterID = not Secret(encounterID) and tonumber(encounterID)
-	if not encounterID or Secret(name) or type(name) ~= "string" or name == "" then return end
+	if Characters and Characters:IsSkipped() then return end
+	encounterID, name = ObservationInteger(encounterID), ObservationName(name)
+	if not encounterID or not name then return end
 	local key, character = self:ForeverHere(), self:Char()
 	local entry = key and character and Entry(key)
 	if not entry then return end
-	local boss = entry.bosses[encounterID]
+	local boss, old = entry.bosses[encounterID], entry.bosses[tostring(encounterID)]
+	local legacy = type(old) == "table" and old
 	if type(boss) ~= "table" then
 		local count = 0
 		for _ in pairs(entry.bosses) do count = count + 1 end
-		boss = { name = name, order = count + 1 }
+		boss = { name = name, order = legacy and ObservationInteger(legacy.order) or count + 1 }
 		entry.bosses[encounterID] = boss
-		InvalidateObservedSources()
+	elseif boss.name ~= name then
+		boss.name = name
 	end
-	boss.kills = (tonumber(boss.kills) or 0) + 1
+	boss.kills = math.max(ObservationInteger(boss.kills) or 0, legacy and ObservationInteger(legacy.kills) or 0) + 1
+	InvalidateObservedSources()
 	local kill = { key = key, character = character, encounter = encounterID, npc = npc, cutoff = cutoff, items = {}, history = {} }
 	kills[encounterID], lastKill = kill, kill
 	self:Fire("forever")
@@ -320,8 +422,7 @@ function LG:LearnForeverBoss(encounterID, name, npc, cutoff)
 end
 
 function LG:LearnForeverLoot(encounterID, itemID)
-	encounterID = not Secret(encounterID) and tonumber(encounterID)
-	itemID = not Secret(itemID) and tonumber(itemID)
+	encounterID, itemID = ObservationInteger(encounterID), ObservationInteger(itemID)
 	if not (encounterID and itemID) then return end
 	local kill = kills[encounterID]
 	if not CurrentKill(kill) or kill.items[itemID] then return end
@@ -334,7 +435,10 @@ function LG:LearnForeverLoot(encounterID, itemID)
 		drops = {}
 		entry.loot[encounterID] = drops
 	end
-	drops[itemID] = (tonumber(drops[itemID]) or 0) + 1
+	local key, old = tostring(itemID), entry.loot[tostring(encounterID)]
+	local legacy = type(old) == "table" and old
+	drops[itemID] = math.max(ObservationInteger(drops[itemID]) or 0, ObservationInteger(drops[key]) or 0,
+		legacy and ObservationInteger(legacy[itemID]) or 0, legacy and ObservationInteger(legacy[key]) or 0) + 1
 	InvalidateObservedSources()
 	self:Fire("forever")
 end
@@ -445,27 +549,48 @@ function LG:ReadForeverLootWindow()
 end
 LG:Listen("LOOT_OPENED", "forever", function() LG:ReadForeverLootWindow() end)
 
--- The Journal's loot for a Forever dungeon: the bosses you defeated there,
--- in the order you first met them, each with what you saw it drop.
+-- The roster belongs to the dungeon's map. The encounter ID joins what
+-- the player saw to each row while retaining the client's order.
 function LG:ForeverLoot(key)
 	local result = { bosses = {}, trash = {} }
-	local entry = self:ForeverLearned(key)
-	if not entry or type(entry.bosses) ~= "table" then return result end
-	local list = {}
-	for encounterID, boss in pairs(entry.bosses) do
-		if type(boss) == "table" and type(boss.name) == "string" then
-			list[#list + 1] = { encounter = tonumber(encounterID), name = boss.name, order = tonumber(boss.order) or 99,
-				kills = tonumber(boss.kills) or 0 }
+	local data = Observations()
+	local observed = data and data.dungeons[key] or {}
+	local listed = {}
+	local function Add(encounter, fallback, boss)
+		local mine = boss and boss.mine
+		result.bosses[#result.bosses + 1] = {
+			encounter = encounter, name = mine and mine.name or fallback, loot = {},
+			seenLoot = mine and mine.drops or {}, kills = mine and mine.kills or 0,
+			learned = mine ~= nil, otherLoot = boss and boss.others,
+		}
+		listed[encounter] = true
+	end
+	for _, dungeon in ipairs(self.FOREVER) do
+		if dungeon.key == key then
+			local reference = E.ForeverDungeons and E.ForeverDungeons[dungeon.map]
+			if reference and #reference.bosses > 0 then
+				result.roster = true
+				for _, row in ipairs(reference.bosses) do
+					Add(row.id, row.name, observed[row.id])
+				end
+			end
+			break
 		end
 	end
-	table.sort(list, function(a, b)
+
+	local extra = {}
+	for encounter, boss in pairs(observed) do
+		if not listed[encounter] then
+			extra[#extra + 1] = { encounter = encounter, boss = boss, order = boss.order }
+		end
+	end
+	table.sort(extra, function(a, b)
 		if a.order ~= b.order then return a.order < b.order end
-		return a.name < b.name
+		if a.boss.name ~= b.boss.name then return a.boss.name < b.boss.name end
+		return a.encounter < b.encounter
 	end)
-	for _, boss in ipairs(list) do
-		local seen = type(entry.loot) == "table" and entry.loot[boss.encounter]
-		result.bosses[#result.bosses + 1] = { name = boss.name, encounter = boss.encounter, loot = {},
-			seenLoot = type(seen) == "table" and seen or {}, kills = boss.kills, learned = true }
+	for _, row in ipairs(extra) do
+		Add(row.encounter, row.boss.name, row.boss)
 	end
 	return result
 end

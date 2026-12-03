@@ -100,7 +100,7 @@ local STATUS_LINE = E:TranslateValues({
 	notforyou = E.Key("Not for your side, race, class or profession."),
 })
 
-local function RowTooltip(row)
+local function RowTooltip(row, preview)
 	return function(tooltip)
 		local sr, sg, sb = unpack(E.tokens.text.secondary)
 		local text = STATUS_LINE[row.status] or ""
@@ -117,6 +117,7 @@ local function RowTooltip(row)
 		if row.giver and row.giver.name then tooltip:AddDoubleLine(L["Given by"], row.giver.name, sr, sg, sb, 1, 1, 1) end
 		if row.new then tooltip:AddLine(L["New in Forever: the loot data does not have this quest; it counts since you saw it."], sr, sg, sb, true) end
 		if row.quest.provenance == "classic" then tooltip:AddLine(L["Classic values; Forever may differ."], sr, sg, sb, true) end
+		if preview then E:TooltipHint(tooltip, { L["Click"], L["see the quest"] }) end
 	end
 end
 
@@ -259,8 +260,15 @@ local function Build(parent)
 				any = true
 				P.FlowCaption(flow, Z.GROUP_TITLE[key], tostring(#list))
 				for _, row in ipairs(list) do
-					local open = LG:Quest(row.id) and LG:IsPageOn("database") and function() LG:OpenDatabase("quests", row.id) end or nil
-					P.FlowLine(flow, RowText(row), open, MapButton(row), row.quest.title or ("#" .. row.id), RowTooltip(row), 4)
+					local id, quest = row.id, row.quest
+					local preview = not quest.full and not quest.removed and quest.itemObjectives ~= nil
+					local open
+					if LG:Quest(id) and LG:IsPageOn("database") then
+						open = function() LG:OpenDatabase("quests", id) end
+					elseif preview then
+						open = function() LG:Open("detail", { quest = id }) end
+					end
+					P.FlowLine(flow, RowText(row), open, MapButton(row), quest.title or ("#" .. id), RowTooltip(row, preview), 4)
 				end
 			end
 		end

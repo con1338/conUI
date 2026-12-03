@@ -30,17 +30,17 @@ end
 ---------------------------------------------------------------------------
 local function CurrencyIcon(entry)
 	if entry.currency then
-		local info = C_CurrencyInfo and C_CurrencyInfo.GetCurrencyInfo and C_CurrencyInfo.GetCurrencyInfo(entry.id)
-		local icon = type(info) == "table" and not Secret(info.iconFileID) and info.iconFileID
-		return icon
+		local info = E.PlainCall(C_CurrencyInfo and C_CurrencyInfo.GetCurrencyInfo, entry.id)
+		if type(info) == "table" and (not canaccesstable or canaccesstable(info)) then return E.Plain(info.iconFileID) end
+		return
 	end
 	local icon = C_Item.GetItemIconByID and C_Item.GetItemIconByID(entry.id)
 	if Secret(icon) then return end
 	return icon
 end
 
-function P.CostText(itemID)
-	local cost = LG:RewardCost(itemID)
+function P.CostText(itemID, observedCost)
+	local cost = observedCost or LG:RewardCost(itemID)
 	local parts = {}
 	for _, entry in ipairs(cost.cost or {}) do
 		local icon = CurrencyIcon(entry)
@@ -48,6 +48,7 @@ function P.CostText(itemID)
 	end
 	local gold = P.MoneyText(cost.gold)
 	if gold then parts[#parts + 1] = gold end
+	if (observedCost or cost.fromVendor == true) and cost.gold == 0 and #parts == 0 then return L["No charge"] end
 	if #parts > 0 then return table.concat(parts, " ") end
 	return E:TextHex("secondary") .. L["visit the vendor once"] .. "|r", true
 end

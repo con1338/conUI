@@ -202,6 +202,43 @@ function D.IndexEntries()
 end
 D.IndexEntries()
 
+-- The craft makes an item whose use spell creates the exact object or creature.
+-- Each pair holds the crafting spell and its finished item.
+D.recipeByObject = {
+	[612073] = { spell = 1262978, item = 279957 },
+	[612091] = { spell = 1262996, item = 279940 },
+	[612110] = { spell = 1263001, item = 279951 },
+	[612120] = { spell = 1263005, item = 279970 },
+	[612122] = { spell = 1263031, item = 279941 },
+	[612123] = { spell = 1263032, item = 279943 },
+	[612125] = { spell = 1263041, item = 279988 },
+	[612130] = { spell = 1263056, item = 279985 },
+	[612132] = { spell = 1263067, item = 279982 },
+	[612134] = { spell = 1263071, item = 279952 },
+	[612136] = { spell = 1263073, item = 279955 },
+	[612139] = { spell = 1263078, item = 279990 },
+	[612140] = { spell = 1263079, item = 279945 },
+	[612142] = { spell = 1263080, item = 279959 },
+	[612143] = { spell = 1263082, item = 279987 },
+	[612145] = { spell = 1263083, item = 279989 },
+	[630660] = { spell = 1283400, item = 279961 },
+	[650137] = { spell = 1291341, item = 279974 },
+	[654285] = { spell = 1262975, item = 279948 },
+}
+D.recipeByCreature = {
+	[254695] = { spell = 1263034, item = 279949 },
+}
+
+local campRecipeItems = {}
+for _, links in ipairs({ D.recipeByObject, D.recipeByCreature }) do
+	for _, recipe in pairs(links) do campRecipeItems[recipe.spell] = recipe.item end
+end
+
+function D.IsFeatureCraft(craft)
+	local item = craft and campRecipeItems[craft.id]
+	return item ~= nil and craft.result == item and craft.categoryName == "Camping"
+end
+
 -- Every spell that places a feature (they share one cooldown).
 D.PLACE_SPELLS = {}
 for _, feature in ipairs(D.FEATURES) do

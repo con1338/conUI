@@ -212,23 +212,31 @@ function M:RequiredSkill(node)
 	return info and info.kind == node.k and info.rank or nil
 end
 
--- Your rank in a kind's profession, or nil when the game gives none
--- (not learned, or the skill list isn't there). Cached until the skill
--- list changes.
-local rankCache = {}
+-- Cache readable ranks and confirmed unlearned skills separately from
+-- unavailable answers. A missing or restricted API cannot hide a pin.
+local rankCache, unlearned = {}, {}
 function M:PlayerSkill(kindKey)
-	if rankCache[kindKey] ~= nil then return rankCache[kindKey] or nil end
-	local kind = self.kindByKey[kindKey]
-	local rank
-	if kind and kind.skillLine and C_SkillInfo and C_SkillInfo.GetSkillLineInfoByID then
-		local ok, info = pcall(C_SkillInfo.GetSkillLineInfoByID, kind.skillLine)
-		if ok and type(info) == "table" then
-			rank = Clean(info.rank)
-			if type(rank) ~= "number" then rank = nil end
+	local cached = rankCache[kindKey]
+	if cached == nil then
+		local kind = self.kindByKey[kindKey]
+		cached = false
+		if kind and kind.skillLine and C_SkillInfo and C_SkillInfo.GetSkillLineInfoByID then
+			local ok, info = pcall(C_SkillInfo.GetSkillLineInfoByID, kind.skillLine)
+			if ok and not E.Secret(info) then
+				if info == nil then
+					local count = E.PlainCall(C_SkillInfo.GetNumSkillLines)
+					if type(count) == "number" and count > 0 then cached = unlearned end
+				elseif type(info) == "table" then
+					local rank = Clean(info.rank)
+					if type(rank) == "number" then
+						cached = rank == 0 and unlearned or rank
+					end
+				end
+			end
 		end
+		rankCache[kindKey] = cached
 	end
-	rankCache[kindKey] = rank or false
-	return rank
+	return type(cached) == "number" and cached or nil, cached == unlearned
 end
 
 function M:SkillChanged()
@@ -265,7 +273,12 @@ end
 -- The skill filter (option skillFilter): all, canGather (hide what you
 -- can't gather yet) or skillUp (also hide gray nodes).
 function M:SkillHides(node)
-	local mode = self.db and self.db.skillFilter
+	if not self.db then return false end
+	if self.db.onlyMyProfessions ~= false and (node.k == "herb" or node.k == "ore") then
+		local _, notLearned = self:PlayerSkill(node.k)
+		if notLearned then return true end
+	end
+	local mode = self.db.skillFilter
 	if mode ~= "canGather" and mode ~= "skillUp" then return false end
 	local step = self:SkillStep(node)
 	if step == "red" then return true end

@@ -90,6 +90,27 @@ local function SplitTrees(text)
 end
 C.SplitTrees = SplitTrees
 
+-- Pinned format positions resolve to native IDs. Check the game's live
+-- spell and cap before using an imported rank, including hotfixed nodes.
+function C.VerifiedRanks(tree, treeID, positions, purchases)
+	local invalid = L["This calculator link uses a different talent tree. Make a new WoW: Forever link in the calculator."]
+	local expected = C.ForeverNodes and C.ForeverNodes[treeID]
+	if tree.treeID ~= treeID or not expected then return nil, invalid end
+	local ranks, total = {}, 0
+	for code, count in pairs(purchases) do
+		local nodeID = code
+		if positions then nodeID = positions[code] end
+		local entry = nodeID and expected[nodeID]
+		local node = entry and tree.nodes[nodeID]
+		if not node or node.spellID ~= entry[1] or node.maxRanks ~= entry[2] or count > node.maxRanks then
+			return nil, invalid
+		end
+		ranks[nodeID] = count
+		total = total + count
+	end
+	return ranks, total
+end
+
 -- The sites EldoUI reads, for the message on a link it doesn't know.
 function C.SiteNames()
 	local names = {}

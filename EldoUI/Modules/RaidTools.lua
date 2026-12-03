@@ -36,7 +36,7 @@ local M = E:NewModule("RaidTools", {
 	title = "Raid Tools",
 	desc = "A bar with ready check, role check, pull countdown, world markers, target icons and group tools for leaders and assists.",
 	category = "Group",
-	frames = { "EldoUI_RaidToolsBar", "EldoUI_RaidToolsHolder", "EldoUI_HealerManaFrame" },
+	frames = { "EldoUI_RaidToolsBar", "EldoUI_RaidToolsHolder", "EldoUI_HealerManaFrame", "EldoUI_RaidNote", "EldoUI_RaidNoteEditor", "EldoUI_SummonRoster" },
 	movers = { "EldoUI_RaidTools", "EldoUI_HealerMana" },
 	savedKeys = { "profile.modules.RaidTools" },
 	optionsPage = "module:RaidTools",
@@ -66,6 +66,10 @@ local M = E:NewModule("RaidTools", {
 		raidPanel = false,
 		leaveGroup = false,
 		resetInstances = false,   -- ResetInstances on your click
+		summonRoster = false,
+		summonRequests = false,
+		summonShardWarning = 2,
+		raidNoteButton = false,
 		lootMethod = false,       -- the Loot button: method, master looter, threshold
 		lootNotice = true,        -- one line in your own chat when the leader changes them
 		tooltips = true,
@@ -431,6 +435,10 @@ function M:CreateBar()
 	bar.loot = TextButton(bar, L["Loot"], function(button) M:OpenLootMenu(button) end)
 	AddTip(bar.loot, L["Loot method"], { L["Click"], L["change it (group leader)"] })
 	bar.loot.status = function() return M.LootLines(M.LootState()) end
+	bar.summon = TextButton(bar, L["Summon"], function() M:ToggleSummonRoster() end)
+	AddTip(bar.summon, L["Summon list"], L["Shows group members in different known locations and readable summon requests."])
+	bar.note = TextButton(bar, L["Note"], function() M:ToggleRaidNote() end)
+	AddTip(bar.note, L["Raid note"], L["Opens the latest note shared by the group leader or an assist."])
 	return bar
 end
 
@@ -632,6 +640,10 @@ function M:Layout()
 	local vertical = db.orientation == "VERTICAL"
 	local textWidth = vertical and size * 2 or math.floor(size * 2.4)
 	local textSize = self:TextSize()
+	if db.summonRoster then
+		E:SetFont(bar.summon.text, textSize)
+		textWidth = math.max(textWidth, math.ceil(bar.summon.text:GetStringWidth()) + 8)
+	end
 
 	-- Rows (or columns when vertical): commands + world markers, then targets.
 	local rows = { {}, {}, {} }
@@ -658,6 +670,8 @@ function M:Layout()
 	Use(bar.leave, db.leaveGroup, textWidth, 3)
 	Use(bar.reset, db.resetInstances, textWidth, 3)
 	Use(bar.loot, db.lootMethod, textWidth, 3)
+	Use(bar.summon, db.summonRoster, textWidth, 3)
+	Use(bar.note, db.raidNoteButton, textWidth, 3)
 
 	local length, lines = 0, 0
 	for _, row in ipairs(rows) do
@@ -767,6 +781,7 @@ function M:OnEnable()
 	self:UpdateVisibility()
 	self:UpdateMarkers()
 	self:SyncHealerMana()
+	if self.EnableRaidNote then self:EnableRaidNote() end
 	self.lootKey = LootKey(M.LootState())
 	local function Refresh()
 		self:UpdateVisibility()
@@ -804,6 +819,8 @@ function M:OnDisable()
 	end
 	M.WatchMarkers(false)
 	self:StopHealerMana()
+	if self.CloseSummonRoster then self:CloseSummonRoster() end
+	if self.DisableRaidNote then self:DisableRaidNote() end
 	self:UpdateVisibility()
 end
 
@@ -851,6 +868,10 @@ M.options = {
 	{ type = "toggle", key = "raidTargets", label = "Target icon row", desc = "A second row that puts skull, cross and the other icons on your target." },
 	{ type = "header", label = "Group" },
 	{ type = "description", label = "A third row for running the group. Each button is one click; nothing happens on its own." },
+	{ type = "toggle", key = "summonRoster", label = "Summon list button", desc = "Adds the Summon button to Raid Tools. The /eui summon command also opens the list." },
+	{ type = "toggle", key = "summonRequests", label = "Highlight summon requests", desc = "While the list is open, reads short summon requests in party and raid chat outside chat restrictions." },
+	{ type = "range", key = "summonShardWarning", label = "Soul Shard warning", desc = "Shows the shard count in red below this amount.", min = 0, max = 20, step = 1 },
+	{ type = "toggle", key = "raidNoteButton", label = "Raid note button", desc = "Adds the Note button to Raid Tools. The /eui raidnote command also opens the note." },
 	{ type = "toggle", key = "convertGroup", label = "Party / raid", desc = "Turns your party into a raid, or a small raid back into a party (group leader)." },
 	{ type = "toggle", key = "everyoneAssist", label = "Everyone is assistant", desc = "Gives every raid member assistant rights, or takes them back (raid leader). The border turns accent while it is on." },
 	{ type = "toggle", key = "mainTank", label = "Main tank", desc = "Left-click makes your target a main tank, right-click removes it (Blizzard's /mt, out of combat)." },

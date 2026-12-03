@@ -20,14 +20,22 @@ end
 
 local Clean = E.Plain
 
+local function PinSources()
+	return { M:Store().maps, M.db.rememberSeen and M:SeenMaps() or nil }
+end
+
+local function PinAlpha(seen)
+	return M.db.pinAlpha * (seen and 0.6 or 1)
+end
+
 ---------------------------------------------------------------------------
 -- Pins
 ---------------------------------------------------------------------------
 local function StylePin(pin, node)
 	local kind = M.kindByKey[node.k]
-	local size = M.db.pinSize
+	local size = M.db.pinSize * (pin.seen and 0.72 or 1)
 	pin:SetSize(size, size)
-	pin:SetAlpha(M.db.pinAlpha)
+	pin:SetAlpha(PinAlpha(pin.seen))
 	local style = M.db.iconStyle
 	if style == "dots" or style == "contrast" then
 		-- Contrast: a larger dot on a white ring (dots: a thin dark edge).
@@ -65,7 +73,11 @@ local function PinTooltip(pin)
 	end
 	local skill, r, g, b = M:SkillLine(node)
 	if skill then GameTooltip:AddLine(skill, r, g, b) end
-	GameTooltip:AddDoubleLine(L["Gathered"], tostring(node.c or 1), sr, sg, sb, 1, 1, 1)
+	if pin.seen then
+		GameTooltip:AddLine(L["Seen on the minimap, not gathered yet"], sr, sg, sb)
+	else
+		GameTooltip:AddDoubleLine(L["Gathered"], tostring(node.c or 1), sr, sg, sb, 1, 1, 1)
+	end
 	if node.t then GameTooltip:AddDoubleLine(L["Last"], E:ShortDate(node.t), sr, sg, sb, 1, 1, 1) end
 	if node.s then GameTooltip:AddLine(L["From an import"], sr, sg, sb) end
 	if pin.mapID and pin.mapID ~= pin.hereMapID and WP.MapName then
@@ -84,7 +96,8 @@ local function PinMenu(pin)
 			root:CreateButton(L["Set a waypoint here"], function() E.Waypoints:Add(mapID, node.x, node.y, { title = node.n }) end)
 		end
 		root:CreateButton(L["Hide every %s"]:format(node.n), function() M:HideName(node.n) end)
-		root:CreateButton(L["Forget this node"], function() M:RemoveNode(mapID, node) end)
+		local seen = pin.seen
+		root:CreateButton(L["Forget this node"], function() M:RemoveNode(mapID, node, seen) end)
 	end)
 end
 
@@ -128,25 +141,25 @@ function M:RefreshWorldPins()
 	local width, height = canvas:GetSize()
 	if not width or width <= 0 then return end
 	local scale = map.GetCanvasScale and Try(map.GetCanvasScale, map) or 1
-	local list = self:Store().maps[shownMap]
-	if not list then return end
 	local i = 0
-	for _, node in ipairs(list) do
-		if self:Shows(node) then
-			i = i + 1
-			local pin = worldPins[i]
-			if not pin then
-				pin = CreatePin(canvas)
-				worldPins[i] = pin
+	for source, maps in ipairs(PinSources()) do
+		for _, node in ipairs(maps[shownMap] or {}) do
+			if self:Shows(node) then
+				i = i + 1
+				local pin = worldPins[i]
+				if not pin then
+					pin = CreatePin(canvas)
+					worldPins[i] = pin
+				end
+				pin.node, pin.mapID, pin.hereMapID, pin.seen = node, shownMap, shownMap, source == 2
+				E:PlaceMapPin(pin, "gathering", map, canvas)
+				pin:SetScale(1 / max(scale or 1, 0.01))
+				StylePin(pin, node)
+				pin.mapX, pin.mapY = node.x, node.y
+				pin:ClearAllPoints()
+				pin:SetPoint("CENTER", canvas, "TOPLEFT", node.x * width * (scale or 1), -node.y * height * (scale or 1))
+				pin:Show()
 			end
-			pin.node, pin.mapID, pin.hereMapID = node, shownMap, shownMap
-			E:PlaceMapPin(pin, "gathering", map, canvas)
-			pin:SetScale(1 / max(scale or 1, 0.01))
-			StylePin(pin, node)
-			pin.mapX, pin.mapY = node.x, node.y
-			pin:ClearAllPoints()
-			pin:SetPoint("CENTER", canvas, "TOPLEFT", node.x * width * (scale or 1), -node.y * height * (scale or 1))
-			pin:Show()
 		end
 	end
 	self.worldPinCount = i
@@ -221,14 +234,16 @@ local function PickCandidates(mapID, continent, north, west, reach)
 	wipe(candidates)
 	picked.mapID, picked.continent, picked.north, picked.west, picked.reach = mapID, continent, north, west, reach
 	local edge, wide = M.db.minimapEdge, reach * 2
-	for listMap, list in pairs(M:Store().maps) do
-		local here = listMap == mapID
-		if here or MapContinent(listMap, list) == continent then
-			local onEdge = here and edge
-			for _, node in ipairs(list) do
-				local c, n, w = NodeWorld(listMap, node)
-				if c == continent and (onEdge or (abs(w - west) <= wide and abs(n - north) <= wide)) and M:Shows(node) then
-					candidates[#candidates + 1] = { node = node, mapID = listMap, n = n, w = w, edge = onEdge }
+	for source, maps in ipairs(PinSources()) do
+		for listMap, list in pairs(maps) do
+			local here = listMap == mapID
+			if here or MapContinent(listMap, list) == continent then
+				local onEdge = here and edge
+				for _, node in ipairs(list) do
+					local c, n, w = NodeWorld(listMap, node)
+					if c == continent and (onEdge or (abs(w - west) <= wide and abs(n - north) <= wide)) and M:Shows(node) then
+						candidates[#candidates + 1] = { node = node, mapID = listMap, n = n, w = w, edge = onEdge, seen = source == 2 }
+					end
 				end
 			end
 		end
@@ -270,7 +285,6 @@ function M:RefreshMinimapPins(fromTick, sample)
 			or abs(north - picked.north) > picked.reach or abs(west - picked.west) > picked.reach then
 			PickCandidates(mapID, continent, north, west, reach)
 		end
-		local alpha = self.db.pinAlpha
 		for _, entry in ipairs(candidates) do
 			local n, w = entry.n, entry.w
 			if entry.edge or (abs(w - west) <= reach and abs(n - north) <= reach) then
@@ -284,9 +298,10 @@ function M:RefreshMinimapPins(fromTick, sample)
 					end
 					E:PlaceMinimapPin(pin, "gathering", minimap)
 					if pin.node ~= entry.node or pin.epoch ~= styleEpoch or pin.colors ~= E.colorsVersion then
-						pin.node, pin.mapID, pin.colors = entry.node, entry.mapID, E.colorsVersion
+						pin.node, pin.mapID, pin.colors, pin.seen = entry.node, entry.mapID, E.colorsVersion, entry.seen
 						StylePin(pin, entry.node)
-						pin:SetSize(self.db.pinSize * 0.85, self.db.pinSize * 0.85)
+						local size = pin:GetWidth() * 0.85
+						pin:SetSize(size, size)
 						pin.epoch, pin.outside = styleEpoch, nil
 						self.minimapStyles = (self.minimapStyles or 0) + 1
 					end
@@ -294,7 +309,7 @@ function M:RefreshMinimapPins(fromTick, sample)
 					outside = outside and true or false
 					if pin.outside ~= outside then
 						pin.outside = outside
-						pin:SetAlpha(outside and alpha * 0.5 or alpha)
+						pin:SetAlpha(PinAlpha(entry.seen) * (outside and 0.5 or 1))
 					end
 					pin:ClearAllPoints()
 					pin:SetPoint("CENTER", minimap, "CENTER", px, py)
@@ -317,8 +332,91 @@ local function MinimapTick(sample)
 end
 
 function M:WatchMinimap()
-	local want = self.active and self.db.minimapPins and _G.Minimap and next(self:Store().maps) ~= nil
+	local want = false
+	if self.active and self.db.minimapPins and _G.Minimap then
+		for _, maps in ipairs(PinSources()) do
+			if next(maps) then want = true break end
+		end
+	end
 	E:SetMinimapUpdater(MINIMAP_TICK, want, MinimapTick)
+end
+
+---------------------------------------------------------------------------
+-- Minimap sightings
+---------------------------------------------------------------------------
+local function Number(value)
+	return not E.Secret(value) and type(value) == "number" and value == value and abs(value) < math.huge
+end
+
+local function ReadableTable(value)
+	return not E.Secret(value) and type(value) == "table" and (not canaccesstable or canaccesstable(value))
+end
+
+local function CursorMapPosition(minimap)
+	if E:ReadMinimapHybrid() ~= false or not E.RectReady(minimap) then return end
+	local scale = E.PlainCall(minimap.GetEffectiveScale, minimap)
+	local cx, cy = E.PlainCallEach(minimap.GetCenter, minimap)
+	local sx, sy = E.PlainCallEach(GetCursorPosition)
+	if not (Number(scale) and scale > 0 and Number(cx) and Number(cy) and Number(sx) and Number(sy)) then return end
+	local mapID, _, _, continent, north, west = E.PlainCallEach(WP.SharedPlayerPos)
+	if not (Number(mapID) and mapID > 0 and Number(continent) and Number(north) and Number(west)) then return end
+	local view = E:MinimapView(north, west, minimap)
+	if not (view and Number(view.half) and view.half > 0 and view.height == view.half * 2 and Number(view.radius)
+		and view.radius > 0 and view.facingKnown and Number(view.co) and Number(view.si)) then return end
+	local px, py = sx / scale - cx, sy / scale - cy
+	if not (Number(px) and Number(py)) or abs(px) > view.half or abs(py) > view.half then return end
+	if not view.square and px * px + py * py > view.half * view.half then return end
+	local east, up = px / view.half * view.radius, py / view.half * view.radius
+	if view.rotate then
+		east, up = east * view.co + up * view.si, up * view.co - east * view.si
+	end
+	local vector = E.PlainCall(CreateVector2D, north + up, west - east)
+	if not vector then return end
+	local returnedMap, point = E.PlainCallEach(C_Map and C_Map.GetMapPosFromWorldPos, continent, vector, mapID)
+	if returnedMap ~= mapID or not ReadableTable(point) then return end
+	local x, y = E.PlainCallEach(point.GetXY, point)
+	if Number(x) and x >= 0 and x <= 1 and Number(y) and y >= 0 and y <= 1 then return mapID, x, y end
+end
+
+local lastAttempt
+function M:OnMinimapTooltip(tooltip, data)
+	if not (self.active and self.db.rememberSeen) or E.Secret(tooltip) or tooltip ~= GameTooltip then return end
+	local now = GetTime()
+	if lastAttempt and now - lastAttempt < 0.25 then return end
+	local minimap = _G.Minimap
+	local types = Enum and Enum.TooltipDataType
+	if not (minimap and types and types.MinimapMouseover and ReadableTable(data)
+		and Clean(rawget(data, "type")) == types.MinimapMouseover
+		and E.PlainCall(tooltip.GetOwner, tooltip) == UIParent
+		and not E.FrameCheck(minimap, "IsForbidden")
+		and E.PlainCall(minimap.IsMouseOver, minimap) == true) then return end
+	local primary = E.PlainCall(tooltip.GetPrimaryTooltipInfo, tooltip)
+	if not ReadableTable(primary) or Clean(rawget(primary, "getterName")) ~= "GetMinimapMouseover"
+		or primary ~= E.PlainCall(tooltip.GetProcessingTooltipInfo, tooltip) or Clean(rawget(primary, "tooltipData")) ~= data then return end
+	local lines = rawget(data, "lines")
+	if not ReadableTable(lines) or next(lines) ~= 1 or next(lines, 1) ~= nil then return end
+	local line = rawget(lines, 1)
+	if not ReadableTable(line) then return end
+	local name, right = Clean(rawget(line, "leftText")), rawget(line, "rightText")
+	if type(name) ~= "string" or E.Secret(right) or (right ~= nil and right ~= "") then return end
+	local node = E.NodeSkill and E.NodeSkill:Find(name)
+	if not node then return end
+	lastAttempt = now
+	local mapID, x, y = CursorMapPosition(minimap)
+	if mapID and self:RememberSeen(mapID, x, y, name, node.kind) then
+		C_Timer.After(0, function() M:RefreshPins() end)
+	end
+end
+
+local seenHooked
+local function HookSeenTooltips()
+	if seenHooked or not M.db.rememberSeen then return end
+	local processor = rawget(_G, "TooltipDataProcessor")
+	local types = Enum and Enum.TooltipDataType
+	if not (processor and processor.AddTooltipPostCall and types and types.MinimapMouseover
+		and C_TooltipInfo and type(C_TooltipInfo.GetMinimapMouseover) == "function") then return end
+	processor.AddTooltipPostCall(types.MinimapMouseover, function(tooltip, data) M:OnMinimapTooltip(tooltip, data) end)
+	seenHooked = true
 end
 
 ---------------------------------------------------------------------------
@@ -326,6 +424,7 @@ end
 ---------------------------------------------------------------------------
 function M:RefreshPins()
 	if not self.active then return end
+	HookSeenTooltips()
 	self:RefreshWorldPins()
 	self:RefreshMinimapPins()
 	self:WatchMinimap()
@@ -353,8 +452,10 @@ E:RegisterMapPinLayer("gathering", {
 	available = function() return M.active and (M.db.worldPins or M.db.minimapPins) and true or false end,
 	count = function(uiMapID)
 		local n = 0
-		for _, node in ipairs(M:Store().maps[uiMapID] or {}) do
-			if M:Shows(node) then n = n + 1 end
+		for _, maps in ipairs(PinSources()) do
+			for _, node in ipairs(maps[uiMapID] or {}) do
+				if M:Shows(node) then n = n + 1 end
+			end
 		end
 		return n
 	end,

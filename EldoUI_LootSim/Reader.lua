@@ -119,7 +119,11 @@ function Reader.ApplyTalent(mods, def, rank)
 	for field, map in pairs({ dmg = mods.dmg, crit = mods.crit, critChance = mods.critChance, cast = mods.cast, cost = mods.cost, cd = mods.cd }) do
 		for suffix = 1, 3 do
 			local entry = def[field .. (suffix == 1 and "" or tostring(suffix))]
-			if entry then Add(map, entry[1], entry[2] * rank) end
+			if entry then
+				local value = entry[2]
+				local bonus = type(value) == "table" and (value[rank] or 0) or value * rank
+				Add(map, entry[1], bonus)
+			end
 		end
 	end
 	if def.special then
@@ -277,10 +281,12 @@ local function Talents(sheet, report, mods)
 	local LG = S.E and S.E.LootGuide
 	local talents = LG and LG.TalentRanks and LG:TalentRanks()
 	local defs = D.TALENTS[sheet.class] or {}
+	local clientKeys = D.TALENT_CLIENT_KEYS[sheet.class] or {}
 	local english = ENGLISH[(Read(GetLocale)) or ""]
 	for _, talent in ipairs(talents and talents.list or {}) do
 		local name = talent.name or (talent.spellID and ("#" .. talent.spellID)) or "?"
-		local def = english and defs[name]
+		local key = clientKeys[Num(talent.spellID)] or (english and (clientKeys[name] or name))
+		local def = key and defs[key]
 		local label = ("%s %d/%d"):format(name, talent.rank, talent.maxRank or talent.rank)
 		if def then
 			Reader.ApplyTalent(mods, def, talent.rank)
@@ -372,8 +378,9 @@ function Reader.Read()
 	local report = { stats = {} }
 	local engine = S.E and S.E.ItemScore
 	sheet.spec = engine and engine.PlayerSpec and engine:PlayerSpec() or nil
-	sheet.form = Form()
-	if sheet.form == "moonkin" then sheet.form = nil end
+	local form = Form()
+	-- Moonkin retains the caster's weapons and uses the caster rotation.
+	sheet.form = form ~= "moonkin" and form or nil
 	for index, key in ipairs({ "str", "agi", "sta", "int", "spi" }) do
 		local _, value = Read(UnitStat, "player", index)
 		sheet[key] = Num(value) or 0
@@ -411,6 +418,11 @@ function Reader.Read()
 	Spells(sheet, report)
 	Talents(sheet, report, mods)
 	Auras(report, mods)
+	if form == "moonkin" then
+		mods.dmg = mods.dmg or {}
+		Add(mods.dmg, "school:arcane", 0.1)
+		Add(mods.dmg, "school:nature", 0.1)
+	end
 	sheet.mods = mods
 	Enchants(sheet, report)
 	Pet(sheet, report)

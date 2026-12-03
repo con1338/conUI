@@ -4,6 +4,7 @@
 -- recipes, cooldowns), and the recipe list of the selected row with a
 -- filter box. Recipe lists come from each character's own profession
 -- window (open it once per profession).
+-- Mage Comprehension is shown as a class skill with its own rank and cap.
 --
 -- Recipe owners: on a recipe item the tooltip section "Alts: recipes"
 -- (altRecipes) says which of your characters already know it, who can
@@ -62,17 +63,26 @@ end
 
 -- Known recipe names per character and profession, from the packed IDs.
 local nameCache = {}
-local function KnownNames(key, profName, entry)
+local function KnownRecipes(key, profName, entry)
 	if type(entry.recipes) ~= "string" then return nil end
 	local slot = key .. "\001" .. profName
 	local cached = nameCache[slot]
-	if cached and cached.source == entry.recipes then return cached.names end
+	if cached and cached.source == entry.recipes then return cached end
+	cached = { source = entry.recipes, ids = Store().UnpackIDs(entry.recipes) }
+	nameCache[slot] = cached
+	return cached
+end
+
+local function KnownNames(key, profName, entry)
+	local cached = KnownRecipes(key, profName, entry)
+	if not cached then return nil end
+	if cached.names then return cached.names end
 	local names = {}
-	for id in pairs(Store().UnpackIDs(entry.recipes)) do
+	for id in pairs(cached.ids) do
 		local name = C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(id)
 		if type(name) == "string" and not IsSecret(name) then names[name:lower()] = true end
 	end
-	nameCache[slot] = { source = entry.recipes, names = names }
+	cached.names = names
 	return names
 end
 
@@ -194,6 +204,126 @@ local function AddRecipeLines(add, item)
 	end
 end
 
+local function CraftProfiles(lg, crafts)
+	local wanted, byName, profiles = {}, {}, {}
+	for _, craft in ipairs(crafts) do
+		if not wanted[craft.skill] then
+			wanted[craft.skill] = true
+			byName[lg:ProfessionName(craft.skill)] = craft.skill
+		end
+	end
+	local store = Store()
+	for _, key in ipairs(store:Keys(M.db.scope)) do
+		local record = not store:IsSkipped(key) and store:Get(key)
+		for name, prof in pairs(record and record.profs or {}) do
+			local line = tonumber(prof.line) or byName[name]
+			if wanted[line] then
+				local saved = KnownRecipes(key, name, prof)
+				local list = profiles[line] or {}
+				profiles[line] = list
+				list[#list + 1] = { record = record, name = name, rank = prof.rank,
+					max = prof.max, recipes = saved and saved.ids }
+			end
+		end
+	end
+	return profiles
+end
+
+local function ProfileName(prof)
+	local detail = type(prof.rank) == "number" and ("%s %d"):format(prof.name, prof.rank) or prof.name
+	return M.ClassName(prof.record) .. Grey(" (" .. detail .. ")")
+end
+
+local function CraftTitle(craft, lg)
+	local name = C_Spell and E.PlainCall(C_Spell.GetSpellName, craft.id)
+	if type(name) == "string" and name ~= "" then return name end
+	local record = (craft.result or 0) > 0 and lg:ItemRecord(craft.result)
+	return record and record.name
+end
+
+local function ReagentLines(lg, crafts, add)
+	add(L["Reagent for"], E:Plural(#crafts, "%d recipe", "%d recipes"):format(#crafts))
+	local profiles = CraftProfiles(lg, crafts)
+	local count, order, other = {}, {}, 0
+	for _, craft in ipairs(crafts) do
+		local skill = craft.skill
+		if profiles[skill] then
+			if not count[skill] then order[#order + 1] = skill end
+			count[skill] = (count[skill] or 0) + 1
+		else
+			other = other + 1
+		end
+	end
+	for _, skill in ipairs(order) do add(lg:ProfessionName(skill), tostring(count[skill])) end
+	if other > 0 then add(L["Other professions"], tostring(other)) end
+
+	local shown = 0
+	for _, craft in ipairs(crafts) do
+		for _, prof in ipairs(profiles[craft.skill] or {}) do
+			if prof.recipes and prof.recipes[craft.id] and type(prof.rank) == "number"
+				and (type(prof.max) ~= "number" or prof.rank < prof.max) then
+				local band, estimated, _, observed = lg:SkillBand(craft, prof.rank)
+				local color = lg.BAND_COLORS[band]
+				local name = color and band ~= "red" and band ~= "grey" and CraftTitle(craft, lg)
+				if name then
+					local text = ProfileName(prof)
+					if estimated and not observed then text = text .. Grey(" " .. L["Estimated"]) end
+					add(name, text, unpack(color))
+					shown = shown + 1
+					break
+				end
+			end
+		end
+		if shown >= 5 then break end
+	end
+end
+
+local function CrafterLines(lg, crafts, add, knownOnly)
+	local profiles = CraftProfiles(lg, crafts)
+	for _, craft in ipairs(crafts) do
+		for _, prof in ipairs(profiles[craft.skill] or {}) do
+			if prof.recipes and prof.recipes[craft.id] then
+				prof.known = true
+			elseif not knownOnly and prof.recipes and craft.learnConfirmed and type(craft.rank) == "number"
+				and type(prof.rank) == "number" and prof.rank >= craft.rank then
+				prof.hasRank = true
+			end
+		end
+	end
+	local known, eligible, shown = {}, {}, {}
+	for _, craft in ipairs(crafts) do
+		local skill = craft.skill
+		if not shown[skill] then
+			shown[skill] = true
+			for _, prof in ipairs(profiles[skill] or {}) do
+				if prof.known or prof.hasRank then
+					local list = prof.known and known or eligible
+					list[#list + 1] = ProfileName(prof)
+				end
+			end
+		end
+	end
+	if #known > 0 then add(L["Your crafters"], table.concat(known, ", ")) end
+	if #eligible > 0 then add(L["Has the required skill"], table.concat(eligible, ", "), E:TokenColor("secondary")) end
+end
+
+-- Camp objects use their exact recipe. A profession rank alone cannot establish a crafter.
+function M:AddKnownCrafters(lg, craft, add)
+	if self.active and E:TooltipSectionShown("yourCrafters") then CrafterLines(lg, { craft }, add, true) end
+end
+
+local function AddCraftTooltip(itemID, add, reagent)
+	local lg = E.LootGuide
+	if not M.active or not lg or IsSecret(itemID) or type(itemID) ~= "number" or itemID <= 0 then return end
+	if reagent then
+		local crafts = lg:CraftsUsing(itemID)
+		if crafts then ReagentLines(lg, crafts, add) end
+	else
+		local crafts = lg:CraftsMaking(itemID)
+		if crafts then CrafterLines(lg, crafts, add) end
+	end
+end
+
 local function HookTooltip()
 	if M.recipeTooltipHooked then return end
 	M.recipeTooltipHooked = true
@@ -205,6 +335,12 @@ local function HookTooltip()
 			if not M.active then return end
 			AddRecipeLines(add, link or itemID)
 		end })
+	E:RegisterTooltipSection("reagentFor", { order = 42, title = "Reagent for", default = "shift", module = "Characters",
+		desc = "On a reagent, show recipes that use it and saved recipes your characters can improve their skill with.",
+		item = function(_, _, itemID, add) AddCraftTooltip(itemID, add, true) end })
+	E:RegisterTooltipSection("yourCrafters", { order = 43, title = "Your crafters", default = "always", module = "Characters",
+		desc = "On a crafted item, show which of your saved characters know a recipe for it.",
+		item = function(_, _, itemID, add) AddCraftTooltip(itemID, add, false) end })
 end
 M.HookRecipeTooltip = HookTooltip
 
@@ -293,6 +429,7 @@ M.HookVendor = HookVendor
 local function ProfRows()
 	local rows = {}
 	local now = Store().Now()
+	local forever = E:IsForeverClient()
 	for _, key in ipairs(M:Keys()) do
 		local record = Store():Get(key)
 		for name, entry in pairs(type(record.profs) == "table" and record.profs or {}) do
@@ -309,6 +446,10 @@ local function ProfRows()
 			end
 			rows[#rows + 1] = { key = key, record = record, name = name, entry = entry, ready = ready, waiting = waiting, soonest = soonest }
 		end
+		local skill = forever and record.class == "MAGE" and record.comprehension
+		if type(skill) == "table" and type(skill.name) == "string" and type(skill.rank) == "number" and type(skill.max) == "number" then
+			rows[#rows + 1] = { key = key, record = record, name = skill.name, entry = skill, classSkill = true, ready = 0, waiting = 0 }
+		end
 	end
 	return rows
 end
@@ -316,7 +457,7 @@ M.ProfRows = ProfRows
 
 local function RecipeRows(row, filter)
 	local list = {}
-	if not row then return list end
+	if not row or row.classSkill then return list end
 	filter = (filter or ""):lower()
 	for id in pairs(Store().UnpackIDs(row.entry.recipes)) do
 		local name = C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(id) or ("#" .. id)
@@ -331,8 +472,13 @@ M.RecipeRows = RecipeRows
 
 local function ShowRecipes(frame)
 	local row = frame.selected
+	local classSkill = row and row.classSkill
 	frame.recipes:SetData(RecipeRows(row, frame.filter:GetText()))
-	if row then
+	frame.recipes:SetShown(not classSkill)
+	frame.filter:SetShown(not classSkill)
+	if classSkill then
+		frame.recipeTitle:SetText(L["Class skill"])
+	elseif row then
 		frame.recipeTitle:SetText(L["%s: %s recipes"]:format(M.ClassName(row.record), row.name))
 	else
 		frame.recipeTitle:SetText(L["Click a profession to see its recipes."])
@@ -391,7 +537,10 @@ M:AddTab({
 			{ key = "rank", title = L["Skill"], width = 90, align = "RIGHT", value = function(row) return row.entry.rank or 0 end,
 				text = function(row) return ("%d/%d"):format(row.entry.rank or 0, row.entry.max or 0) end },
 			{ key = "count", title = L["Recipes"], width = 80, align = "RIGHT", value = function(row) return row.entry.count or -1 end,
-				text = function(row) return row.entry.count and tostring(row.entry.count) or Grey(L["open once"]) end },
+				text = function(row)
+					if row.classSkill then return "" end
+					return row.entry.count and tostring(row.entry.count) or Grey(L["open once"])
+				end },
 			{ key = "cd", title = L["Cooldowns"], width = 130, align = "RIGHT", value = function(row) return row.soonest or (row.ready > 0 and 0) or math.huge end,
 				text = function(row)
 					local parts = {}

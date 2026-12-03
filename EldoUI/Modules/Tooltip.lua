@@ -18,6 +18,7 @@
 --       unit = function(tooltip, unit, add, data) end, -- data: the tooltip data (guid) or nil
 --       object = function(tooltip, name, add, data) end, -- world objects (herbs, ore)
 --       quest = function(tooltip, questID, add, data) end, -- quest links
+--       questPartyProgress = function(tooltip, questID, add) end, -- tracked quest header
 --       spell = function(tooltip, spellID, add, data) end, -- spell tooltips
 --       aura = function(tooltip, aura, add, data) end, -- buff and debuff tooltips;
 --                                   aura = { unit, auraInstanceID or index, filter }
@@ -25,9 +26,10 @@
 --       module = "PlayerNotes",     -- the module that provides it (optional)
 --       option = "tooltip",         -- a switch in that module's settings (optional)
 --   })
---   add(left, right, r, g, b, rr, rg, rb)
+--   add(left, right, r, g, b, rr, rg, rb[, wrap])
 --       one row; `right` is optional and right-aligned. r, g, b color the
 --       left text (default gray label), rr, rg, rb the right (default white).
+--       wrap allows a single-column row to use more than one line.
 --   info = { count = stack size under the cursor, shift = IsShiftKeyDown() }
 --
 -- Each section gets its own visibility setting in options (Always, Shift,
@@ -304,7 +306,7 @@ end
 local MODULE_ONLY = { details = true }
 
 -- The kinds of tooltip a section can add rows to, in the order E:TooltipSections lists them.
-local KINDS = { "item", "unit", "object", "quest", "spell", "aura", "currency" }
+local KINDS = { "item", "unit", "object", "quest", "questPartyProgress", "spell", "aura", "currency" }
 
 -- The label of a module's own option row, for the reason text.
 local function OptionLabel(module, key)
@@ -391,6 +393,7 @@ function E:RegisterTooltipSection(key, def)
 		unit = def.unit,
 		object = def.object,
 		quest = def.quest,
+		questPartyProgress = def.questPartyProgress,
 		spell = def.spell,
 		aura = def.aura,
 		currency = def.currency,
@@ -457,10 +460,10 @@ end
 -- Collect the rows of every visible section, in order.
 local function CollectRows(tooltip, kind, a, b, info)
 	local rows = {}
-	local function add(left, right, r, g, b2, rr, rg, rb)
+	local function add(left, right, r, g, b2, rr, rg, rb, wrap)
 		if left == nil and right == nil then return end
 		rows[#rows + 1] = { left = left and tostring(left) or " ", right = right and tostring(right),
-			r = r, g = g, b = b2, rr = rr, rg = rg, rb = rb }
+			r = r, g = g, b = b2, rr = rr, rg = rg, rb = rb, wrap = E:SafeEquals(wrap, true) }
 	end
 	for _, section in ipairs(sections) do
 		local fn = section[kind]
@@ -483,9 +486,14 @@ local function PlaceDivider(tooltip)
 	if not divider or not index then return end
 	local line = LineText(tooltip, index)
 	if not line then return end
+	local width = E.PlainCall(tooltip.GetWidth, tooltip)
+	if type(width) ~= "number" then
+		divider:Hide()
+		return
+	end
 	divider:ClearAllPoints()
 	divider:SetPoint("LEFT", line, "LEFT", 0, 0)
-	divider:SetWidth(math.max(tooltip:GetWidth() - 20, 10))
+	divider:SetWidth(math.max(width - 20, 10))
 	divider:SetHeight(E.pixel)
 	local r, g, b = unpack(E.media.borderColor)
 	-- A quiet line: lighter than the border, darker than the text.
@@ -505,7 +513,7 @@ local function WriteRows(tooltip, rows)
 			local r, g, b = row.r or GREY[1], row.g or GREY[2], row.b or GREY[3]
 			tooltip:AddDoubleLine(row.left, row.right, r, g, b, row.rr or WHITE[1], row.rg or WHITE[2], row.rb or WHITE[3])
 		else
-			tooltip:AddLine(row.left, row.r or WHITE[1], row.g or WHITE[2], row.b or WHITE[3])
+			tooltip:AddLine(row.left, row.r or WHITE[1], row.g or WHITE[2], row.b or WHITE[3], row.wrap)
 		end
 	end
 	return true
@@ -523,7 +531,10 @@ local function TintLine(bg, r, g, b)
 	if E.Skins then mode, id = E.Skins.State(bg) end
 	local line = tintLines[bg]
 	if mode ~= "framed" or not r then
-		if line then line:Hide() end
+		if line then
+			E:PaintBackdropWhenReady(line)
+			line:Hide()
+		end
 		return false
 	end
 	if not line then
@@ -536,10 +547,12 @@ local function TintLine(bg, r, g, b)
 	line:ClearAllPoints()
 	line:SetPoint("TOPLEFT", bg, "TOPLEFT", inset, -inset)
 	line:SetPoint("BOTTOMRIGHT", bg, "BOTTOMRIGHT", -inset, inset)
-	line:SetBackdrop({ edgeFile = E.media.flat, edgeSize = 2 * E.pixel })
-	line:SetBackdropBorderColor(r, g, b, 1)
 	line.color = { r, g, b }
-	line:Show()
+	E:PaintBackdropWhenReady(line, function(target)
+		target:SetBackdrop({ edgeFile = E.media.flat, edgeSize = 2 * E.pixel })
+		target:SetBackdropBorderColor(r, g, b, 1)
+		target:Show()
+	end)
 	return true
 end
 M.TintLine = function(_, tooltip) return tintLines[backdrops[tooltip]] end
@@ -582,30 +595,53 @@ end
 ---------------------------------------------------------------------------
 -- `full` rebuilds the panel (after a theme or setting change); on every show
 -- only the NineSlice and frame level are checked again.
-local function UpdateBackdrop(tooltip, full)
-	local bg = backdrops[tooltip]
-	if not bg then return end
-	local on = M.active and M.db.skin and Can("skin")
+local function ShowBackdrop(tooltip, bg, on)
 	bg:SetShown(on)
 	if tooltip.NineSlice and (on or hiddenNine[tooltip]) then
 		tooltip.NineSlice:SetAlpha(on and 0 or 1)
 		hiddenNine[tooltip] = on or nil
 	end
-	if not on then return end
-	bg:SetFrameLevel(math.max(tooltip:GetFrameLevel() - 1, 0))
-	if full == true then
-		-- The tooltip's own opacity, kept by the panel through art style changes.
-		E:SetPanelTemplate(bg, nil, M.db.alpha)
-		local br, bgc, bb, ba = bg:GetBackdropBorderColor()
-		defaultBorder[bg] = { br, bgc, bb, ba }
-		if not tinted[tooltip] then bg:SetBackdropBorderColor(br, bgc, bb, ba) end
-		-- The color line follows the new skin (shown only on native skins).
-		local line = tintLines[bg]
-		if line and line.color and tinted[tooltip] then TintLine(bg, unpack(line.color)) else TintLine(bg) end
+end
+
+local painted = setmetatable({}, { __mode = "k" })
+
+local function UpdateTooltipShadow(panel)
+	E:UpdateShadow(panel, M.db.shadow and true or false,
+		M.db.ownShadow and { alpha = M.db.shadowAlpha, size = M.db.shadowSize } or nil)
+end
+
+local function UpdateBackdrop(tooltip, full)
+	local bg = backdrops[tooltip]
+	if not bg then return end
+	local on = M.active and M.db.skin and Can("skin")
+	ShowBackdrop(tooltip, bg, on and painted[bg] == true)
+	if not on then
+		E:PaintBackdropWhenReady(bg)
+		E:UpdateShadow(bg, false)
+		TintLine(bg)
+		return
 	end
-	-- The one shared shadow (E:UpdateShadow), set again on every show: an
-	-- art style change re-templates the panel and may drop it.
-	E:UpdateShadow(bg, M.db.shadow and true or false, M.db.ownShadow and { alpha = M.db.shadowAlpha, size = M.db.shadowSize } or nil)
+	local level = E.PlainCall(tooltip.GetFrameLevel, tooltip)
+	if type(level) == "number" then bg:SetFrameLevel(math.max(level - 1, 0)) end
+	if full == true then
+		E:PaintBackdropWhenReady(bg, function(panel)
+			E:SetPanelTemplate(panel, nil, M.db.alpha)
+			local r, g, b, a = E.PlainCallAll(panel.GetBackdropBorderColor, panel)
+			if type(r) == "number" and type(g) == "number" and type(b) == "number" then
+				defaultBorder[panel] = { r, g, b, a }
+			else
+				defaultBorder[panel] = nil
+			end
+			-- The color line follows the new skin (shown only on native skins).
+			local line = tintLines[panel]
+			if line and line.color and tinted[tooltip] then TintLine(panel, unpack(line.color)) else TintLine(panel) end
+			painted[panel] = true
+			ShowBackdrop(tooltip, panel, true)
+			UpdateTooltipShadow(panel)
+		end)
+	else
+		UpdateTooltipShadow(bg)
+	end
 end
 
 local function HideDivider(tooltip)
@@ -616,13 +652,14 @@ end
 local function SkinTooltip(tooltip)
 	if not tooltip or skinned[tooltip] or E.FrameCheck(tooltip, "IsForbidden") then return end
 	skinned[tooltip] = true
-	local bg = CreateFrame("Frame", nil, tooltip)
+	local bg = E:AddBackdrop(CreateFrame("Frame", nil, tooltip))
 	bg:SetAllPoints(tooltip)
 	backdrops[tooltip] = bg
 	if INFO_TOOLTIPS[tooltip:GetName() or ""] then
 		local holder = CreateFrame("Frame", nil, tooltip)
 		holder:SetAllPoints(tooltip)
-		holder:SetFrameLevel(tooltip:GetFrameLevel() + 1)
+		local level = E.PlainCall(tooltip.GetFrameLevel, tooltip)
+		if type(level) == "number" then holder:SetFrameLevel(level + 1) end
 		dividers[tooltip] = holder:CreateTexture(nil, "ARTWORK")
 		dividers[tooltip]:Hide()
 		tooltip:HookScript("OnSizeChanged", function(self)
@@ -658,7 +695,8 @@ local function SkinStatusBar()
 		end)
 	end
 	E:SetTemplate(barBackdrop)
-	barBackdrop:SetFrameLevel(math.max(bar:GetFrameLevel() - 1, 0))
+	local level = E.PlainCall(bar.GetFrameLevel, bar)
+	if type(level) == "number" then barBackdrop:SetFrameLevel(math.max(level - 1, 0)) end
 
 	local db = M.db
 	local skin = M.active and Can("skin")
@@ -931,6 +969,43 @@ local function PlayerItemLevel(unit)
 	if type(level) == "number" and level > 0 then return level end
 end
 
+local PHASE_WORDS = {
+	Phasing = E.Key("This group member is in another phase."),
+	Sharding = E.Key("This group member is on another layer."),
+	RuleSet = E.Key("This group member is on a different ruleset."),
+	WarMode = E.Key("This group member has a different War Mode setting."),
+	ChromieTime = E.Key("This group member is in a different Timewalking Campaign."),
+	TimerunningHwt = E.Key("This group member is in a different world tier."),
+}
+
+local function AddGroupPhaseLine(tooltip, unit)
+	if E.PlainCall(UnitInParty, unit) ~= true then
+		local raidIndex = E.PlainCall(UnitInRaid, unit)
+		if type(raidIndex) ~= "number" or raidIndex <= 0 then return end
+	end
+	local reason = E.ReadUnitPhase(unit)
+	if reason == nil then return end
+	local party = rawget(_G, "PartyUtil")
+	local game = type(party) == "table" and E.PlainCall(party.GetPhasedReasonString, reason, unit)
+	local text = game
+	local phases = Enum and Enum.PhaseReason
+	if phases then
+		for key, words in pairs(PHASE_WORDS) do
+			if reason == phases[key] then
+				text = E:GameText(game, L[words])
+				break
+			end
+		end
+	end
+	if type(text) ~= "string" or text == "" then return end
+	for index = 2, tooltip:NumLines() do
+		local _, existing = LineText(tooltip, index)
+		if existing == text then return end
+	end
+	tooltip:AddLine(text, GREY[1], GREY[2], GREY[3], true)
+	return true
+end
+
 local function OnUnit(tooltip, data)
 	if not M.active or tooltip ~= GameTooltip or E.FrameCheck(tooltip, "IsForbidden") then return end
 	if HideInCombat(tooltip, "unit") then return end
@@ -954,13 +1029,15 @@ local function OnUnit(tooltip, data)
 	end
 	if not improve then return end
 	local guildLine
-	if Safe(UnitIsPlayer(unit)) then
+	local isPlayer = Safe(UnitIsPlayer(unit))
+	if isPlayer then
 		StyleNameLine(tooltip, unit)
 		guildLine = StyleGuildLine(tooltip, unit)
 		if db.relation then AddRelationTag(tooltip, unit, guildLine) end
 	end
 	if db.levelColor then StyleLevelLine(tooltip, unit, guildLine) end
 	if db.target and AddTargetLine(tooltip, unit) then added = true end
+	if isPlayer and AddGroupPhaseLine(tooltip, unit) then added = true end
 	if WriteRows(tooltip, CollectRows(tooltip, "unit", unit, data)) then added = true end
 	if added then tooltip:Show() end
 	if dividerLine[tooltip] then PlaceDivider(tooltip) end
@@ -1110,14 +1187,24 @@ local function TooltipAura(tooltip)
 end
 M.TooltipAura = TooltipAura -- for plugins
 
+local function ReadableTable(value)
+	return not E.Secret(value) and type(value) == "table" and (not canaccesstable or canaccesstable(value))
+end
+
+local function TooltipDataID(data)
+	if not ReadableTable(data) then return end
+	local id = Safe(data.id)
+	if type(id) == "number" then return id end
+end
+
 -- Spells: the Spell ID row, then sections with a `spell` function. Aura
 -- tooltips (buffs and debuffs): the Spell ID row, then sections with an
 -- `aura` function.
 local function SpellRows(tooltip, data, kind)
 	if not M.active or not skinned[tooltip] or E.FrameCheck(tooltip, "IsForbidden") then return end
 	if HideInCombat(tooltip, "all") or not Can("improve") then return end
-	local id = data and Safe(data.id)
-	if type(id) ~= "number" then return end
+	local id = TooltipDataID(data)
+	if id == nil then return end
 	local rows
 	if kind == "aura" then
 		local aura = TooltipAura(tooltip)
@@ -1242,11 +1329,6 @@ do
 	local life, observed
 	E:RegisterPrivate(SECTION, {})
 	E:RegisterPrivate(RECAPS, {})
-
-	local function ReadableTable(value)
-		return not E.Secret(value) and type(value) == "table"
-			and (not canaccesstable or canaccesstable(value))
-	end
 
 	local function PlayerGUID(guid)
 		return type(guid) == "string" and guid:match("^Player%-%d+%-%x+$") and guid or nil
@@ -1487,9 +1569,22 @@ local function ValueItem(tooltip, link, id, add, info)
 	local count = info and info.count or 1
 	-- Plain rows (module off): Blizzard's own money line has the vendor price.
 	if M.db.vendorPrice and not (info and info.plain) then
-		local sellPrice = select(11, C_Item.GetItemInfo(link or id))
+		local lootGuide = E.LootGuide
+		local sellPrice
+		if lootGuide and lootGuide.ItemSellPrice and Safe(id) then
+			sellPrice = Safe(lootGuide:ItemSellPrice(id, link))
+		else
+			sellPrice = Safe(select(11, C_Item.GetItemInfo(link or id)))
+		end
 		if type(sellPrice) == "number" and sellPrice > 0 then
 			pieces[#pieces + 1] = E:TooltipMoney(sellPrice, count)
+		elseif sellPrice == 0 then
+			-- A catalog fallback can price a known item, but a zero-price
+			-- notice needs the live client's explicit answer.
+			local item = Safe(link) or Safe(id)
+			if item and E:SafeEquals(select(11, C_Item.GetItemInfo(item)), 0) then
+				add(L["No vendor sell price"], nil, GREY[1], GREY[2], GREY[3])
+			end
 		end
 	end
 	for _, provider in ipairs(values) do
@@ -1532,10 +1627,10 @@ local function FallbackRows(tooltip, kind, a, b)
 	if M.active or not M.db or E.FrameCheck(tooltip, "IsForbidden") or not Can("improve") then return end
 	if tooltip ~= GameTooltip and tooltip ~= ItemRefTooltip then return end
 	local rows = {}
-	local function add(left, right, r, g, b2, rr, rg, rb)
+	local function add(left, right, r, g, b2, rr, rg, rb, wrap)
 		if left == nil and right == nil then return end
 		rows[#rows + 1] = { left = left and tostring(left) or " ", right = right and tostring(right),
-			r = r, g = g, b = b2, rr = rr, rg = rg, rb = rb }
+			r = r, g = g, b = b2, rr = rr, rg = rg, rb = rb, wrap = E:SafeEquals(wrap, true) }
 	end
 	for _, section in ipairs(sections) do
 		local fn = not MODULE_ONLY[section.key] and section[kind]
@@ -1556,10 +1651,31 @@ local function FallbackRows(tooltip, kind, a, b)
 			tooltip:AddDoubleLine(row.left, row.right, row.r or GREY[1], row.g or GREY[2], row.b or GREY[3],
 				row.rr or WHITE[1], row.rg or WHITE[2], row.rb or WHITE[3])
 		else
-			tooltip:AddLine(row.left, row.r or WHITE[1], row.g or WHITE[2], row.b or WHITE[3])
+			tooltip:AddLine(row.left, row.r or WHITE[1], row.g or WHITE[2], row.b or WHITE[3], row.wrap)
 		end
 	end
 	tooltip:Show()
+end
+
+-- The tracker fills its own header tooltip with SetQuestPartyProgress(questID).
+-- Read that call's first argument only, and only from the primary tooltip.
+local function OnQuestPartyProgress(tooltip, data)
+	if tooltip ~= GameTooltip or InCombatLockdown() or E.FrameCheck(tooltip, "IsForbidden") or not Can("improve") then return end
+	if M.active and not skinned[tooltip] then return end
+	if not ReadableTable(data) or Safe(data.type) ~= Enum.TooltipDataType.QuestPartyProgress then return end
+	local info = E.PlainCall(tooltip.GetProcessingTooltipInfo, tooltip)
+	local primary = E.PlainCall(tooltip.GetPrimaryTooltipInfo, tooltip)
+	if not ReadableTable(info) or not ReadableTable(primary) or info ~= primary then return end
+	if E.Secret(info.append) or info.append or Safe(info.tooltipData) ~= data or Safe(info.getterName) ~= "GetQuestPartyProgress" then return end
+	local args = info.getterArgs
+	if not ReadableTable(args) then return end
+	local questID = Safe(args[1])
+	if type(questID) ~= "number" or questID <= 0 or questID % 1 ~= 0 then return end
+	if not M.active then FallbackRows(tooltip, "questPartyProgress", questID) return end
+	if WriteRows(tooltip, CollectRows(tooltip, "questPartyProgress", questID)) then
+		tooltip:Show()
+		if dividerLine[tooltip] then PlaceDivider(tooltip) end
+	end
 end
 
 if TooltipDataProcessor and TooltipDataProcessor.AddTooltipPostCall and Enum.TooltipDataType then
@@ -1589,6 +1705,9 @@ if TooltipDataProcessor and TooltipDataProcessor.AddTooltipPostCall and Enum.Too
 			if type(id) == "number" then FallbackRows(tooltip, "quest", id, data) end
 		end)
 	end
+	if Enum.TooltipDataType.QuestPartyProgress then
+		TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.QuestPartyProgress, OnQuestPartyProgress)
+	end
 	if Enum.TooltipDataType.UnitAura then
 		TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.UnitAura, function(tooltip)
 			if M.active then return end
@@ -1599,8 +1718,8 @@ if TooltipDataProcessor and TooltipDataProcessor.AddTooltipPostCall and Enum.Too
 	for kind, dataType in pairs({ spell = Enum.TooltipDataType.Spell, currency = Enum.TooltipDataType.Currency }) do
 		TooltipDataProcessor.AddTooltipPostCall(dataType, function(tooltip, data)
 			if M.active then return end
-			local id = data and Plain(data.id)
-			if type(id) == "number" then FallbackRows(tooltip, kind, id, data) end
+			local id = TooltipDataID(data)
+			if id ~= nil then FallbackRows(tooltip, kind, id, data) end
 		end)
 	end
 end
@@ -1706,21 +1825,22 @@ end
 -- (a tooltip anchored to a nameplate or another restricted region).
 local function Edges(frame)
 	if E.FrameCheck(frame, "IsAnchoringRestricted") then return end
-	local ok, l, r, t, b = pcall(function() return frame:GetLeft(), frame:GetRight(), frame:GetTop(), frame:GetBottom() end)
-	if ok then return l, r, t, b end
+	return E.PlainCallAll(function() return frame:GetLeft(), frame:GetRight(), frame:GetTop(), frame:GetBottom() end)
 end
 
 M.Edges = Edges
 
-local function Overlaps(a, b)
+local function OverlapBounds(a, b)
 	local al, ar, at, ab = Edges(a)
 	local bl, br, bt, bb = Edges(b)
-	if not (al and bl and ar and br and at and bt and ab and bb) then return false end
+	if not (al and bl and ar and br and at and bt and ab and bb) then return end
 	-- Different scales: compare in screen units.
-	local sa, sb = a:GetEffectiveScale(), b:GetEffectiveScale()
+	local sa = E.PlainCall(a.GetEffectiveScale, a)
+	local sb = E.PlainCall(b.GetEffectiveScale, b)
+	if type(sa) ~= "number" or type(sb) ~= "number" then return end
 	al, ar, at, ab = al * sa, ar * sa, at * sa, ab * sa
 	bl, br, bt, bb = bl * sb, br * sb, bt * sb, bb * sb
-	return al < br and ar > bl and ab < bt and at > bb
+	if al < br and ar > bl and ab < bt and at > bb then return bl, ar - al end
 end
 
 -- Smart: the bag zone (or on top of the open bags), and when the tooltip
@@ -1728,13 +1848,13 @@ end
 -- moves beside that frame.
 function SmartAdjust(tooltip)
 	if tooltip ~= GameTooltip or not smartOwner or not M.active or M.db.anchor ~= "smart" then return end
-	local owner = tooltip:GetOwner()
+	local owner = E.PlainCall(tooltip.GetOwner, tooltip)
 	if not Can("move") then return end
-	if owner ~= smartOwner or IsWorldOwner(owner) or Forbidden(owner) or not Overlaps(tooltip, owner) then return end
+	if owner ~= smartOwner or IsWorldOwner(owner) or Forbidden(owner) then return end
+	local ownerLeft, width = OverlapBounds(tooltip, owner)
+	if ownerLeft == nil then return end
 	smartOwner = nil -- move once per show
 	tooltip:ClearAllPoints()
-	local ownerLeft = (Edges(owner) or 0) * owner:GetEffectiveScale()
-	local width = (tooltip:GetWidth() or 0) * tooltip:GetEffectiveScale()
 	if ownerLeft - width - 8 > 0 then
 		tooltip:SetPoint("BOTTOMRIGHT", owner, "BOTTOMLEFT", -8, 0)
 	else

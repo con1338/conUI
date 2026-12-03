@@ -393,8 +393,21 @@ function M:CreateCoords(map)
 	E:SetTemplate(frame, true) -- the theme's see-through panel
 	frame.text = E:CreateText(frame, E.tokens.size.body, "LEFT")
 	frame.text:SetPoint("LEFT", 6, 0)
+	local highlight = frame:CreateTexture(nil, "ARTWORK")
+	highlight:SetAllPoints(frame)
+	highlight:SetColorTexture(1, 1, 1, E.tokens.hover.hud)
+	highlight:Hide()
+	local function UpdateHover()
+		local zone = E.ZoneInfo
+		if not zone then return end
+		local hovering = zone.active and zone.db.tooltip and zone.db.zoneMap
+			and E.FrameMouse(frame, "IsMouseOver") == true and E.FrameMouse(map, "IsCanvasMouseFocus") == true
+		if not hovering then zone:HideTip(frame) end
+		highlight:SetShown(hovering and zone:OnCoordinateHover(frame, map) or false)
+	end
 	local lastMap
 	local function Tick()
+		UpdateHover()
 		local db = M.db.worldMap
 		-- Only zone levels: nothing moves unless the map or the hovered zone changes.
 		if not db.coordsPlayer and not db.coordsCursor then
@@ -407,7 +420,12 @@ function M:CreateCoords(map)
 	end
 	frame.tick = Tick
 	frame:SetScript("OnShow", function() M:WatchCoords() end)
-	frame:SetScript("OnHide", function() M:WatchCoords() end)
+	frame:SetScript("OnHide", function()
+		if E.ZoneInfo then E.ZoneInfo:HideTip(frame) end
+		highlight:Hide()
+		M:WatchCoords()
+	end)
+	-- The coordinate strip stays mouse transparent.
 	self.coords = frame
 	self:WatchCoords()
 end

@@ -220,6 +220,9 @@ defs.items = {
 			return out
 		end },
 		{ key = "level", kind = "range", title = "Required level" },
+		{ key = "edition", kind = "checks", title = "Changes", options = function()
+			return { { "forever", L["Changed in WoW: Forever"] } }
+		end },
 		{ key = "source", kind = "chips", title = "Source", options = function()
 			return { { "dungeon", L["Dungeon"] }, { "raid", L["Raid"] }, { "rare", L["Rare"] }, { "world", L["World"] },
 				{ "quest", L["Quest"] }, { "other", L["Other"] } }
@@ -244,6 +247,7 @@ defs.items = {
 		if st.switch and not Usable(row.record) then return false end
 		if f.slot and not f.slot[row.group or "none"] then return false end
 		if f.quality and not f.quality[row.quality] then return false end
+		if f.edition and f.edition.forever and not LG:HasForeverItemChanges(row.id) then return false end
 		if f.level and (row.level < f.level[1] or row.level > f.level[2]) then return false end
 		if f.source then
 			local any = false
@@ -288,12 +292,13 @@ defs.items = {
 			for i = 1, math.min(#sources, 6) do
 				local entry = sources[i]
 				local chance = type(entry.chance) == "number" and ("  " .. Kit.Hex(Kit.ChanceColor(entry.chance)) .. Kit.ChanceText(entry.chance) .. "|r") or ""
-				P.FlowText(flow, P.SourceLine(entry) .. chance, 11)
+				local seen = entry.seenSource and (" · " .. L["Seen by you"]) or ""
+				P.FlowText(flow, P.SourceLine(entry) .. seen .. chance, 11)
 			end
 			if #sources > 6 then P.FlowText(flow, (L["and %d more"]):format(#sources - 6), 11, "secondary") end
 		end
 		local quests = LG:ItemQuests(itemID)
-		if quests then
+		if quests and (#quests.rewards > 0 or #quests.needed > 0 or quests.starts) then
 			P.FlowCaption(flow, L["Quests"])
 			for _, questID in ipairs(quests.rewards) do
 				P.FlowLine(flow, (L["Reward: %s"]):format(LG:QuestTitle(questID) or ("#" .. questID)), function()
@@ -304,6 +309,10 @@ defs.items = {
 				P.FlowLine(flow, (L["Needed for: %s"]):format(LG:QuestTitle(questID) or ("#" .. questID)), function()
 					LG:OpenDatabase("quests", questID)
 				end, nil, L["Quests"], L["Shows the quest in the Quests table."])
+			end
+			if quests.starts then
+				local title = LG:QuestTitle(quests.starts) or ("#" .. quests.starts)
+				P.FlowText(flow, L["Starts"] .. "  " .. title, 11)
 			end
 		end
 		local note = LG:ItemNote(itemID)
@@ -781,7 +790,7 @@ defs.places = {
 			if zone then facts[#facts + 1] = zone end
 			P.FlowText(flow, table.concat(facts, "  ·  "), 11, "secondary")
 			local loot = LG:InstanceLoot(row.id)
-			P.FlowCaption(flow, L["Bosses"], tostring(#loot.bosses))
+			P.FlowCaption(flow, L["Bosses"], not loot.roster and tostring(#loot.bosses) or nil)
 			for i, boss in ipairs(loot.bosses) do
 				if i > 12 then break end
 				P.FlowText(flow, ("%d. %s"):format(i, boss.name), 11)
@@ -950,7 +959,9 @@ local function DrawChecks(page, flow, filter, st)
 		local on = chosen == nil or chosen[value] == true
 		row.fill:SetColorTexture(Kit.Accent())
 		row.fill:SetShown(on)
-		row.dot:SetColorTexture(unpack(option[3]))
+		-- A dot only where the color means something (item quality).
+		if option[3] then row.dot:SetColorTexture(unpack(option[3])) end
+		row.dot:SetShown(option[3] ~= nil)
 		row.label:SetText(E:Translate(option[2]))
 		row:SetScript("OnClick", function()
 			local f = st.filters

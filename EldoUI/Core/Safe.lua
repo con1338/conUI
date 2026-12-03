@@ -135,6 +135,13 @@ function E.PlainCallEach(fn, ...)
 	return unpack(results, 1, count)
 end
 
+function E.ReadUnitPhase(unit)
+	local reason = E.PlainCall(UnitPhaseReason, unit)
+	if type(reason) ~= "number" then return end
+	local phases = Enum and Enum.PhaseReason
+	return reason, phases ~= nil and reason == phases.Sharding
+end
+
 -- The master looter's unit token while the group uses master loot, else
 -- nil (also for a secret answer).
 function E.MasterLooterUnit()

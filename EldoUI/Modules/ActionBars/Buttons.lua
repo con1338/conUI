@@ -257,13 +257,14 @@ end
 function M:ButtonConfig(binding, barDB, flyout)
 	local db = self.db
 	local text = self:BarText(barDB)
+	local range, mana = self:StateTints()
 	return {
 		outOfRangeColoring = db.rangeColoring == "off" and "none" or db.rangeColoring,
 		tooltip = db.tooltips,
 		showGrid = not barDB or barDB.showGrid ~= false,
 		colors = {
-			range = Copy(db.rangeColor, { 0.8, 0.1, 0.1 }),
-			mana = Copy(db.manaColor, { 0.5, 0.5, 1 }),
+			range = Copy(range),
+			mana = Copy(mana),
 		},
 		hideElements = {
 			macro = not text.showMacro,

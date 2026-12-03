@@ -401,6 +401,8 @@ function E:MoveSetupSummary()
 	local general = self.db.general
 	local first, second = self:MoveSetupLines()
 	local lines = { first, second }
+	local _, experience = self:GameExperiencePreset()
+	if experience then lines[#lines + 1] = ("%s: %s"):format(L["Game experience"], experience) end
 	local pack = MS.PackTitle()
 	if pack then lines[#lines + 1] = L["Look: %s"]:format(pack) end
 	lines[#lines + 1] = L["Layout key: %s"]:format(tostring(general.layout))

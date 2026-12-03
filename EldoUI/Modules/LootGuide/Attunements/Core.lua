@@ -5,7 +5,7 @@
 -- classic-db: every quest a goal needs, with its prerequisites) plus our
 -- own Defs.lua. Where progress comes from: the game only. The quest log
 -- (C_QuestLog: completed, in the log, ready to turn in, objectives), your
--- bags and bank (C_Item.GetItemCount), reputation (C_Reputation), your
+-- bags, bank and keyring, reputation (C_Reputation), your
 -- level, and BOSS_KILL or the saved-instance list for a boss that drops a
 -- key. The combat log is never read and nothing is guessed: a step the
 -- game cannot report is "not tracked" until a later step is done.
@@ -428,8 +428,10 @@ function A:Name(entry)
 		if name then return name end
 	end
 	if entry.goalItems and entry.goalItems[1] then
-		local record = LG:ItemRecord(entry.goalItems[1])
-		if record and record.name then return record.name end
+		local fallback = entry.itemName and E:Translate(entry.itemName)
+		local name = A.ItemName(entry.goalItems[1], fallback)
+		if entry.alternate then return (L["%s (WoW: Forever)"]):format(name) end
+		if fallback or name ~= "item:" .. entry.goalItems[1] then return name end
 	end
 	local q = entry.goalQuests and entry.goalQuests[1]
 	local title = q and LG:QuestTitle(q)
@@ -459,12 +461,36 @@ local function Call(fn, ...)
 	return Plain(value)
 end
 
+-- The game can include the keyring in its total. Fall back to readable
+-- keyring item IDs only for absent items, and scan at most once per read.
+local function ItemCounter()
+	local keyringItems
+	return function(item)
+		local count = tonumber(C_Item and Call(C_Item.GetItemCount, item, true)) or 0
+		if count > 0 then return count end
+		if not keyringItems then
+			keyringItems = {}
+			local keyring = Enum and Enum.BagIndex and Enum.BagIndex.Keyring
+			local container = C_Container
+			if type(keyring) == "number" and container then
+				local slots = tonumber(Call(container.GetContainerNumSlots, keyring)) or 0
+				for slot = 1, slots do
+					local id = Call(container.GetContainerItemID, keyring, slot)
+					if type(id) == "number" then keyringItems[id] = 1 end
+				end
+			end
+		end
+		return keyringItems[item] or 0
+	end
+end
+
 local killedNames = {}   -- boss names killed (BOSS_KILL this session, the lockout list)
 
 local function LiveReader()
 	local player = LG:Player()
 	local reader = { key = E.charKey, live = true, faction = player.faction, level = player.level, cache = {} }
 	local cache = reader.cache
+	local countItem = ItemCounter()
 	function reader:Done(q)
 		local key = "d" .. q
 		if cache[key] == nil then cache[key] = LG:QuestDone(q) end
@@ -486,8 +512,7 @@ local function LiveReader()
 	function reader:Count(item)
 		local key = "c" .. item
 		if cache[key] == nil then
-			local count = C_Item and Call(C_Item.GetItemCount, item, true)
-			cache[key] = tonumber(count) or 0
+			cache[key] = countItem(item)
 		end
 		return cache[key]
 	end
@@ -837,11 +862,11 @@ local function StandingName(standing)
 end
 A.StandingName = StandingName
 
-local function ItemName(item)
+local function ItemName(item, fallback)
 	local record = LG:ItemRecord(item)
 	if record and record.name then return record.name end
 	local name = C_Item and C_Item.GetItemNameByID and Call(C_Item.GetItemNameByID, item)
-	return type(name) == "string" and name or ("item:" .. item)
+	return type(name) == "string" and name or fallback or ("item:" .. item)
 end
 A.ItemName = ItemName
 
@@ -875,7 +900,7 @@ function A:StepTitle(step)
 		local entry = self:Get(step.ref)
 		local entryKind = entry and (entry.subKind or entry.kind)
 		if entryKind == "raid" then return L["Attuned"] end
-		if entryKind == "key" then return L["Key in your bags"] end
+		if entryKind == "key" then return L["Key held"] end
 		return L["Chain done"]
 	end
 	return "?"
@@ -1165,9 +1190,9 @@ local itemCounts = {}
 
 local function ChangedItemEntries()
 	local out = {}
+	local countItem = ItemCounter()
 	for item, hits in pairs(lookup.item) do
-		local count = C_Item and Call(C_Item.GetItemCount, item, true)
-		count = tonumber(count) or 0
+		local count = countItem(item)
 		if itemCounts[item] ~= count then
 			itemCounts[item] = count
 			for _, hit in ipairs(hits) do out[#out + 1] = hit.key end
@@ -1235,6 +1260,7 @@ local EVENTS = {
 	UNIT_QUEST_LOG_CHANGED = LogEvent,
 	QUEST_DATA_LOAD_RESULT = function() LG:Fire("attune") end,
 	BAG_UPDATE_DELAYED = BagsChanged,
+	PLAYERBANKSLOTS_CHANGED = BagsChanged,
 	UPDATE_FACTION = function() A:MarkDirty(EntriesWith(lookup.faction)) end,
 	PLAYER_LEVEL_UP = function() A:MarkDirty("all") end,
 	-- Only the encounter's name, and only when the game shows it.

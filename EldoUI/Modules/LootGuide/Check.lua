@@ -106,14 +106,6 @@ local NOT_FOR_YOU = {
 	skill = Key("Needs a profession skill you don't have"),
 }
 
-local function Bound(link)
-	local itemID = ItemIDOf(link)
-	if not itemID then return false end
-	local bind = select(14, C_Item.GetItemInfo(link))
-	if Secret(bind) then return false end
-	return bind == 1
-end
-
 function E:GetLootVerdict(link, canNeed)
 	local itemID = ItemIDOf(link)
 	if not itemID then return end
@@ -210,7 +202,7 @@ function E:GetLootVerdict(link, canNeed)
 		verdict.suggestion = "NEED"
 		if verdict.wish and not verdict.upgrade then reason = reason or L["On your wishlist"] end
 		if verdict.bis and not verdict.upgrade then reason = reason or L["Best in Slot for you"] end
-	elseif not verdict.usable and Bound(link) then
+	elseif not verdict.usable and LG:ItemBinding(itemID, link) == 1 then
 		verdict.suggestion = "PASS"
 	else
 		verdict.suggestion = "GREED"

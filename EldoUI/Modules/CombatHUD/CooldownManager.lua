@@ -114,8 +114,8 @@ local keybindVersion = setmetatable({}, { __mode = "k" })   -- item -> settings 
 local skinnedAt = setmetatable({}, { __mode = "k" })        -- item -> settings version it was skinned with
 local itemLists = setmetatable({}, { __mode = "k" })        -- viewer -> reused list of its items
 local settingsVersion = 1                                   -- goes up with every apply and profile change
-local bindingCache = {}                                     -- spellID -> text or false
-local rankCache = {}                                        -- spell name -> its spellbook ranks
+local bindingCache = {}                                     -- spellID -> its action slots and keys
+local rankCache = {}                                        -- spell name -> ranks eligible for name fallback
 
 local function Viewer(def) return _G[def.global] end
 local function VDB(def) return M.db.viewers[def.key] end
@@ -255,7 +255,7 @@ end
 -- the spell also sits on a button they can see (that button shows its own
 -- key). Any other mode: the first slot with a key.
 local function SpellBinding(spellID, mode)
-	if not spellID or not K.Plain(spellID) then return nil end
+	if not (K.Plain(spellID) and type(spellID) == "number") then return nil end
 	local text
 	for _, entry in ipairs(SpellSlots(spellID)) do
 		if mode == "hidden" then
@@ -281,17 +281,15 @@ local PLAYER_BANK = Enum and Enum.SpellBookSpellBank and Enum.SpellBookSpellBank
 local SPELL_ITEM = Enum and Enum.SpellBookItemType and Enum.SpellBookItemType.Spell
 
 local function SpellName(spellID)
-	local get = C_Spell and C_Spell.GetSpellInfo
-	if not get then return nil end
-	local ok, info = pcall(get, spellID)
-	local name = ok and type(info) == "table" and info.name
+	local info = E.PlainCall(C_Spell and C_Spell.GetSpellInfo, spellID)
+	local name = type(info) == "table" and info.name
 	if K.Plain(name) and type(name) == "string" and name ~= "" then return name end
 end
 
 local function KnownRank(name)
-	local ok, found = pcall(C_Spell.GetSpellInfo, name)
-	local id = ok and type(found) == "table" and found.spellID
-	if K.Plain(id) and type(id) == "number" then return id end
+	local found = E.PlainCall(C_Spell and C_Spell.GetSpellInfo, name)
+	local id = type(found) == "table" and found.spellID
+	if K.Plain(id) and type(id) == "number" and not K.IsExactCooldownSpell(id) then return id end
 end
 
 -- The spellbook's ranks of a spell, by its name, at most MAX_LINKED; read
@@ -310,10 +308,11 @@ local function SpellbookRanks(name)
 			local count = got and type(info) == "table" and info.numSpellBookItems
 			if K.Plain(offset) and K.Plain(count) and type(count) == "number" then
 				for slot = (tonumber(offset) or 0) + 1, (tonumber(offset) or 0) + count do
-					local read, item = pcall(book.GetSpellBookItemInfo, slot, PLAYER_BANK)
-					local id = read and type(item) == "table" and item.spellID
-					local itemName = id and item.name
-					if K.Plain(id) and type(id) == "number" and K.Plain(itemName) and itemName == name
+					local item = E.PlainCall(book.GetSpellBookItemInfo, slot, PLAYER_BANK)
+					local id = type(item) == "table" and item.spellID
+					local itemName = type(item) == "table" and item.name
+					if K.Plain(id) and type(id) == "number" and not K.IsExactCooldownSpell(id)
+						and K.Plain(itemName) and itemName == name
 						and not (K.Plain(item.isPassive) and item.isPassive)
 						and (not SPELL_ITEM or not K.Plain(item.itemType) or item.itemType == SPELL_ITEM) then
 						list[#list + 1] = id
@@ -340,9 +339,15 @@ end
 
 -- A spell's ranks to look up, after the ones already added: the rank the
 -- player knows by the spell's name, the spell itself, then the other ranks
--- of that name in the spellbook.
+-- of that name in the spellbook. The two abilities with a shared name use
+-- the spell ID and any native override.
 local function AddRanks(Add, base)
 	if not (K.Plain(base) and type(base) == "number") then return end
+	if K.IsExactCooldownSpell(base) then
+		Add(E.PlainCall(C_Spell and C_Spell.GetOverrideSpell, base))
+		Add(base)
+		return
+	end
 	local name = SpellName(base)
 	if name then Add(KnownRank(name)) end
 	Add(base)
@@ -390,7 +395,7 @@ end
 -- spell's own slot first, else a slot that holds another rank of it (the
 -- key the game shows for that slot; nothing is guessed).
 local function SpellKeyBinding(spellID, mode)
-	if not (spellID and K.Plain(spellID)) then return nil end
+	if not (K.Plain(spellID) and type(spellID) == "number") then return nil end
 	local list, Add = Collector()
 	Add(spellID)
 	AddRanks(Add, spellID)

@@ -78,6 +78,11 @@ local function Plain(value)
 	return not issecret(value) and value ~= nil
 end
 
+local function TextOrEmpty(value)
+	if type(value) == "nil" then return "" end
+	return value
+end
+
 -- A big number in the General > Fonts and Text "Big numbers" style through
 -- E:FormatNumber. Secret values go through the game's own
 -- formatter there, so the result may be a secret string for SetText.
@@ -204,7 +209,7 @@ E:RegisterTag("name:realm", function(unit)
 end, NAME_EVENTS, { category = "Names", desc = "Name with the realm for characters from another realm." })
 E:RegisterTag("realm", function(unit)
 	local _, realm = UnitNameUnmodified(unit)
-	return realm or ""
+	return TextOrEmpty(realm)
 end, NAME_EVENTS, { category = "Identity", desc = "The character's realm when it differs from yours." })
 
 E:RegisterTag("target", function(unit)
@@ -376,17 +381,17 @@ E:RegisterTag("classification:short", function(unit) return CLASSIFICATION_SHORT
 	"UNIT_CLASSIFICATION_CHANGED", { category = "Identity", desc = "One symbol: + elite, R rare, R+ rare elite, B boss." })
 E:RegisterTag("class", function(unit)
 	if not UnitIsPlayer(unit) then return "" end
-	return (UnitClass(unit)) or ""
+	return TextOrEmpty(UnitClass(unit))
 end, nil, { category = "Identity", desc = "The class of a player; empty for NPCs." })
 E:RegisterTag("class:smart", function(unit)
-	if UnitIsPlayer(unit) then return (UnitClass(unit)) or "" end
-	return UnitCreatureType(unit) or ""
+	if UnitIsPlayer(unit) then return TextOrEmpty(UnitClass(unit)) end
+	return TextOrEmpty(UnitCreatureType(unit))
 end, nil, { category = "Identity", desc = "Class for players, creature type (Beast, Humanoid ...) for NPCs." })
-E:RegisterTag("creature", function(unit) return UnitCreatureType(unit) or "" end, nil,
+E:RegisterTag("creature", function(unit) return TextOrEmpty(UnitCreatureType(unit)) end, nil,
 	{ category = "Identity", desc = "Creature type for NPCs (Beast, Undead ...)." })
 E:RegisterTag("race", function(unit)
 	if not UnitIsPlayer(unit) then return "" end
-	return (UnitRace(unit)) or ""
+	return TextOrEmpty(UnitRace(unit))
 end, nil, { category = "Identity", desc = "A player's race." })
 E:RegisterTag("faction", function(unit)
 	local _, localized = UnitFactionGroup(unit)
@@ -405,7 +410,7 @@ E:RegisterTag("title", function(unit)
 	if not UnitIsPlayer(unit) then return "" end
 	local alias = E.NameAlias and E:NameAlias(unit)
 	if alias then return alias end
-	return UnitPVPName(unit) or ""
+	return TextOrEmpty(UnitPVPName(unit))
 end, "UNIT_NAME_UPDATE KNOWN_TITLES_UPDATE", { category = "Identity", desc = "A player's name with their chosen title." })
 
 -- NPC title ("Innkeeper") from the game's own unit tooltip data, outside
@@ -908,7 +913,8 @@ local function Build(tagString, unit, user)
 	nameUser = outerUser
 	local ok, text = pcall(string.format, tag.format, unpack(values, 1, #tag.parts))
 	for index = 1, #tag.parts do values[index] = nil end
-	return ok and text or "", leadColor
+	if not ok then return "", leadColor end
+	return text, leadColor
 end
 
 function E:FormatTag(tagString, unit, user)

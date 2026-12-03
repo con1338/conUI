@@ -26,14 +26,14 @@ that ships both folders side by side is an aggregate (GPLv3 section 5).
 | `Instances.lua` | dungeons and raids: bosses in order with loot, trash drops, quests; wing groups |
 | `World.lua` | world drops with level bands, open-world rares and named mobs |
 | `Quests.lua` | dungeon quests and item-reward quests with chains, objectives, starters, enders and rewards |
-| `Journey.lua` | every other quest a player can pick up: level, side, class, zone, giver, ender and chain |
+| `Journey.lua` | every other quest a player can pick up: level, side, class, zone, giver, ender, chain, and recorded item requirements |
 | `Spawns.lua` | spawn camps in world coordinates (zone resolved in game) |
 | `Sources.lua` | per item: where it drops (best chances first), quest rewards, world drop, vendor, craft and token flags |
 | `Vendors.lua` | vendors of kept items (reputation and honor gear, recipes) and vendor prices |
 | `Recipes.lua` | craft spells (result, reagents, skill, recipe items) and the trainers that teach them |
 | `Events.lua` | world events (Classic schedule) with their vendors, quests and mobs; content phases and role notes |
 | `Attunements.lua` | attunements and keys: goals, every quest each needs in stage order, class quest chains |
-| `Services.lua` | city services: trainers, weapon masters, bankers, auctioneers, flight masters and innkeepers with their spawns (Map Notes) |
+| `Services.lua` | city services: trainers, weapon masters, bankers, auctioneers, flight masters, innkeepers, repair vendors and stable masters with their spawns (Map Notes) |
 | `Routes.lua` | dungeon packs (grouped spawns, patrol paths, bosses) and one suggested route per dungeon |
 | `Locale/deDE.lua` | German item, creature, object and quest names and quest objective texts (loaded only on a German client) |
 | `Locale/zhCN.lua` | Simplified Chinese item, creature and object names (loaded only on a Simplified Chinese client) |

@@ -55,7 +55,8 @@
 --   "<packed ids>", historyAt, daily = { [id] = at } }, reps = { [factionID]
 --   = { name, reaction, value, min, max, header } }, auctions = { visited,
 --   list = { { link, count, bid, buyout, endsAt } }, bids = { ... } },
---   calendar = { { at, title, kind, invite } }, stats = { at, ... }.
+--   calendar = { { at, title, kind, invite } }, stats = { at, ... },
+--   comprehension = { name, rank, max } for the mage class skill.
 --
 -- Read-only scanning: nothing here changes what the game shows. It never
 -- reads mail bodies (GetInboxText marks mail read), never selects a quest
@@ -428,6 +429,44 @@ function C:Keys(scope, withSkipped)
 	keysCache.lists[cacheKey] = { list = list, all = all, charKey = E.charKey, version = keysCache.version, skip = skip,
 		realmKey = me.realmKey, realm = me.realm, faction = me.faction, records = records, count = count }
 	return CopyKeys(list)
+end
+
+-- The Gold views share the recorded realm scope (the ruleset on Forever)
+-- and faction. Older unknown identities stay available in the full total.
+function C:GoldGroups(scope)
+	local keys = self:Keys(scope or "account")
+	local me = self:Get(E.charKey)
+	local forever = E.IsForeverClient and E:IsForeverClient()
+	local groups, byKey, ungrouped = {}, {}, {}
+	for _, key in ipairs(keys) do
+		local record = self:Get(key)
+		local realm, faction = Plain(record.realmKey), Plain(record.faction)
+		if type(realm) ~= "string" or realm == "" then
+			if not forever then
+				realm = Plain(record.realm)
+			elseif me and SameRealm(record, me) then
+				realm = Plain(me.realmKey)
+			end
+		end
+		if type(realm) == "string" and realm ~= "" and (faction == "Alliance" or faction == "Horde") then
+			local groupKey = "gold:" .. faction .. ":" .. realm
+			local group = byKey[groupKey]
+			if not group then
+				group = { key = groupKey, realm = realm, faction = faction, label = realm .. " · " .. E.L[faction], keys = {} }
+				byKey[groupKey], groups[#groups + 1] = group, group
+			end
+			group.keys[#group.keys + 1] = key
+			if key == E.charKey then group.current = true end
+		else
+			ungrouped[#ungrouped + 1] = key
+		end
+	end
+	table.sort(groups, function(a, b)
+		if a.current ~= b.current then return a.current == true end
+		if a.realm ~= b.realm then return a.realm < b.realm end
+		return a.faction < b.faction
+	end)
+	return groups, ungrouped
 end
 
 -- A character by name (and realm), for mail recipients.
@@ -914,11 +953,31 @@ function Scan.lockouts()
 	me.lockouts = list
 end
 
+-- Comprehension is a class skill outside the profession spellbook slots.
+local COMPREHENSION = 3012 -- WoW: Forever 1.60.1.71139 SkillLine and SkillRaceClassInfo
+local function ScanComprehension(me)
+	if not E:IsForeverClient() or Plain(me.class) ~= "MAGE" then return end
+	local skills = C_SkillInfo
+	local info = skills and Read(skills.GetSkillLineInfoByID, COMPREHENSION)
+	if type(info) ~= "table" or (canaccesstable and not canaccesstable(info)) then return end
+	if Plain(info.skillID) ~= COMPREHENSION or Plain(info.isHeader) ~= false then return end
+	local rank = Plain(info.rank)
+	if rank == 0 then
+		me.comprehension = nil
+		return
+	end
+	local name, cap = Plain(info.name), Plain(info.maxRank)
+	if type(name) ~= "string" or name == "" or type(rank) ~= "number" or type(cap) ~= "number"
+		or rank < 1 or cap < rank or rank % 1 ~= 0 or cap % 1 ~= 0 then return end
+	me.comprehension = { name = name, rank = rank, max = cap }
+end
+
 -- Professions from the spellbook's profession list (rank and cap). Recipe
 -- lists come from the profession window (Scan.recipes).
 function Scan.professions()
-	if not (GetProfessions and GetProfessionInfo) then return end
 	local me = C:Me()
+	ScanComprehension(me)
+	if not (GetProfessions and GetProfessionInfo) then return end
 	local profs = type(me.profs) == "table" and me.profs or {}
 	local seen = {}
 	local indexes = { Read(GetProfessions) }

@@ -507,6 +507,8 @@ table.insert(M.optionParts, function(options)
 		{ type = "header", label = L["Sharing (acts for you)"] },
 		{ type = "description", label = L["Off by default. Nothing is ever sent without your click, and gold is never posted."] },
 		{ type = "toggle", key = "allowPosting", label = L["Allow posting stats"], desc = L["Adds \"Post to group\" and \"Post to guild\" to the log's right-click menu and lets /eui instances stats party send the newest run. Each post is one click."] },
+		{ type = "toggle", key = "shareLoot", label = L["Include my loot in posts"], dependsOn = "allowPosting",
+			desc = L["Include the items you received when you click to post the run."] },
 	}
 	for _, row in ipairs(rows) do options[#options + 1] = row end
 end)
@@ -525,7 +527,7 @@ end
 E:RegisterStyles("Instances", {
 	{ key = "Compact", title = L["Compact"], desc = L["The datatext and the log; only the slot-free line in chat."],
 		settings = { noticeEnter = false, noticeRaid = false, noticePvP = false, noticeFree = true,
-			summary = false, allowPosting = false, durationStyle = "short" } },
+			summary = false, showLoot = false, showWishlist = false, allowPosting = false, durationStyle = "short" } },
 	{ key = "Leveling", title = L["Leveling"], desc = L["Experience, XP per hour, kills and runs to the next level after each run."],
 		settings = { noticeEnter = true, noticeFree = true, summary = true, summaryOnlyActivity = true, allowPosting = false,
 			show = Show({ xpKill = true, runsNext = true, gold = false, currency = false }) } },
@@ -540,6 +542,6 @@ E:RegisterStyles("Instances", {
 			summary = false, allowPosting = false } },
 	{ key = "Full", title = L["Full"], desc = L["Every notice and every stat in the summary. Sharing stays off."],
 		settings = { noticeEnter = true, noticeRaid = true, noticePvP = true, noticeFree = true,
-			summary = true, summaryOnlyActivity = false, allowPosting = false, durationStyle = "long",
+			summary = true, summaryOnlyActivity = false, showLoot = true, showWishlist = true, allowPosting = false, durationStyle = "long",
 			show = Show({ xpKill = true, groupLevel = true, runsNext = true }) } },
 })

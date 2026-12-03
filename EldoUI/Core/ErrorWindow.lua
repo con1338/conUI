@@ -14,10 +14,8 @@
 --   | 12 logged, 3 shown      [Select text] [Report] [Copy all] [Clear]
 --   +--------------------------------------------------------------+
 --
--- Report opens a copy box with the entry as a bug report: scrubbed of
--- the character's name, realm, guild, GUIDs and chat text, with the
--- EldoUI version, the game build and the error's signature, plus the
--- link to the public bug form. Nothing is ever sent by EldoUI itself.
+-- Report opens a copy box with the redacted entry, the EldoUI version,
+-- game build, error signature, and a link to the public bug form.
 local _, E = ...
 local L = E.L
 local Errors = E.errors
@@ -92,7 +90,7 @@ local function ShowReport(entry)
 	local text = L["Open %s and paste this text into a new bug report."]:format(Errors.REPORT_URL)
 		.. "\n\n" .. Errors:ReportText(entry)
 	E:ShowCopyBox(L["Report this error"],
-		L["Everything is selected. Press Ctrl+C. Names, realm, guild and chat text are left out, and EldoUI sends nothing by itself."],
+		L["Press Ctrl+C to copy. Review the report for personal details before sharing it. EldoUI sends nothing by itself."],
 		text)
 end
 function E:ShowErrorReport(entry) ShowReport(entry) end
@@ -213,7 +211,7 @@ local function CreateWindow()
 	window.privacy:SetPoint("TOPRIGHT", holder, "BOTTOMRIGHT", 0, -4)
 	window.privacy:SetJustifyV("TOP")
 	window.privacy:SetWordWrap(true)
-	window.privacy:SetText(L["Reports are text you copy yourself, without names or chat. EldoUI never sends anything."])
+	window.privacy:SetText(L["Review reports for personal details before sharing them. EldoUI never sends reports."])
 	E:SetTemplate(holder, true)
 	local area = Kit.ScrollArea(holder)
 	area:SetPoint("TOPLEFT", 6, -6)

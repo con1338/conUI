@@ -22,21 +22,20 @@
 -- Never built (they act for the player): auto-equip and auto-lure chains,
 -- auto-open clams, auto-recast, AFK fishing. Loot is the game's own auto-loot.
 --
--- Data: the lure items and their bonus below were checked by hand against
--- the Classic item database (EldoUI_LootData has no lure table).
--- The spell IDs here are checked against the WoW: Forever client tables of
--- build 1.60.1.70938.
+-- Data: fishing casts and lure enchantments are checked against the WoW:
+-- Forever client tables of build 1.60.1.71139.
 local _, E = ...
-local L = E.L
+local L, Key = E.L, E.Key
 
 local floor, max = math.floor, math.max
+local CATCH_JOURNAL_DESC = Key("Browse your recorded catches and where you caught them.")
 
 local M = E:NewModule("Fishing", {
 	title = "Fishing",
 	category = "Quality of Life",
 	desc = "Fishing mode: one key casts and then loots the bobber, a bar with lure and pole buttons, a louder splash and a catch log.",
 	conflicts = { "BetterFishing", "Angleur", "FishingBuddy" },
-	frames = { "EldoUI_FishingBar", "EldoUI_FishingCast", "EldoUI_FishingLure", "EldoUI_FishingSwap" },
+	frames = { "EldoUI_FishingBar", "EldoUI_FishingCast", "EldoUI_FishingLure", "EldoUI_FishingSwap", "EldoUI_CatchJournal" },
 	movers = { "EldoUI_FishingBar" },
 	blizzard = {},
 	savedKeys = { "profile.modules.Fishing", "global.FishingLog", "private.Fishing" },
@@ -415,6 +414,7 @@ end
 function M:OnChannel(started, spellID)
 	spellID = Clean(spellID)
 	local fishing = spellID and self.FISHING_SPELLS[spellID]
+	if spellID and not fishing then return end
 	if not fishing and started then
 		local name = Clean((Try(UnitChannelInfo, "player")))
 		fishing = name ~= nil and name == FishingName()
@@ -424,7 +424,7 @@ function M:OnChannel(started, spellID)
 	self.bobber = started and true or false
 	-- A new cast is a new catch, also when the last loot never sent LOOT_CLOSED.
 	if started then self.lootCounted = nil end
-	if started and self.session then
+	if started and self.session and self.fishingMode then
 		self.session.casts = self.session.casts + 1
 		self.session.firstCast = self.session.firstCast or GetTime()
 	end
@@ -474,13 +474,9 @@ local function Place()
 	return zone, spot ~= "" and spot or zone
 end
 
--- One fishing loot window: count every item into this zone and spot.
-function M:RecordLoot(items)
-	if not self.db.catchLog then return end
-	local zone, spot = Place()
-	local log = self:Log()
-	local z = log.zones[zone] or { catches = 0, spots = {} }
-	log.zones[zone] = z
+local function RecordCatch(zones, zone, spot, items)
+	local z = zones[zone] or { catches = 0, spots = {} }
+	zones[zone] = z
 	z.catches = (z.catches or 0) + 1
 	z.spots = type(z.spots) == "table" and z.spots or {}
 	local s = z.spots[spot] or { catches = 0, items = {} }
@@ -492,36 +488,57 @@ function M:RecordLoot(items)
 		s.items[item.id] = (s.items[item.id] or 0) + item.count
 		total = total + item.count
 	end
-	if self.session then
+	return total
+end
+
+-- One fishing loot window: keep the account log and the character's own counts.
+function M:RecordLoot(items)
+	if not self.db.catchLog then return end
+	local zone, spot = Place()
+	local total = RecordCatch(self:Log().zones, zone, spot, items)
+	local character = E:GetPrivate("Fishing")
+	if character then RecordCatch(character.zones, zone, spot, items) end
+	self.catchRevision = (self.catchRevision or 0) + 1
+	if self.session and self.fishingMode then
 		self.session.catches = self.session.catches + 1
 		self.session.items = self.session.items + total
 		self.session.lastCatch = GetTime()
 	end
+	self:QueueCatchJournalRefresh()
 end
 
--- One fishing loot, from LOOT_READY or LOOT_OPENED, whichever comes first:
--- with auto loot WoW: Forever sends only LOOT_READY (seen in the game on
--- 15.11.2026: LOOT_READY, then LOOT_CLOSED, never LOOT_OPENED), so a catch
--- log that waited for LOOT_OPENED stayed at 0. LOOT_READY can come more
--- than once for one loot: it counts once, on the first with a slot, until
--- LOOT_CLOSED or the next cast.
-function M:OnLootOpened()
-	if not (self.active and self.fishingMode) or self.lootCounted then return end
-	if not Clean(Try(IsFishingLoot)) then return end
-	local slots = tonumber(Clean(Try(GetNumLootItems))) or 0
+-- One fishing loot, from LOOT_READY or LOOT_OPENED, whichever comes first
+-- (fork, review/fehler.md F21): with auto loot WoW: Forever sends only
+-- LOOT_READY (seen in the game on 15.11.2026: LOOT_READY, then LOOT_CLOSED,
+-- never LOOT_OPENED), so a catch log that waited for LOOT_OPENED stayed at
+-- 0. LOOT_READY can come more than once for one loot: it counts once, on
+-- the first with a slot, until LOOT_CLOSED or the next cast. isFromItem is
+-- LOOT_OPENED's (true: loot from an item, never counted); LOOT_READY has no
+-- such flag and passes false, so IsFishingLoot alone decides there.
+function M:OnLootOpened(isFromItem)
+	if not self.active or self.lootCounted or Clean(isFromItem) ~= false then return end
+	if Clean(Try(IsFishingLoot)) ~= true then return end
+	local slots = Clean(Try(GetNumLootItems))
+	if type(slots) ~= "number" or slots >= math.huge then slots = 0 end
 	if slots < 1 then return end
 	self.lootCounted = true
-	local items = {}
-	for slot = 1, slots do
-		local link = Clean(Try(GetLootSlotLink, slot))
-		local id = type(link) == "string" and tonumber(link:match("item:(%d+)"))
-		if id then
-			local _, _, count = Try(GetLootSlotInfo, slot)
-			items[#items + 1] = { id = id, count = tonumber(Clean(count)) or 1 }
+	if self.db.catchLog then
+		local items = {}
+		for slot = 1, slots do
+			local link = Clean(Try(GetLootSlotLink, slot))
+			local id = type(link) == "string" and tonumber(link:match("item:(%d+)"))
+			if id and id > 0 and id < math.huge then
+				local _, _, count = Try(GetLootSlotInfo, slot)
+				count = Clean(count)
+				if type(count) == "number" and count > 0 and count < math.huge and count == floor(count) then
+					items[#items + 1] = { id = id, count = count }
+				end
+			end
 		end
+		self:RecordLoot(items)
 	end
-	self:RecordLoot(items)
 	self.bobber = false
+	if not self.fishingMode then return end
 	self:UpdateBindings()
 	self:RefreshBar()
 end
@@ -544,7 +561,7 @@ function M:OnSkill()
 		local log = self:Log()
 		log.skill[#log.skill + 1] = { t = time(), rank = rank, zone = (Place()) }
 		while #log.skill > 200 do table.remove(log.skill, 1) end
-		if self.session then self.session.skillUps = (self.session.skillUps or 0) + (rank - last) end
+		if self.session and self.fishingMode then self.session.skillUps = (self.session.skillUps or 0) + (rank - last) end
 	end
 end
 
@@ -598,8 +615,35 @@ function M:ButtonTooltip(button)
 		GameTooltip:AddLine(L["One equip per click; not in combat."], s[1], s[2], s[3], true)
 	else
 		self:LogTooltip(GameTooltip)
+		E.UIKit.TipText(GameTooltip, L["Click to open the catch journal."])
 	end
 	GameTooltip:Show()
+end
+
+local function SavedCount(value)
+	if type(value) ~= "number" and type(value) ~= "string" then return end
+	value = tonumber(value)
+	if value and value > 0 and value < math.huge and value == floor(value) then return value end
+end
+
+local function CatchItemCounts(items)
+	local counts = {}
+	if type(items) ~= "table" then return counts end
+	for key, value in pairs(items) do
+		local id, count = SavedCount(key), SavedCount(value)
+		if id and count then counts[id] = (counts[id] or 0) + count end
+	end
+	return counts
+end
+
+local function SortedCatchItems(items)
+	local list = {}
+	for id, count in pairs(CatchItemCounts(items)) do list[#list + 1] = { id = id, count = count } end
+	table.sort(list, function(x, y)
+		if x.count == y.count then return x.id < y.id end
+		return x.count > y.count
+	end)
+	return list
 end
 
 function M:LogTooltip(tooltip)
@@ -615,17 +659,56 @@ function M:LogTooltip(tooltip)
 	end
 	local zone, spot = Place()
 	local z = self:Log().zones[zone]
-	local here = z and z.spots and z.spots[spot]
-	if here then
+	local here = type(z) == "table" and type(z.spots) == "table" and z.spots[spot]
+	if type(here) == "table" then
 		tooltip:AddLine(" ")
-		tooltip:AddLine((L["%s: %d catches"]):format(spot, here.catches or 0), s[1], s[2], s[3])
-		local list = {}
-		for id, count in pairs(here.items or {}) do list[#list + 1] = { id = id, count = count } end
-		table.sort(list, function(x, y) return x.count > y.count end)
+		tooltip:AddLine((L["%s: %d catches"]):format(spot, SavedCount(here.catches) or 0), s[1], s[2], s[3])
+		local list = SortedCatchItems(here.items)
 		for i = 1, math.min(6, #list) do
 			tooltip:AddDoubleLine(ItemName(list[i].id) or ("#" .. list[i].id), tostring(list[i].count), b[1], b[2], b[3], b[1], b[2], b[3])
 		end
 	end
+end
+
+-- Nil while hidden. A shown summary can cheaply detect a new catch or setting change.
+function M:ZoneCatchRevision()
+	if self.active and self.db.catchLog then return self.catchRevision or 0 end
+end
+
+-- Old account entries do not identify the character who caught them.
+-- Show them as an account total until there are character counts for this zone.
+function M:ZoneCatchSummary(zone, details)
+	if not (self.active and self.db.catchLog) then return end
+	if type(zone) ~= "string" or zone == "" or zone == "?" then return end
+	local character = E:GetPrivate("Fishing")
+	local record = character and character.zones[zone]
+	local account = type(record) ~= "table"
+	if account then record = self:Log().zones[zone] end
+	local catches = type(record) == "table" and tonumber(record.catches)
+	if not (catches and catches > 0 and catches < math.huge) then return end
+	local totals = {}
+	for _, spot in pairs(type(record.spots) == "table" and record.spots or {}) do
+		if type(spot) == "table" and type(spot.items) == "table" then
+			for itemID, count in pairs(spot.items) do
+				local id, amount = tonumber(itemID), tonumber(count)
+				if id and id > 0 and id < math.huge and amount and amount > 0 and amount < math.huge then
+					totals[id] = (totals[id] or 0) + amount
+				end
+			end
+		end
+	end
+	local top = {}
+	for id, count in pairs(totals) do top[#top + 1] = { id = id, count = count } end
+	table.sort(top, function(a, b)
+		if a.count == b.count then return a.id < b.id end
+		return a.count > b.count
+	end)
+	local items = {}
+	for i = 1, math.min(details and 3 or 1, #top) do
+		local item = top[i]
+		items[i] = { name = ItemName(item.id) or ("#" .. item.id), count = item.count }
+	end
+	return catches, items, account
 end
 
 -- The catch log of the zone you are in, in chat: each spot with its
@@ -633,25 +716,253 @@ end
 function M:PrintLog()
 	local zone = Place()
 	local z = self:Log().zones[zone]
-	if not (z and z.spots and next(z.spots)) then
+	if type(z) ~= "table" or type(z.spots) ~= "table" or not next(z.spots) then
 		E:Print(L["No catches logged in %s yet."]:format(zone))
 		return
 	end
-	E:Print((L["%s: %d catches"]):format(zone, z.catches or 0))
+	E:Print((L["%s: %d catches"]):format(zone, SavedCount(z.catches) or 0))
 	local spots = {}
-	for name, spot in pairs(z.spots) do spots[#spots + 1] = { name = name, data = spot } end
-	table.sort(spots, function(x, y) return (x.data.catches or 0) > (y.data.catches or 0) end)
+	for name, spot in pairs(z.spots) do
+		if type(name) == "string" and type(spot) == "table" then
+			spots[#spots + 1] = { name = name, count = SavedCount(spot.catches) or 0, items = spot.items }
+		end
+	end
+	table.sort(spots, function(x, y)
+		if x.count == y.count then return x.name < y.name end
+		return x.count > y.count
+	end)
 	for _, spot in ipairs(spots) do
-		local list = {}
-		for id, count in pairs(spot.data.items or {}) do list[#list + 1] = { id = id, count = count } end
-		table.sort(list, function(x, y) return x.count > y.count end)
+		local list = SortedCatchItems(spot.items)
 		local parts = {}
 		for i = 1, math.min(4, #list) do
 			parts[#parts + 1] = ("%s x%d"):format(ItemName(list[i].id) or ("#" .. list[i].id), list[i].count)
 		end
-		E:Print(("  %s: %d  %s"):format(spot.name, spot.data.catches or 0, table.concat(parts, ", "))) -- no-L: names and numbers only
+		E:Print(("  %s: %d  %s"):format(spot.name, spot.count, table.concat(parts, ", "))) -- no-L: names and numbers only
 	end
 end
+
+---------------------------------------------------------------------------
+-- Catch journal
+---------------------------------------------------------------------------
+local function PositiveInteger(value)
+	local number = tonumber(value)
+	if number and number > 0 and number < math.huge and number == floor(number) then return number end
+end
+
+local function CatchRows(zones)
+	local rows, items = {}, {}
+	if type(zones) ~= "table" then return rows, items end
+	local function Add(zone, spot, count, itemID)
+		local place = zone == spot and zone or (L["%s (%s)"]):format(spot, zone)
+		local name, icon, item
+		if itemID then
+			item = items[itemID]
+			if not item then
+				local nativeName = Clean(Try(C_Item.GetItemNameByID, itemID))
+				item = {
+					name = type(nativeName) == "string" and nativeName ~= "" and nativeName or nil,
+					icon = Clean(Try(C_Item.GetItemIconByID, itemID)),
+				}
+				items[itemID] = item
+			end
+			name, icon = item.name or L["Item #%d"]:format(itemID), item.icon or 134400
+		end
+		rows[#rows + 1] = {
+			itemID = itemID, metadata = item, zone = zone, spot = spot,
+			name = name or place, icon = icon or 136245, sub = itemID and place or nil,
+			statusText = itemID and tostring(count) or E:Plural(count, "%d catch", "%d catches"):format(count),
+			search = E:FoldText(place .. " " .. (name or "") .. " " .. (itemID or "")),
+		}
+	end
+	for zoneKey, zoneData in pairs(zones) do
+		if type(zoneData) == "table" then
+			local zone = type(zoneKey) == "string" and zoneKey ~= "" and zoneKey ~= "?" and zoneKey or L["Unknown location"]
+			local first = #rows
+			if type(zoneData.spots) == "table" then
+				for spotKey, spotData in pairs(zoneData.spots) do
+					if type(spotData) == "table" then
+						local spot = type(spotKey) == "string" and spotKey ~= "" and spotKey ~= "?" and spotKey or zone
+						local count = PositiveInteger(spotData.catches)
+						if count then Add(zone, spot, count) end
+						for itemID, quantity in pairs(CatchItemCounts(spotData.items)) do Add(zone, spot, quantity, itemID) end
+					end
+				end
+			end
+			local count = PositiveInteger(zoneData.catches)
+			if first == #rows and count then Add(zone, zone, count) end
+		end
+	end
+	table.sort(rows, function(a, b)
+		if a.zone ~= b.zone then return a.zone < b.zone end
+		if a.spot ~= b.spot then return a.spot < b.spot end
+		if not a.itemID or not b.itemID then return a.itemID == nil and b.itemID ~= nil end
+		if a.name ~= b.name then return a.name < b.name end
+		return a.itemID < b.itemID
+	end)
+	return rows, items
+end
+
+local function FilterCatchRows(win)
+	local query = win.query
+	local rows = win.catches
+	if query ~= "" then
+		rows = {}
+		for _, catch in ipairs(win.catches) do
+			if catch.search:find(query, 1, true) then rows[#rows + 1] = catch end
+		end
+	end
+	win.list:SetEmpty(#win.catches == 0 and L["No catches recorded"] or L["No matching catches"])
+	win.list:SetData(rows)
+end
+
+function M:RefreshCatchJournalSummary()
+	local win = self.catchJournal
+	local rank, maximum = self:FishingSkill()
+	local text
+	if rank then
+		text = maximum and L["Fishing skill: %d / %d"]:format(rank, maximum) or L["Fishing skill: %d"]:format(rank)
+	else
+		local log = E:GetGlobal("FishingLog")
+		local entries = log and log.skill
+		for index = type(entries) == "table" and #entries or 0, 1, -1 do
+			local entry = entries[index]
+			local recorded = type(entry) == "table" and PositiveInteger(entry.rank)
+			if recorded then
+				text = L["Last recorded Fishing skill: %d"]:format(recorded)
+				break
+			end
+		end
+	end
+	win.skill:SetText(text or "")
+	win.skill:SetShown(text ~= nil)
+	local previous = text and win.skill or win.search
+	win.session:SetPoint("TOPLEFT", previous, "BOTTOMLEFT", 0, -6)
+	win.session:SetPoint("TOPRIGHT", previous, "BOTTOMRIGHT", 0, -6)
+	self:RefreshCatchJournalSession()
+end
+
+function M:RefreshCatchJournalSession()
+	local win, session = self.catchJournal, self.session
+	if not win or not win:IsShown() then return end
+	win.session:SetText(session and L["Session: %s, %s"]:format(
+		E:Plural(session.casts, "%d cast", "%d casts"):format(session.casts),
+		E:Plural(session.catches, "%d catch", "%d catches"):format(session.catches)) or "")
+	win.session:SetShown(session ~= nil)
+	local previous = session and win.session or win.skill:IsShown() and win.skill or win.search
+	if win.listAnchor ~= previous then
+		win.list:SetPoint("TOPLEFT", previous, "BOTTOMLEFT", 0, -8)
+		win.listAnchor = previous
+	end
+end
+
+function M:RefreshCatchJournal()
+	local win = self.catchJournal
+	if not win or not win:IsShown() then return end
+	local log = E:GetGlobal("FishingLog")
+	win.catches, win.items = CatchRows(log and log.zones)
+	FilterCatchRows(win)
+end
+
+function M:QueueCatchJournalRefresh()
+	if not self.catchJournal or not self.catchJournal:IsShown() then return end
+	E:Debounce("fishing:catchJournal", 0, function() M:RefreshCatchJournal() end)
+end
+
+local function HideCatchTooltip(row)
+	if GameTooltip:IsOwned(row) then GameTooltip:Hide() end
+end
+
+local function CreateCatchRow(row)
+	row:HookScript("OnEnter", function(self)
+		local catch = self.item
+		if not catch or not catch.itemID then return end
+		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+		if catch.metadata.name and GameTooltip.SetItemByID then
+			Try(GameTooltip.SetItemByID, GameTooltip, catch.itemID)
+		end
+		if Clean(Try(GameTooltip.NumLines, GameTooltip)) == 0 then
+			E.UIKit.TipTitle(GameTooltip, catch.name)
+			E.UIKit.TipText(GameTooltip, catch.sub)
+		end
+		GameTooltip:Show()
+	end)
+	row:HookScript("OnLeave", HideCatchTooltip)
+	row:HookScript("OnHide", function(self)
+		self.catch = nil
+		HideCatchTooltip(self)
+	end)
+end
+
+local function DrawCatchRow(row, catch)
+	if row.catch ~= catch then HideCatchTooltip(row) end
+	row.catch = catch
+	row:SetRow(catch)
+	local itemID, win = catch.itemID, row.list:GetParent()
+	local item = catch.metadata
+	if item and not (item.name and item.icon) and not win.requested[itemID] then
+		win.requested[itemID] = true
+		E.LootGuide:RequestItem(itemID)
+	end
+end
+
+local function OnCatchItemData(win, _, itemID, success)
+	itemID = Clean(itemID)
+	if Clean(success) == true and itemID and win.items[itemID] then M:QueueCatchJournalRefresh() end
+end
+
+local function OnCatchSkill()
+	M:RefreshCatchJournalSummary()
+end
+
+function M:OpenCatchJournal()
+	local win = self.catchJournal
+	if not win then
+		local Kit = E.UIKit
+		win = Kit.CreateToolWindow("EldoUI_CatchJournal", { title = L["Catch journal"],
+			width = 540, height = 460, strata = "DIALOG", resizable = { minWidth = 440, minHeight = 320 } })
+		self.catchJournal = win
+		local content = win.content
+		win.query = ""
+		win.search = Kit.Input(content, { maxLetters = 80, hint = L["Search catches and locations"], onChange = function(text)
+			win.query = E:FoldText(text)
+			FilterCatchRows(win)
+			win.list:SetScroll(0)
+		end })
+		win.search:SetPoint("TOPLEFT")
+		win.search:SetPoint("TOPRIGHT")
+		win.skill = Kit.Text(content, E.tokens.size.small, "LEFT", "secondary")
+		win.skill:SetPoint("TOPLEFT", win.search, "BOTTOMLEFT", 0, -6)
+		win.skill:SetPoint("TOPRIGHT", win.search, "BOTTOMRIGHT", 0, -6)
+		win.skill:SetWordWrap(false)
+		win.session = Kit.Text(content, E.tokens.size.small, "LEFT", "secondary")
+		win.session:SetWordWrap(false)
+		win.list = Kit.CreateList(win, Kit.ListRow2Template({ create = CreateCatchRow, update = DrawCatchRow }))
+		win.list:SetPoint("BOTTOMRIGHT", content, "BOTTOMRIGHT")
+		win:HookScript("OnShow", function(window)
+			window.search:SetHeight(math.ceil(E.tokens.height.button * E:TextScale()))
+			window.requested = {}
+			E:RegisterEvent("GET_ITEM_INFO_RECEIVED", OnCatchItemData, window)
+			E:RegisterEvent("ITEM_DATA_LOAD_RESULT", OnCatchItemData, window)
+			E:RegisterEvent("SKILL_LINES_CHANGED", OnCatchSkill, window)
+			M:RefreshCatchJournalSummary()
+			M:RefreshCatchJournal()
+		end)
+		win:HookScript("OnHide", function(window)
+			E:UnregisterEvent("GET_ITEM_INFO_RECEIVED", window)
+			E:UnregisterEvent("ITEM_DATA_LOAD_RESULT", window)
+			E:UnregisterEvent("SKILL_LINES_CHANGED", window)
+			window.search:ClearFocus()
+			window.list:SetData({})
+			window.catches, window.items, window.requested = nil, nil, nil
+		end)
+	end
+	return win:Open()
+end
+
+E.Adventure:RegisterSection("fishing", {
+	title = "Catch journal", desc = CATCH_JOURNAL_DESC,
+	group = "atlas", order = 60, icon = 136245, link = function() M:OpenCatchJournal() end,
+})
 
 function M:BuildBar()
 	if self.bar then return end
@@ -672,6 +983,9 @@ function M:BuildBar()
 	bar.count.text:SetPoint("LEFT")
 	bar.count:SetScript("OnEnter", function(owner) M:ButtonTooltip(owner) end)
 	bar.count:SetScript("OnLeave", GameTooltip_Hide)
+	bar.count:SetScript("OnClick", function(owner, button)
+		if button == "LeftButton" and not E:IsOptionsLinkClick(owner, button) then M:OpenCatchJournal() end
+	end)
 	E:SkinHoverPress(bar.count)
 	E:BindOptionsLink(bar.count, { page = "module:Fishing", key = "showCount" })
 	bar:Hide()
@@ -754,6 +1068,7 @@ function M:CountText()
 end
 
 function M:RefreshBar()
+	self:RefreshCatchJournalSession()
 	local bar = self.bar
 	if not bar then return end
 	local show = self.active and self.db.bar and (self.fishingMode or not self.db.autoHide)
@@ -776,8 +1091,9 @@ end
 -- Events
 ---------------------------------------------------------------------------
 local EVENT_OWNER = "Fishing"
+local CAST_BINDING = "CLICK EldoUI_FishingCast:LeftButton"
 
-local function OnEvent(_, event, unit, _, spellID)
+local function OnEvent(_, event, unit, source, spellID)
 	if not M.active then return end
 	if event == "PLAYER_REGEN_DISABLED" then
 		-- Combat: every override goes now (InCombatLockdown is not set yet).
@@ -795,8 +1111,10 @@ local function OnEvent(_, event, unit, _, spellID)
 		if unit == "player" then M:OnChannel(true, spellID) end
 	elseif event == "UNIT_SPELLCAST_CHANNEL_STOP" then
 		if unit == "player" then M:OnChannel(false, spellID) end
-	elseif event == "LOOT_READY" or event == "LOOT_OPENED" then
-		M:OnLootOpened()
+	elseif event == "LOOT_READY" then
+		M:OnLootOpened(false) -- LOOT_READY: autoLoot only (fork, F21)
+	elseif event == "LOOT_OPENED" then
+		M:OnLootOpened(source) -- LOOT_OPENED: autoLoot, isFromItem
 	elseif event == "LOOT_CLOSED" then
 		M.lootCounted = nil
 	elseif event == "SKILL_LINES_CHANGED" then
@@ -823,12 +1141,13 @@ function E:ToggleFishingMode()
 end
 
 function M:OnInitialize()
-	E:RegisterPrivate("Fishing", {})
+	E:RegisterPrivate("Fishing", { zones = {} })
 	E:RegisterGlobal("FishingLog", { zones = {}, skill = {} })
 end
 
 function M:OnEnable()
 	self:BuildBar()
+	E:RegisterKeybindButton(self.cast, CAST_BINDING)
 	for _, event in ipairs(EVENTS) do E:RegisterEvent(event, OnEvent, EVENT_OWNER) end
 	if not self.worldHooked and WorldFrame then
 		self.worldHooked = true
@@ -844,6 +1163,7 @@ function M:OnEnable()
 end
 
 function M:OnDisable()
+	E:UnregisterKeybindButton(self.cast)
 	for _, event in ipairs(EVENTS) do E:UnregisterEvent(event, EVENT_OWNER) end
 	self.toggled = false
 	self.paused = nil
@@ -875,7 +1195,7 @@ end
 ---------------------------------------------------------------------------
 E:NameBinding("BINDING_HEADER_ELDOUIFISHING", E.Key("EldoUI Fishing"))
 E:NameBinding("BINDING_NAME_ELDOUI_FISHING_TOGGLE", E.Key("Fishing mode on or off"))
-E:NameBinding("BINDING_NAME_CLICK EldoUI_FishingCast:LeftButton", E.Key("Cast Fishing (Fishing bar)"))
+E:NameBinding("BINDING_NAME_" .. CAST_BINDING, E.Key("Cast Fishing (Fishing bar)"))
 
 E:AddCommand("fish", "[mode | log | reset]  fishing mode and the catch log", function(arg)
 	if not M.active then
@@ -1044,7 +1364,8 @@ M.options = {
 	{ type = "header", label = "Bar and log" },
 	{ type = "toggle", key = "bar", label = "Fishing bar", desc = "Cast, Lure and Swap buttons with the catch count. Move it in move mode (Fishing Bar)." },
 	{ type = "toggle", key = "autoHide", label = "Only in fishing mode", dependsOn = "bar", desc = "The bar shows only while fishing mode is on." },
-	{ type = "toggle", key = "catchLog", label = "Catch log", desc = "Counts every fish and item per zone and spot, and your Fishing skill-ups. The bar's count shows the log in its tooltip." },
+	{ type = "toggle", key = "catchLog", label = "Catch log", desc = "Records known catch quantities by zone and spot, and your Fishing skill-ups, even while fishing mode is paused." },
+	{ type = "execute", label = "Open catch journal", desc = CATCH_JOURNAL_DESC, func = function() M:OpenCatchJournal() end },
 	{ type = "toggle", key = "feedFarming", label = "Start a Farming session", desc = "Starts the Farming module's session when fishing mode starts, so your catch counts there too." },
 	{ type = "tab", label = "Look" },
 	{ type = "range", unit = "px", key = "buttonSize", label = "Button size", min = 24, max = 40, step = 2, desc = "Size of the Cast, Lure and Swap buttons." },

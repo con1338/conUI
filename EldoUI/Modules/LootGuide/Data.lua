@@ -178,6 +178,7 @@ end
 -- Decoding with a small cache
 ---------------------------------------------------------------------------
 local cache, cacheCount = {}, 0
+local foreverCraftIndex
 
 local function Cached(kind, id, build)
 	local bucket = cache[kind]
@@ -203,6 +204,7 @@ end
 function LG:ClearDataCaches()
 	wipe(cache)
 	cacheCount = 0
+	foreverCraftIndex = nil
 	self.neededFor = nil
 	self.eventIndex = nil
 	self.mapIndex = nil
@@ -347,10 +349,20 @@ end
 -- stats changed keeps none of its Classic stats, so nothing is scored on
 -- stats it no longer has; the game's own numbers come once it caches the
 -- item. A weapon with another speed keeps its Classic damage per second.
-local function ApplyOverlay(record)
+local function ItemOverlayRow(itemID)
+	if Secret(itemID) or type(itemID) ~= "number" then return end
 	local overlay = E.ItemOverlay
-	local packed = overlay and overlay.items and overlay.items[record.id]
-	if type(packed) ~= "string" then return record end
+	local packed = overlay and overlay.items and overlay.items[itemID]
+	if type(packed) == "string" and packed ~= "" then return packed end
+end
+
+function LG:HasForeverItemChanges(itemID)
+	return ItemOverlayRow(itemID) ~= nil
+end
+
+local function ApplyOverlay(record)
+	local packed = ItemOverlayRow(record.id)
+	if not packed then return record end
 	local f = Split(packed, "|")
 	if (f[1] or "") ~= "" then record.name = LG:DataName("item", record.id, f[1]) end
 	record.quality = tonumber(f[2]) or record.quality
@@ -430,6 +442,24 @@ function LG:ItemRecord(itemID)
 	itemID = tonumber(itemID)
 	if not itemID or not LD then return end
 	return Cached("item", itemID, BuildItem)
+end
+
+local function ItemTradeValue(itemID, link, infoIndex, tradeIndex)
+	if Secret(itemID) or type(itemID) ~= "number" or Secret(link) then return end
+	local value = C_Item and C_Item.GetItemInfo and select(infoIndex, C_Item.GetItemInfo(link or itemID))
+	if Secret(value) then return end
+	if type(value) == "number" then return value end
+	local trade = E.ItemOverlay and E.ItemOverlay.trade
+	local fallback = trade and trade[itemID]
+	return fallback and fallback[tradeIndex]
+end
+
+function LG:ItemBinding(itemID, link)
+	return ItemTradeValue(itemID, link, 14, 1)
+end
+
+function LG:ItemSellPrice(itemID, link)
+	return ItemTradeValue(itemID, link, 11, 2)
 end
 
 function LG:ItemNote(itemID)
@@ -581,7 +611,7 @@ end
 function LG:QuestTitle(questID)
 	questID = tonumber(questID)
 	if not questID then return end
-	local packed = LD and LD.quests and LD.quests[questID]
+	local packed = LD and ((LD.quests and LD.quests[questID]) or (LD.journey and LD.journey[questID]))
 	return self:DataName("quest", questID, type(packed) == "string" and Split(packed, "|")[1] or nil)
 end
 
@@ -634,12 +664,12 @@ function LG:VendorItems(npc)
 	end)
 end
 
--- Vendor price in copper: the one you saw at a vendor, else LootData's.
-function LG:Price(itemID)
+-- Vendor price in copper: observed at this vendor, or a catalog price.
+function LG:Price(itemID, npc)
 	itemID = tonumber(itemID)
 	if not itemID then return end
 	local seen = self:SeenVendorCost(itemID)
-	if seen and seen.gold then return seen.gold, true end
+	if seen and (not npc or seen.npc == npc) and seen.gold then return seen.gold, true end
 	local price = LD and LD.price and LD.price[itemID]
 	return tonumber(price), false
 end
@@ -652,7 +682,17 @@ local function CraftNumber(value, minimum)
 		and value >= minimum and value <= 2147483647 and value % 1 == 0 then return value end
 end
 
+function LG:SourceItemID(link)
+	if Secret(link) or type(link) ~= "string" then return end
+	local id = link:match("|Hitem:(%d+)[:|]") or link:match("^item:(%d+):") or link:match("^item:(%d+)$")
+	return CraftNumber(tonumber(id), 1)
+end
+
 local CRAFT_FIELDS = { count = 0, skill = 1, rank = 0, numSkillUps = 1 }
+
+local function CraftLabel(value)
+	if type(value) == "string" and not Secret(value) and value ~= "" then return value end
+end
 
 local function NewCraft(spellID, facts)
 	if type(facts) ~= "table" or type(facts.source) ~= "string" or facts.source == "" then return end
@@ -666,7 +706,31 @@ local function NewCraft(spellID, facts)
 	if craft.result == 0 and craft.count ~= 0 then return end
 	craft.learnConfirmed = true
 	craft.yellow, craft.grey = CraftNumber(facts.yellow, 0), CraftNumber(facts.grey, 0)
-	if not (craft.yellow and craft.grey and craft.yellow < craft.grey) then return end
+	if not (craft.yellow and craft.grey and craft.grey > 0 and craft.yellow <= craft.grey) then return end
+	if facts.acquire then
+		craft.category = CraftNumber(facts.category, 1)
+		if not craft.category or craft.rank == 0 then return end
+		if facts.acquire == "recipe" then
+			if type(facts.recipeItems) ~= "table" or #facts.recipeItems == 0 then return end
+			for _, item in ipairs(facts.recipeItems) do
+				if not CraftNumber(item, 1) then return end
+				craft.recipes[#craft.recipes + 1] = item
+			end
+		elseif facts.acquire ~= "auto" or facts.recipeItems ~= nil then
+			return
+		end
+		craft.acquire = facts.acquire
+		craft.categoryName = CraftLabel(facts.categoryName)
+		if type(facts.station) == "table" then craft.stationName = CraftLabel(facts.station.name) end
+		if type(facts.toolTypes) == "table" then
+			local names = {}
+			for _, tool in ipairs(facts.toolTypes) do
+				local name = type(tool) == "table" and CraftLabel(tool.name)
+				if name then names[#names + 1] = name end
+			end
+			if #names > 0 then craft.toolTypeNames = names end
+		end
+	end
 	for item, count in pairs(facts.reagents) do
 		if not CraftNumber(item, 1) or not CraftNumber(count, 1) then return end
 		craft.reagents[#craft.reagents + 1] = { id = item, count = count }
@@ -724,7 +788,7 @@ local function DecodeCraft(spellID)
 			craft.learnConfirmed = true
 		end
 		local yellow, grey = CraftNumber(hotfix.yellow, 0), CraftNumber(hotfix.grey, 0)
-		if yellow and grey and yellow < grey then
+		if yellow and grey and grey > 0 and yellow <= grey then
 			craft.yellow, craft.grey = yellow, grey
 		end
 	end
@@ -750,10 +814,48 @@ function LG:Craft(spellID)
 	return Cached("craft", spellID, BuildCraft)
 end
 
+-- Complete, independently usable recipes from the Forever data.
+function LG:ForeverCraftIndex()
+	if foreverCraftIndex then return foreverCraftIndex end
+	local index = { spells = {}, outputs = {}, recipes = {} }
+	local packed = LD and LD.crafts
+	local facts = E.foreverData and E.foreverData.crafts
+	for spellID, row in pairs(facts or {}) do
+		-- Complete replacements for existing recipes belong to the packed catalog.
+		if type(row) == "table" and not row.reagentsComplete and not (packed and packed[spellID]) then
+			local craft = self:Craft(spellID)
+			if craft then
+				index.spells[#index.spells + 1] = spellID
+				if craft.result > 0 then
+					local outputs = index.outputs
+					outputs[craft.result] = outputs[craft.result] or {}
+					table.insert(outputs[craft.result], spellID)
+				end
+				for _, itemID in ipairs(craft.recipes) do
+					local previous = index.recipes[itemID]
+					if previous == nil then
+						index.recipes[itemID] = spellID
+					elseif previous ~= spellID then
+						index.recipes[itemID] = false
+					end
+				end
+			end
+		end
+	end
+	for _, spells in pairs(index.outputs) do table.sort(spells) end
+	foreverCraftIndex = index
+	return index
+end
+
 -- The craft a recipe item teaches.
 function LG:Recipe(itemID)
+	if Secret(itemID) then return end
+	itemID = CraftNumber(tonumber(itemID), 1)
+	if not itemID then return end
 	local record = self:ItemRecord(itemID)
-	return record and record.teaches and self:Craft(record.teaches)
+	if record and record.teaches then return self:Craft(record.teaches) end
+	local spellID = self:ForeverCraftIndex().recipes[itemID]
+	return spellID and self:Craft(spellID) or nil
 end
 
 -- Gear a quest gives for a token item: { { classMask, itemID }, ... }
@@ -867,15 +969,93 @@ local function VendorEntry(itemID, npc, record)
 	end
 	local sold = LG:VendorItems(npc)
 	entry.limited = sold and sold[itemID] or nil
-	entry.price = LG:Price(itemID)
+	entry.price = LG:Price(itemID, npc)
 	entry.event = LG:EventFor("npc", npc)
 	return entry
+end
+
+local function CraftedSource(spellID, craft)
+	local learn
+	if craft then
+		if craft.trainer then
+			learn = "trainer"
+		elseif #craft.recipes > 0 then
+			learn = "recipe"
+		end
+	end
+	return { kind = "crafted", id = spellID, skill = craft and craft.skill, rank = craft and craft.rank, learn = learn }
+end
+
+local MAX_QUEST_ITEM_SOURCES = 512
+
+local function PruneSeenSources(history, limit)
+	local rows = {}
+	for itemID, sources in pairs(history) do
+		for id, entry in pairs(sources) do rows[#rows + 1] = { item = itemID, id = id, last = entry.last } end
+	end
+	if #rows <= limit then return false end
+	table.sort(rows, function(a, b)
+		if a.last ~= b.last then return a.last < b.last end
+		if a.item ~= b.item then return a.item < b.item end
+		return a.id < b.id
+	end)
+	for index = 1, #rows - limit do
+		local row = rows[index]
+		local sources = history[row.item]
+		sources[row.id] = nil
+		if not next(sources) then history[row.item] = nil end
+	end
+	return true
+end
+
+function LG:RememberQuestItemSources(questID, items)
+	if not next(items) then return end
+	local store = self:Cache()
+	local history = store.questItemSources
+	if type(history) ~= "table" then history = {} store.questItemSources = history end
+	local now, changed = time(), false
+	for itemID, kind in pairs(items) do
+		local quests = history[itemID]
+		if type(quests) ~= "table" then quests = {} history[itemID] = quests end
+		local entry = quests[questID]
+		if not entry or entry.kind ~= kind then
+			quests[questID] = { kind = kind, last = now }
+			changed = true
+		else
+			entry.last = now
+		end
+	end
+	if PruneSeenSources(history, MAX_QUEST_ITEM_SOURCES) or changed then
+		self:ClearDataCache("sources")
+		self:ClearDataCache("quests")
+		self:Fire("data")
+	end
+end
+
+local function SeenQuestItemSources(itemID)
+	local history = LG:Cache().questItemSources
+	local entries = type(history) == "table" and history[itemID]
+	return type(entries) == "table" and entries or nil
+end
+
+local function UnlistedQuestSources(seen, listed)
+	local ids = {}
+	if not seen then return ids end
+	for questID in pairs(seen) do
+		if not listed[questID] then ids[#ids + 1] = questID end
+	end
+	table.sort(ids)
+	return ids
 end
 
 local function BuildSources(itemID)
 	local list, more = {}, 0
 	local packed = LD and LD.sources and LD.sources[itemID]
 	local record = LD and LG:ItemRecord(itemID)
+	local foreverSpells = LG:ForeverCraftIndex().outputs[itemID]
+	local listedCrafts = foreverSpells and {}
+	local seenQuests = SeenQuestItemSources(itemID)
+	local listedQuests = seenQuests and {}
 	local vendorsDone
 	for _, part in ipairs(Split(type(packed) == "string" and packed or "", ",")) do
 		local kind, ident, chance = part:match("^([no])(%d+):(.+)$")
@@ -909,16 +1089,28 @@ local function BuildSources(itemID)
 			number = tonumber(number)
 			if letter == "q" or letter == "c" then
 				list[#list + 1] = { kind = letter == "q" and "quest" or "choice", id = number, event = LG:EventFor("quest", number) }
+				if listedQuests then listedQuests[number] = true end
 			elseif letter == "k" then
-				local craft = LG:Craft(number)
-				list[#list + 1] = { kind = "crafted", id = number, skill = craft and craft.skill, rank = craft and craft.rank,
-					learn = craft and (craft.trainer and "trainer" or "recipe") or nil }
+				list[#list + 1] = CraftedSource(number, LG:Craft(number))
+				if listedCrafts then listedCrafts[number] = true end
 			elseif letter == "t" then
 				local mask = 0
 				for _, reward in ipairs(LG:TokenRewards(number) or {}) do
 					if reward.itemID == itemID then mask = reward.classMask break end
 				end
 				list[#list + 1] = { kind = "token", id = number, classMask = mask }
+			end
+		end
+	end
+	if seenQuests then
+		for _, questID in ipairs(UnlistedQuestSources(seenQuests, listedQuests)) do
+			list[#list + 1] = { kind = seenQuests[questID].kind, id = questID, seenSource = true }
+		end
+	end
+	if foreverSpells then
+		for _, spellID in ipairs(foreverSpells) do
+			if not listedCrafts[spellID] then
+				list[#list + 1] = CraftedSource(spellID, LG:Craft(spellID))
 			end
 		end
 	end
@@ -936,6 +1128,29 @@ local function BuildSources(itemID)
 			entry.name = entry.name or seen.name
 			entry.price, entry.cost, entry.seen = seen.gold, seen.cost, true
 			list[#list + 1] = entry
+		end
+	end
+	local history = LG:SeenVendorSources(itemID)
+	if history then
+		local byVendor, newVendors = {}, {}
+		for _, entry in ipairs(list) do
+			if entry.kind == "vendor" or entry.kind == "repvendor" or entry.kind == "pvpvendor" then
+				byVendor[entry.id] = entry
+			end
+		end
+		for npc in pairs(history) do
+			if byVendor[npc] then
+				byVendor[npc].seenSource = true
+			else
+				newVendors[#newVendors + 1] = npc
+			end
+		end
+		table.sort(newVendors)
+		for _, npc in ipairs(newVendors) do
+			local observed = history[npc]
+			local mob = LG:Mob(npc)
+			local name = mob and mob.name or (observed.locale == GetLocale() and observed.name or nil)
+			list[#list + 1] = { kind = "vendor", id = npc, name = name, seen = true, seenSource = true }
 		end
 	end
 	if #list == 0 and not vendorsDone then return end
@@ -1014,21 +1229,33 @@ local function NeededIndex()
 	return index
 end
 
--- { rewards = { questID, ... }, needed = { questID, ... }, starts = questID }
+-- { rewards = { questID, ... }, seenRewards = { questID, ... },
+-- needed = { questID, ... }, starts = questID }
 function LG:ItemQuests(itemID)
-	itemID = tonumber(itemID)
-	if not itemID or not LD then return end
+	itemID = tonumber(E.Plain(itemID))
+	local starters = E.ForeverQuestStarters
+	if not itemID then return end
+	local seen = SeenQuestItemSources(itemID)
+	if not LD and not seen and not (starters and starters[itemID]) then return end
 	return Cached("quests", itemID, function(id)
 		local result = { rewards = {}, needed = {} }
-		local rewards = LD.questByItem and LD.questByItem[id]
-		for _, questID in ipairs(Split(rewards, ",")) do
-			result.rewards[#result.rewards + 1] = tonumber(questID)
+		local listed = seen and {}
+		if LD then
+			local rewards = LD.questByItem and LD.questByItem[id]
+			for _, value in ipairs(Split(rewards, ",")) do
+				local questID = tonumber(value)
+				if questID then
+					result.rewards[#result.rewards + 1] = questID
+					if listed then listed[questID] = true end
+				end
+			end
+			for _, questID in ipairs(NeededIndex()[id] or {}) do result.needed[#result.needed + 1] = questID end
+			table.sort(result.needed)
 		end
-		for _, questID in ipairs(NeededIndex()[id] or {}) do result.needed[#result.needed + 1] = questID end
-		table.sort(result.needed)
 		local record = LG:ItemRecord(id)
-		result.starts = record and record.startsQuest
-		if #result.rewards == 0 and #result.needed == 0 and not result.starts then return false end
+		result.starts = record and record.startsQuest or starters and starters[id]
+		result.seenRewards = UnlistedQuestSources(seen, listed)
+		if #result.rewards == 0 and #result.seenRewards == 0 and #result.needed == 0 and not result.starts then return false end
 		return result
 	end)
 end
@@ -1040,7 +1267,12 @@ function LG:KnowsItem(itemID)
 	if self:ShowsForeverItemSource(itemID) then return true end
 	if not LD then return false end
 	local list = self:ItemSources(itemID)
-	return list ~= nil and #list > 0
+	if not list then return false end
+	-- A quest reward sighting does not replace a tooltip's observed drops.
+	for _, entry in ipairs(list) do
+		if not (entry.seenSource and (entry.kind == "quest" or entry.kind == "choice")) then return true end
+	end
+	return false
 end
 
 function E:LootGuideKnows(itemID)
@@ -1101,6 +1333,41 @@ local STAT_KEYS = {
 	dodge = "PCT_DODGE", parry = "PCT_PARRY", block = "PCT_BLOCK",
 }
 
+local BINDING_NAMES = { "ITEM_BIND_ON_PICKUP", "ITEM_BIND_ON_EQUIP", "ITEM_BIND_ON_USE", "ITEM_BIND_QUEST" }
+
+function LG:ForeverItemChangeLabels(itemID)
+	local packed = ItemOverlayRow(itemID)
+	if not packed then return end
+	local f = Split(packed, "|")
+	local labels = {}
+	local function Add(index, label)
+		if (f[index] or "") ~= "" and type(label) == "string" and label ~= "" then labels[#labels + 1] = label end
+	end
+	Add(1, L["Name"])
+	local quality = tonumber(f[2])
+	Add(2, quality and E.Plain(_G["ITEM_QUALITY" .. quality .. "_DESC"]) or L["Quality"])
+	local itemLevel = tonumber(f[3])
+	if itemLevel then Add(3, (L["Item level %d"]):format(itemLevel)) end
+	local reqLevel = tonumber(f[4])
+	if reqLevel then Add(4, (L["Requires level %d"]):format(reqLevel)) end
+	local binding = BINDING_NAMES[tonumber(f[5])]
+	Add(5, binding and E.Plain(_G[binding]) or L["Binding"])
+	Add(6, L["Item set"])
+	Add(7, L["Slot"])
+	if (f[8] or "") ~= "" then
+		local stats = {}
+		for _, key in ipairs(Split(f[8], ",")) do
+			local global = STAT_KEYS[key]
+			local name = global and E.Plain(_G[global])
+			if type(name) == "string" and name ~= "" then stats[#stats + 1] = name end
+		end
+		labels[#labels + 1] = #stats > 0 and table.concat(stats, ", ") or L["Primary stats"]
+	end
+	local speed = tonumber(f[9])
+	if speed then Add(9, (L["Weapon speed %.2f"]):format(speed / 1000)) end
+	return labels
+end
+
 local function RecordStats(itemID)
 	if not LG.active then return end
 	local record = LG:ItemRecord(itemID)
@@ -1129,7 +1396,8 @@ end
 
 ---------------------------------------------------------------------------
 -- Item loader: rows on screen ask for item data they lack.
--- LG:RequestItem(itemID, fn) -> true when the data is already there.
+-- LG:RequestItem(itemID, fn[, wanted]) -> true when the data is already there.
+-- Search requests without callbacks can provide a predicate to drop unsent work.
 ---------------------------------------------------------------------------
 local MAX_IN_FLIGHT = 8
 local PER_SECOND = 20
@@ -1147,6 +1415,15 @@ local function IsCached(itemID)
 end
 
 local Pump
+
+local function ItemRequestWanted(request)
+	if request == true then return true end
+	if not request then return false end
+	for wanted in pairs(request) do
+		if E.PlainCall(wanted) == true then return true end
+	end
+	return false
+end
 
 local function Done(itemID)
 	if inFlight[itemID] then
@@ -1174,17 +1451,20 @@ function Pump()
 	while sentTimes[1] and now - sentTimes[1] >= 1 do table.remove(sentTimes, 1) end
 	while #queue > 0 and inFlightCount < MAX_IN_FLIGHT and #sentTimes < PER_SECOND do
 		local itemID = table.remove(queue, 1)
+		local request = queued[itemID]
 		queued[itemID] = nil
-		if IsCached(itemID) then
-			Done(itemID)
-		else
-			inFlight[itemID] = now
-			inFlightCount = inFlightCount + 1
-			sentTimes[#sentTimes + 1] = now
-			if C_Item.RequestLoadItemDataByID then
-				pcall(C_Item.RequestLoadItemDataByID, itemID)
+		if ItemRequestWanted(request) then
+			if IsCached(itemID) then
+				Done(itemID)
 			else
-				C_Item.GetItemInfo(itemID)
+				inFlight[itemID] = now
+				inFlightCount = inFlightCount + 1
+				sentTimes[#sentTimes + 1] = now
+				if C_Item.RequestLoadItemDataByID then
+					pcall(C_Item.RequestLoadItemDataByID, itemID)
+				else
+					C_Item.GetItemInfo(itemID)
+				end
 			end
 		end
 	end
@@ -1198,7 +1478,7 @@ function Pump()
 	end
 end
 
-function LG:RequestItem(itemID, fn)
+function LG:RequestItem(itemID, fn, wanted)
 	itemID = tonumber(itemID)
 	if Secret(itemID) or not itemID then return false end
 	if IsCached(itemID) then return true end
@@ -1206,9 +1486,16 @@ function LG:RequestItem(itemID, fn)
 		waiting[itemID] = waiting[itemID] or {}
 		table.insert(waiting[itemID], fn)
 	end
-	if not queued[itemID] and not inFlight[itemID] then
-		queued[itemID] = true
-		queue[#queue + 1] = itemID
+	if not inFlight[itemID] then
+		local request = queued[itemID]
+		if not request then queue[#queue + 1] = itemID end
+		if type(wanted) ~= "function" or fn then
+			queued[itemID] = true
+		elseif request ~= true then
+			request = request or {}
+			request[wanted] = true
+			queued[itemID] = request
+		end
 	end
 	if not pumpQueued then
 		pumpQueued = true
@@ -1283,15 +1570,17 @@ function LG:TakeRenamedItems()
 end
 
 ---------------------------------------------------------------------------
--- Observed vendor costs: what an open merchant asks for its items,
--- read once per vendor per session on MERCHANT_SHOW. Read-only: nothing
--- here buys, sells or clicks.
+-- Observed vendor costs and recipe offers from a native merchant visit.
 -- EldoUIDB.lootGuideCache.vendorCost[itemID] =
 --   { npc, name, gold (copper per purchase), stack, cost = { { id, amount, currency } } }
--- (currency true: a currency id; false: an item id). The cache starts over
--- with a new game build or client language, like every Loot Guide cache.
+-- Verified teaching-item offers are kept separately by item and vendor.
+-- Price caches are account-wide for the current build and client language.
+-- The bounded source history retains only the witnessed vendor identity.
 ---------------------------------------------------------------------------
 local scannedVendors = {}
+local merchantVisit
+local MAX_MERCHANT_READS = 3
+local MAX_VENDOR_SOURCES = 512
 
 local function NpcFromGUID(guid)
 	if type(guid) ~= "string" or Secret(guid) then return end
@@ -1322,71 +1611,200 @@ function LG:SeenVendorCount()
 	return count
 end
 
--- price, stack, extended for one merchant slot (nil when the client hides it).
-local function MerchantSlot(index)
-	local merchant = C_MerchantFrame
-	if merchant and merchant.GetItemInfo then
-		local ok, info = pcall(merchant.GetItemInfo, index)
-		if ok and type(info) == "table" then
-			local price, stack = info.price, info.stackCount
-			if Secret(price) or Secret(stack) then return end
-			return tonumber(price), tonumber(stack), not Secret(info.hasExtendedCost) and info.hasExtendedCost
+-- A teaching item may be known even when it teaches more than one recipe.
+function LG:IsRecipeTeachingItem(itemID)
+	if Secret(itemID) then return false end
+	itemID = CraftNumber(tonumber(itemID), 1)
+	return itemID ~= nil and (self:Recipe(itemID) ~= nil or self:ForeverCraftIndex().recipes[itemID] ~= nil)
+end
+
+function LG:SeenRecipeVendors(itemID)
+	local offers = self:Cache().recipeVendors
+	local vendors = type(offers) == "table" and offers[itemID]
+	return type(vendors) == "table" and vendors or nil
+end
+
+function LG:SeenVendorSources(itemID)
+	local history = self:Cache().vendorSources
+	local sources = type(history) == "table" and history[itemID]
+	return type(sources) == "table" and sources or nil
+end
+
+local function RememberVendors(visit, items)
+	if not next(items) then return false end
+	local visitCache = visit.cache
+	local history = visitCache.vendorSources
+	if type(history) ~= "table" then history = {} visitCache.vendorSources = history end
+	local now, locale, changed = time(), GetLocale(), false
+	local name = visit.name and #visit.name <= 160 and visit.name or nil
+	for itemID in pairs(items) do
+		local vendors = history[itemID]
+		if type(vendors) ~= "table" then vendors = {} history[itemID] = vendors end
+		local entry = vendors[visit.npc]
+		-- A visit with no readable label leaves the previous label intact.
+		if not entry or (name and (entry.name ~= name or entry.locale ~= locale)) then
+			vendors[visit.npc] = { name = name, locale = locale, last = now }
+			changed = true
+		else
+			entry.last = now
 		end
 	end
+	return PruneSeenSources(history, MAX_VENDOR_SOURCES) or changed
+end
+
+local function MerchantNumber(value, minimum)
+	if not Secret(value) and type(value) == "number" and value >= minimum and value < math.huge and value % 1 == 0 then return value end
 end
 
 local function ExtendedCost(index)
 	if not (GetMerchantItemCostInfo and GetMerchantItemCostItem) then return end
-	local count = GetMerchantItemCostInfo(index)
-	if Secret(count) or type(count) ~= "number" then return end
+	local count = MerchantNumber(E.PlainCall(GetMerchantItemCostInfo, index), 1)
+	if not count then return end
 	local cost = {}
 	for slot = 1, count do
-		local _, amount, link = GetMerchantItemCostItem(index, slot)
-		if type(link) == "string" and not Secret(link) and not Secret(amount) then
-			local kind, id = link:match("|H(%a+):(%d+)")
-			if not kind then kind, id = link:match("^(%a+):(%d+)") end
-			if id and (kind == "item" or kind == "currency") then
-				cost[#cost + 1] = { id = tonumber(id), amount = tonumber(amount) or 1, currency = kind == "currency" }
-			end
-		end
+		local _, amount, link = E.PlainCallEach(GetMerchantItemCostItem, index, slot)
+		if type(link) ~= "string" or not MerchantNumber(amount, 1) then return end
+		local kind, id = link:match("|H(%a+):(%d+)")
+		if not kind then kind, id = link:match("^(%a+):(%d+)") end
+		id = MerchantNumber(tonumber(id), 1)
+		if not id or (kind ~= "item" and kind ~= "currency") then return end
+		cost[#cost + 1] = { id = id, amount = amount, currency = kind == "currency" }
 	end
-	return #cost > 0 and cost or nil
+	return cost
 end
 
--- Reads the open merchant (MERCHANT_SHOW). Returns the number of items
--- stored, or false when this vendor was read already this session.
+local function MerchantOffer(index, visit)
+	local info = E.PlainCall(C_MerchantFrame and C_MerchantFrame.GetItemInfo, index)
+	if type(info) ~= "table" or (canaccesstable and not canaccesstable(info)) then return end
+	local price, stack = MerchantNumber(info.price, 0), MerchantNumber(info.stackCount, 1)
+	local extended = E.Plain(info.hasExtendedCost)
+	if not (price and stack and type(extended) == "boolean") then return end
+	local cost = extended and ExtendedCost(index)
+	if extended and not cost then return end
+	return { id = visit.npc, kind = "vendor", name = visit.name, price = price, cost = cost or nil,
+		stack = stack > 1 and stack or nil, seen = true, observedRecipe = true }
+end
+
+local function OwnsMerchant(visit)
+	if not (visit and merchantVisit == visit and LG.active and LG.db == visit.profile
+		and E.db == visit.globalProfile and E.charKey == visit.character and LG:Cache() == visit.cache) then return false end
+	local interaction = C_PlayerInteractionManager and C_PlayerInteractionManager.IsInteractingWithNpcOfType
+	local merchant = Enum and Enum.PlayerInteractionType and Enum.PlayerInteractionType.Merchant
+	return merchant and E.PlainCall(interaction, merchant) == true
+		and MerchantFrame and E.PlainCall(MerchantFrame.IsVisible, MerchantFrame) == true
+		and E.PlainCall(UnitGUID, "npc") == visit.guid and merchantVisit == visit
+end
+
+local function StageMerchantOffer(staged, itemID, offer)
+	if staged[itemID] == nil then
+		staged[itemID] = offer
+	elseif not E.DeepEqual(staged[itemID], offer) then
+		-- Different lots do not establish one price for the item.
+		staged[itemID] = false
+		return false
+	end
+	return true
+end
+
+local function MerchantLinksItem(index, itemID)
+	return itemID == LG:SourceItemID(E.PlainCall(GetMerchantItemLink, index))
+end
+
+-- Commit records only while the originating native visit still owns the list.
 function LG:ScanMerchant()
-	local npc = NpcFromGUID(UnitGUID and UnitGUID("npc"))
-	if not npc or scannedVendors[npc] then return false end
-	local count = GetMerchantNumItems and GetMerchantNumItems()
-	if Secret(count) or type(count) ~= "number" or count <= 0 then return false end
-	scannedVendors[npc] = true
-	local name = UnitName("npc")
-	if Secret(name) then name = nil end
-	local store = VendorStore(true)
-	local stored = 0
+	local visit = merchantVisit
+	if not OwnsMerchant(visit) or visit.complete or visit.reads >= MAX_MERCHANT_READS then return false end
+	visit.reads = visit.reads + 1
+	local count = MerchantNumber(E.PlainCall(GetMerchantNumItems), 1)
+	if not count then return false end
+	local legacy = not scannedVendors[visit.npc]
+	local costs, offers, complete, ambiguousCost = {}, {}, true, false
+	local sources = {}
 	for index = 1, count do
-		local itemID = GetMerchantItemID and GetMerchantItemID(index)
-		if type(itemID) == "number" and not Secret(itemID) then
-			local price, stack, extended = MerchantSlot(index)
-			local entry = { npc = npc, name = name, gold = price and price > 0 and price or nil,
-				stack = stack and stack > 1 and stack or nil, cost = extended and ExtendedCost(index) or nil }
-			if entry.gold or entry.cost then
-				store[itemID] = entry
-				stored = stored + 1
+		local itemID = MerchantNumber(E.PlainCall(GetMerchantItemID, index), 1)
+		local recipe = itemID and self:IsRecipeTeachingItem(itemID)
+		local unknown = itemID and not (LD and ((LD.sources and LD.sources[itemID]) or (LD.vendorByItem and LD.vendorByItem[itemID])))
+		local linked = (recipe or unknown) and MerchantLinksItem(index, itemID)
+		if unknown and linked then sources[itemID] = true end
+		if not itemID then
+			complete = false
+		elseif recipe or legacy then
+			local offer = MerchantOffer(index, visit)
+			if offer and recipe and not linked then offer = nil end
+			if not offer then
+				complete = false
+				-- A known item with an unreadable lot cannot supply one
+				-- price until the other slots for that item can be checked.
+				if recipe then offers[itemID] = false end
+				if legacy then costs[itemID] = false end
+			else
+				if recipe then StageMerchantOffer(offers, itemID, offer) end
+				if legacy then
+					local cost = { npc = offer.id, name = offer.name, gold = offer.price, stack = offer.stack, cost = offer.cost }
+					if not StageMerchantOffer(costs, itemID, cost) then ambiguousCost = true end
+				end
 			end
 		end
 	end
-	self:ClearDataCache("sources")
-	self:Fire("data")
+	if not OwnsMerchant(visit) then return false end
+	visit.complete = complete
+	if complete and not ambiguousCost then scannedVendors[visit.npc] = true end
+	local stored, offersChanged = 0, false
+	if next(costs) then
+		local store = VendorStore(true)
+		for itemID, entry in pairs(costs) do
+			if entry and not E.DeepEqual(store[itemID], entry) then store[itemID] = entry stored = stored + 1 end
+		end
+	end
+	if next(offers) then
+		local visitCache = visit.cache
+		visitCache.recipeVendors = type(visitCache.recipeVendors) == "table" and visitCache.recipeVendors or {}
+		for itemID, offer in pairs(offers) do
+			if offer then
+				local vendors = self:SeenRecipeVendors(itemID) or {}
+				visitCache.recipeVendors[itemID] = vendors
+				if not E.DeepEqual(vendors[visit.npc], offer) then vendors[visit.npc] = offer offersChanged = true end
+			end
+		end
+	end
+	local sourcesChanged = RememberVendors(visit, sources)
+	if stored > 0 or sourcesChanged then
+		self:ClearDataCache("sources")
+		self:Fire("data")
+	elseif offersChanged then
+		self:Fire("recipevendors")
+	end
 	return stored
 end
 
-LG:Listen("MERCHANT_SHOW", "vendorcost", function()
-	-- The merchant list fills a moment after the window opens.
+local function QueueMerchantScan()
+	local visit = merchantVisit
+	if not visit or visit.queued or visit.complete or visit.reads >= MAX_MERCHANT_READS then return end
+	visit.queued = true
 	C_Timer.After(0.3, function()
-		if LG.active then LG:ScanMerchant() end
+		visit.queued = nil
+		if merchantVisit == visit then LG:ScanMerchant() end
 	end)
+end
+
+local function ClearMerchantVisit() merchantVisit = nil end
+
+LG:Listen("MERCHANT_SHOW", "vendorcost", function()
+	local guid = E.PlainCall(UnitGUID, "npc")
+	local npc = type(guid) == "string" and guid:match("^%a+%-%d+%-%d+%-%d+%-%d+%-%d+%-%x+$") and NpcFromGUID(guid)
+	if not MerchantNumber(npc, 1) then return ClearMerchantVisit() end
+	local name = E.PlainCall(UnitName, "npc")
+	merchantVisit = { guid = guid, npc = npc, name = type(name) == "string" and name or nil,
+		profile = LG.db, globalProfile = E.db, character = E.charKey, cache = LG:Cache(), reads = 0 }
+	QueueMerchantScan()
+end)
+LG:Listen("MERCHANT_UPDATE", "vendorcost", QueueMerchantScan)
+LG:Listen("MERCHANT_CLOSED", "vendorcost", ClearMerchantVisit)
+hooksecurefunc(LG, "OnDisable", ClearMerchantVisit)
+hooksecurefunc(LG, "OnProfileChanged", function()
+	if merchantVisit and (merchantVisit.profile ~= LG.db or merchantVisit.globalProfile ~= E.db or merchantVisit.character ~= E.charKey) then
+		ClearMerchantVisit()
+	end
 end)
 
 ---------------------------------------------------------------------------

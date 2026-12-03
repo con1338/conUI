@@ -58,6 +58,7 @@ local M = E:NewModule("Training", {
 	reload = false,
 	defaults = {
 		spellbookTab = true,     -- "Training" tab under the spellbook (needs Improve)
+		nextRankTooltip = true,
 		showKnown = true,         -- known spells at the bottom
 		showIgnored = true,       -- ignored spells above them
 		showLater = true,         -- Upcoming lists every later level, not only soonLevels
@@ -466,6 +467,7 @@ end
 local filter = ""
 local playerLevel = 1
 local watchedSpells = {}
+local nextRankHints = {}
 
 -- Sorts an entry into its group. Upcoming entries more than `soon` levels
 -- away are marked `far`: they show while "All later levels" is on.
@@ -539,6 +541,62 @@ local function SpellbookChanged()
 	return false
 end
 
+local function RankNumber(rank)
+	return type(rank) == "string" and not IsSecret(rank) and tonumber(rank:match("%d+")) or nil
+end
+
+local function RebuildNextRankHints()
+	wipe(nextRankHints)
+	if not catalog or not M.db.nextRankTooltip or InCombatLockdown() then return end
+	local nextRank, previous, superseded = {}, {}, {}
+	for _, entry in ipairs(catalog.spells) do
+		local needs = entry.requiredIds
+		local prior = needs and #needs == 1 and catalog.byKey[needs[1]]
+		if entry.kind == "spell" and not entry.quest and prior and prior.kind == "spell"
+			and type(entry.name) == "string" and not IsSecret(entry.name) and not IsSecret(prior.name) and prior.name == entry.name then
+			-- The trainer's exact prerequisite gives the pair. Confirm that
+			-- both are consecutive ranks before showing it as a rank change.
+			local rank, oldRank = RankNumber(entry.rank), RankNumber(prior.rank)
+			if rank and oldRank and oldRank + 1 == rank then
+				previous[entry.id] = prior.id
+				if nextRank[prior.id] == nil then nextRank[prior.id] = entry else nextRank[prior.id] = false end
+				watchedSpells[prior.id] = prior.category == "known"
+				watchedSpells[entry.id] = entry.category == "known"
+			end
+		end
+	end
+	-- A known higher rank can replace the lower one in the spellbook.
+	for id, prior in pairs(previous) do
+		if catalog.byKey[id].category == "known" then
+			while prior and not superseded[prior] do
+				superseded[prior] = true
+				prior = previous[prior]
+			end
+		end
+	end
+	for id, entry in pairs(nextRank) do
+		local prior = catalog.byKey[id]
+		if entry and (entry.category == "available" or entry.category == "upcoming")
+			and not superseded[id] and prior.category == "known" and not IsIgnored(prior) then
+			local price = Coins(Price(entry))
+			local rank = RankNumber(entry.rank)
+			if entry.category == "available" then
+				nextRankHints[id] = L["Rank %d available at your trainer (%s)"]:format(rank, price)
+			else
+				nextRankHints[id] = L["Rank %d at level %d (%s)"]:format(rank, entry.level, price)
+			end
+		end
+	end
+end
+
+E:RegisterTooltipSection("trainingNextRank", { order = 48, title = "Next rank in spell tooltips",
+	module = "Training", option = "nextRankTooltip", default = "always",
+	spell = function(_, id, add)
+		if IsSecret(id) or type(id) ~= "number" or id < 1 or id % 1 ~= 0 then return end
+		local hint = nextRankHints[id]
+		if hint then add(L["Next rank"], hint) end
+	end })
+
 -- Groups for one tab: { def, entries = { entry, ... } } with names filled.
 local function Group(list, defs, level, soon, weapons)
 	local groups, index = {}, {}
@@ -598,6 +656,7 @@ function M:Rebuild(level)
 	wipe(watchedSpells)
 	view.spells = Group(catalog.spells, CATEGORIES.spells, playerLevel, soon, false)
 	view.weapons = Group(catalog.weapons, CATEGORIES.weapons, playerLevel, soon, true)
+	RebuildNextRankHints()
 	view.pets = self:BuildPets()
 	self.petView = view.pets -- tests and diagnostics
 	UpdateTotals()
@@ -654,12 +713,14 @@ local function ScheduleUpdate()
 			UpdateTotals()
 			M:RefreshDataText()
 		end
+		if due.prices or due.spellbook then RebuildNextRankHints() end
 		if (due.prices or due.money) and frame and frame:IsVisible() then M:Render() end
 	end)
 end
 
 local function QueueUpdate(kind, value)
 	if not M.active then return end
+	if kind ~= "money" then wipe(nextRankHints) end
 	updates[kind] = value or updates[kind] or true
 	ScheduleUpdate()
 end
@@ -1116,10 +1177,10 @@ end
 local function KnownRankText(entry)
 	if entry.kind ~= "spell" or entry.category == "known" or not entry.name then return nil end
 	local bestRank, bestNumber, compareID, compareNumber
-	local rankNumber = tonumber((entry.rank or ""):match("%d+"))
+	local rankNumber = RankNumber(entry.rank)
 	for _, other in ipairs(catalog.spells) do
 		if other ~= entry and other.kind == "spell" and other.name == entry.name and other.category == "known" then
-			local otherRank = tonumber((other.rank or ""):match("%d+"))
+			local otherRank = RankNumber(other.rank)
 			local number = otherRank or other.level
 			if not bestNumber or number > bestNumber then bestRank, bestNumber = other.rank, number end
 			if rankNumber and otherRank and otherRank < rankNumber and (not compareNumber or otherRank > compareNumber)
@@ -2440,6 +2501,9 @@ function M:RegisterExtras()
 		E:RegisterTooltipSection("petDiet", { order = 46, title = "Hunter: what a beast eats", default = "always", module = "Training",
 			desc = "On a beast you could tame: the food its family eats. Hunters only, never in combat.",
 			unit = BeastDietSection })
+		E:RegisterTooltipSection("petTaming", { order = 46, title = L["Taming"], default = "always", module = "Training",
+			desc = L["Shows which beasts the catalog marks as tameable, their family, and the pet ability ranks they teach. Hunters only."],
+			unit = E.TrainingPets.BeastTamingSection })
 	end
 	if self.db.slashWT and not self.slashDone and not C_AddOns.IsAddOnLoaded("WhatsTraining") and not SlashTaken("/wt") then
 		self.slashDone = true
@@ -2581,7 +2645,7 @@ end
 ---------------------------------------------------------------------------
 local EVENTS = {
 	"PLAYER_ENTERING_WORLD", "PLAYER_LEVEL_UP", "LEARNED_SPELL_IN_SKILL_LINE", "SPELLS_CHANGED",
-	"SKILL_LINES_CHANGED", "UPDATE_FACTION", "PLAYER_MONEY", "SPELL_DATA_LOAD_RESULT", "ITEM_DATA_LOAD_RESULT",
+	"SKILL_LINES_CHANGED", "UPDATE_FACTION", "PLAYER_MONEY", "SPELL_DATA_LOAD_RESULT", "SPELL_TEXT_UPDATE", "ITEM_DATA_LOAD_RESULT",
 	"TRAINER_SHOW", "TRAINER_UPDATE", "CHAT_MSG_SYSTEM", "PLAYER_REGEN_ENABLED", "PLAYER_TALENT_UPDATE",
 }
 
@@ -2601,8 +2665,16 @@ local function OnEvent(_, event, ...)
 		QueueUpdate("prices")
 	elseif event == "SPELL_DATA_LOAD_RESULT" then
 		local id = ...
-		if pendingSpells[id] then
+		if type(id) == "number" and not IsSecret(id) and pendingSpells[id] then
 			pendingSpells[id] = nil
+			M:QueueRebuild()
+		end
+	elseif event == "SPELL_TEXT_UPDATE" then
+		local id = ...
+		local spell = type(id) == "number" and not IsSecret(id) and catalog and catalog.byKey[id] and spellCache[id]
+		if M.db.nextRankTooltip and spell and not IsSecret(spell.rank) and spell.rank == false then
+			-- A spell's name can arrive before its rank text.
+			spellCache[id] = nil
 			M:QueueRebuild()
 		end
 	elseif event == "ITEM_DATA_LOAD_RESULT" then
@@ -2643,6 +2715,7 @@ function M:OnDisable()
 	if updateTimer then updateTimer:Cancel() end
 	updateTimer = nil
 	wipe(updates)
+	wipe(nextRankHints)
 	StopComparing()
 	for _, event in ipairs(EVENTS) do self:UnregisterEvent(event) end
 	UnitEvents(false)
@@ -2698,6 +2771,8 @@ M.options = {
 	{ type = "toggle", key = "showLater", label = "All later levels", desc = "Upcoming lists everything you learn at later levels, up to the level cap. Off keeps it to the next few levels." },
 	{ type = "range", key = "soonLevels", label = "Levels ahead for Upcoming", min = 1, max = 10, step = 1, desc = "Upcoming always lists what opens within this many levels; with All later levels on it lists the rest too." },
 	{ type = "toggle", key = "showKnownWeapons", label = "Known weapon skills", desc = "Lists the weapon skills you already have on the Weapons tab." },
+	{ type = "toggle", key = "nextRankTooltip", label = "Next rank in spell tooltips",
+		desc = "Shows the next class trainer rank, its required level, and its price on spells you know." },
 	{ type = "select", key = "priceMode", label = "Prices", desc = "Base price, or the price at the trainer where your reputation gives the best discount (Honored or better: 10% off).",
 		values = { base = "Base price", best = "With your best discount" } },
 	{ type = "execute", label = "Stop ignoring everything", desc = "Clears this character's ignore list.", confirm = true,

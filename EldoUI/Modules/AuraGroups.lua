@@ -688,6 +688,16 @@ function M:ApplyExample(key, index)
 	return true
 end
 
+-- Aura example spell IDs checked against WoW: Forever 1.60.1.71139.
+-- World buff applications come from the client SpellEffect table.
+M:AddExample("worldBuffs", {
+	title = "World Buffs",
+	name = "World Buffs",
+	desc = "World buffs on your character, with the time the game shows remaining.",
+	unit = "player", kind = "HELPFUL", mine = false,
+	spells = table.concat({ 1304452, 1304594, 1304678, 1304690, 24425, 1304759, 1304753, 1304751, 1304782, 1304780, 1304778, 1304775, 1304772, 1304771, 1304769, 1304767 }, ", "),
+})
+
 -- Class examples (WoW: Forever ranks, from the trainer data).
 M:AddExample("mageCrowdControl", {
 	class = "MAGE",

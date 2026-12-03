@@ -12,9 +12,15 @@ local M = E.ReadyReport
 local MOVER = "EldoUI_ReadyReport"
 local SIZES = { grid = { 560, 320 }, list = { 520, 300 }, summary = { 420, 150 } }
 local POINT = { "TOP", "UIParent", "TOP", 0, -444 }
+local PROTECTION_WIDTH, RESISTANCE_WIDTH = 136, 104
 
 local function Size()
-	return SIZES[M.db.layout] or SIZES.grid
+	local width, height = unpack(SIZES[M.db.layout] or SIZES.grid)
+	if M.db.layout ~= "summary" then
+		if M.db.checks.protection then width = width + PROTECTION_WIDTH end
+		if M.db.checks.resistance then width = width + RESISTANCE_WIDTH end
+	end
+	return { width, height }
 end
 
 local function Hex(color)
@@ -50,7 +56,7 @@ end
 
 local function BuffsText(row)
 	if row.state ~= "ok" then return Grey(L[STATE_TEXT[row.state] or "not readable"]) end
-	if #row.missing == 0 then return Good(L["all"]) end
+	if #row.missing == 0 then return row.uncertainBuff and Grey("?") or Good(L["all"]) end
 	local parts = {}
 	for _, key in ipairs(row.missing) do
 		local buff = M.BuffByKey(key)
@@ -75,6 +81,28 @@ local function FoodText(row)
 	if row.food then return Good(L["yes"]) end
 	if row.eating then return Grey(L["eating"]) end
 	return Bad(L["no"])
+end
+
+local function ProtectionText(row, selected)
+	if #selected == 0 then return Grey(L["Choose schools"]) end
+	if row.state ~= "ok" then return Grey("?") end
+	local parts, uncertain = {}, false
+	for _, school in ipairs(selected) do
+		if row.protection and row.protection[school] then
+			parts[#parts + 1] = Icon(M.ProtectionIcon(school), math.min(18, math.max(12, M.db.rowHeight - 4)))
+		elseif row.uncertainProtection and row.uncertainProtection[school] then
+			uncertain = true
+		end
+	end
+	if #parts > 0 then return table.concat(parts, " ") end
+	return uncertain and Grey("?") or Bad(L["none"])
+end
+
+local function ResistanceText(row, school, minimum)
+	local value = row.resistances and row.resistances[school]
+	if value == nil then return Grey("?") end
+	if minimum > 0 and value < minimum then return Warn(tostring(value)) end
+	return tostring(value)
 end
 
 local function DurabilityText(row)
@@ -117,6 +145,25 @@ function M:Columns()
 		columns[#columns + 1] = { key = "food", title = L["Food"], width = 50,
 			value = function(row) return row.food and 2 or (row.eating and 1 or 0) end, text = FoodText }
 	end
+	if checks.protection then
+		local selected = self:SelectedProtectionSchools()
+		columns[#columns + 1] = { key = "protection", title = L["Protection"], width = PROTECTION_WIDTH,
+			value = function(row)
+				local count = 0
+				for _, school in ipairs(selected) do
+					if row.protection and row.protection[school] then count = count + 1 end
+				end
+				return count
+			end,
+			text = function(row) return ProtectionText(row, selected) end }
+	end
+	if checks.resistance then
+		local school = self.db.resistanceSchool
+		local minimum = self.db.resistanceMinimum[school] or 0
+		columns[#columns + 1] = { key = "resistance", title = L["%s resist."]:format(L[school]), width = RESISTANCE_WIDTH, align = "RIGHT",
+			value = function(row) return row.resistances and row.resistances[school] or math.huge end,
+			text = function(row) return ResistanceText(row, school, minimum) end }
+	end
 	if checks.durability then
 		columns[#columns + 1] = { key = "durability", title = L["Durability"], width = 80, align = "RIGHT",
 			value = function(row) return row.durability or 101 end, text = DurabilityText }
@@ -147,7 +194,13 @@ local function RowTooltip(row)
 			local buff = M.BuffByKey(key)
 			GameTooltip:AddLine(L["Missing: %s"]:format(L[buff.label]), unpack(Kit.WARN))
 		end
-		if #row.missing == 0 then GameTooltip:AddLine(L["Every checked buff is up."], unpack(Kit.GOOD)) end
+		if #row.missing == 0 and not row.uncertainBuff then GameTooltip:AddLine(L["Every checked buff is up."], unpack(Kit.GOOD)) end
+		if row.uncertainBuff then GameTooltip:AddLine(L["Shadow Protection could not be verified."], unpack(Kit.SECONDARY)) end
+		for _, school in ipairs(M:SelectedProtectionSchools()) do
+			local result = row.uncertainProtection and row.uncertainProtection[school] and "?" or L["no"]
+			if row.protection and row.protection[school] then result = L["yes"] end
+			GameTooltip:AddDoubleLine(L["%s protection"]:format(L[school]), result)
+		end
 	end
 	if not row.shared then
 		GameTooltip:AddLine(L["Durability and version show for members who turn on sharing in their own EldoUI."], Kit.SECONDARY[1], Kit.SECONDARY[2], Kit.SECONDARY[3], true)
@@ -182,8 +235,14 @@ end
 function M:LookKey()
 	local checks = self.db.checks
 	local key = { self.db.layout, self.db.rowHeight }
-	for _, name in ipairs({ "ready", "buffs", "flask", "food", "durability", "version" }) do
+	for _, name in ipairs({ "ready", "buffs", "flask", "food", "durability", "version", "protection", "resistance" }) do
 		key[#key + 1] = checks[name] and "1" or "0"
+	end
+	if checks.protection then key[#key + 1] = table.concat(self:SelectedProtectionSchools(), ",") end
+	if checks.resistance then
+		local school = self.db.resistanceSchool
+		key[#key + 1] = school
+		key[#key + 1] = tostring(self.db.resistanceMinimum[school] or 0)
 	end
 	return table.concat(key, ":")
 end

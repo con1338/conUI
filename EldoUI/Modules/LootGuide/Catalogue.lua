@@ -4,8 +4,8 @@
 --
 --   Crafting   LG:Professions(), LG:ProfessionCrafts(skill), LG:SkillBand(craft, skill),
 --              LG:CraftKnown(spellID), LG:ScanTradeSkill() (profession window, read-only),
---              LG:RecipeSources(craft), LG:CraftsUsing(itemID) (what a reagent is for),
---              LG:IsReagent(itemID)
+--              LG:RecipeSources(craft), LG:ReagentUses(itemID) (fork: what a
+--              reagent is for, with amounts), LG:IsReagent(itemID)
 --   Reputation LG:Factions(showAll, side), LG:FactionRewards(factionID),
 --              LG:FactionQuests(factionID), LG:FactionStanding(factionID),
 --              LG:StandingToGo(factionID, standing)
@@ -166,9 +166,17 @@ function LG:Professions()
 end
 
 local KnownStore -- below
+local SCHEMATIC_VERSION = 1
 
--- Craft spells per skill line, built once from LD.crafts (the skill is
--- read without decoding every record).
+local function ObservedCraft(spellID, seen)
+	if type(seen) ~= "table" or seen.version ~= SCHEMATIC_VERSION then return end
+	return LG:ApplyCraftLearnRank({
+		id = spellID, result = seen.result, count = seen.count, reagents = seen.reagents,
+		recipes = {}, skill = seen.skill, seen = true,
+	})
+end
+
+-- Craft spells per skill line from the packed catalog and Forever data.
 local function CraftIndex()
 	if indexes.crafts then return indexes.crafts end
 	local data = LD()
@@ -183,13 +191,67 @@ local function CraftIndex()
 			table.insert(out[skill], spellID)
 		end
 	end
+	for _, spellID in ipairs(LG:ForeverCraftIndex().spells) do
+		local craft = LG:Craft(spellID)
+		if craft then
+			out[craft.skill] = out[craft.skill] or {}
+			table.insert(out[craft.skill], spellID)
+		end
+	end
 	indexes.crafts = out
 	return out
 end
 
+-- Recipes indexed by their reagents and products. The catalog's data
+-- refresh invalidates these links with the other indexes.
+local function CraftItems()
+	if indexes.craftItems then return indexes.craftItems end
+	local links, indexed = { uses = {}, makes = {} }, {}
+	local function Add(bucket, item, craft)
+		if type(item) ~= "number" or item <= 0 then return end
+		local list = bucket[item] or {}
+		bucket[item] = list
+		list[#list + 1] = craft
+	end
+	local function AddCraft(craft)
+		if not craft or type(craft.skill) ~= "number" or indexed[craft.id] then return end
+		indexed[craft.id] = true
+		Add(links.makes, craft.result, craft)
+		local seen = {}
+		for _, reagent in ipairs(craft.reagents or {}) do
+			if reagent.id and not seen[reagent.id] then
+				seen[reagent.id] = true
+				Add(links.uses, reagent.id, craft)
+			end
+		end
+	end
+	for _, spells in pairs(CraftIndex()) do
+		for _, id in ipairs(spells) do
+			if not indexed[id] then AddCraft(LG:Craft(id)) end
+		end
+	end
+	local store = KnownStore()
+	for id, entry in pairs(store and store.seen or {}) do
+		if not indexed[id] then AddCraft(ObservedCraft(id, entry)) end
+	end
+	for _, bucket in pairs(links) do
+		for _, crafts in pairs(bucket) do
+			table.sort(crafts, function(a, b)
+				if a.skill ~= b.skill then return a.skill < b.skill end
+				if (a.rank or 0) ~= (b.rank or 0) then return (a.rank or 0) < (b.rank or 0) end
+				return a.id < b.id
+			end)
+		end
+	end
+	indexes.craftItems = links
+	return links
+end
+
+function LG:CraftsUsing(itemID) return CraftItems().uses[itemID] end
+function LG:CraftsMaking(itemID) return CraftItems().makes[itemID] end
+
 -- { craft, ... } for a skill line, by the skill needed then the name.
--- Recipes seen in your profession window that the loot data lacks (or all
--- of them without EldoUI_LootData) come from that window's cache.
+-- Recipes seen in your profession window supplement the shipped data.
 function LG:ProfessionCrafts(skill)
 	local list = {}
 	local listed = {}
@@ -203,10 +265,8 @@ function LG:ProfessionCrafts(skill)
 	local store = KnownStore()
 	for spellID, seen in pairs(store and store.seen or {}) do
 		if type(seen) == "table" and seen.skill == tonumber(skill) and not listed[spellID] then
-			list[#list + 1] = self:ApplyCraftLearnRank({
-				id = spellID, result = seen.result or 0, count = seen.count or 1, reagents = seen.reagents or {},
-				recipes = {}, skill = seen.skill, seen = true,
-			})
+			local craft = ObservedCraft(spellID, seen)
+			if craft then list[#list + 1] = craft end
 		end
 	end
 	table.sort(list, function(a, b)
@@ -225,32 +285,81 @@ LG.BAND_STEPS = BAND_STEPS
 KnownStore = function(create)
 	local data = LG:Char()
 	if not data then return end
-	if create and type(data.crafts) ~= "table" then data.crafts = { known = {}, band = {} } end
-	if data.crafts and type(data.crafts.seen) ~= "table" then data.crafts.seen = {} end
+	if type(data.crafts) ~= "table" then
+		if not create then return end
+		data.crafts = {}
+	end
 	return data.crafts
+end
+
+local function ReadableTable(value)
+	return type(value) == "table" and not Secret(value) and (not canaccesstable or canaccesstable(value))
+end
+
+local function PositiveInteger(value)
+	value = Plain(value)
+	if type(value) == "number" and value > 0 and value < math.huge and value == math.floor(value) then return value end
+end
+
+-- The saved material list describes fixed, required items. Recipes with
+-- choices, currencies, variable amounts, or restricted fields stay unknown.
+local function RequiredReagents(slots)
+	local basic = Enum and Enum.CraftingReagentType and Enum.CraftingReagentType.Basic
+	local item = Enum and Enum.TradeskillSlotDataType and Enum.TradeskillSlotDataType.Reagent
+	if not (basic and item and ReadableTable(slots)) then return end
+	local expected, reagents = {}, {}
+	for _, slot in ipairs(slots) do
+		if not ReadableTable(slot) then return end
+		local required = Plain(slot.required)
+		if required == true then
+			local choices, quantities = slot.reagents, slot.variableQuantities
+			if Plain(slot.hiddenInCraftingForm) ~= false or Plain(slot.reagentType) ~= basic or Plain(slot.dataSlotType) ~= item
+				or not ReadableTable(choices) or #choices ~= 1 or not ReadableTable(quantities) or next(quantities) then return end
+			local reagent = choices[1]
+			if not ReadableTable(reagent) or Secret(reagent.currencyID) or reagent.currencyID ~= nil then return end
+			local id, count = PositiveInteger(reagent.itemID), PositiveInteger(slot.quantityRequired)
+			if not id or not count then return end
+			local entry = expected[id]
+			if entry then
+				entry.count = entry.count + count
+			else
+				entry = { id = id, count = count }
+				expected[id] = entry
+				reagents[#reagents + 1] = entry
+			end
+		elseif required ~= false then
+			return
+		end
+	end
+	return reagents
 end
 
 -- What the profession window shows for a recipe (read-only): its skill
 -- line, result and reagents, so crafts appear without the loot data too.
 local function SeenRecipe(util, recipeID, profession)
-	local entry = {}
-	if profession then
-		entry.skill = tonumber(Plain(profession.parentProfessionID)) or tonumber(Plain(profession.professionID))
+	if not profession then return end
+	local skill = PositiveInteger(profession.parentProfessionID) or PositiveInteger(profession.professionID)
+	if not (skill and PROFESSION_BY_ID[skill]) then return end
+	local schematic = E.PlainCall(util.GetRecipeSchematic, recipeID, false)
+	local types = Enum and Enum.TradeskillRecipeType
+	if not (ReadableTable(schematic) and types and Plain(schematic.isRecraft) == false
+		and Plain(schematic.recipeID) == recipeID) then return end
+
+	local result, count
+	local output, kind = schematic.outputItemID, Plain(schematic.recipeType)
+	if kind == types.Item and types.Item ~= nil then
+		result = PositiveInteger(output)
+		count = PositiveInteger(schematic.quantityMin)
+		if not (result and count and PositiveInteger(schematic.quantityMax) == count) then return end
+	elseif kind == types.Enchant and types.Enchant ~= nil and not Secret(output) and output == nil then
+		result, count = 0, 0
+	else
+		return
 	end
-	if util.GetRecipeSchematic then
-		local ok, schematic = pcall(util.GetRecipeSchematic, recipeID, false)
-		if ok and type(schematic) == "table" then
-			entry.result = tonumber(Plain(schematic.outputItemID))
-			entry.count = tonumber(Plain(schematic.quantityMin)) or 1
-			entry.reagents = {}
-			for _, slot in ipairs(type(schematic.reagentSlotSchematics) == "table" and schematic.reagentSlotSchematics or {}) do
-				local reagent = type(slot.reagents) == "table" and slot.reagents[1]
-				local itemID = reagent and tonumber(Plain(reagent.itemID))
-				if itemID then entry.reagents[#entry.reagents + 1] = { id = itemID, count = tonumber(Plain(slot.quantityRequired)) or 1 } end
-			end
-		end
+	local reagents = RequiredReagents(schematic.reagentSlotSchematics)
+	if reagents then
+		return { version = SCHEMATIC_VERSION, skill = skill, result = result, count = count, reagents = reagents }
 	end
-	if entry.skill and PROFESSION_BY_ID[entry.skill] and entry.result then return entry end
 end
 
 function LG:SkillThresholds(craft)
@@ -275,7 +384,7 @@ function LG:SkillBand(craft, skill)
 	local store = KnownStore()
 	local seen = store and store.band and store.band[craft.id]
 	if not skill then return nil, estimated, thresholds end
-	if type(seen) == "table" and seen.skill == skill then return seen.color, estimated, thresholds end
+	if type(seen) == "table" and seen.skill == skill then return seen.color, estimated, thresholds, true end
 	if skill < thresholds.orange and (thresholds.learnConfirmed or estimated) then return "red", estimated, thresholds end
 	if skill >= thresholds.grey then return "grey", estimated, thresholds end
 	if skill >= thresholds.green then return "green", estimated, thresholds end
@@ -303,21 +412,33 @@ local function SaveObservedBand(store, recipeID, color, skill)
 end
 
 function LG:ScanTradeSkill()
+	local util = C_TradeSkillUI
+	if util and (E.PlainCall(util.IsTradeSkillLinked) == true or E.PlainCall(util.IsTradeSkillGuild) == true
+		or E.PlainCall(util.IsNPCCrafting) == true) then return 0 end
 	local store = KnownStore(true)
 	if not store then return 0 end
+	if type(store.known) ~= "table" then store.known = {} end
 	if type(store.band) ~= "table" then store.band = {} end
+	if type(store.seen) ~= "table" then store.seen = {} end
 	local count = 0
-	local util = C_TradeSkillUI
 	if util and util.GetAllRecipeIDs and util.GetRecipeInfo then
 		local ids = E.PlainCall(util.GetAllRecipeIDs)
-		if type(ids) == "table" then
-			for _, recipeID in ipairs(ids) do
-				local info = E.PlainCall(util.GetRecipeInfo, recipeID)
-				if type(info) == "table" and Plain(info.learned) then
+		if ReadableTable(ids) then
+			for _, id in ipairs(ids) do
+				local recipeID = PositiveInteger(id)
+				local info = recipeID and E.PlainCall(util.GetRecipeInfo, recipeID)
+				if ReadableTable(info) and Plain(info.learned) == true then
 					store.known[recipeID] = true
 					local profession = E.PlainCall(util.GetProfessionInfoByRecipeID, recipeID)
-					if type(profession) ~= "table" then profession = nil end
-					if not store.seen[recipeID] then store.seen[recipeID] = SeenRecipe(util, recipeID, profession) end
+					if not ReadableTable(profession) then profession = nil end
+					local seen = store.seen[recipeID]
+					if type(seen) ~= "table" or seen.version ~= SCHEMATIC_VERSION then
+						local verified = SeenRecipe(util, recipeID, profession)
+						if verified then
+							store.seen[recipeID] = verified
+							indexes.craftItems = nil
+						end
+					end
 					local band = DIFFICULTY[Plain(info.relativeDifficulty) or -1] or DIFFICULTY[Plain(info.difficulty) or ""]
 					-- The cached player rank can still be from before this list update.
 					SaveObservedBand(store, recipeID, band, profession and profession.skillLevel)
@@ -353,22 +474,41 @@ for _, event in ipairs({ "TRADE_SKILL_SHOW", "TRADE_SKILL_LIST_UPDATE" }) do
 	LG:Listen(event, "crafts", function() C_Timer.After(0.2, function() LG:ScanTradeSkill() end) end)
 end
 
--- Where a craft's recipe comes from: { trainer = { cost, value, npcs },
+local function RecipeVendorOffer(source, offer)
+	local vendor = source and CopyTable(source) or { id = offer.id, kind = offer.kind }
+	if type(offer.name) == "string" and offer.name ~= "" then vendor.name = offer.name end
+	vendor.price, vendor.stack = offer.price, offer.stack
+	vendor.cost = offer.cost and CopyTable(offer.cost) or nil
+	vendor.seen, vendor.observedRecipe = offer.seen, offer.observedRecipe
+	return vendor
+end
+
+-- Where a craft's recipe comes from: { auto = skillRank, trainer = { cost, value, npcs },
 -- recipes = { { itemID, vendors = { npc... }, drops = { source... },
 -- quests = { questID... } } } }.
 function LG:RecipeSources(craft)
-	local out = { trainer = craft and craft.trainer, recipes = {} }
+	local out = { trainer = craft and craft.trainer,
+		auto = craft and craft.acquire == "auto" and craft.rank or nil, recipes = {} }
 	for _, itemID in ipairs(craft and craft.recipes or {}) do
 		local entry = { itemID = itemID, vendors = {}, drops = {}, quests = {} }
+		local observed = self:SeenRecipeVendors(itemID) or {}
+		local matched, otherVendors = {}, {}
 		for _, source in ipairs(self:ItemSources(itemID) or {}) do
 			if source.kind == "vendor" or source.kind == "repvendor" or source.kind == "pvpvendor" then
-				entry.vendors[#entry.vendors + 1] = source
+				if observed[source.id] then
+					matched[source.id] = matched[source.id] or source
+				else
+					otherVendors[#otherVendors + 1] = source
+				end
 			elseif source.kind == "npc" or source.kind == "object" or source.kind == "world" then
 				entry.drops[#entry.drops + 1] = source
 			elseif source.kind == "quest" or source.kind == "choice" then
 				entry.quests[#entry.quests + 1] = source.id
 			end
 		end
+		for id, offer in pairs(observed) do entry.vendors[#entry.vendors + 1] = RecipeVendorOffer(matched[id], offer) end
+		table.sort(entry.vendors, function(a, b) return a.id < b.id end)
+		for _, vendor in ipairs(otherVendors) do entry.vendors[#entry.vendors + 1] = vendor end
 		out.recipes[#out.recipes + 1] = entry
 	end
 	return out
@@ -392,7 +532,7 @@ end
 -- decoded), WoW: Forever's craft facts and the recipes your profession
 -- window showed. It can name a craft that no longer needs the item (a
 -- Forever fact or the profession window replaced its reagents);
--- LG:CraftsUsing checks each one.
+-- LG:ReagentUses checks each one.
 local function ReagentIndex()
 	if indexes.reagents then return indexes.reagents end
 	local out, listed = {}, {}
@@ -454,12 +594,13 @@ local function NeedOf(reagents, itemID)
 end
 
 -- The crafts that use an item as a reagent: { { craft = craft, need = n }, ... }
+-- (fork; EldoUI's own LG:CraftsUsing above returns the crafts alone)
 -- in the order of LG.PROFESSIONS, then by the skill they need. Crafts your
 -- profession window showed that the loot data lacks are in too, like on the
 -- Crafting page. The reagents that window showed are what the game asks
 -- for, so they count over the loot data's. An empty list for anything that
 -- is no reagent.
-function LG:CraftsUsing(itemID)
+function LG:ReagentUses(itemID)
 	itemID = tonumber(itemID)
 	local out = {}
 	local ids = itemID and ReagentIndex()[itemID]

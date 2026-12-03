@@ -177,10 +177,19 @@ local function IsLink(word)
 	return rest == "" or rest:match("^[/:]") ~= nil
 end
 
-local function LinkWord(word)
-	if word:find("|", 1, true) then return word end
+local function AddressParts(word)
+	if word:find("|", 1, true) then return end
 	local lead, core, tail = word:match("^([%(%[\"']*)(.-)([%.,;:!%?%)%]\"']*)$")
-	if not core or core == "" or not IsLink(core) then return word end
+	if core and core ~= "" and IsLink(core) then return lead, core, tail end
+end
+
+function M:WithoutAddresses(text)
+	return (text:gsub("%S+", function(word) return AddressParts(word) and " " or word end))
+end
+
+local function LinkWord(word)
+	local lead, core, tail = AddressParts(word)
+	if not core then return word end
 	local color
 	if M.db.urlAccent then color = Hex(unpack(E.media.accentText)) else color = Hex(unpack(M.db.urlColor)) end
 	local shown = M.db.urlBrackets and ("[" .. core .. "]") or core
@@ -791,6 +800,20 @@ local function ReadableArgs(eventArgs)
 end
 M.ReadableArgs = ReadableArgs
 
+-- The frame keeps the original event arguments even when a filter changes
+-- the visible body. The trade board still reads the original offer.
+local filteredURLs = setmetatable({}, { __mode = "k" })
+local function OriginalPublicText(frame, text, eventArgs)
+	local proof = filteredURLs[frame]
+	local args = proof and ReadableArgs(eventArgs)
+	if not args or Readable(args[11]) ~= proof.lineID then return text end
+	filteredURLs[frame] = nil
+	if Readable(args[1]) ~= proof.original or Readable(args[2]) ~= proof.sender or Readable(args[8]) ~= proof.slot then return text end
+	local prefixLength = #text - #proof.rendered
+	if prefixLength <= 0 or text:sub(prefixLength + 1) ~= proof.rendered then return text end
+	return text:sub(1, prefixLength) .. proof.original
+end
+
 -- The whole rewrite of one (readable) line, without side effects: the
 -- chat windows, the Alert tab copies and the options preview use it.
 -- time (optional): the stamp a copy keeps (the Alerts tab).
@@ -850,7 +873,11 @@ local function OnAddMessage(frame, text, r, g, b, _, _, _, event, eventArgs, for
 	local rewritten, nr, ng, nb = text, r, g, b
 	if not secret then
 		local highlight = CheckKeywords(event, eventArgs)
-		if event == "CHAT_MSG_CHANNEL" and M.ReadTradeLine then M:ReadTradeLine(text, eventArgs, formatter) end
+		if event == "CHAT_MSG_CHANNEL" then
+			local publicText = OriginalPublicText(frame, text, eventArgs)
+			if M.ReadTradeLine then M:ReadTradeLine(publicText, eventArgs, formatter) end
+			if M.ReadGroupLine then M:ReadGroupLine(publicText, eventArgs, formatter) end
+		end
 		rewritten, nr, ng, nb = Format(frame, text, r, g, b, event, eventArgs, highlight)
 	end
 	-- A line arrived while this window is scrolled up: mark the jump button.
@@ -933,17 +960,51 @@ end
 -- filter and channel mutes all decide in Filters.lua (M.FilterLine).
 -- A hidden line never reaches a chat window, the Alert tab or history.
 ---------------------------------------------------------------------------
-local function MessageFilter(frame, event, ...)
+local function FilterURLs(frame, body, ...)
+	local db = M.db
+	-- A line styled as a whole still needs the frame's formatted header.
+	if not db.urls or db.shortChannels or db.eldoTimestamps or db.colorMode == "quiet"
+		or db.nameIcons ~= "none" or db.showLevel then return nil end
+	if IsSecret(body) or type(body) ~= "string" or #body > 8192 or not body:find("[.:@]") then return nil end
+	if (E.NameFormat and E:NameFormat("Chat") ~= "blizzard") or (db.rightMove and RightGroup("CHAT_MSG_CHANNEL"))
+		or (M.IsAlertFrame and M:IsAlertFrame(frame)) then return nil end
+	-- Keep the first word and the native header boundary intact. The game
+	-- can expand expressions and normalize repeated spaces before adding a line.
+	if not body:match("^[%w%-]+ ") or body:find("[{}%%%c]") or body:find("  ", 1, true) then return nil end
+	for index = 1, select("#", ...) do
+		if IsSecret((select(index, ...))) then return nil end
+	end
+	local sender, _, _, _, _, _, slot, _, _, lineID = ...
+	if type(sender) ~= "string" or sender == "" or type(slot) ~= "number" or type(lineID) ~= "number"
+		or slot < 1 or slot % 1 ~= 0 or lineID < 1 or lineID % 1 ~= 0 then return nil end
+	local chat = C_ChatInfo
+	if not chat or E.PlainCall(chat.InChatMessagingLockdown) ~= false or E.PlainCall(chat.IsChatLineCensored, lineID) ~= false then return nil end
+	local ok, rendered = pcall(EachPlain, body, LinkPlain)
+	if not ok or rendered == body then return nil end
+	if db.tradeBoard or (M.WantsGroupBoard and M:WantsGroupBoard()) then
+		filteredURLs[frame] = { lineID = lineID, sender = sender, slot = slot, original = body, rendered = rendered }
+	end
+	return rendered
+end
+
+local function MessageFilter(frame, event, body, ...)
+	local canFormat = event == "CHAT_MSG_CHANNEL" and type(frame) == "table" and not IsSecret(frame)
+	if canFormat then filteredURLs[frame] = nil end
 	if not (Improve() and M.FilterLine) then return false end
-	local ok, hide = pcall(M.FilterLine, M, event, ...)
+	local ok, hide = pcall(M.FilterLine, M, event, body, ...)
 	if ok and not hide and event == "CHAT_MSG_SYSTEM" then
-		ok, hide = pcall(M.FoldRoster, M, frame, ...)
+		ok, hide = pcall(M.FoldRoster, M, frame, body, ...)
 	end
 	if not ok then
 		geterrorhandler()(hide)
 		return false
 	end
-	return hide and true or false
+	if hide then return true end
+	if canFormat then
+		local rendered = FilterURLs(frame, body, ...)
+		if rendered then return false, rendered, ... end
+	end
+	return false
 end
 M.MessageFilter = MessageFilter
 

@@ -25,10 +25,10 @@
 -- combat starts and nothing is written in combat.
 --
 -- Hidden settings: labeled rows on the Quality of Life page (floating combat text
--- extras, chat, camera and graphics) in the "Game setting" pattern of the game
+-- extras, chat, targeting, camera, display and graphics) in the "Game setting" pattern of the game
 -- setting shortcuts above them: a row is never written until the player
 -- picks a value, and "Game setting" or "Restore game settings" puts their
--- own value back. Rows whose CVar this client lacks are hidden.
+-- own value back. Missing or noneditable settings are hidden.
 -- Written from scratch for EldoUI.
 local _, E = ...
 local L = E.L
@@ -72,19 +72,19 @@ end
 -- value, default, locked, secure, readOnly; nil when the client lacks it.
 local function Info(name)
 	if not (C_CVar and C_CVar.GetCVarInfo) then
-		local value = C_CVar and C_CVar.GetCVar and C_CVar.GetCVar(name)
-		if type(value) == "nil" then return nil end
-		return value, C_CVar.GetCVarDefault and C_CVar.GetCVarDefault(name) or nil, false, false, false
+		local value = C_CVar and E.PlainCall(C_CVar.GetCVar, name)
+		if value == nil then return nil end
+		return value, E.PlainCall(C_CVar.GetCVarDefault, name), false, false, false
 	end
-	local ok, value, default, _, _, locked, secure, readOnly = pcall(C_CVar.GetCVarInfo, name)
-	if not ok or E:IsSecret(value) or E:IsSecret(default) or value == nil then return nil end
+	local value, default, _, _, locked, secure, readOnly = E.PlainCallAll(C_CVar.GetCVarInfo, name)
+	if value == nil then return nil end
 	return value, default, locked and true or false, secure and true or false, readOnly and true or false
 end
 M.CVarInfo = Info
 
 local function Exists(name)
-	local value, _, _, secure = Info(name)
-	return value ~= nil and not secure
+	local value, _, locked, secure, readOnly = Info(name)
+	return value ~= nil and not (locked or secure or readOnly)
 end
 
 -- "1.000000" and "1" are the same setting.
@@ -531,6 +531,28 @@ local HIDDEN = {
 		label = "Guild members online", desc = "A chat line when a guild member comes online or goes offline." },
 	{ group = "chat", key = "hidBlockInvites", cvar = "blockChannelInvites", kind = "switch",
 		label = "Block channel invites", desc = "The game declines invites to chat channels for you, without asking." },
+	{ group = "chat", key = "hidLootRollLines", cvar = "showLootSpam", kind = "switch",
+		label = "Loot roll messages", desc = "Shows the game's individual loot roll messages in chat." },
+	{ group = "gameplay", key = "hidTabTargeting", cvar = "TargetNearestUseNew", kind = "choice",
+		values = { ["1"] = Key("Current targeting order"), ["0"] = Key("Legacy targeting order") },
+		label = "Tab targeting", desc = "Choose the order the game uses to select nearby enemies when you press Tab." },
+	{ group = "gameplay", key = "hidStopAutoAttack", cvar = "stopAutoAttackOnTargetChange", kind = "switch",
+		label = "Stop attacking on target change", desc = "Stops the current auto attack when you switch targets." },
+	{ group = "gameplay", key = "hidAssistAttack", cvar = "assistAttack", kind = "switch",
+		label = "Attack when assisting", desc = "Starts the game's auto attack when you use the assist command." },
+	{ group = "gameplay", key = "hidAutoDismount", cvar = "autoDismount", kind = "switch",
+		label = "Dismount for actions", desc = "Lets the game dismount you when an action requires it." },
+	{ group = "gameplay", key = "hidAutoLootDelay", cvar = "autoLootRate", kind = "range", min = 50, max = 500, step = 25, fallback = 150, unit = "ms",
+		label = "Auto loot delay", ownLabel = Key("Set my own auto loot delay"), desc = "Sets the time between the game's automatic loot steps." },
+	{ group = "gameplay", key = "hidThreatWarnings", cvar = "threatWarning", kind = "choice",
+		values = { ["0"] = Key("Off"), ["1"] = Key("In dungeons"), ["2"] = Key("In parties and raids"), ["3"] = Key("Always") },
+		label = "Game threat warnings", desc = "Choose where the game shows its own threat warnings." },
+	{ group = "gameplay", key = "hidThreatPercent", cvar = "threatShowNumeric", kind = "switch",
+		label = "Threat percentage on game frames", desc = "Shows numeric threat on the game's target and focus frames." },
+	{ group = "gameplay", key = "hidTrackQuests", cvar = "autoQuestWatch", kind = "switch",
+		label = "Track new quests", desc = "Tracks quests when you accept them." },
+	{ group = "gameplay", key = "hidTrackQuestProgress", cvar = "autoQuestProgress", kind = "switch",
+		label = "Track quests on progress", desc = "Tracks a quest when one of its objectives is updated." },
 	{ group = "camera", key = "hidYawSpeed", cvar = "cameraYawMoveSpeed", kind = "range", min = 30, max = 360, step = 10, fallback = 180,
 		label = "Camera turn speed", ownLabel = Key("Set my own camera turn speed"), desc = "How fast the camera turns left and right when you drag with the mouse (game setting cameraYawMoveSpeed)." },
 	{ group = "camera", key = "hidPitchSpeed", cvar = "cameraPitchMoveSpeed", kind = "range", min = 30, max = 360, step = 10, fallback = 90,
@@ -541,6 +563,26 @@ local HIDDEN = {
 		label = "Camera follows slopes", desc = "The camera tilts with the ground when you walk up or down a hill." },
 	{ group = "camera", key = "hidDynamicPitch", cvar = "test_cameraDynamicPitch", kind = "switch", experimental = true,
 		label = "Dynamic camera pitch (experimental)", desc = "The camera looks a little down when zoomed out, for a wider view. An experimental game setting: the game may change or drop it." },
+	{ group = "camera", key = "hidCameraObstruction", cvar = "cameraIndirectVisibility", kind = "switch",
+		label = "Camera obstruction handling", desc = "Changes how the game handles objects between the camera and your character." },
+	{ group = "camera", key = "hidCameraObstructionOffset", cvar = "cameraIndirectOffset", kind = "range", min = 0, max = 20, step = 1, fallback = 6,
+		label = "Camera obstruction offset", ownLabel = Key("Set my own camera obstruction offset"), desc = "Adjusts the camera's offset when the view is obstructed." },
+	{ group = "display", key = "hidNumberSeparators", cvar = "breakUpLargeNumbers", kind = "switch",
+		label = "Separate large numbers", desc = "Adds separators to large numbers shown by the game." },
+	{ group = "display", key = "hidMapCombatFlash", cvar = "screenEdgeFlash", kind = "switch",
+		label = "Combat flash on the world map", desc = "Flashes the screen red when you are in combat with the world map open." },
+	{ group = "display", key = "hidScreenGlow", cvar = "ffxGlow", kind = "switch",
+		label = "Full-screen glow", desc = "Enables the game's full-screen glow effect." },
+	{ group = "display", key = "hidHighlightOnlyCombat", cvar = "findYourselfAnywhereOnlyInCombat", kind = "switch",
+		label = "Self highlight only in combat", desc = "Limits your general character highlight to combat." },
+	{ group = "display", key = "hidHighlightRaid", cvar = "findYourselfInRaid", kind = "switch",
+		label = "Self highlight in raids", desc = "Makes your character highlight available in raids." },
+	{ group = "display", key = "hidHighlightRaidCombat", cvar = "findYourselfInRaidOnlyInCombat", kind = "switch",
+		label = "Self highlight only in raid combat", desc = "Limits the raid highlight to fights when the raid highlight is enabled." },
+	{ group = "display", key = "hidHighlightBattleground", cvar = "findYourselfInBG", kind = "switch",
+		label = "Self highlight in battlegrounds", desc = "Makes your character highlight available in battlegrounds." },
+	{ group = "display", key = "hidHighlightBattlegroundCombat", cvar = "findYourselfInBGOnlyInCombat", kind = "switch",
+		label = "Self highlight only in battleground combat", desc = "Limits the battleground highlight to fights when the battleground highlight is enabled." },
 	{ group = "graphics", key = "hidAlwaysSharpen", cvar = "ResampleAlwaysSharpen", kind = "switch",
 		label = "Always sharpen", desc = "Runs the game's sharpening pass even when the picture is not upscaled, for crisper edges." },
 	{ group = "graphics", key = "hidSoftInteractIcon", cvar = "SoftTargetIconInteract", kind = "switch",
@@ -565,7 +607,7 @@ for _, row in ipairs(HIDDEN) do
 end
 
 local function CurrentValue(cvar)
-	return C_CVar and C_CVar.GetCVar and C_CVar.GetCVar(cvar)
+	return C_CVar and E.PlainCall(C_CVar.GetCVar, cvar)
 end
 
 local function OnOff(value)
@@ -600,8 +642,8 @@ local function HeldElsewhere(cvar)
 end
 
 function M:ApplyHiddenSettings()
-	local db, on = self.db, self.active
 	E:RunOutOfCombat(function()
+		local db, on = self.db, self.active
 		for _, row in ipairs(HIDDEN) do
 			if not HeldElsewhere(row.cvar) and Exists(row.cvar) then
 				local value = on and Wanted(row, db) or nil
@@ -612,7 +654,7 @@ function M:ApplyHiddenSettings()
 				end
 			end
 		end
-	end)
+	end, "qol:hidden-cvars")
 end
 
 local function ResetHiddenRows(db)
@@ -696,6 +738,12 @@ local GROUPS = {
 		link = { label = "Open Chat", module = "Chat", desc = "Opens the Chat page, with timestamps and class colors." } },
 	{ key = "camera", header = E.Key("Hidden settings: camera"), -- no-L (option rows, Config.lua translates them)
 		note = E.Key("Camera speeds and behavior the game's menu does not show. The max camera distance is in Camera and screenshots above.") }, -- no-L (option rows, Config.lua translates them)
+	{ key = "gameplay", optional = true, header = Key("Targeting and combat"),
+		note = Key("Choose the game's targeting, threat, auto loot, and quest tracking behavior."),
+		link = { label = Key("Open Combat HUD"), module = "CombatHUD", desc = Key("Opens EldoUI's own combat and threat settings.") } },
+	{ key = "display", optional = true, header = Key("Display and self highlight"),
+		note = Key("Choose where your character highlight appears. Choose its shape in the game's Combat settings."),
+		link = { label = Key("Open Unit Frames"), module = "UnitFrames", desc = Key("Opens EldoUI's unit frame settings.") } },
 	{ key = "graphics", optional = true, header = E.Key("Hidden settings: graphics"), -- no-L (option rows, Config.lua translates them)
 		note = E.Key("Picture settings the game's menu does not show. A row only appears when your game has that setting.") }, -- no-L (option rows, Config.lua translates them)
 }
@@ -736,7 +784,7 @@ for _, group in ipairs(GROUPS) do
 	if group.link then
 		local link = group.link
 		rows[#rows + 1] = { type = "execute", label = link.label, desc = link.desc,
-			hidden = function() return not E.modules[link.module] end,
+			hidden = function() return not E.modules[link.module] or (missing and missing()) end,
 			func = function() E:ToggleConfig("module:" .. link.module) end }
 	end
 	for _, row in ipairs(HIDDEN) do
