@@ -36,7 +36,7 @@ plausibel = hängt von API-Verhalten ab, das sich ohne Spiel nicht prüfen läss
 | F26 | In einer Gruppe keine Schadenszahlen über Gegnern: Plakettenzahlen aus, Blizzards trotzdem auf 0 (im Spiel gefunden) | mittel | behoben (im Spiel offen) | `1c693b8` |
 | F27 | Post: Ein Twink aus dem Adressbuch kommt nur mit Vornamen ins Feld „An“, der Brief scheitert (im Spiel gefunden) | mittel | behoben (im Spiel offen) | `3058828`, `0e18af3` |
 | F28 | Gildenhandwerker: Listen und „Flüstern“ nur mit Vornamen, Handwerker erscheinen offline (bei F27 gefunden) | mittel | behoben (im Spiel offen) | `493c8cf` |
-| F29 | Weltkarte und Questlog: L, M und Escape melden immer wieder „Blocked: EldoUI tried to call the protected function SetPassThroughButtons()“ (EldoUI-Issue #5) | mittel | behoben (plausibel, im Spiel offen) | |
+| F29 | Weltkarte und Questlog: L, M und Escape melden immer wieder „Blocked: EldoUI tried to call the protected function SetPassThroughButtons()“ (EldoUI-Issue #5) | mittel | behoben (plausibel, im Spiel offen; Finder-Teil seit 0.7.4003 von EldoUI) | |
 | F30 | Das Taschenfenster lässt sich mit `/conui move` nicht verschieben: sein Kasten nur unter „Alle Rahmen“ (im Spiel gefunden) | niedrig | behoben (im Spiel offen) | |
 | F31 | Rechtsklick auf Gegenstände im Taschenfenster wirkt nur ab und zu: das Fenster baut sich etwa 40-mal pro Sekunde neu auf (im Spiel gefunden) | hoch | behoben (im Spiel bestätigt) | |
 | F32 | Würfeln im Dungeon: Bei mehreren Gegenständen zeigen EldoUIs Würfelleisten nur einen, bis zum Reload; „Testleisten“ zeigen gar keine (im Spiel gefunden) | hoch | behoben (Testleisten im Spiel bestätigt, Dungeon offen) | |
@@ -120,6 +120,46 @@ gegen den Code von 0.7.4001 (nicht im Spiel). Beide hatten zehn Dateien geänder
 | F22 | Nein: EldoUIs Änderungen in `Modules/Auction.lua` sind die gespeicherten Preise je Markt ohne Realmnamen, die Suche und die Preise in Tooltips; `RestoreNative` und `ShowPage` (F22) sind unverändert. | Alles. |
 | F11 | Nein: In `Modules/UnitFrames.lua` ändert EldoUI nur die Test-Auren (`ReleaseAuras`, `EndTest`); die Castbar (`Present`, F11) ist unverändert. | Alles. |
 | F01–F26 sonst | Nein: Code an diesen Stellen gleich. Der Layerwechsel (`Modules/MinimapLayer.lua`, F05) ist in 0.7.4000 ganz entfallen. | Alles. |
+
+## Nach dem Update auf EldoUI 0.7.4003 (03.12.2026)
+
+Der Fork steht seit `8f839e4` auf EldoUI 0.7.4003 (vorher 0.7.4001; dazwischen 0.7.4002). Geprüft wurde jeder Fix
+gegen den Code von 0.7.4003 (nicht im Spiel). Beide hatten 33 Dateien geändert (dazu die Titelzeilen der TOCs von
+`EldoUI_Locale_daDK` und `EldoUI_LootSim`). Konflikte gab es in der TOC (Versionszeile), im CHANGELOG, in
+`Core/Media.lua` (EldoUIs `E:PaintBackdropWhenReady` neben C1s `E:DropTemplate`, das jetzt auch EldoUIs wartende
+Rahmen vergisst), `Modules/Finder/Finder.lua`, `Modules/Fishing.lua` und `Modules/LootGuide/Tooltip.lua` (EldoUIs
+neuer Abschnitt „Kreaturen“ neben C14s „Reagenz für“; C14 ist inzwischen entfernt, siehe `review/verbesserungen.md`). Zwei Stellen ohne Konflikt passten nicht mehr:
+
+- `Modules/Tooltip.lua`: EldoUI hat `Overlaps` in `OverlapBounds` umbenannt (gibt jetzt die Schnittfläche zurück).
+  Der Tooltip-Verschieber (C12) rief noch `Overlaps` auf; er hat jetzt ein eigenes `Overlaps` auf `OverlapBounds`,
+  das wie bisher `nil` meldet, wenn sich ein Rahmen nicht messen lässt.
+- `Modules/LootGuide/Catalogue.lua`: EldoUIs neues `LG:CraftsUsing(itemID)` (für die Zeile „Reagent for“ im
+  Twink-Tooltip, `Modules/Characters/Professions.lua`) hatte denselben Namen wie die Funktion von C14. Die Datei
+  des Forks wird später geladen und hätte EldoUIs Funktion still überschrieben. Die des Forks hieß danach
+  `LG:ReagentUses`; mit C14 ist sie inzwischen ganz weg. Seitdem prüft `tools/ci/README.md` (Schritt 2)
+  Funktionsnamen, die beide neu definieren.
+
+| Nr. | In 0.7.4003 | Was im Fork bleibt |
+|---|---|---|
+| F29 | Teilweise: Der Finder öffnet das Questlog jetzt über den Knopf des Spiels, per sicherem Klick (`button = "questlog"`, `E.UIKit.GameButton`, nicht im Kampf; Changelog: „Finder opens the quest log through the game's own button while out of combat“). Den Block „Menü“ der Infoleiste und die Links in EldoUIs Nachrichtenfenstern ändert EldoUI nicht. | Der Finder-Teil ist EldoUIs; der Eintrag „Questlog“ des Forks (`map = true`) ist weg, „Taschen“ (F24) bleibt. `OpenFromMenu` in `Modules/MicroMenu.lua` und `E:FollowLink` bleiben. `tools/maps/test_map_open_code.lua` prüft jetzt EldoUIs Weg (48 Prüfungen). |
+| F21 | Nein: EldoUI ändert `M:OnLootOpened` (Fänge mit den Bedienelementen des Spiels zählen auch bei pausiertem Angelmodus, nur lesbare Mengen), zählt aber weiter nur bei `LOOT_OPENED`. | `LOOT_READY` und `lootCounted` (einmal pro Beute) bleiben, jetzt um EldoUIs neue Funktion herum. EldoUIs Regel „Beute aus einem Gegenstand zählt nie“ (`isFromItem` von `LOOT_OPENED`) griff danach nicht mehr, weil `LOOT_READY` immer zuerst kommt und keinen solchen Wert hat (Befund der Gegenprüfung). Jetzt zählt `LOOT_READY` nur, solange der eigene Angel-Kanal läuft oder bis 5 s nach seinem Ende (`castEnded`; im Spiel endet der Kanal kurz vor `LOOT_READY`), und nach einem gezählten Fang erst wieder nach dem nächsten Wurf. Eine Muschel oder Kiste aus den Taschen zählt so nicht. |
+| F22 | Nein: EldoUI zählt in `Modules/Auction.lua` die Besuche (`auctionVisit`), damit verspätete Rückrufe nach dem Schließen nichts mehr tun („Vendor and Auction House controls stay in sync …“). `RestoreNative` und `ShowPage` (F22) sind unverändert. | Alles. |
+| F01–F33 sonst | Nein: Code an diesen Stellen gleich oder nur daneben geändert (abgeglichen über die Änderungsblöcke beider Seiten je Datei). | Alles. |
+
+**Gegenprüfung (03.12.2026):** Ein unabhängiger Prüfer hat den Branch anhand von Code, Commits und `tools/ci/README.md`
+nachvollzogen, ohne diese Notizen zu kennen. `check_all.sh` grün, kein Befund hoch oder mittel. Er hat die
+Konflikte gegen beide Seiten verglichen, alle anderen 25 gemeinsam geänderten Dateien Zeile für Zeile auf verlorene
+Fork-Änderungen geprüft (keine), Funktionsnamen und umbenannte Felder abgeglichen, F01–F33 gegen EldoUIs Fixes
+gehalten (nur F29s Finder-Teil doppelt) und alle 386 neuen deutschen Texte gelesen (kein Fehler).
+
+| Befund des Prüfers | Gewicht | Reaktion |
+|---|---|---|
+| `isFromItem` aus EldoUIs `OnLootOpened` griff nach dem Merge nie (F21: `LOOT_READY` zählt zuerst) | niedrig (plausibel) | behoben: `LOOT_READY` zählt nur direkt nach dem eigenen Wurf, siehe F21 oben; vier neue Prüfungen in `tools/fishing/test_fishing.lua` |
+| Zwei Infoleisten-Blöcke „Gruppen-Pinnwand“ (Plugin `EldoUI_GroupBoard` und EldoUIs neue) | niedrig | behoben: der Block des Plugins heißt „Gruppen-Pinnwand (Plugin)“ |
+| Der CHANGELOG-Eintrag des Forks zu F29 nannte noch den Finder | niedrig | behoben: nur noch Block „Menü“ und Links; der Finder ist EldoUIs |
+| `tools/ci/README.md`: Beispiel „neue EldoUI-Version (0.7.4002)“ älter als der Stand | niedrig | behoben: 0.7.4004 |
+| F29 hier: Test- und Umsetzungstext vom Stand vor 0.7.4003; `review/README.md` nannte nur Versionen bis 0.7.3100 | niedrig | behoben |
+| Nebenbei, EldoUIs Code: `Modules/Gathering/Core.lua` lernt Vorkommen nur bei `LOOT_OPENED`; mit Auto-Loot auf Forever (F21) fehlt das vielleicht | plausibel | offen: im Spiel prüfen, ob Kräuter und Erze mit Auto-Loot gelernt werden |
 
 ---
 
@@ -881,6 +921,10 @@ gegen den Code von 0.7.4001 (nicht im Spiel). Beide hatten zehn Dateien geänder
     `questLogOpen` und `miniWorldMap`). Eine offene Karte schließen sie nicht mehr, und sie wechseln dort nicht zum
     Questlog: Beides ginge nur über den Kartencode des Spiels.
 - **Übergang:** Ein schon verunreinigter Zustand bleibt bis zum nächsten `/reload`.
+- **Seit EldoUI 0.7.4003:** Den Finder-Teil löst EldoUI selbst, mit einem sicheren Klick auf den Questlog-Knopf des
+  Spiels (`button = "questlog"`); er gilt jetzt (siehe „Nach dem Update auf EldoUI 0.7.4003“). Der Rest bleibt. Die
+  Beschreibung von Umsetzung und Test unten ist der Stand davor: Der Finder-Eintrag „Questlog“ schaltet jetzt das
+  Questlog um wie der Knopf des Spiels, und der Test prüft dafür EldoUIs sicheren Klick (48 Prüfungen statt 46).
 - **Test:** `tools/maps/test_map_open_code.lua` (46 Prüfungen): die echten Finder-Einträge „Questlog“ und „Weltkarte“
   (`PANELS`, `PanelCall`), `OpenFromMenu` aus `MicroMenu.lua` (Questlog über die Anfrage, andere Knöpfe per Klick,
   nichts im Kampf) und `E:FollowLink` (Kartenpin, Weltquest, Ereignis über die Anfrage, beim Ereignis Tooltip und
@@ -1199,6 +1243,8 @@ Paladin Stufe 24, allein). „Keine Abweichung gemeldet“: Der Schritt war dran
 | F20 | vorher die Soft-Interaktion auf die Vorgaben zurück (`/console SoftTargetInteract 1`, `/console SoftTargetInteractRange 10`, `/console SoftTargetInteractArc 0`); Angel anlegen, mit der Angeltaste auswerfen, ein entferntes Ziel ausgewählt lassen, beim Platschen die Taste drücken | der Fang kommt; währenddessen zeigt `/run local g=C_CVar.GetCVar print(g("SoftTargetInteract"),g("SoftTargetInteractRange"),g("SoftTargetInteractArc"))` `3 30 1` | offen |
 | F20 | Angel ablegen (der Angelmodus endet), derselbe Befehl | wieder `1 10 0` | offen |
 | F21 | ein paar Fische fangen, Maus auf die Zählung der Angelleiste | die Zahl steigt pro Fang um 1, der Tooltip zeigt Ort und Fische | offen |
+| F21 | seit 0.7.4003: im Angelmodus eine Muschel oder Kiste aus den Taschen öffnen (mindestens 5 s nach dem letzten Wurf) | die Zählung bleibt gleich | offen |
+| F21 | seit 0.7.4003, EldoUIs Code: mit Auto-Loot ein Kraut oder Erz sammeln, das conUI noch nicht kennt | mit „Chatzeile für neue Vorkommen“ (Sammeln, ab Werk aus) eine Zeile im Chat, ein Pin auf der Karte; sonst lernt `Gathering` mit Auto-Loot nichts (nur bei `LOOT_OPENED`) | offen |
 | F23 | in einer Gilde, mit dem Block „Gilde“ auf der Infoleiste: im Kampf die Maus auf den Block; nach dem Kampf noch einmal | im Kampf Gilde und Mitglieder ohne Gildennachricht, kein neuer Eintrag „Blocked: … InfoBar.lua“ in `/eui errors`; nach dem Kampf mit Gildennachricht | offen |
 | F24 | `/reload`; Taschen mit B öffnen und mit EldoUIs X schließen; zur Bank, etwas herausholen, Bank schließen; Ruhestein oder Rezept per Rechtsklick aus der Tasche benutzen, danach `/run print(issecurevariable("FRAME_THAT_OPENED_BAGS"))print(issecurevariable(BankFrame.BankPanel,"bankType"))print(issecurevariable(MerchantFrame,"selectedTab"))` | Rechtsklick wirkt, kein neuer Eintrag „ContainerFrame.lua:1611“ in `/eui errors`; dreimal `true` | offen |
 | F24 | Taschen über die Infoleiste öffnen, mit B schließen; noch einmal über die Infoleiste öffnen, einen Händler besuchen und verlassen | B schließt das Fenster; nach dem Händler bleibt es offen | offen |

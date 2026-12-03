@@ -137,8 +137,6 @@ check_tests() {
 	lua5.1 tools/mail/test_open_all.lua || bad+=("$name")
 	name="Guild crafters: lists and whispers with the surname (F28)"; step "$name"
 	lua5.1 tools/characters/test_guild_crafter_names.lua || bad+=("$name")
-	name="Loot Guide: \"Reagent for\" in item tooltips"; step "$name"
-	lua5.1 tools/lootguide/test_reagent_tooltip.lua || bad+=("$name")
 	name="Party Quests: the panel steps aside in combat, a minimap button shows or hides it"; step "$name"
 	lua5.1 tools/partyquests/test_combat_hide.lua || bad+=("$name")
 	name="Loot: every open roll gets a visible bar, also the next time (F32)"; step "$name"

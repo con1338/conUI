@@ -1170,7 +1170,7 @@ E:RegisterEvent("PLAYER_LOGIN", function()
 				end })
 		end })
 	table.insert(options, { type = "execute", label = "Keybind mode (hover and press)",
-		desc = "Hover any EldoUI button (action, pet, stance, extra, vehicle exit) and press a key to bind it.", func = function() E:ToggleKeybindMode() end })
+		desc = "Hover a supported EldoUI button, including consumables and fishing, and press a key to bind it.", func = function() E:ToggleKeybindMode() end })
 	E:RegisterConfigPage("keybinds", "Keybinds", options, function() return E.db end, function() if E.KeybindPreviewChanged then E:KeybindPreviewChanged() end end, 4)
 end, E.keybindPresets, "pages")
 

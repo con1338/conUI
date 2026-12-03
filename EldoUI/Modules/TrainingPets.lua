@@ -112,8 +112,9 @@ end
 
 local function PetHas(spell)
 	local bank = PetBank()
-	if not (bank and C_SpellBook and C_SpellBook.IsSpellInSpellBook) then return false end
-	return Try(C_SpellBook.IsSpellInSpellBook, spell, bank, false) == true
+	if not (bank and C_SpellBook) then return end
+	local has = E.PlainCall(C_SpellBook.IsSpellInSpellBook, spell, bank, false)
+	if type(has) == "boolean" then return has end
 end
 
 ---------------------------------------------------------------------------
@@ -294,6 +295,98 @@ function P:Beasts(spell)
 		return a.id < b.id
 	end)
 	return out
+end
+
+-- These are the ranks the catalog lists for this exact beast. Keep
+-- only distinct ranks the current client tables know.
+local function BeastRanks(npc)
+	local data = rawget(_G, "EldoUI_LootData")
+	local spells = type(data) == "table" and data.tameSpells
+	local packed = type(spells) == "table" and spells[npc]
+	if type(packed) ~= "string" then return end
+	local ranks, seen, chain = {}, {}, Index().chain
+	for id in packed:gmatch("[^,]+") do
+		local spell = tonumber(id)
+		if spell and chain[spell] and not seen[spell] then
+			seen[spell] = true
+			ranks[#ranks + 1] = spell
+		end
+	end
+	return ranks
+end
+
+local function RankLabel(spell, chain, position)
+	local name = E.PlainCall(C_Spell and C_Spell.GetSpellName, spell)
+	if type(name) ~= "string" or name == "" then return end
+	if #chain.ability.ranks == 1 then return name end
+	return L["%s (%s)"]:format(name, L["Rank %d"]:format(position))
+end
+
+local function HighestPetRank(chain)
+	for position = #chain.ability.ranks, 1, -1 do
+		local has = PetHas(chain.ability.ranks[position])
+		if has == nil then return end
+		if has then return position end
+	end
+	return 0
+end
+
+local function TrainingKnowsRank(chain, learned)
+	for position = chain.position, #chain.ability.ranks do
+		if learned[chain.ability.ranks[position]] == true then return true end
+	end
+	return false
+end
+
+function P.BeastTamingSection(_, unit, add, data)
+	if InCombatLockdown() or IsSecret(unit) or type(unit) ~= "string" then return end
+	local _, class = E.PlainCallEach(UnitClass, "player")
+	if class ~= "HUNTER" or E.IdentitySecret(unit) then return end
+	-- A tooltip can fall back to a different mouseover unit. Only use the
+	-- creature when the native tooltip and the unit report the same GUID.
+	if IsSecret(data) or type(data) ~= "table" or (canaccesstable and not canaccesstable(data)) then return end
+	local guid = Plain(data.guid)
+	if type(guid) ~= "string" or not guid:match("^Creature%-") or E.PlainCall(UnitGUID, unit) ~= guid then return end
+	if E.PlainCall(UnitPlayerControlled, unit) ~= false then return end
+	local _, creatureType = E.PlainCallEach(UnitCreatureType, unit)
+	if creatureType ~= 1 then return end -- Beast
+	local family, familyID = E.PlainCallAll(UnitCreatureFamily, unit)
+	if type(family) ~= "string" or family == "" or type(familyID) ~= "number" or familyID <= 0 then return end
+
+	local LG = LootGuide()
+	if not LG then
+		add(L["Family"], family)
+		return
+	end
+	local npc = LG.NpcFromGUID(guid)
+	local mob = npc and LG:Mob(npc)
+	if not mob or not mob.tameable or mob.family ~= familyID then return end
+	local accentR, accentG, accentB = E:TokenColor("accent")
+	add(L["Tameable"], family, accentR, accentG, accentB, accentR, accentG, accentB)
+
+	local ranks = BeastRanks(npc)
+	if not ranks or #ranks == 0 then return end
+	local shift = E.PlainCall(IsShiftKeyDown) == true
+	local hasPet = E.PlainCall(UnitExists, "pet") == true and not E.IdentitySecret("pet")
+	local store = E:GetPrivate("training")
+	local learned = store and store.petLearned or {}
+	local shownPet = {}
+	for _, spell in ipairs(ranks) do
+		local chain = Index().chain[spell]
+		local label = RankLabel(spell, chain, chain.position)
+		if label then
+			local current = hasPet and HighestPetRank(chain)
+			local known = (current and current >= chain.position) or TrainingKnowsRank(chain, learned)
+			local r, g, b = E:TokenColor(known and "secondary" or (current and "good" or "secondary"))
+			add(L["Teaches"], label, r, g, b, r, g, b)
+			if not shift then return end
+			if current and current > 0 and not shownPet[chain.key] then
+				local currentLabel = RankLabel(chain.ability.ranks[current], chain, current)
+				if currentLabel then add(L["Your pet"], currentLabel, E:TokenColor("secondary")) end
+				shownPet[chain.key] = true
+			end
+		end
+	end
 end
 
 -- Where you stand, in the world coordinates the spawn camps use.

@@ -26,7 +26,7 @@ local WKit = E.WindowKit
 local MOVER = "EldoUI_Finder"
 local HEADER, FOOTER = 34, 22
 local CHROME = 8 + HEADER + 16 + 12 + FOOTER + 8 -- window height without the list
-local SECURE_ATTRS = { "spell", "item", "toy", "macro" }
+local SECURE_ATTRS = { "spell", "item", "toy", "macro", "clickbutton" }
 
 local win, anchor, dim, toggleButton, bindOwner
 local results = {}
@@ -116,8 +116,8 @@ local function ClearSecure(button)
 	for _, key in ipairs(SECURE_ATTRS) do button:SetAttribute(key, nil) end
 end
 
--- Lay a secure button over every shown row that uses something (out of
--- combat only).
+-- Lay a secure button over every shown row with a protected action (out
+-- of combat only).
 local function PlaceSecure()
 	if InCombatLockdown() then return end
 	for _, button in pairs(secureButtons) do ClearSecure(button) end

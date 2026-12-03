@@ -584,8 +584,8 @@ end, "Layout & frames")
 ---------------------------------------------------------------------------
 -- The same Accept / Cancel question the Profiles page asks, on the shared
 -- dialog shell (E:ShowConfirm).
-local function ConfirmSlash(text, func)
-	E:ShowConfirm({ title = L["Profiles"], text = text, accept = ACCEPT, onAccept = func })
+local function ConfirmSlash(text, func, danger)
+	E:ShowConfirm({ title = L["Profiles"], text = text, accept = ACCEPT, onAccept = func, danger = danger })
 end
 
 -- A copy or a reset replaces the profile's settings and then switches to
@@ -668,7 +668,7 @@ Add("profile", Key("list | use <name> | new <name> | copy <from> | reset | delet
 					if ok then E:Print(L["Deleted profile %s."]:format(profile)) end
 					return ok
 				end)
-			end)
+			end, true)
 		end
 	else
 		E:Print(L["Usage: /eui profile list | use <name> | new <name> | copy <from> | reset | delete <name>"])

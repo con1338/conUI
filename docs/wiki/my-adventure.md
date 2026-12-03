@@ -10,6 +10,9 @@ My Adventure is your character's journal. It is the first tab of the Journal win
 
 The journal only writes down what the game shows you. It never reads the combat log, never guesses kills or hidden numbers, and never does anything for you: every button opens a page, the map, or a waypoint.
 
+
+Open **Dungeons** to browse by level or search by dungeon, zone or boss. An instance row shows your quest progress when it is available. Use its quest or map icon to go straight to that view.
+
 ## Opening it
 
 | Where | What it does |
@@ -42,12 +45,20 @@ The rail on the left groups the pages under Today, Story, and Atlas. "Open on" (
 | Story | Quests | Every quest you handed in, with where, when, who gave it, and who came along; your quest log; the quests that left your log without a hand-in: abandoned, failed, or removed by the game (with where and when you took each one); and the quests the game remembers from before. |
 | Story | Fellowship | The people you traveled with: time together and how it was spent, dungeons and quests together, what each one won while grouped with you, and your notes on them. |
 | Story | Story so far | Your character's story in a few lines, with the level river, your numbers, the eras, and ways to share it. |
-| Atlas | Attunements | Attunements, keys, and dungeon quest chains, step by step, for each of your characters. |
-| Atlas | Dungeons, Open World, Reputation | Open those tabs of the Journal window. |
+| Atlas | Attunements | Attunements, keys, and dungeon quest chains for each of your characters. Keys count in bags, the bank, and the keyring. The City of Dalaran includes both faction routes. |
+| Atlas | Dungeons, Open World, Reputation | Open those tabs of the Journal window. The Access tab inside a dungeon or raid brings together the entry level, known keys and attunements, reputation, and information the game provides about restrictions and lockouts. |
+
+In **Quests → In progress**, expand a quest and choose **Quest details** to read its current objectives. A quest missing from the catalog can still show its title and the objectives the game provides.
+
+**Run details in 0.7.4003.** Hover over a dungeon or raid run to see the bosses you defeated, the time into the run, recorded attempts, and your deaths. The dungeon and raid summaries you post to others include the run time and boss count.
+
+**Dungeon XP.** A dungeon suggestion can show the XP per hour you earned there in two or more recorded runs near your current level. The trip plan shows a typical recorded duration and XP reward. When your recent play outside instances also supplies a comparison, a clear difference can move the dungeon suggestion up or down.
 
 **The character card.** Story so far has "Show card": a card with your name, class, level, time played, the level river, your numbers, and a few keepsakes, on a dimmed screen for your own screenshot. Companion names, your guild, and your realm are never on it. It also copies as text or Markdown.
 
 **Search.** The Journal window's search box finds sections, places, goals, notes, and Journey moments ("VanCleef", "Frost Nova") under "Your journal".
+
+**Nearby zones.** In Next trips, choose **Zones** to see where you can go for your level. When you outgrow the current zone or few known quests fit, My Adventure suggests matching zones by level. Use **Open** to see the first zone in your Journal or **Map** to see it on the world map. The Experience bar's **Show next zones** setting adds the same suggestions to its tooltip after you outgrow a zone.
 
 ## Moments and the tracker
 

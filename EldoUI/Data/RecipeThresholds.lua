@@ -1,4 +1,4 @@
--- Recipe thresholds from WoW: Forever 1.60.1.71037, SkillLineAbility and ItemSparse.
+-- Recipe thresholds from WoW: Forever 1.60.1.71139, SkillLineAbility and ItemSparse.
 -- Profession, yellow, gray, and confirmed learn rank (zero when unavailable).
 local _, E = ...
 

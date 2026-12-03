@@ -18,7 +18,8 @@
 --     window. My Adventure uses it, so its journal knows your runs.
 --     M:Recording() is true while runs are recorded either way.
 --     M:Runs(charKey) lists one character's runs (newest first);
---     run.bosses counts the bosses killed (ENCOUNTER_END / BOSS_KILL).
+--     run.bosses counts defeated encounters. Boss results add elapsed
+--     times and observed attempts, and the run keeps the player's deaths.
 --
 -- The hourly estimate pools recorded runs on the same ruleset across
 -- characters. It defaults to five, with no daily limit. When the server
@@ -71,8 +72,12 @@ local M = E:NewModule("Instances", {
 			time = true, kills = true, xp = true, xpPercent = true, xpHour = true, xpKill = false,
 			gold = true, rep = true, currency = true, groupLevel = false, runsLevel = true, runsNext = false, honor = true,
 		},
+		showLoot = true,
+		showWishlist = true,
+		lootQuality = 2,
 		-- Sharing (acts for you: off)
 		allowPosting = false,
+		shareLoot = false,
 		-- Reset notices (Reset.lua)
 		resetNotice = true,
 		leaderSend = false,       -- addon message on every reset you lead: opt-in
@@ -977,6 +982,11 @@ function M:StampLeave(run)
 end
 
 function M:SetCurrent(run)
+	if self.current ~= run then self.bossAttempt = nil end
+	if run then
+		local dead = E.PlainCall(UnitIsDeadOrGhost, "player")
+		if type(dead) == "boolean" then run.deathPending = dead or nil end
+	end
 	self.bossRunLeaving = nil
 	self.current = run
 	if self.OnCurrentChanged then self:OnCurrentChanged(run) end
@@ -1044,6 +1054,24 @@ local function AddTable(into, from)
 	end
 end
 
+local BOSS_RESULT_LIMIT = 20
+M.BOSS_RESULT_LIMIT = BOSS_RESULT_LIMIT
+
+local function BossResult(run, id)
+	local rows = run.bossResults
+	if not rows then
+		rows = {}
+		run.bossResults = rows
+	end
+	for _, row in ipairs(rows) do
+		if row.id == id then return row end
+	end
+	if #rows >= BOSS_RESULT_LIMIT then return end
+	local row = { id = id }
+	rows[#rows + 1] = row
+	return row
+end
+
 -- Fold `newer` into `older` (the same instance entered twice) and drop it.
 function M:Merge(newer, older)
 	if not (newer and older) or newer == older then return false end
@@ -1062,6 +1090,21 @@ function M:Merge(newer, older)
 			if not previous then older.bossEncounters[id] = name end
 		end
 	end
+	if newer.deaths then older.deaths = (older.deaths or 0) + newer.deaths end
+	local offset = max(0, (newer.enter or 0) - (older.enter or 0))
+	for _, later in ipairs(newer.bossResults or {}) do
+		local row = BossResult(older, later.id)
+		if row then
+			row.name = row.name or later.name
+			if row.at == nil then
+				row.wipes = (row.wipes or 0) + (later.wipes or 0)
+				row.at = later.at and later.at + offset or nil
+			end
+		end
+	end
+	if self.deadRun == newer then self.deadRun = older end
+	older.deathPending = newer.deathPending
+	if self.MergePersonalLoot then self:MergePersonalLoot(older, newer) end
 	if newer.group then
 		older.group = older.group or {}
 		for name, info in pairs(newer.group) do
@@ -1539,6 +1582,7 @@ local function OnEnteringWorld(_, isLogin, isReload)
 end
 
 local function OnLeavingWorld()
+	M.bossAttempt = nil
 	M.pendingScopeEntry = nil
 	M.bossRunLeaving = true
 	local ghost = UnitIsGhost("player")
@@ -1588,6 +1632,8 @@ local function CurrentBossRun(self)
 		and not self.bossRunLeaving and run.char == self:CharKey() then return run end
 end
 
+M.CurrentInstanceRun = CurrentBossRun
+
 -- The Journal only uses the open run of this character on the shown map.
 function M:CurrentBossEncounters(mapID)
 	local run = self.current
@@ -1595,27 +1641,86 @@ function M:CurrentBossEncounters(mapID)
 	if CurrentBossRun(self) == run then return run.bossEncounters end
 end
 
--- ENCOUNTER_END (success) and BOSS_KILL count once per encounter.
-local function OnBoss(event, encounterID, name, difficultyID, _, success)
+local function EncounterID(value)
+	value = Plain(value)
+	if type(value) == "number" and value > 0 and value < math.huge and value % 1 == 0 then return value end
+end
+
+local function EncounterName(value)
+	value = Plain(value)
+	if type(value) == "string" and value ~= "" then return E:Utf8Clip(value, 180) end
+end
+
+local function OnBossStart(_, id, name, difficulty)
+	M.bossAttempt = nil
 	local run = CurrentBossRun(M)
-	if not run then return end
-	if event == "ENCOUNTER_END" then
-		success, difficultyID = Plain(success), Plain(difficultyID)
-		if (success ~= 1 and success ~= true) or difficultyID ~= run.difficulty then return end
+	id = EncounterID(id)
+	if run and id and Plain(difficulty) == run.difficulty then
+		M.bossAttempt = { run = run, id = id, name = EncounterName(name) }
 	end
-	encounterID, name = Plain(encounterID), Plain(name)
-	if type(encounterID) ~= "number" or encounterID <= 0 or encounterID >= math.huge or encounterID % 1 ~= 0 then return end
+end
+
+-- A kill can arrive twice. A failed end counts only after a matching
+-- readable start, and consumes that start before it changes the run.
+local function OnBoss(event, id, name, difficulty, _, success)
+	local run = CurrentBossRun(M)
+	id = EncounterID(id)
+	if not run or not id then return end
+	name = EncounterName(name)
+	if event == "ENCOUNTER_END" then
+		success, difficulty = Plain(success), Plain(difficulty)
+		if difficulty ~= run.difficulty then return end
+		local attempt = M.bossAttempt
+		if attempt and (attempt.run ~= run or attempt.id ~= id) then attempt = nil end
+		if attempt then M.bossAttempt = nil end
+		name = name or (attempt and attempt.name)
+		if success == 0 or success == false then
+			if not attempt or (run.bossEncounters and run.bossEncounters[id] ~= nil) then return end
+			local row = BossResult(run, id)
+			if row then
+				row.name = name or row.name
+				row.wipes = (row.wipes or 0) + 1
+				M:Changed("runs")
+			end
+			return
+		end
+		if success ~= 1 and success ~= true then return end
+	end
 	if type(run.bossEncounters) ~= "table" then run.bossEncounters = {} end
-	local previous = run.bossEncounters[encounterID]
-	if previous then return end
-	local knownName = type(name) == "string" and name ~= "" and name or false
-	if previous == false and not knownName then return end
-	run.bossEncounters[encounterID] = knownName
+	local previous = run.bossEncounters[id]
+	if previous or (previous == false and not name) then return end
+	run.bossEncounters[id] = name or false
 	if previous == nil then run.bosses = (run.bosses or 0) + 1 end
+	local row = BossResult(run, id)
+	if row then
+		row.name = name or row.name
+		if previous == nil then row.at = M:RunDuration(run) end
+	end
 	M:Changed("runs")
 end
+
+local function OnRunDeath()
+	local run = CurrentBossRun(M)
+	if not run or run.deathPending then return end
+	run.deathPending = true
+	M.deadRun = run
+	run.deaths = (run.deaths or 0) + 1
+	M:Changed("runs")
+end
+
+local function OnRunAlive()
+	if E.PlainCall(UnitIsDeadOrGhost, "player") ~= false then return end
+	local run = M.deadRun or M.current
+	if run then run.deathPending = nil end
+	M.deadRun = nil
+end
+
+M:Listen("ENCOUNTER_START", "bosses", OnBossStart)
 M:Listen("ENCOUNTER_END", "bosses", OnBoss)
 M:Listen("BOSS_KILL", "bosses", OnBoss)
+M:Listen("PLAYER_DEAD", "bosses", OnRunDeath)
+M:Listen("PLAYER_ALIVE", "bosses", OnRunAlive)
+M:Listen("PLAYER_UNGHOST", "bosses", OnRunAlive)
 M:Listen("CHAT_MSG_SYSTEM", "toomany", OnSystemText)
 M:Listen("SYSMSG", "toomany", OnSystemText)
 M:Listen("UI_ERROR_MESSAGE", "toomany", OnSystemText)
@@ -1652,7 +1757,7 @@ end
 function M:OnDisable()
 	ApplyCombatLog()
 	for event in pairs(eventHandlers) do self:UnregisterEvent(event) end
-	self.current = nil
+	self.current, self.bossAttempt = nil, nil
 	if self.freeTimer then
 		self.freeTimer:Cancel()
 		self.freeTimer = nil

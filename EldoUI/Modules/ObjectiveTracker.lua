@@ -115,7 +115,7 @@ local BOX = "EldoUI_Quests"
 local function BoxHidden() return Can("move") and E:IsHidden(BOX) end
 
 local function QuestieFrame()
-	local frame = _G.Questie_BaseFrame
+	local frame = E.Plain(_G.Questie_BaseFrame)
 	return E:SkinUsable(frame) and frame or nil
 end
 
@@ -907,14 +907,94 @@ end
 -- Questie: Questie draws its own tracker (Questie_BaseFrame). EldoUI
 -- gives it the EldoUI backdrop and puts it on the EldoUI_Quests mover.
 -- Questie's own drag is overridden while "Put Questie's tracker on the
--- mover" is on. Questie's frames belong to an addon, so taint is no concern.
+-- mover" is on.
 ---------------------------------------------------------------------------
 local questieBusy = false
+local questieAlpha
+local questiePosition
+local questieAlphaHooks = setmetatable({}, { __mode = "k" })
+local questieBackdrops = setmetatable({}, { __mode = "k" })
 
 local function QuestieAnchor() return "TOPRIGHT", M.holder, "TOPRIGHT", 0, 0 end
 
 function M:QuestieLoaded()
-	return C_AddOns.IsAddOnLoaded("Questie")
+	return E.PlainCall(C_AddOns and C_AddOns.IsAddOnLoaded, "Questie") == true
+end
+
+local function QuestiePlacement()
+	if not M:QuestieLoaded() then return end
+	if BoxHidden() then return AnchorOffscreen end
+	if Can("move") and M.db.questie.move then return QuestieAnchor end
+end
+
+function M:WantsQuestiePlacement(frame)
+	return frame ~= nil and frame == QuestieFrame() and type(E.Plain(_G.Questie)) == "table" and QuestiePlacement() ~= nil
+end
+
+-- True while this module's settings put Questie's tracker on the quest
+-- tracker spot, also before Questie has built its tracker frame.
+function M:ClaimsQuestie()
+	return QuestiePlacement() ~= nil
+end
+
+local function HasQuestiePoints(frame, points)
+	if not points or E.PlainCall(frame.GetNumPoints, frame) ~= #points then return false end
+	for index, expected in ipairs(points) do
+		local point, relative, relativePoint, x, y = E.PlainCallAll(frame.GetPoint, frame, index)
+		if point ~= expected[1] or relative ~= expected[2] or relativePoint ~= expected[3]
+			or x ~= expected[4] or y ~= expected[5] then return false end
+	end
+	return true
+end
+
+local function ApplyQuestiePosition(base)
+	local anchor = base and QuestiePlacement()
+	local provider = E.Plain(_G.Questie)
+	local previous = questiePosition
+	local integrations = E:GetModule("Integrations")
+	if previous and (base ~= previous.frame or anchor ~= previous.anchor or provider ~= previous.provider) then
+		questiePosition = nil
+		E:UnpinBlizzardFrame(previous.frame, provider ~= previous.provider, previous.spec)
+	end
+	if not anchor then
+		if previous and integrations and integrations.active then integrations:SetupQuestie() end
+		return
+	end
+	if questiePosition then
+		E.BlizzardKeep.ApplyPin(base)
+		return
+	end
+	if integrations and integrations.ReleaseQuestiePlacement and not integrations:ReleaseQuestiePlacement() then return end
+	local count = E.PlainCall(base.GetNumPoints, base)
+	if type(provider) ~= "table" or type(count) ~= "number" or count < 1
+		or not M:WantsQuestiePlacement(base) or QuestiePlacement() ~= anchor or InCombatLockdown() then return end
+	if anchor == QuestieAnchor then
+		M:CreateHolder()
+		M:SizeHolder()
+	end
+	local lease = { frame = base, provider = provider, anchor = anchor }
+	local function Owns()
+		return questiePosition == lease and base == QuestieFrame() and provider == E.Plain(_G.Questie)
+			and QuestiePlacement() == anchor and not InCombatLockdown()
+	end
+	local spec = {
+		anchor = anchor,
+		admit = function() if Owns() then return Owns end end,
+		-- While parked, a newer provider position wins. Opacity still
+		-- keeps the tracker out of view until the box shows again.
+		wants = function(frame)
+			return anchor ~= AnchorOffscreen or not lease.points or HasQuestiePoints(frame, lease.points)
+		end,
+		applied = function(_, _, points) lease.points = points end,
+		releaseChannels = function(frame)
+			return { parent = false, scale = false, points = HasQuestiePoints(frame, lease.points) }
+		end,
+	}
+	lease.spec = spec
+	questiePosition = lease
+	E:PinBlizzardFrame(base, spec)
+	if not E:BlizzardPinOriginal(base, spec, "points") and questiePosition == lease then questiePosition = nil end
+	if integrations and integrations.active then integrations:SetupQuestie() end
 end
 
 local questieVisibilityHooks = setmetatable({}, { __mode = "k" })
@@ -934,6 +1014,47 @@ end
 -- The Questie rows show only while Questie is loaded.
 local function NoQuestie() return not M:QuestieLoaded() end
 
+local function ReadAlpha(value)
+	value = E.Plain(value)
+	if type(value) == "number" and value >= 0 and value <= 1 then return value end
+end
+
+local function HideQuestieAlpha(lease)
+	lease.writing = true
+	local frame = lease.frame
+	local ok = pcall(frame.SetAlpha, frame, 0)
+	lease.writing = nil
+	if questieAlpha == lease and (not ok or E.PlainCall(frame.GetAlpha, frame) ~= 0) then
+		questieAlpha = nil
+	end
+end
+
+local function QuestieAlphaChanged(frame, alpha)
+	local lease = questieAlpha
+	if not lease or lease.writing or lease.frame ~= frame then return end
+	if not BoxHidden() or not M:QuestieLoaded() or lease.provider ~= E.Plain(_G.Questie) or frame ~= QuestieFrame() then
+		questieAlpha = nil
+		return
+	end
+	alpha = ReadAlpha(alpha)
+	if alpha == nil then
+		questieAlpha = nil
+		return
+	end
+	lease.alpha = alpha
+	if alpha ~= 0 then HideQuestieAlpha(lease) end
+end
+
+local function ReleaseQuestieAlpha()
+	local lease = questieAlpha
+	questieAlpha = nil
+	if not lease or lease.writing or lease.alpha == 0 or lease.provider ~= E.Plain(_G.Questie) then return end
+	local frame = lease.frame
+	if E:SkinUsable(frame) and E.PlainCall(frame.GetAlpha, frame) == 0 then
+		pcall(frame.SetAlpha, frame, lease.alpha)
+	end
+end
+
 local function ClearQuestieBackdrop(frame)
 	if questieBusy or not frame.SetBackdropColor then return end
 	questieBusy = true
@@ -943,9 +1064,9 @@ local function ClearQuestieBackdrop(frame)
 end
 
 function M:ApplyQuestie()
-	local base = QuestieFrame()
-	if not base then return end
-	if self.active and self:QuestieLoaded() and not questieVisibilityHooks[base] then
+	local base = self:QuestieLoaded() and QuestieFrame() or nil
+	self:UpdateQuestieAlpha()
+	if base and self.active and not questieVisibilityHooks[base] then
 		questieVisibilityHooks[base] = true
 		base:HookScript("OnShow", QuestieVisibilityChanged)
 		base:HookScript("OnHide", QuestieVisibilityChanged)
@@ -958,16 +1079,24 @@ function M:ApplyQuestie()
 		E:RunOutOfCombat(function() M:ApplyQuestie() end, "objectiveTracker:questTracker")
 		return
 	end
+	ApplyQuestiePosition(base)
+	if self.questieBackdrop and self.questieBackdrop:GetParent() ~= base then
+		self.questieBackdrop:Hide()
+		self.questieBackdrop = nil
+	end
+	if not base then return end
+	self.questieBackdrop = questieBackdrops[base]
 	local skin = Can("skin") and self.db.questie.skin
 	if skin and not self.questieBackdrop then
 		local bd = CreateFrame("Frame", nil, base)
 		bd:SetAllPoints()
 		bd:SetFrameLevel(base:GetFrameLevel())
-		self.questieBackdrop = bd
+		self.questieBackdrop, questieBackdrops[base] = bd, bd
 		-- Questie re-colors its background when it fades; keep it clear.
 		if base.SetBackdropColor then
 			hooksecurefunc(base, "SetBackdropColor", function(frame)
-				if M.questieBackdrop and M.questieBackdrop:IsShown() then ClearQuestieBackdrop(frame) end
+				local backdrop = M.questieBackdrop
+				if backdrop and backdrop:GetParent() == frame and backdrop:IsShown() then ClearQuestieBackdrop(frame) end
 			end)
 		end
 	end
@@ -978,38 +1107,33 @@ function M:ApplyQuestie()
 			ClearQuestieBackdrop(base)
 		end
 	end
-	if BoxHidden() then
-		Pin(base, AnchorOffscreen)
-	elseif Can("move") and self.db.questie.move then
-		self:CreateHolder()
-		self:SizeHolder()
-		Pin(base, QuestieAnchor)
-	else
-		Unpin(base)
-	end
-	self:UpdateQuestieAlpha()
 end
 
 -- Questie's tracker is invisible while the Quest Tracker box is hidden.
 function M:UpdateQuestieAlpha()
-	local base = QuestieFrame()
-	if not base then return end
-	if BoxHidden() then
-		base:SetAlpha(0)
-		self.questieHidden = true
-	elseif self.questieHidden then
-		base:SetAlpha(1)
-		self.questieHidden = false
+	local base = self:QuestieLoaded() and QuestieFrame()
+	local provider = E.Plain(_G.Questie)
+	if questieAlpha and (not BoxHidden() or questieAlpha.frame ~= base or questieAlpha.provider ~= provider) then
+		ReleaseQuestieAlpha()
 	end
+	if questieAlpha or not base or type(provider) ~= "table" or not BoxHidden() or type(base.SetAlpha) ~= "function" then return end
+	local alpha = ReadAlpha(E.PlainCall(base.GetAlpha, base))
+	if alpha == nil then return end
+	if not questieAlphaHooks[base] then
+		hooksecurefunc(base, "SetAlpha", QuestieAlphaChanged)
+		questieAlphaHooks[base] = true
+	end
+	questieAlpha = { frame = base, provider = provider, alpha = alpha }
+	if alpha ~= 0 then HideQuestieAlpha(questieAlpha) end
 end
 
 -- Questie's tracker while it sits on the holder ("Put Questie's tracker on
 -- the mover"); it sizes itself, so a frame docked under it reads its live
 -- bottom edge instead of asking for a band.
 function M:QuestieInColumn()
-	local base = QuestieFrame()
-	if base and pinned[base] == QuestieAnchor then return base end
-	return nil
+	local lease = questiePosition
+	if lease and lease.anchor == QuestieAnchor and lease.frame == QuestieFrame()
+		and HasQuestiePoints(lease.frame, lease.points) then return lease.frame end
 end
 
 -- The waits below run on the shared ticker and end with the module.
@@ -1293,6 +1417,7 @@ end
 
 function M:Refresh()
 	if not Tracker() then
+		self:ApplyQuestie()
 		if self.active then
 			E:OnBlizzardAddOn("Blizzard_ObjectiveTracker", function() if Tracker() then M:Refresh() end end)
 		end

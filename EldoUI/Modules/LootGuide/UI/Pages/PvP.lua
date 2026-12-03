@@ -61,6 +61,10 @@ function LG:PvPCostText(itemID)
 	local money = P.MoneyText(gold)
 	if money then parts[#parts + 1] = money end
 	if #parts == 0 then
+		if gold == 0 then
+			local seen = self:SeenVendorCost(itemID)
+			if seen and seen.gold == 0 and not next(seen.cost or {}) then return L["No charge"] end
+		end
 		local price = P.MoneyText((self:Price(itemID)))
 		if price then return price end
 		return E:TextHex("secondary") .. L["visit the vendor once"] .. "|r", true

@@ -15,7 +15,8 @@
 -- map's state was already tainted. A map opened from addon code leaves it
 -- so (EldoUI's own notes in Core/UIKit.lua and Modules/InfoBar.lua), and
 -- EldoUI still did that on three paths:
---   * the Finder's "Quest log" entry called the game's ToggleQuestLog;
+--   * the Finder's "Quest log" entry called the game's ToggleQuestLog (EldoUI
+--     0.7.4003 clicks the game's quest log button securely instead);
 --   * the Info Bar's Menu block clicked QuestLogMicroButton from its code;
 --   * EldoUI's message windows handed every link to SetItemRef, and the
 --     game's handlers for map pin, world quest and event links call
@@ -89,6 +90,11 @@ end
 ---------------------------------------------------------------------------
 -- The Finder's Quest log and World map entries (/eui find)
 ---------------------------------------------------------------------------
+-- World map: the game's request (E:OpenWorldMapAt). Quest log: since EldoUI
+-- 0.7.4003 a secure click on the game's quest log button (EldoUI's own fix
+-- of the same bug, which counts over the fork's map request; rule 3 in
+-- tools/ci/README.md): the Finder's secure result button clicks it, so the
+-- game opens the quest log itself, and no EldoUI code runs the map's.
 do
 	local finder = ReadFile("EldoUI/Modules/Finder/Finder.lua")
 	local panelsText = Between(finder, "local PANELS = {", "\nM.PANELS = PANELS", "Finder.lua PANELS")
@@ -96,23 +102,53 @@ do
 	local PanelCall = assert(loadstring("local E, Global = ...\n"
 		.. Between(finder, "local function PanelCall(panel)", "-- The config window opens only from /eui", "Finder.lua PanelCall")
 		.. "\nreturn PanelCall", "=Finder.lua PanelCall"))(E, function(name) return rawget(_G, name) end)
-	C_Map = { OpenWorldMap = function() end }
-	for _, text in ipairs({ "Quest log", "World map" }) do
-		local panel
+	local function Panel(text)
 		for _, entry in ipairs(panels) do
-			if entry.text == text then panel = entry end
-		end
-		Check(panel ~= nil, "the Finder has its " .. text .. " entry")
-		if panel then
-			Reset()
-			local open = PanelCall(panel)
-			Check(type(open) == "function", "the Finder offers its " .. text .. " entry")
-			if open then open() end
-			Check(Called("OpenWorldMapAt") ~= nil, "the Finder's " .. text .. " entry asks the game to open the map")
-			Check(NoGameOpener(), "the Finder's " .. text .. " entry runs none of the game's map code")
-			Check(panel.combat == false, "the Finder's " .. text .. " entry waits for the end of combat, like the map")
+			if entry.text == text then return entry end
 		end
 	end
+	C_Map = { OpenWorldMap = function() end }
+
+	local map = Panel("World map")
+	Check(map ~= nil, "the Finder has its World map entry")
+	if map then
+		Reset()
+		local open = PanelCall(map)
+		Check(type(open) == "function", "the Finder offers its World map entry")
+		if open then open() end
+		Check(Called("OpenWorldMapAt") ~= nil, "the Finder's World map entry asks the game to open the map")
+		Check(NoGameOpener(), "the Finder's World map entry runs none of the game's map code")
+		Check(map.combat == false, "the Finder's World map entry waits for the end of combat")
+	end
+
+	local quest = Panel("Quest log")
+	Check(quest ~= nil, "the Finder has its Quest log entry")
+	Check(quest and quest.button == "questlog" and quest.fn == nil and quest.map == nil,
+		"the Finder's Quest log entry is the game's quest log button, no function of its own")
+	-- The real panel provider, with the game's button from UIKit.GameButton.
+	local provider
+	local questButton = { name = "QuestLogMicroButton" }
+	local FE = setmetatable({
+		UIKit = { GameButton = function(kind) return kind == "questlog" and questButton or nil end },
+		RegisterFinderProvider = function(_, kind, fn) if kind == "panel" then provider = fn end end,
+	}, { __index = E })
+	local L = setmetatable({}, { __index = function(_, key) return key end })
+	assert(loadstring("local E, L, PANELS, PanelCall, SlashInChat = ...\n"
+		.. Between(finder, 'E:RegisterFinderProvider("panel", function()', "-- Settings: EldoUI's own option rows", "Finder.lua panel provider"),
+		"=Finder.lua panel provider"))(FE, L, panels, PanelCall, function() end)
+	Check(type(provider) == "function", "the Finder registers its panel results")
+	local entry
+	Reset()
+	E.modules = {} -- the Bags entry asks for the Bags module
+	for _, result in ipairs(provider and provider() or {}) do
+		if result.id == "panel:Quest log" then entry = result end
+	end
+	Check(entry ~= nil, "the Finder offers its Quest log entry")
+	Check(entry and entry.open == nil and type(entry.secure) == "table" and entry.secure.type == "click"
+		and entry.secure.clickbutton == questButton, "the Finder's Quest log entry is a secure click on the game's quest log button")
+	Check(entry and entry.combat == false, "the Finder's Quest log entry waits for the end of combat, like the map")
+	Check(#calls == 0 and NoGameOpener(), "offering the Quest log entry runs none of the game's map code")
+	E.modules = nil
 	C_Map = nil
 end
 

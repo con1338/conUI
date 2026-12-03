@@ -442,26 +442,48 @@ function GoldData.SplitCharKey(key)
 	return name or tostring(key), realm
 end
 
--- Character list for the tooltip: { name, realm, class, money, current }.
-function GoldData.GoldCharacters(filter)
+-- Character balances for one displayed group. The current balance is live.
+function GoldData.GoldCharacters(keys, myRealm)
 	local list = {}
-	local myRealm = GetRealmName()
-	-- Every recorded character (Core/CharacterStore.lua); "This realm" is
-	-- the ruleset on Forever.
-	local store = E.Characters
-	if filter ~= "current" and store and type(EldoUIDB) == "table" then
-		for _, key in ipairs(store:Keys(filter == "realm" and "realm" or "account")) do
-			local data = store:Get(key)
-			if key ~= E.charKey and data and type(data.money) == "number" then
+	for _, key in ipairs(keys) do
+		if key == E.charKey then
+			local money = E.PlainCall(GetMoney)
+			if type(money) == "number" then
+				local _, class = UnitClass("player")
+				local name = E.PlainCall(E.PlayerName, E) or L["This character"]
+				list[#list + 1] = { name = name, realm = myRealm, class = class, money = money, current = true }
+			end
+		else
+			local data = E.Characters:Get(key)
+			local money = data and E.Plain(data.money)
+			if type(money) == "number" then
 				local name, realm = GoldData.SplitCharKey(key)
-				table.insert(list, { name = data.name or name, realm = data.realm or realm, class = data.class, money = data.money })
+				list[#list + 1] = { name = data.name or name, realm = data.realm or realm, class = data.class, money = money }
 			end
 		end
 	end
-	local _, class = UnitClass("player")
-	table.insert(list, { name = E:PlayerName(), realm = myRealm, class = class, money = GetMoney(), current = true })
 	table.sort(list, function(a, b) return a.money > b.money end)
 	return list
+end
+
+function GoldData.AddGroup(tooltip, filter, keys, myRealm, label)
+	local list = GoldData.GoldCharacters(keys, myRealm)
+	local subtotal = 0
+	for _, char in ipairs(list) do subtotal = subtotal + char.money end
+	if label and #list > 0 then
+		local count = E:Plural(#list, "%d character", "%d characters"):format(#list)
+		E.UIKit.TipPair(tooltip, label .. " · " .. count, CoinString(subtotal))
+	end
+	for _, char in ipairs(list) do
+		local r, g, b = 1, 1, 1
+		local color = E:ClassColorObject(char.class)
+		if color then r, g, b = color.r, color.g, color.b end
+		local name = char.name
+		if filter == "all" and char.realm and char.realm ~= myRealm then name = name .. " - " .. char.realm end
+		if char.current then name = name .. " *" end
+		tooltip:AddDoubleLine(name, CoinString(char.money), r, g, b, 1, 1, 1)
+	end
+	return subtotal
 end
 
 -- Gold in the chosen format: whole gold, gold/silver/copper, or short (12.3k g).
@@ -487,19 +509,18 @@ E:RegisterDataText("Gold", {
 	tooltip = function(tooltip)
 		local filter = DB().goldFilter or "all"
 		E.UIKit.TipText(tooltip, GoldData.GOLD_FILTER_NAMES[filter] or filter)
-		local total = 0
-		for _, char in ipairs(GoldData.GoldCharacters(filter)) do
-			local r, g, b = 1, 1, 1
-			local color = E:ClassColorObject(char.class)
-			if color then r, g, b = color.r, color.g, color.b end
-			local label = char.name
-			if filter == "all" and char.realm and char.realm ~= GetRealmName() then label = label .. " - " .. char.realm end
-			if char.current then label = label .. " *" end
-			tooltip:AddDoubleLine(label, CoinString(char.money), r, g, b, 1, 1, 1)
-			total = total + char.money
+		local groups, ungrouped = {}, { E.charKey }
+		if filter ~= "current" and E.Characters and type(EldoUIDB) == "table" then
+			groups, ungrouped = E.Characters:GoldGroups(filter == "realm" and "realm" or "account")
 		end
+		local myRealm = E:ReadableRealmName()
+		local total = 0
+		for _, group in ipairs(groups) do
+			total = total + GoldData.AddGroup(tooltip, filter, group.keys, myRealm, group.label)
+		end
+		total = total + GoldData.AddGroup(tooltip, filter, ungrouped, myRealm)
 		tooltip:AddLine(" ")
-		tooltip:AddDoubleLine(L["Total"], CoinString(total), 1, 1, 1, 1, 1, 1)
+		tooltip:AddDoubleLine(filter == "all" and L["All characters"] or L["Total"], CoinString(total), 1, 1, 1, 1, 1, 1)
 		if session.start then
 			local net = session.gained - session.spent
 			E.UIKit.TipPair(tooltip, L["Session earned"], CoinString(session.gained), E:TokenColor("good"))
@@ -986,10 +1007,7 @@ E:RegisterDataText("XP", {
 })
 
 local function WatchedFaction()
-	if not (C_Reputation and C_Reputation.GetWatchedFactionData) then return nil end
-	local faction = C_Reputation.GetWatchedFactionData()
-	if not faction or not faction.name or faction.name == "" then return nil end
-	return faction
+	return E.PlayRates:WatchedReputation()
 end
 
 E:RegisterDataText("Reputation", {
@@ -1005,29 +1023,33 @@ E:RegisterDataText("Reputation", {
 		if c then
 			color = ("|cff%02x%02x%02x"):format(c.r * 255, c.g * 255, c.b * 255)
 		end
-		if not low or not high or not value or high <= low then return Label(name .. " ") .. color .. L["max"] .. "|r" end
+		if not (low and high and value) then return Label(name) end
+		if high <= low then return Label(name .. " ") .. color .. L["max"] .. "|r" end
 		return Label(name .. " ") .. color .. ("%.0f%%"):format(Percent(value - low, high - low)) .. "|r"
 	end,
 	tooltip = function(tooltip)
 		local faction = WatchedFaction()
-		if not faction then
+		if faction then
+			tooltip:AddDoubleLine(faction.name, faction.standing or "", 1, 1, 1, 1, 1, 1)
+			local low, high, value = faction.currentReactionThreshold, faction.nextReactionThreshold, faction.currentStanding
+			if low and high and value and high > low then
+				E.UIKit.TipPair(tooltip, L["Progress"], ("%s / %s"):format(BreakUpLargeNumbers(value - low), BreakUpLargeNumbers(high - low)))
+			end
+		else
 			E.UIKit.TipText(tooltip, L["No faction watched."])
 			E.UIKit.TipText(tooltip, L["Tick \"Show as experience bar\" in the reputation list."])
-			E:TooltipHint(tooltip, { L["Click"], L["open the reputation list"] })
-			return
 		end
-		local standing = _G["FACTION_STANDING_LABEL" .. tostring(faction.reaction)] or ""
-		tooltip:AddDoubleLine(faction.name, standing, 1, 1, 1, 1, 1, 1)
-		local low, high, value = Plain(faction.currentReactionThreshold), Plain(faction.nextReactionThreshold), Plain(faction.currentStanding)
-		if low and high and value and high > low then
-			E.UIKit.TipPair(tooltip, L["Progress"], ("%s / %s"):format(BreakUpLargeNumbers(value - low), BreakUpLargeNumbers(high - low)))
-		end
+		E.PlayRates:AddReputationTooltip(tooltip, faction)
 		tooltip:AddLine(" ")
-		E:TooltipHint(tooltip, { L["Click"], L["open the reputation list"] })
+		E:TooltipHint(tooltip, { L["Click"], L["open the reputation list"] }, { L["Right-click"], L["start a new session"] })
 	end,
 	-- Opens the character window: out of combat only (M.ClickBlock).
-	onClick = function()
-		if ToggleCharacter then ToggleCharacter("ReputationFrame") end
+	onClick = function(_, button)
+		if button == "RightButton" then
+			E.PlayRates:Reset()
+		elseif button == "LeftButton" and ToggleCharacter then
+			ToggleCharacter("ReputationFrame")
+		end
 	end,
 })
 
@@ -2548,14 +2570,14 @@ local DASHBOARD_ROWS = {
 			return { { label = L["Reputation"], value = GREY .. L["None watched"] .. "|r" } }
 		end
 		local low, high, value = Plain(faction.currentReactionThreshold), Plain(faction.nextReactionThreshold), Plain(faction.currentStanding)
-		local standing = _G["FACTION_STANDING_LABEL" .. tostring(Plain(faction.reaction) or "")]
+		local standing = faction.standing
 		local row = { label = E:SafeString(faction.name, L["Reputation"]), value = Value(standing or "") }
 		local c = E:ReactionColorObject(Plain(faction.reaction))
 		if c then row.color = { c.r, c.g, c.b } end
 		if low and high and value and high > low then
 			row.current, row.max = value - low, high - low
 			row.value = Value(("%s  %.0f%%"):format(standing or "", Percent(value - low, high - low)))
-		else
+		elseif low and high and value then
 			row.current, row.max = 1, 1 -- the last standing: a full bar
 		end
 		return { row }

@@ -1000,9 +1000,6 @@ function M:Migrate()
 	self:MoveCooldownLook()
 end
 
--- Cooldown colors and thresholds moved to General: a profile
--- that changed them here takes them along once, so nothing looks different.
-local COOLDOWN_LOOK = { "cooldownExpiring", "cooldownTenths", "cooldownColor", "cooldownSecondsColor", "cooldownExpiringColor" }
 local function SameValue(a, b)
 	if type(a) ~= "table" or type(b) ~= "table" then return a == b end
 	for i = 1, 3 do
@@ -1010,6 +1007,24 @@ local function SameValue(a, b)
 	end
 	return true
 end
+
+-- Resolve the existing stored tints at draw time so imports, old profiles,
+-- and the color pickers retain their own nondefault values.
+function M:StateTints()
+	local db, defaults = self.db, self.defaults
+	local range = type(db.rangeColor) == "table" and db.rangeColor or defaults.rangeColor
+	local mana = type(db.manaColor) == "table" and db.manaColor or defaults.manaColor
+	local palette = E.colorBlindPalette and E.colorBlindPalette.action
+	if palette then
+		if SameValue(range, defaults.rangeColor) then range = palette.range end
+		if SameValue(mana, defaults.manaColor) then mana = palette.mana end
+	end
+	return range, mana
+end
+
+-- Cooldown colors and thresholds moved to General: a profile
+-- that changed them here takes them along once, so nothing looks different.
+local COOLDOWN_LOOK = { "cooldownExpiring", "cooldownTenths", "cooldownColor", "cooldownSecondsColor", "cooldownExpiringColor" }
 function M:MoveCooldownLook()
 	local db, general = self.db, E.db and E.db.general
 	if type(db) ~= "table" or type(general) ~= "table" or db.cooldownLookMoved then return end
@@ -2020,6 +2035,7 @@ function M:SettingsSnapshot()
 	for _, key in ipairs(GENERAL_LOOK) do restyle.general[key] = general[key] end
 	-- The key map's "show keys on bars 1 to 3" (Core/KeymapSync.lua).
 	restyle.showKeys = E.KeymapSetting and E:KeymapSetting("showKeys") or false
+	restyle.stateTints = { self:StateTints() }
 	local bars = {}
 	for index = 1, NUM_BARS do bars[index] = Signature(db.bars[index]) end
 	return { profile = db, bars = bars, restyle = Signature(restyle), special = Signature(special), rest = Signature(rest) }
@@ -2225,6 +2241,13 @@ function M:OnProfileChanged()
 	-- Only what changed; a new profile still rebuilds once.
 	if self.active then E:RunOutOfCombat(function() if self.active then self:ApplyChanges() end end) end
 end
+
+E:OnStatusColors(function()
+	if not M.active then return end
+	E:RunOutOfCombat(function()
+		if M.active then M:ApplyChanges() end
+	end, "ActionBars:stateTints")
+end)
 
 -- Keybind mode shows faded bars at full opacity.
 if E.ToggleKeybindMode then

@@ -17,6 +17,8 @@
 --                                at which level, and what it ends with
 --   A:ClassQuestsAt(level[, class])  chains that open at exactly that level
 --                                and that you haven't done
+--   A:OpenClassQuests(level)     unfinished class quests at or below the
+--                                current player's level, once per reward
 --   A:NextClassStep(key)         the step to do next and where: step, place
 --   A:ClassWaypoint(key)         a map pin on that step, on your click
 --
@@ -109,7 +111,8 @@ function A:ClassChainLine(key)
 	local parts = {}
 	local level = self:StartLevel(key)
 	local first = entry.quests and entry.quests[1]
-	local place = first and self:StepPlace({ kind = "pickup", quest = first })
+	local place = first and LG:QuestForFaction(first, entry.side or "all")
+		and self:StepPlace({ kind = "pickup", quest = first })
 	local area = AreaName(entry.area)
 	if level and place and place.name and place.zone then
 		parts[#parts + 1] = L["Opens at level %d with %s in %s."]:format(level, place.name, place.zone)
@@ -142,6 +145,71 @@ function A:ClassQuestsAt(level, class)
 			if state ~= "done" then out[#out + 1] = key end
 		end
 	end
+	return out
+end
+
+-- Treat spells from the same reward quest as one milestone. A spellbook
+-- answer can finish it only when every mapped spell from that quest is known.
+local function ClassRewards(player)
+	local data = E.TrainingData
+	local book = C_SpellBook
+	local rewards = {}
+	for spell, variants in pairs(data and data.questSpells and data.questSpells[player.class] or {}) do
+		for _, variant in ipairs(variants) do
+			if tContains(variant.races, player.raceID) then
+				local known = book and E.PlainCall(book.IsSpellKnown, spell) == true
+				for _, quest in ipairs(variant.quests or {}) do
+					local reward = rewards[quest]
+					if reward then
+						reward.level = math.min(reward.level, variant.level)
+						reward.known = reward.known and known
+					else
+						rewards[quest] = { level = variant.level, known = known }
+					end
+				end
+				break
+			end
+		end
+	end
+	return rewards
+end
+
+function A:OpenClassQuests(level)
+	local out, seen = {}, {}
+	local player = Player()
+	local _, class = UnitClass("player")
+	level = E.Plain(level)
+	if type(level) ~= "number" or E.Plain(class) ~= player.class or not player.classID or not player.raceID
+		or (player.faction ~= "Alliance" and player.faction ~= "Horde") then return out end
+	local rewards = ClassRewards(player)
+	for _, key in ipairs(self:ClassKeys()) do
+		local entry = self:Get(key)
+		local unlock, learned, quests = nil, false, {}
+		for _, quest in ipairs(entry.goalQuests or {}) do
+			local reward = rewards[quest]
+			if reward then
+				unlock = math.min(unlock or reward.level, reward.level)
+				learned = learned or reward.known
+			end
+			quests[#quests + 1] = quest
+		end
+		unlock = unlock or self:StartLevel(key)
+		if unlock and unlock <= level and not learned then
+			table.sort(quests)
+			local group = #quests > 0 and table.concat(quests, ",") or key
+			if not seen[group] then
+				local _, _, _, progress = self:Progress(key)
+				if progress == "available" or progress == "active" then
+					seen[group] = true
+					out[#out + 1] = { key = key, level = unlock }
+				end
+			end
+		end
+	end
+	table.sort(out, function(a, b)
+		if a.level ~= b.level then return a.level < b.level end
+		return a.key < b.key
+	end)
 	return out
 end
 

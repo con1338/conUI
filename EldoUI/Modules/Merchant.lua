@@ -691,6 +691,7 @@ end
 -- whole number of vendor lots.
 function M:BuyPlan(plan)
 	if not MerchantOpen() then return end
+	local visit, profile = self.visit, self.db
 	if GetMoney() < PlanCost(plan) then
 		self:Print(L["Not enough gold for that."])
 		return
@@ -714,7 +715,11 @@ function M:BuyPlan(plan)
 	if self.db.summary and #bought.items > 0 then
 		self:Print(L["Bought %s for %s."]:format(self:PlanText(bought, ", "), E:EconomyMoney(PlanCost(bought))))
 	end
-	C_Timer.After(0.5, function() M:UpdateButtons() end)
+	C_Timer.After(0.5, function()
+		if self.active and self.visit == visit and self.db == profile and MerchantOpen() then
+			self:UpdateButtons()
+		end
+	end)
 end
 
 -- Asks first unless the player switched the question off. Automatic offers

@@ -773,8 +773,10 @@ function M:HidesIdleEditBox()
 end
 
 function M:HideIdleEditBox(editBox)
-	if not (editBox and self:HidesIdleEditBox()) or editBox.isGM then return end
-	if editBox:IsShown() and not editBox:HasFocus() then editBox:Hide() end
+	if not (editBox and self:HidesIdleEditBox()) or E.Secret(editBox.isGM) or editBox.isGM then return end
+	if E.PlainCall(editBox.IsShown, editBox) == true and E.PlainCall(editBox.HasFocus, editBox) == false then
+		editBox:Hide()
+	end
 end
 
 function M:HookIdleEditBox(editBox)
@@ -787,7 +789,7 @@ function M:HookIdleEditBox(editBox)
 	if type(editBox.Deactivate) == "function" then hooksecurefunc(editBox, "Deactivate", Idle) end
 	editBox:HookScript("OnEditFocusLost", Idle)
 	editBox:HookScript("OnEditFocusGained", function(box)
-		if M:HidesIdleEditBox() and box:HasFocus() then M:MuteTabs(true) end
+		if M:HidesIdleEditBox() and E.PlainCall(box.HasFocus, box) == true then M:MuteTabs(true) end
 	end)
 end
 
@@ -857,11 +859,13 @@ function M:StyleEditBox(editBox)
 		-- the other player there) take the name font of the chat font, so
 		-- every alphabet keeps its letters.
 		local font, _, flags = editBox:GetFont()
-		if font then E:SetMessageFont(editBox, path, size, flags or "") end
+		if not E.Secret(font) and font and not E.Secret(flags) then
+			E:SetMessageFont(editBox, path, size, flags or "")
+		end
 		for _, label in ipairs({ editBox.header, editBox.headerSuffix }) do
 			if type(label) == "table" and label.GetFont then
 				local _, _, labelFlags = label:GetFont()
-				E:SetMessageFont(label, path, size, labelFlags or "")
+				if not E.Secret(labelFlags) then E:SetMessageFont(label, path, size, labelFlags or "") end
 			end
 		end
 	elseif backdrop then

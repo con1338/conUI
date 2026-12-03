@@ -175,6 +175,8 @@ end
 
 function LG:GameEntrances(uiMapID)
 	local out = {}
+	uiMapID = Plain(uiMapID)
+	if not uiMapID then return out end
 	local map = rawget(_G, "WorldMapFrame")
 	local layer = GameEntranceLayer(map)
 	if not layer then return out end
@@ -187,18 +189,8 @@ function LG:GameEntrances(uiMapID)
 		on = ok and not Secret(set) and set
 	end
 	if not on then return out end
-	local journal = C_EncounterJournal
-	if journal and journal.GetDungeonEntrancesForMap then
-		local ok, list = pcall(journal.GetDungeonEntrancesForMap, uiMapID)
-		if ok and type(list) == "table" and not Secret(list) then
-			for _, entrance in ipairs(list) do
-				local pos = type(entrance) == "table" and entrance.position
-				if type(pos) == "table" and not Secret(pos) then
-					local x, y = Plain(pos.x), Plain(pos.y)
-					if x and y then out[#out + 1] = { x = x, y = y } end
-				end
-			end
-		end
+	for _, place in ipairs(E.WorldPlaces:NativeEntrances(uiMapID) or {}) do
+		if place.x then out[#out + 1] = place end
 	end
 	-- And the pins it drew on the map shown now.
 	local shown
@@ -224,6 +216,8 @@ end
 
 -- Our entrance pins of a map that the game does not draw itself.
 function LG:OwnEntrancePins(uiMapID)
+	uiMapID = Plain(uiMapID)
+	if not uiMapID then return {} end
 	local list = self:EntrancePins()[uiMapID] or {}
 	local game = self:GameEntrances(uiMapID)
 	if #game == 0 then return list end

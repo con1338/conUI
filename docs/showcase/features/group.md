@@ -6,6 +6,8 @@ Frames and tools for playing with others.
 
 ## Party and Raid
 
+When raid frames are sorted by group, the labels beside rows or above columns show the groups currently in each one. Turn **Raid group numbers** off separately for each raid size.
+
 Party, raid, main tank and pet frames with role, leader, status, aggro, buff, debuff, defensive and boss-mechanic indicators. Each section (party, raid sizes, main tanks, pets) has its own layout, text tags, fades, aura filters, glows and heal prediction. The empty part of the health bar stays dark and clearly apart from the frame art in every skin, and the Healer role moves the frames next to the center and makes them larger. `/eui grouptest party` (or `raid10`, `raid20`, `raid25`, `raid40`) shows test frames so you can place and style them.
 
 ## Click Casting
@@ -14,7 +16,7 @@ Bind spells and macros to clicks on party, raid and unit frames, and see every b
 
 ## Raid Tools
 
-A bar for leaders and assists with ready check, role check, a pull countdown, world markers, target icons and group tools. `/eui raidtools` shows it for a minute.
+A bar for leaders and assists with ready check, role check, a pull countdown, world markers, target icons and group tools. `/eui raidtools` shows it for a minute. The summon list opens with `/eui summon` and shows group members in other known locations. You can highlight short party or raid requests while the list is open, and warlocks see their Soul Shard count. Open the raid note with `/eui raidnote`. Your group leader or an assist can write and send a short note there.
 
 ## Instances
 

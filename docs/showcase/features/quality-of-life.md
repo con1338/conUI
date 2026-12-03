@@ -8,6 +8,8 @@ Small helpers that save clicks and windows that tell you more.
 
 One page with five tabs. **Interface**: Wowhead links for what the tooltip shows (`/eui wowhead`), XP bar text, +/- Combat text, Blizzard's durability figure on a mover and thin screen edge panels. **Social**: clear prompts for summons and resurrections (you still click Accept), social blocks and chat filters. **Quests**: a quest tracker toggle (`/eui tracker`), zone tracking in the quest log, quest helpers that accept and turn in for you (off until you turn them on, never pick a reward) and sell values on quest rewards. **Travel**: a flight timer that shows the route, stops and arrival time. **Sound and misc**: a volume panel (`/eui volume`), sound and graphics comforts, camera and screenshot settings, shortcuts to game settings such as self-cast and the spell queue window, and a browser of every game setting (`/eui cvars`). `/eui gamesettings` lists the game settings it can change and whether this client has them. This page was two modules before, Quality of Life and Tweaks; `/eui tweaks` still opens it.
 
+Under **Sound and misc**, the targeting, camera, and display sections offer extra game settings where available. Choose **Game setting** to restore your own value for an individual setting.
+
 ## Training
 
 What your class trainer can teach you now and later, with costs, totals, an ignore list, weapon skills and pet training. It has its own window (`/eui training` or `/wt`), a spellbook tab and an info bar block.
@@ -17,6 +19,8 @@ Hunters also get a Pet abilities tab beside it: every pet ability rank with its 
 ## Talent Planner
 
 Plan your own class's talents in a window with three tabs: the trees, a level-by-level guide and your saved plans (one per talent group). Your plan shows on Blizzard's talent page. When you have a free point, a reminder offers "Learn next", and conUI learns only when you click. Plans share as `!EUT1!` strings or chat links. `/eui talents` or a key binding opens the planner. Copy my talents gives you the game’s loadout string for the talent group shown in the planner.
+
+Paste a supported WoW: Forever calculator link in Import build to preview its ranks and save a plan. Use the current Forever calculator for your class and copy its share link after choosing your talents. You can also paste a game loadout string or a conUI plan shared by another player.
 
 ## Legacy Planner
 
@@ -50,7 +54,7 @@ Remembers every herb, ore vein and chest you gather and shows the nodes as pins 
 
 ## Map Notes
 
-A small button at the top right of the world map shows or hides every conUI pin at once: your own notes, rares, waypoints, gathering nodes and instance entrances, and HandyNotes with its plugins when it is installed (`/eui mapnote`, or a key binding). Click it for one tick per group, with how many pins each has on the map you're looking at; Shift-click flips everything. The same ticks sit in the map's own filter menu. Zone and city maps show every group, while continent and world maps keep to transport, instance entrances and your own notes so they stay readable; an Also on continent maps tick per group brings others back there, and city services always stay on zone and city maps. Rares from the Loot Guide's data show their level and drops, with Collected marks for mounts, pets, toys and appearances, and hide themselves once you have everything they drop. Alt+right-click on the map adds your own note with a title, a note, an icon and an option to show it on the continent map. Right-click any pin to set a waypoint, put a map link in the chat box, or hide that point. Seven style presets (Standard, Game icons, Quiet dots, Loot icons, Large, Treasure hunter, World map only).
+A small button at the top right of the world map shows or hides every conUI pin at once: your own notes, rares, waypoints, gathering nodes and instance entrances, and HandyNotes with its plugins when it is installed (`/eui mapnote`, or a key binding). Click it for one tick per group, with how many pins each has on the map you're looking at; Shift-click flips everything. The same ticks sit in the map's own filter menu. Zone and city maps show every group, while continent and world maps keep to transport, instance entrances and your own notes so they stay readable; an Also on continent maps tick per group brings others back there, and city services always stay on zone and city maps. City services adds repair vendors and stable masters to the map and minimap. It uses in-game flight master positions when the game provides them and labels Classic fallback locations in the pin tooltip. Transport Maps handles flight masters when its flight master option is on. Rares from the Loot Guide's data show their level and drops, with Collected marks for mounts, pets, toys and appearances, and hide themselves once you have everything they drop. Alt+right-click on the map adds your own note with a title, a note, an icon and an option to show it on the continent map. Right-click any pin to set a waypoint, put a map link in the chat box, or hide that point. Seven style presets (Standard, Game icons, Quiet dots, Loot icons, Large, Treasure hunter, World map only).
 
 ## Rare Alerts
 
@@ -74,7 +78,7 @@ One search box (`/eui go`, or a key you choose) for game panels, conUI settings,
 
 ## Fishing
 
-Turn on fishing mode and the key you choose casts Fishing, then loots the bobber while it is out; each press is one action, and nothing casts by itself. A small bar has Cast, Lure (your best lure) and Swap (pole or weapons back). An optional louder splash makes the bite easy to hear, and the game's sound settings come back afterwards. The catch log keeps what you caught per zone and spot, catches per hour and skill-ups. `/eui fish`.
+Turn on fishing mode and the key you choose casts Fishing, then loots the bobber while it is out. Each press performs one action. A small bar has Cast, Lure (your best lure) and Swap (pole or weapons back). An optional louder splash makes the bite easy to hear, and the game's sound settings come back afterwards. The Catch log keeps readable catches by zone and spot and Fishing skill-ups, including when you fish through the game's own controls with fishing mode paused. Fishing mode tracks catches per hour for its own session. `/eui fish`.
 
 ## Hardcore
 
@@ -98,6 +102,8 @@ While you fly a flight path, a small Games box shows how long the flight has lef
 Each game lies on its own table (green felt for cards and board games, wood for quizzes, stone for puzzles, a night sky for arcade games). Over the board you see the round's time and your games, wins and best streak in that game; Solitaire, Chess, Dwarven Crates, Caravan Jam, Peg Runes and Icon Mahjong have footer buttons for undo, hints and starting over. A game you leave waits for your next flight and comes back paused. The window lets every key it does not use go on to the game. Each game and level keeps your best score for the whole account. Combat pauses and closes the games, and landing closes them unless you turn that off. The art is the game's own icons, maps and creature models with bursts and sparks, and your character dances at a new best. The Games box appears on flights by default. A saved choice to turn it off stays off. /eui games or /eui fg opens the games any time.
 
 ## Transport Maps
+
+`/way nearest flight` places a waypoint at the closest flight master for your faction or a neutral flight master on the current continent.
 
 The world map shows flight masters, boats, zeppelins, the tram and fixed portals for your side, each kind with its own shape and color. Flight masters and their "not found yet" state come from the game; where each one flies is learned when you open its flight map, and learned flight times show in the tooltip. Right-click a stop to set a waypoint. The Routes tab lists the stops of a zone, where each goes and what arrives there. Taking a flight is always your own click at the flight master.
 

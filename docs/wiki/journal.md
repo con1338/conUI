@@ -16,6 +16,10 @@ Each character has a journal of its own:
 
 It writes down only what the game shows you. It never reads the combat log, never guesses hidden numbers, and never does anything for you. Battlegrounds and arenas are not kept as runs.
 
+The Dungeons view follows the game's encounter order for matched Classic bosses. Group encounters use the game's fight name and keep the existing loot sources. The list puts rare spawns below the main encounters.
+
+For WoW: Forever dungeon drops, the Journal shows your other characters' observations alongside your own. Drops are counted from what your characters saw. The Alts recording exclusion also hides those observations from the Journal.
+
 ## Where it is saved
 
 Every journal is in your account's saved file, `WTF\Account\<account>\SavedVariables\EldoUI.lua`, so your other characters can read it in the Alts views. The game writes it when you log out, type `/reload`, or exit.

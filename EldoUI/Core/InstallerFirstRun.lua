@@ -20,6 +20,34 @@ local _, E = ...
 local FirstRun = {}
 E.InstallerFirstRun = FirstRun
 
+-- The game's current preset, read independently from the EldoUI profile.
+function E:GameExperiencePreset()
+	local rules, values = E.Plain(C_GameRules), Enum and E.Plain(Enum.ForeverExperiencePreset)
+	if type(rules) ~= "table" or type(values) ~= "table" then return end
+	local value = E.PlainCall(rules.GetForeverExperiencePreset)
+	if type(value) ~= "number" then return end
+	local key, label, fallback
+	if value == E.Plain(values.Classic) then
+		key, label, fallback = "classic", E.Plain(rawget(_G, "CURRENT_SETTING_TEXT_CLASSIC_LABEL")), "Classic"
+	elseif value == E.Plain(values.Enhanced) then
+		key, label, fallback = "enhanced", E.Plain(rawget(_G, "CURRENT_SETTING_TEXT_ENHANCED_LABEL")), "Enhanced"
+	end
+	return key, type(label) == "string" and label ~= "" and label or fallback
+end
+
+-- The advice belongs to the unmodified layout step on a fresh profile.
+-- The selected layout and its preview are owned by the setup session.
+function FirstRun.LayoutRecommendation(run)
+	if not (run and E.db and E.db.needsSetup == true and run.layout and run.suggested)
+		or run.rerun or run.picksKept or run.look or (run.touched and run.touched.layout)
+		or run.layout.state ~= "none" or not run.layout.key or run.layout.key ~= run.suggested.layout then
+		return
+	end
+	local key, label = E:GameExperiencePreset()
+	if not key then return end
+	return E:FamilyLayoutKey(key == "classic" and "EldoVanilla" or "EldoModern"), label
+end
+
 -- The modules whose Blizzard elements are taken over at the first load.
 FirstRun.OWNERS = { ActionBars = true, Chat = true }
 

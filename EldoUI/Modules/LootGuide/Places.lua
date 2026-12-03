@@ -47,23 +47,29 @@ for _, npc in ipairs(WORLD_BOSSES) do worldBossSet[npc] = true end
 ---------------------------------------------------------------------------
 -- The dungeon finder (live): levels to enter and art, by instance map
 ---------------------------------------------------------------------------
-local lfgByMap      -- instance map -> { id, name, min, max, recMin, recMax, size, texture }
+local lfgByMap      -- instance map -> finder rows in the game's order
 
 local function LfgIndex()
 	if lfgByMap then return lfgByMap end
 	lfgByMap = {}
 	if not (GetLFDChoiceOrder and GetLFGDungeonInfo) then return lfgByMap end
 	local ok, order = pcall(GetLFDChoiceOrder)
-	if not ok or type(order) ~= "table" then return lfgByMap end
+	if not ok or type(order) ~= "table" or Secret(order) then return lfgByMap end
 	for _, id in ipairs(order) do
-		local r = { pcall(GetLFGDungeonInfo, id) }
-		local name, texture, mapID = r[2], r[12], r[23]
-		if r[1] and type(name) == "string" and not Secret(name) and not Secret(mapID) and tonumber(mapID) then
+		local r = not Secret(id) and { pcall(GetLFGDungeonInfo, id) }
+		local mapID = r and not Secret(r[23]) and tonumber(r[23])
+		if mapID and mapID > 0 and r[1] and type(r[2]) == "string" and not Secret(r[2]) then
+			local name, texture = r[2], r[12]
 			local entry = { id = id, name = name, min = not Secret(r[5]) and tonumber(r[5]) or nil,
 				max = not Secret(r[6]) and tonumber(r[6]) or nil, size = not Secret(r[14]) and tonumber(r[14]) or nil,
 				recMin = not Secret(r[8]) and tonumber(r[8]) or nil, recMax = not Secret(r[9]) and tonumber(r[9]) or nil,
 				texture = type(texture) == "string" and not Secret(texture) and texture ~= "" and texture or nil }
-			lfgByMap[tonumber(mapID)] = lfgByMap[tonumber(mapID)] or entry
+			local rows = lfgByMap[mapID]
+			if not rows then
+				rows = {}
+				lfgByMap[mapID] = rows
+			end
+			rows[#rows + 1] = entry
 		end
 	end
 	return lfgByMap
@@ -89,9 +95,27 @@ local function Fold(text)
 	return (E:FoldText(tostring(text or "")):gsub("^the ", ""):gsub(" ", ""))
 end
 
+-- Several Classic wings can use one map. Use a finder row only when its
+-- name identifies that wing and there is only one matching finder ID.
+local function FinderForInstance(inst, rows)
+	if not rows then return end
+	if not LG:MapShared(inst.map) then return rows[1] end
+	local name = E:FoldText(inst.name)
+	if name == "" then return end
+	local match
+	for _, row in ipairs(rows) do
+		if E:FoldText(row.name) == name then
+			if match and match.id ~= row.id then return end
+			match = row
+		end
+	end
+	return match
+end
+
 local function BuildCatalog()
 	local list, byKey = {}, {}
 	local LD = Data()
+	local finders = LfgIndex()
 	local mapsKnown = {}
 	local function Add(entry)
 		if byKey[entry.key] then return end
@@ -103,7 +127,7 @@ local function BuildCatalog()
 		for index, key in ipairs(order) do
 			local inst = LD.instances[key]
 			if inst then
-				local lfg = inst.map and LfgIndex()[inst.map]
+				local lfg = inst.map and FinderForInstance(inst, finders[inst.map])
 				local group = inst.parent and LD.groups and LD.groups[inst.parent]
 				local status = inst.status or "classic"
 				if LG.NOT_ON_FOREVER and LG.NOT_ON_FOREVER[key] then status = "notforever" end
@@ -156,10 +180,12 @@ local function BuildCatalog()
 			byName[data] = byName[data] or entry
 		end
 	end
-	for mapID, lfg in pairs(LfgIndex()) do
+	for mapID, rows in pairs(finders) do
+		local lfg = rows[1]
 		local kind = (lfg.size and lfg.size > 5) and "raid" or "dungeon"
 		-- A Forever dungeon is matched by its map first, in any client language.
 		local same = not mapsKnown[mapID] and (foreverByMap[mapID] or byName[NameKey(kind, lfg.name)])
+		if same and LG:MapShared(same.map) then same = nil end
 		if same then
 			same.lfg = same.lfg or lfg
 			same.enterLevel = same.enterLevel or lfg.min
@@ -286,6 +312,70 @@ local function ParseLoot(text)
 	return out
 end
 
+-- Some client encounters cover an existing composite loot record. The
+-- record keeps its own source NPC and members even when the encounter
+-- gives the group a different name.
+local CLASSIC_COMPOSITES = {
+	[230] = 9031, -- Ring of Law
+	[243] = 9039, -- The Seven
+	[710] = 15511, -- Silithid Royalty
+	[715] = 15276, -- Twin Emperors
+	[1121] = 16064, -- The Four Horsemen
+}
+
+-- The game can spell a creature's encounter name differently from its
+-- NPC name. These aliases preserve the existing localized creature name.
+local CLASSIC_NAMES = {
+	[2805] = 10506, -- Kirtonos
+	[2810] = 10508, -- Ras Frostwhisper
+	[2914] = 6243, -- Gelihast
+}
+
+local function IndexBoss(index, key, boss)
+	if key and key ~= "" then index[key] = index[key] == nil and boss or false end
+end
+
+local function ClassicBosses(self, LD, inst)
+	local list, byName, byNpc = {}, {}, {}
+	local roster = inst and E.ClassicDungeonEncounters and E.ClassicDungeonEncounters[inst.map]
+	for _, boss in ipairs(inst and inst.bosses or {}) do
+		local mob = self:Mob(boss.npc)
+		local name = mob and mob.name
+		if not name and boss.object then name = self:ObjectName(boss.object) end
+		local row = { npc = boss.npc, name = name or L["NPC %s"]:format(tostring(boss.npc)), display = mob and mob.display,
+			level = mob and mob.maxLevel, rare = boss.rare or false, also = boss.also, object = boss.object, loot = ParseLoot(boss.loot) }
+		list[#list + 1] = row
+		if roster then
+			local packed = LD.mobs and LD.mobs[boss.npc]
+			local sourceName = type(packed) == "string" and packed:match("^[^|]+")
+			if sourceName then IndexBoss(byName, Fold(sourceName), row) end
+			IndexBoss(byNpc, boss.npc, row)
+		end
+	end
+	if not roster then return list end
+
+	-- Match within this wing's source rows, even when two wings use the
+	-- same instance map. An unsupported match keeps its own loot row.
+	local ordered, used = {}, {}
+	for _, encounter in ipairs(roster) do
+		local composite = byNpc[CLASSIC_COMPOSITES[encounter.id]]
+		if composite and (not composite.also or #composite.also == 0) then composite = nil end
+		local boss = composite or byName[Fold(encounter.name)] or byNpc[CLASSIC_NAMES[encounter.id]]
+		if boss and not used[boss] then
+			used[boss], boss.encounter = true, encounter.id
+			if composite then boss.name = encounter.name end
+			if not boss.rare then ordered[#ordered + 1] = boss end
+		end
+	end
+	for _, boss in ipairs(list) do
+		if not used[boss] and not boss.rare then ordered[#ordered + 1] = boss end
+	end
+	for _, boss in ipairs(list) do
+		if boss.rare then ordered[#ordered + 1] = boss end
+	end
+	return ordered
+end
+
 function LG:InstanceLoot(key)
 	local forever = self:InstanceInfo(key)
 	if forever and forever.forever then return self:ForeverLoot(key) end
@@ -301,13 +391,7 @@ function LG:InstanceLoot(key)
 		end
 	else
 		local inst = LD and LD.instances and LD.instances[key]
-		for _, boss in ipairs(inst and inst.bosses or {}) do
-			local mob = self:Mob(boss.npc)
-			local name = mob and mob.name
-			if not name and boss.object then name = self:ObjectName(boss.object) end
-			result.bosses[#result.bosses + 1] = { npc = boss.npc, name = name or L["NPC %s"]:format(tostring(boss.npc)), display = mob and mob.display,
-				level = mob and mob.maxLevel, rare = boss.rare or false, also = boss.also, object = boss.object, loot = ParseLoot(boss.loot) }
-		end
+		result.bosses = ClassicBosses(self, LD, inst)
 		for item, chance, npc in ((inst and inst.trash) or ""):gmatch("(%d+):(%-?[%d%.]+):(%d+)") do
 			local value, questOnly = self.ParseChance(chance)
 			result.trash[#result.trash + 1] = { itemID = tonumber(item), chance = value, questOnly = questOnly, npc = tonumber(npc) }
@@ -399,18 +483,21 @@ local function ClientHas(path)
 end
 
 local function ArtPair(name)
-	return "Interface\\LFGFrame\\LFGIcon-" .. name, "Interface\\LFGFrame\\UI-LFG-BACKGROUND-" .. name
+	if not name then return end
+	local icon = "Interface\\LFGFrame\\LFGIcon-" .. name
+	if not ClientHas(icon) then return end
+	local background = "Interface\\LFGFrame\\UI-LFG-BACKGROUND-" .. name
+	return icon, ClientHas(background) and background or nil
 end
 
 function LG:InstanceArt(key)
 	local info = self:InstanceInfo(key)
 	local lfg = info and info.lfg
-	if lfg and lfg.texture then return ArtPair(lfg.texture) end
+	local icon, background = ArtPair(lfg and lfg.texture)
+	if icon then return icon, background end
 	local name = info and (CLIENT_ART[info.key] or (info.parent and CLIENT_ART[info.parent]))
-	if name then
-		local icon, background = ArtPair(name)
-		if ClientHas(icon) then return icon, ClientHas(background) and background or nil end
-	end
+	icon, background = ArtPair(name)
+	if icon then return icon, background end
 	if info and info.kind == "raid" then return LG.GENERIC_ART.raid end
 	return LG.GENERIC_ART.dungeon
 end
@@ -506,20 +593,18 @@ local CONTINENT_MAPS = { 1414, 1415 }
 
 local function BuildEntrances()
 	entrances = {}
-	local journal = C_EncounterJournal
-	if not (journal and journal.GetDungeonEntrancesForMap and C_Map and C_Map.GetMapChildrenInfo) then return end
+	if not (C_Map and C_Map.GetMapChildrenInfo) then return end
 	local zoneType = Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3
 	for _, continent in ipairs(CONTINENT_MAPS) do
-		local ok, children = pcall(C_Map.GetMapChildrenInfo, continent, zoneType, true)
-		if ok and type(children) == "table" then
-			for _, child in ipairs(children) do
-				local fine, list = pcall(journal.GetDungeonEntrancesForMap, child.mapID)
-				if fine and type(list) == "table" then
-					for _, entrance in ipairs(list) do
-						local name, pos = entrance.name, entrance.position
-						if type(name) == "string" and not Secret(name) and type(pos) == "table" and type(pos.x) == "number" and not Secret(pos.x) then
-							entrances[Fold(name)] = entrances[Fold(name)] or { uiMapID = child.mapID, x = pos.x, y = pos.y, zone = child.name, name = name }
-						end
+		local children = E.PlainCall(C_Map.GetMapChildrenInfo, continent, zoneType, true)
+		for _, child in ipairs(type(children) == "table" and children or {}) do
+			child = E.Plain(child)
+			if type(child) == "table" then
+				local mapID, zone = E.Plain(child.mapID), E.Plain(child.name)
+				for _, point in ipairs(E.WorldPlaces:NativeEntrances(mapID) or {}) do
+					if point.name and point.x then
+						local key = Fold(point.name)
+						entrances[key] = entrances[key] or { uiMapID = mapID, x = point.x, y = point.y, zone = zone, name = point.name }
 					end
 				end
 			end
@@ -570,50 +655,142 @@ local function Waypoints()
 	return WP
 end
 
+-- From a quest detail click. The marker is independent of the arrow and game pin.
+function LG:OpenLiveQuestMap(questID, title)
+	if not self.active or self:MapRestricted() then return false end
+	local point = self:LiveQuestPoint(questID)
+	if not point then return false end
+	local WP = Waypoints()
+	if WP then
+		WP:Add(point.uiMapID, point.x, point.y, { title = title, silent = true, pinOnly = true, source = "questlog" })
+	end
+	return self:OpenWorldMapAt(point.uiMapID)
+end
+
 -- Camp cycling state, reset when the mark is cleared.
 local campStep = {}
+local nativePinRevision = 0
+local nativePinAttempt
+
+local function MatchesNativeMark(mark, mapID, x, y)
+	return mark.uiMapID == mapID and mark.x == x and mark.y == y
+end
+
+function LG:ForgetNativeWaypoint(profile)
+	if nativePinAttempt and nativePinAttempt.mark.profile ~= profile then nativePinAttempt = nil end
+	local own = self.ownWaypoint
+	if own and not own.uid and (profile == nil or own.profile ~= profile) then self.ownWaypoint = nil end
+end
+
+local function NativeMarkPresent(self, mark)
+	if not (self.active and self.db == mark.profile) then return false end
+	local revision = nativePinRevision
+	local mapID, x, y = E.ReadGamePin()
+	return revision == nativePinRevision and self.ownWaypoint == mark
+		and self.active and self.db == mark.profile and MatchesNativeMark(mark, mapID, x, y)
+end
+
+LG:Listen("USER_WAYPOINT_UPDATED", "native-map-pin", function()
+	nativePinRevision = nativePinRevision + 1
+	local attempt = nativePinAttempt
+	if attempt then
+		if attempt.sawUpdate then
+			attempt.uncertain = true
+		else
+			attempt.sawUpdate = true
+			if not MatchesNativeMark(attempt.mark, E.ReadGamePin()) then attempt.uncertain = true end
+		end
+		return
+	end
+	local own = LG.ownWaypoint
+	if not own or own.uid then return end
+	-- An update outside our write can be a replacement at the same point.
+	LG.ownWaypoint = nil
+	C_Timer.After(0, function()
+		if LG.active and LG.db == own.profile and LG.ownWaypoint == nil and LG.MarkChanged then LG:MarkChanged(false) end
+	end)
+end)
+
+local function SetNativeMark(self, mark)
+	if not (self.active and self.db == mark.profile) or nativePinAttempt then return false end
+	local previous, revision = self.ownWaypoint, nativePinRevision
+	local mapID, x, y = E.ReadGamePin()
+	if mapID == nil or revision ~= nativePinRevision or self.ownWaypoint ~= previous
+		or not self.active or self.db ~= mark.profile then return false end
+	if MatchesNativeMark(mark, mapID, x, y) then
+		-- Reuse the existing pin for the guide's mark without capturing it.
+		mark.ownsPin = previous and previous.profile == mark.profile and previous.ownsPin
+			and MatchesNativeMark(previous, mapID, x, y) or nil
+		self.ownWaypoint = mark
+		return true
+	end
+	local mapPoint = rawget(_G, "UiMapPoint")
+	if not (C_Map and C_Map.SetUserWaypoint and mapPoint and mapPoint.CreateFromCoordinates) then
+		E:Print(L["This client cannot set a map pin."])
+		return false
+	end
+	if C_Map.CanSetUserWaypointOnMap and E.PlainCall(C_Map.CanSetUserWaypointOnMap, mark.uiMapID) ~= true then
+		E:Print((L["%s: the map there does not take pins."]):format(mark.title or "?"))
+		return false
+	end
+	local target = E.PlainCall(mapPoint.CreateFromCoordinates, mark.uiMapID, mark.x, mark.y)
+	if not target or revision ~= nativePinRevision or self.ownWaypoint ~= previous
+		or not self.active or self.db ~= mark.profile then return false end
+
+	local attempt = { mark = mark }
+	nativePinAttempt = attempt
+	local written = E.PlainCall(C_Map.SetUserWaypoint, target)
+	local liveMap, liveX, liveY = E.ReadGamePin()
+	if nativePinAttempt ~= attempt then return false end
+	nativePinAttempt = nil
+	if not self.active or self.db ~= mark.profile or self.ownWaypoint ~= previous then return false end
+	if written ~= true or attempt.uncertain or not MatchesNativeMark(mark, liveMap, liveX, liveY) then
+		if previous and not previous.uid and (attempt.sawUpdate or not MatchesNativeMark(previous, liveMap, liveX, liveY)) then
+			self.ownWaypoint = nil
+			if self.MarkChanged then self:MarkChanged(false) end
+		end
+		return false
+	end
+
+	mark.ownsPin = true
+	self.ownWaypoint = mark
+	if C_SuperTrack then E.PlainCall(C_SuperTrack.SetSuperTrackedUserWaypoint, true) end
+	return self.ownWaypoint == mark
+end
 
 -- point: { uiMapID, x, y } (0-1). Through the Waypoints module when it is
 -- on (a session-only waypoint with the Loot Guide's title, replacing the
 -- Loot Guide's previous one); otherwise the game's own map pin and arrow.
 function LG:SetWaypoint(point, title)
-	local WP = point and point.uiMapID and type(point.x) == "number" and type(point.y) == "number" and Waypoints()
+	point = E.Plain(point)
+	if type(point) ~= "table" then return false end
+	local mapID, x, y = E.Plain(point.uiMapID), E.Plain(point.x), E.Plain(point.y)
+	if not E.IsGamePinPosition(mapID, x, y) then return false end
+	local WP = Waypoints()
 	if WP then
 		local old = LG.ownWaypoint
 		if type(old) == "table" and old.uid and old.created and WP:Get(old.uid) then WP:Remove(old.uid, true) end
 		local before = #WP.order
-		local uid = WP:Add(point.uiMapID, point.x, point.y, { title = title, persistent = false, silent = true, source = "lootguide" })
+		local uid = WP:Add(mapID, x, y, { title = title, persistent = false, silent = true, source = "lootguide" })
 		if uid then
-			local zone = point.zone or self:MapName(point.uiMapID) or ""
-			E:Print((L["Map pin set: %s, %s (%.1f, %.1f)."]):format(title or "?", zone, point.x * 100, point.y * 100))
+			local zone = point.zone or self:MapName(mapID) or ""
+			E:Print((L["Map pin set: %s, %s (%.1f, %.1f)."]):format(title or "?", zone, x * 100, y * 100))
 			-- created: a new waypoint (not one of yours on the same spot), so
 			-- clearing the mark may remove it.
-			LG.ownWaypoint = { uiMapID = point.uiMapID, x = point.x, y = point.y, title = title, zone = zone,
+			LG.ownWaypoint = { uiMapID = mapID, x = x, y = y, title = title, zone = zone,
 				uid = uid, created = #WP.order > before or nil }
 			if self.MarkChanged then self:MarkChanged(true) end
 			return true
 		end
 	end
-	if not (point and point.uiMapID and C_Map and C_Map.SetUserWaypoint and CreateVector2D) then
-		E:Print(L["This client cannot set a map pin."])
-		return false
+	local zone = E.Plain(point.zone) or self:MapName(mapID) or ""
+	local mark = { uiMapID = mapID, x = x, y = y, title = title, zone = zone, profile = self.db }
+	if not SetNativeMark(self, mark) then return false end
+	if mark.ownsPin then
+		E:Print((L["Map pin set: %s, %s (%.1f, %.1f)."]):format(title or "?", zone, x * 100, y * 100))
 	end
-	if C_Map.CanSetUserWaypointOnMap then
-		local ok, can = pcall(C_Map.CanSetUserWaypointOnMap, point.uiMapID)
-		if ok and can == false then
-			E:Print((L["%s: the map there does not take pins."]):format(title or "?"))
-			return false
-		end
-	end
-	-- The UiMapPoint structure: { uiMapID, position = Vector2D }.
-	local ok = pcall(C_Map.SetUserWaypoint, { uiMapID = point.uiMapID, position = CreateVector2D(point.x, point.y) })
-	if not ok then return false end
-	if C_SuperTrack and C_SuperTrack.SetSuperTrackedUserWaypoint then pcall(C_SuperTrack.SetSuperTrackedUserWaypoint, true) end
-	local zone = point.zone or self:MapName(point.uiMapID) or ""
-	E:Print((L["Map pin set: %s, %s (%.1f, %.1f)."]):format(title or "?", zone, point.x * 100, point.y * 100))
-	LG.ownWaypoint = { uiMapID = point.uiMapID, x = point.x, y = point.y, title = title, zone = zone }
 	if self.MarkChanged then self:MarkChanged(true) end
-	return true
+	return self.ownWaypoint == mark
 end
 
 -- Is the game's map pin still the one we set (the player may have set
@@ -625,16 +802,11 @@ function LG:IsOwnWaypoint()
 		local WP = E.Waypoints
 		return (own.created and WP and WP.active and WP:Get(own.uid) ~= nil) and true or false
 	end
-	if not (C_Map and C_Map.GetUserWaypoint) then return true end
-	local ok, point = pcall(C_Map.GetUserWaypoint)
-	if not ok or type(point) ~= "table" then return false end
-	local pos = point.position
-	if Secret(point.uiMapID) or type(pos) ~= "table" or Secret(pos.x) then return false end
-	return point.uiMapID == own.uiMapID and math.abs((pos.x or -1) - own.x) < 0.001 and math.abs((pos.y or -1) - own.y) < 0.001
+	return own.ownsPin == true and NativeMarkPresent(self, own)
 end
 
 -- Is the thing our mark stands for still there? A Waypoints entry (even
--- one we reused) until it is removed or reached; a game pin while it is ours.
+-- one we reused) until it is removed or reached, or a matching game pin.
 function LG:MarkAlive()
 	local own = LG.ownWaypoint
 	if type(own) ~= "table" then return false end
@@ -642,23 +814,26 @@ function LG:MarkAlive()
 		local WP = E.Waypoints
 		return (WP and WP.active and WP:Get(own.uid) ~= nil) and true or false
 	end
-	return self:IsOwnWaypoint()
+	return NativeMarkPresent(self, own)
 end
 
 -- Clears the map pin (or our waypoint) only when it is still ours.
 function LG:ClearWaypoint()
-	local own = LG.ownWaypoint
-	if own and self:IsOwnWaypoint() then
-		if own.uid then
-			E.Waypoints:Remove(own.uid, true)
-		elseif C_Map and C_Map.ClearUserWaypoint then
-			pcall(C_Map.ClearUserWaypoint)
-		end
-	end
-	LG.ownWaypoint = nil
+	local own = self.ownWaypoint
+	if nativePinAttempt and (not own or not own.uid) then return end
+	local clear = own and self:IsOwnWaypoint()
+	if self.ownWaypoint ~= own then return end
+	self.ownWaypoint = nil
 	-- The next camp click starts at the first camp again.
 	wipe(campStep)
-	if self.MarkChanged then self:MarkChanged(false) end
+	if clear then
+		if own.uid then
+			E.Waypoints:Remove(own.uid, true)
+		elseif C_Map then
+			E.PlainCall(C_Map.ClearUserWaypoint)
+		end
+	end
+	if self.ownWaypoint == nil and self.MarkChanged then self:MarkChanged(false) end
 end
 
 -- A spawn point (world yards) or, inside an instance, its entrance.

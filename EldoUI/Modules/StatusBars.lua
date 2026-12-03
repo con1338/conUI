@@ -52,7 +52,7 @@ local M = E:NewModule("StatusBars", {
 		fillTagSide = "RIGHT",  -- RIGHT or LEFT of the stack
 		visibility = E:VisibilityDefaults(), -- the shared visibility rules
 		clickOpens = true,      -- left-click opens the matching panel
-		xp = { enabled = true, rested = true, hideAtMax = true, quests = true, session = true, toCap = true, bonusMark = false,
+		xp = { enabled = true, rested = true, hideAtMax = true, quests = true, session = true, toCap = true, bonusMark = false, nextZones = false,
 			color = { 0.58, 0.0, 0.55 }, restedColor = { 0.0, 0.39, 0.88 }, questColor = { 1.0, 0.82, 0.0 } },
 		rep = { enabled = true, reactionColor = true, color = { 0.0, 0.6, 0.1 }, onlyWhenMax = false, autoTrack = false },
 		honor = { enabled = true, show = "pvp", color = { 1.0, 0.71, 0.0 } },   -- show: always, pvp
@@ -168,27 +168,12 @@ function readers.xp(db)
 	return data
 end
 
--- Friendship factions use their own standing table.
-local function FriendshipInfo(factionID)
-	if not (C_GossipInfo and C_GossipInfo.GetFriendshipReputation) or not factionID then return nil end
-	local ok, info = pcall(C_GossipInfo.GetFriendshipReputation, factionID)
-	if ok and type(info) == "table" and (info.friendshipFactionID or 0) > 0 then return info end
-end
-
 function readers.rep(db)
 	if E:StandsBack(M, "rep") then return nil end
-	if not (C_Reputation and C_Reputation.GetWatchedFactionData) then return nil end
 	if db.rep.onlyWhenMax and not E:AtMaxLevel() then return nil end
-	local faction = C_Reputation.GetWatchedFactionData()
-	if not faction or not faction.name or faction.name == "" then return nil end
-	local low, high, value = Number(faction.currentReactionThreshold), Number(faction.nextReactionThreshold), Number(faction.currentStanding)
-	local standing = _G["FACTION_STANDING_LABEL" .. tostring(faction.reaction)] or ""
-	local friendship = FriendshipInfo(faction.factionID)
-	if friendship then
-		low, value = Number(friendship.reactionThreshold), Number(friendship.standing)
-		high = Number(friendship.nextThreshold) or value
-		standing = friendship.reaction or standing
-	end
+	local faction = E.PlayRates:WatchedReputation()
+	if not faction then return nil end
+	local low, high, value = faction.currentReactionThreshold, faction.nextReactionThreshold, faction.currentStanding
 	if not low or not high or not value then return nil end
 	if high <= low then low, high, value = 0, 1, 1 end -- top standing: a full bar
 	local color = db.rep.color
@@ -197,8 +182,8 @@ function readers.rep(db)
 		local r, g, b = E:GetReactionColor(faction.reaction)
 		if r then color = { r, g, b } end
 	end
-	return { min = low, max = high, value = value, label = faction.name, standing = standing, color = color,
-		factionID = faction.factionID, reaction = faction.reaction }
+	return { min = low, max = high, value = value, label = faction.name, standing = faction.standing, color = color,
+		factionID = faction.factionID, reaction = faction.reaction, faction = faction }
 end
 
 local function InPvP()
@@ -275,20 +260,26 @@ local standings = {}
 local function ScanReputation(track)
 	if not (C_Reputation and C_Reputation.GetNumFactions and C_Reputation.GetFactionDataByIndex) then return end
 	local gained
-	for index = 1, C_Reputation.GetNumFactions() or 0 do
-		local data = C_Reputation.GetFactionDataByIndex(index)
-		local id = data and Number(data.factionID)
-		local standing = data and Number(data.currentStanding)
-		-- The PvP rank track (faction 2800) is a rank, shown on its own bar.
-		if id and id ~= 0 and id ~= E.PvPRank.FACTION and standing and (not data.isHeader or data.isHeaderWithRep) then
-			local before = standings[id]
-			if track and before and standing > before then gained = id end
-			standings[id] = standing
+	for index = 1, Number(E.PlainCall(C_Reputation.GetNumFactions)) or 0 do
+		local data = E.PlainCall(C_Reputation.GetFactionDataByIndex, index)
+		if type(data) == "table" and (not canaccesstable or canaccesstable(data)) then
+			local id, standing = Number(data.factionID), Number(data.currentStanding)
+			local header, hasRep = data.isHeader, E.Plain(data.isHeaderWithRep)
+			-- The PvP rank track (faction 2800) has its own bar.
+			if id and id ~= 0 and id ~= E.PvPRank.FACTION and standing and not IsSecret(header)
+				and (not header or hasRep == true) then
+				local before = standings[id]
+				if track and before and standing > before then gained = id end
+				standings[id] = standing
+			end
 		end
 	end
 	if not gained or not C_Reputation.SetWatchedFactionByID then return end
-	local watched = C_Reputation.GetWatchedFactionData and C_Reputation.GetWatchedFactionData()
-	if watched and watched.factionID == gained then return end
+	local watched = E.PlainCall(C_Reputation.GetWatchedFactionData)
+	if watched then
+		if type(watched) ~= "table" or (canaccesstable and not canaccesstable(watched)) then return end
+		if IsSecret(watched.factionID) or watched.factionID == gained then return end
+	end
 	-- The watch change sends its own UPDATE_FACTION: no second scan for it.
 	M.repOwnWatch = true
 	C_Reputation.SetWatchedFactionByID(gained)
@@ -435,7 +426,9 @@ local function TooltipLines(key, data)
 		E.UIKit.TipPair(tooltip, L["Percent"], ("%.1f%%"):format(into / span * 100))
 		E.UIKit.TipPair(tooltip, L["Remaining"], Long(math.max(0, span - into)))
 	end
-	if key == "xp" then
+	if key == "rep" then
+		E.PlayRates:AddReputationTooltip(tooltip, data.faction)
+	elseif key == "xp" then
 		if data.rested then
 			-- The colors the player picked for the bar, lightened like the bar text.
 			local cr, cg, cb = Lighten(M.db.xp.restedColor or {}, 0.55)
@@ -452,6 +445,11 @@ local function TooltipLines(key, data)
 		if IsResting and IsResting() then tooltip:AddLine(L["Resting: rested XP builds up."], E:TokenColor("secondary")) end
 		local toCap, maxLevel = M.XPToCap(data, span - into)
 		if toCap then E.UIKit.TipPair(tooltip, L["To level %d"]:format(maxLevel), Long(toCap)) end
+		local journal = E.Journal
+		if M.db.xp.nextZones and journal and journal.NextLevelZonesText then
+			local zones = journal:NextLevelZonesText(data.level)
+			if zones then E.UIKit.TipPair(tooltip, L["Next zones for your level"], zones) end
+		end
 		local rates = E.PlayRates
 		if M.db.xp.session and rates.session then
 			tooltip:AddLine(" ")
@@ -1467,6 +1465,7 @@ M.options = {
 	{ type = "toggle", key = "xp.bonusMark", dependsOn = "xp.enabled", label = "XP bonus line", desc = "A thin line along the XP bar while an XP bonus runs, such as XP food or an event. The tooltip names each bonus and its time left either way." },
 	{ type = "toggle", key = "xp.session", dependsOn = "xp.enabled", label = "Session statistics", desc = "The XP tooltip shows XP gained this session, XP per hour and the time to the next level." },
 	{ type = "toggle", key = "xp.toCap", dependsOn = "xp.enabled", label = "XP to the level cap", desc = "The XP tooltip shows the XP still needed to reach the level cap and, with session statistics on, the time at this session's pace (rested XP and finished quests count as a head start)." },
+	{ type = "toggle", key = "xp.nextZones", dependsOn = "xp.enabled", label = "Show next zones", desc = "The XP tooltip suggests zones for your level when you have outgrown the current zone." },
 	{ type = "toggle", key = "xp.hideAtMax", dependsOn = "xp.enabled", label = "Hide at max level", desc = "The XP bar disappears at the level cap; the reputation bar takes its place." },
 	{ type = "color", key = "xp.color", dependsOn = "xp.enabled", label = "XP color", desc = "Fill color of the experience bar." },
 	{ type = "color", key = "xp.restedColor", dependsOn = "xp.enabled", label = "Rested color", desc = "Color of the rested part." },

@@ -102,6 +102,9 @@ do
 	Check(M.Kind({ spellId = 22888, name = "x" }) == "DRAGONSLAYER", "by spell ID")
 	Check(M.Kind({ spellId = 1300001, name = "Songflower Serenade" }) == "SONGFLOWER", "another ID, the client's name: still counts")
 	Check(M.Kind({ spellId = 23768, name = "Sayge's Dark Fortune of Damage" }) == "DARKMOON", "every Darkmoon fortune by ID")
+	Check(M.Kind({ spellId = 1304452, name = "x" }) == "FOREVER" and M.Kind({ spellId = 1304767, name = "y" }) == "FOREVER",
+		"WoW: Forever's own world buff IDs count (EldoUI 0.7.4003's list)")
+	Check(M.Kind({ spellId = 24425, name = "z" }) == "ZANDALAR", "Spirit of Zandalar keeps its key (in both lists)")
 	Check(M.Kind({ spellId = 1243, name = "Power Word: Fortitude" }) == nil, "a class buff is no world buff")
 	Check(M.Kind({ spellId = SECRET, name = SECRET }) == nil, "secret ID and name: not counted")
 	Check(M.Kind({ spellId = SECRET, name = "Warchief's Blessing" }) == "WARCHIEF", "secret ID, readable name: counts by name")

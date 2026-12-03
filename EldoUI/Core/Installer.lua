@@ -760,7 +760,7 @@ function Installer.BackupProfile()
 	if not isCurrent() or session ~= run then return nil end
 	local profiles = rawget(context.root, "profiles")
 	local name, count = base, 1
-	while rawget(profiles, name) do
+	while E:FindProfileName(name) do
 		count = count + 1
 		name = ("%s (%d)"):format(base, count)
 	end
@@ -4024,6 +4024,9 @@ BASE[#BASE + 1] = {
 		local quick = Button(frame, L["Review and finish"], 160, function() Installer.Go(#steps) end)
 		quick:SetPoint("TOPRIGHT", 0, 0)
 		Tooltip(quick, L["Review and finish"], L["Go straight to the review page with this layout and the picks of the other steps as they are. Finish applies them; Change goes back to any step."])
+		frame.recommendation = Paragraph(frame, E.tokens.size.label, "")
+		frame.recommendation:SetPoint("TOPLEFT", 0, -36)
+		frame.recommendation:SetWidth(CONTENT_W)
 		-- The whole description of the picked layout (or the one under the
 		-- mouse) reads under the grid; the cards show the title and the map.
 		frame.detail = Paragraph(frame, E.tokens.size.body, "")
@@ -4031,6 +4034,7 @@ BASE[#BASE + 1] = {
 		frame.detail:SetPoint("BOTTOMRIGHT", 0, 0)
 		frame.detail:SetJustifyV("BOTTOM")
 		local holder = CreateFrame("Frame", nil, frame)
+		frame.holder = holder
 		holder:SetPoint("TOPLEFT", 0, -36)
 		holder:SetPoint("BOTTOMRIGHT", frame.detail, "TOPRIGHT", 0, 10)
 		local _, child = ScrollArea(holder)
@@ -4089,8 +4093,18 @@ BASE[#BASE + 1] = {
 	end,
 	Refresh = function(frame)
 		local l = session.layout
+		local suggested, experience = E.InstallerFirstRun.LayoutRecommendation(session)
+		frame.recommendation:SetShown(suggested ~= nil)
+		frame.recommendation:SetText(suggested and L["Layout suggestion for the game's %s experience."]:format(experience) or "")
+		if suggested then
+			frame.holder:SetPoint("TOPLEFT", frame.recommendation, "BOTTOMLEFT", 0, -8)
+		else
+			frame.holder:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, -36)
+		end
 		frame.keep:SetSelected(l.key == nil)
 		for _, card in ipairs(frame.cards) do
+			local title = E:LayoutTitle(card.key)
+			card.title:SetText(card.key == suggested and L["%s (suggested)"]:format(title) or title)
 			card:SetSelected(card.key == l.key)
 			-- The map shows the frames as large as the picked styles make them.
 			Installer.DrawLayoutMap(card.map, card.key, card.accent, MapStyles(card.key))

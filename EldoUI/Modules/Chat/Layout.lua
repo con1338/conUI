@@ -30,8 +30,8 @@ local function FadeTo(frame, alpha, instant)
 	if not frame then return end
 	local group = groups[frame]
 	if group then group:Stop() end
-	local from = frame:GetAlpha() or 1
-	if instant or math.abs(from - alpha) < 0.01 or not frame.CreateAnimationGroup then
+	local from = not instant and E.PlainCall(frame.GetAlpha, frame)
+	if type(from) ~= "number" or math.abs(from - alpha) < 0.01 or not frame.CreateAnimationGroup then
 		frame:SetAlpha(alpha)
 		return
 	end
@@ -78,11 +78,12 @@ function M:UpdateEditFade(editBox)
 		return
 	end
 	faded[editBox] = true
-	local busy = editBox:HasFocus() or editBox:IsMouseOver()
-	if busy then
-		FadeTo(editBox, 1, true)
-	else
+	local focus = E.PlainCall(editBox.HasFocus, editBox)
+	local hover = E.PlainCall(editBox.IsMouseOver, editBox)
+	if focus == false and hover == false then
 		FadeTo(editBox, self.db.editBoxIdleAlpha)
+	else
+		FadeTo(editBox, 1, true)
 	end
 end
 

@@ -1,4 +1,4 @@
--- EldoUI play rates: one session count of the player's own gold and XP,
+-- EldoUI play rates: one session count of the player's own gold, XP, and reputation,
 -- read by every place that shows a rate or a time to level (the XP bar
 -- tooltip, the Info Bar's Gold per hour, XP per hour and Time to level
 -- blocks, and My Adventure's pace), so they always agree.
@@ -11,6 +11,8 @@
 -- log-out of" setting.
 --
 --   E.PlayRates:Rate("xp" | "money")  per hour, or nil before two minutes
+--   E.PlayRates:Rate("reputation", name)  net reputation per hour for the named faction
+--   E.PlayRates:OutdoorXPRate()       per hour outside instances, when measured
 --   E.PlayRates:TimeToLevel()         seconds to the next level, or nil
 --   E.PlayRates:Elapsed()             online seconds in the session
 --   E.PlayRates:Basis()               "hour" (the last 60 minutes) or
@@ -21,7 +23,7 @@
 --   E.PlayRates:Reset()               start the session again
 --   E.PlayRates:OnChange(fn)          fn() after a reset or a restart
 --
--- Rules (Forever): only the player's own money and XP, as the game reports
+-- Rules (Forever): only the player's own money, XP, and reputation, as the game reports
 -- them; every value is checked for a secret before any math. Nothing is
 -- posted to chat.
 local _, E = ...
@@ -45,7 +47,7 @@ end
 -- counting), earned, spent, xp, minutes = { { at = minute, money, xp } },
 -- hours = { [hour] = net money } }
 local function NewSession()
-	return { elapsed = 0, earned = 0, spent = 0, xp = 0, minutes = {}, hours = {} }
+	return { elapsed = 0, earned = 0, spent = 0, xp = 0, reputation = {}, minutes = {}, hours = {}, outdoor = {} }
 end
 Rates.NewSession = NewSession
 
@@ -68,7 +70,7 @@ function Rates:Elapsed()
 end
 
 -- One gain (or loss) into this minute's and this hour's count.
-function Rates:Add(money, xp)
+function Rates:Add(money, xp, faction, reputation)
 	local s = self.session
 	if not s then return end
 	local elapsed = self:Elapsed()
@@ -79,6 +81,10 @@ function Rates:Add(money, xp)
 		table.insert(s.minutes, last)
 	end
 	last.money, last.xp = last.money + money, last.xp + xp
+	if faction then
+		last.reputation = last.reputation or {}
+		last.reputation[faction] = (last.reputation[faction] or 0) + reputation
+	end
 	while s.minutes[1] and s.minutes[1].at <= minute - WINDOW do table.remove(s.minutes, 1) end
 	if money ~= 0 then
 		local hour = math.floor(elapsed / HOUR) + 1
@@ -88,7 +94,7 @@ end
 
 -- Per hour of the session's average (first hour) or the last 60 minutes;
 -- nil before MIN_TIME. field: "money" (net) or "xp".
-function Rates:Rate(field)
+function Rates:Rate(field, faction)
 	local s = self.session
 	local elapsed = self:Elapsed()
 	if not s or elapsed < MIN_TIME then return nil end
@@ -99,9 +105,65 @@ function Rates:Rate(field)
 	end
 	local sum = 0
 	for _, entry in ipairs(s.minutes) do
-		if entry.at >= from then sum = sum + (entry[field] or 0) end
+		if entry.at >= from then
+			local value = entry[field]
+			if field == "reputation" then value = value and value[faction] end
+			sum = sum + (value or 0)
+		end
 	end
 	return sum / span * HOUR
+end
+
+-- Outdoor time uses the same online-minute window as the shared rates.
+-- Keep the numerator and denominator in the same observed area.
+local function OutdoorBucket(session, minute)
+	local bucket = session.outdoor[minute]
+	if not bucket then
+		bucket = { seconds = 0, xp = 0 }
+		session.outdoor[minute] = bucket
+	end
+	return bucket
+end
+
+local function AddOutdoorTime(session, elapsed)
+	local at = session.outdoorAt
+	if not at then return end
+	local oldest = math.max(0, math.floor(elapsed / 60) - WINDOW + 1)
+	if oldest > (session.outdoorOldest or 0) then
+		for minute in pairs(session.outdoor) do
+			if minute < oldest then session.outdoor[minute] = nil end
+		end
+		session.outdoorOldest = oldest
+	end
+	at = math.max(at, oldest * 60)
+	while at < elapsed do
+		local minute = math.floor(at / 60)
+		local stop = math.min(elapsed, (minute + 1) * 60)
+		local bucket = OutdoorBucket(session, minute)
+		bucket.seconds = bucket.seconds + stop - at
+		at = stop
+	end
+	session.outdoorAt = elapsed
+end
+
+function Rates:ReadXPContext()
+	local session = self.session
+	if not (session and session.since) then return end
+	local elapsed = self:Elapsed()
+	AddOutdoorTime(session, elapsed)
+	session.outdoorAt = E.PlainCall(IsInInstance) == false and elapsed or nil
+end
+
+function Rates:OutdoorXPRate()
+	local session = self.session
+	if not session then return nil end
+	self:ReadXPContext()
+	local oldest = math.max(0, math.floor(self:Elapsed() / 60) - WINDOW + 1)
+	local xp, seconds = 0, 0
+	for minute, bucket in pairs(session.outdoor) do
+		if minute >= oldest then xp, seconds = xp + bucket.xp, seconds + bucket.seconds end
+	end
+	if seconds >= MIN_TIME and xp > 0 then return xp * HOUR / seconds end
 end
 
 -- What the rate reads: the last hour, or the whole session while it is
@@ -144,11 +206,12 @@ function Rates:Reset()
 	if counting then self.session.since = GetTime() end
 	self.lastMoney = Plain(GetMoney())
 	self:ReadXP()
+	self:ReadXPContext()
 	Changed()
 end
 
 ---------------------------------------------------------------------------
--- Money and XP
+-- Money, XP, and reputation
 ---------------------------------------------------------------------------
 function Rates:TrackMoney()
 	local money = Plain(GetMoney())
@@ -163,6 +226,98 @@ function Rates:TrackMoney()
 		self.session.spent = self.session.spent - delta
 	end
 	self:Add(delta, 0)
+end
+
+local function FactionName(value)
+	if not IsSecret(value) and type(value) == "string" and value ~= "" then return value end
+end
+
+local function ReputationAmount(value)
+	value = not IsSecret(value) and tonumber(value) or nil
+	if value and value > -math.huge and value < math.huge and value % 1 == 0 then return value end
+end
+
+-- The numeric chat message is the only delta. UPDATE_FACTION also fires for
+-- the same gain and for changes that contain no gain, such as watching a faction.
+function Rates:TrackReputation(text)
+	local s = self.session
+	if not s then return end
+	local fields = E.ChatParse:Parse("rep", text)
+	local name = fields and FactionName(fields.faction)
+	if not name then return end
+	local loss = ReputationAmount(fields.loss)
+	local amount = loss and -math.abs(loss) or ReputationAmount(fields.amount)
+	if not amount or amount == 0 then return end
+	s.reputation = s.reputation or {}
+	s.reputation[name] = (s.reputation[name] or 0) + amount
+	self:Add(0, 0, name, amount)
+end
+
+local function ReadableTable(value)
+	return type(value) == "table" and (not canaccesstable or canaccesstable(value))
+end
+
+-- A plain snapshot shared by the two reputation displays. Unreadable
+-- progress remains unavailable while a readable faction name can still match gains.
+function Rates:WatchedReputation()
+	local faction = E.PlainCall(C_Reputation and C_Reputation.GetWatchedFactionData)
+	local name = ReadableTable(faction) and FactionName(faction.name)
+	if not name then return end
+	local id, reaction = Plain(faction.factionID), Plain(faction.reaction)
+	local data = {
+		name = name, factionID = id, reaction = reaction,
+		standing = reaction and _G["FACTION_STANDING_LABEL" .. reaction] or nil,
+		currentReactionThreshold = Plain(faction.currentReactionThreshold),
+		nextReactionThreshold = Plain(faction.nextReactionThreshold),
+		currentStanding = Plain(faction.currentStanding),
+	}
+	local friendship = id and E.PlainCall(C_GossipInfo and C_GossipInfo.GetFriendshipReputation, id)
+	if ReadableTable(friendship) and (Plain(friendship.friendshipFactionID) or 0) > 0 then
+		data.currentReactionThreshold = Plain(friendship.reactionThreshold)
+		data.currentStanding = Plain(friendship.standing)
+		local nextThreshold = friendship.nextThreshold
+		data.nextReactionThreshold = Plain(nextThreshold)
+		if not IsSecret(nextThreshold) and nextThreshold == nil then data.nextReactionThreshold = data.currentStanding end
+		data.standing = FactionName(friendship.reaction) or data.standing
+	end
+	return data
+end
+
+function Rates:ReputationStats(faction)
+	local totals = self.session and self.session.reputation or {}
+	local name = faction and faction.name
+	local rate, seconds
+	if name then
+		rate = self:Rate("reputation", name)
+		local low, high, value = faction.currentReactionThreshold, faction.nextReactionThreshold, faction.currentStanding
+		if rate and rate > 0 and low and high and value and value >= low and value < high then
+			seconds = (high - value) / rate * HOUR
+		end
+	end
+	return { name = name, gained = name and totals[name] or 0, perHour = rate, seconds = seconds, totals = totals }
+end
+
+local function SignedReputation(amount)
+	local rounded = math.floor(math.abs(amount) + 0.5)
+	local sign = rounded == 0 and "" or (amount < 0 and "-" or "+")
+	return sign .. E:FormatNumber(rounded, "full")
+end
+
+function Rates:AddReputationTooltip(tooltip, faction)
+	if not self.session then return end
+	local stats = self:ReputationStats(faction)
+	if not stats.name and not next(stats.totals) then return end
+	tooltip:AddLine(" ")
+	E.UIKit.TipTitle(tooltip, L["This session"])
+	if stats.name then
+		E.UIKit.TipPair(tooltip, L["Reputation change"], SignedReputation(stats.gained))
+		E.UIKit.TipPair(tooltip, L["Per hour"], stats.perHour and SignedReputation(stats.perHour) or "–")
+		if stats.seconds then E.UIKit.TipPair(tooltip, L["Time to next standing"], E:FormatDuration(stats.seconds, "long")) end
+	end
+	local others = {}
+	for name in pairs(stats.totals) do if name ~= stats.name then others[#others + 1] = name end end
+	table.sort(others)
+	for _, name in ipairs(others) do E.UIKit.TipPair(tooltip, name, SignedReputation(stats.totals[name])) end
 end
 
 -- The XP reading the next gain is counted from.
@@ -182,6 +337,12 @@ function Rates:TrackXP()
 	if gained > 0 then
 		self.session.xp = self.session.xp + gained
 		self:Add(0, gained)
+		self:ReadXPContext()
+		local at = self.session.outdoorAt
+		if at then
+			local bucket = OutdoorBucket(self.session, math.floor(at / 60))
+			bucket.xp = bucket.xp + gained
+		end
 	end
 end
 
@@ -199,10 +360,20 @@ function Rates:Save()
 	local store = E:GetPrivate("infoBarSession")
 	local s = self.session
 	if not (store and s) then return end
+	self:ReadXPContext()
 	store.session = {
 		savedAt = time(), elapsed = math.floor(self:Elapsed()), earned = s.earned, spent = s.spent, xp = s.xp,
-		minutes = s.minutes, hours = s.hours,
+		minutes = s.minutes, hours = s.hours, outdoor = s.outdoor, reputation = s.reputation, reputationLocale = GetLocale(),
 	}
+end
+
+local function RestoreReputation(values)
+	local out = {}
+	for name, amount in pairs(type(values) == "table" and values or {}) do
+		amount = ReputationAmount(amount)
+		if FactionName(name) and amount then out[name] = amount end
+	end
+	return out
 end
 
 -- The saved session when the log-out was short enough, else a new one.
@@ -215,15 +386,26 @@ function Rates:Restore()
 		return NewSession()
 	end
 	local s = NewSession()
+	local sameLocale = saved.reputationLocale == GetLocale()
+	if sameLocale then s.reputation = RestoreReputation(saved.reputation) end
 	s.elapsed = math.max(saved.elapsed, 0)
 	s.earned, s.spent, s.xp = tonumber(saved.earned) or 0, tonumber(saved.spent) or 0, tonumber(saved.xp) or 0
 	for _, entry in ipairs(type(saved.minutes) == "table" and saved.minutes or {}) do
 		if type(entry) == "table" and tonumber(entry.at) then
-			s.minutes[#s.minutes + 1] = { at = tonumber(entry.at), money = tonumber(entry.money) or 0, xp = tonumber(entry.xp) or 0 }
+			s.minutes[#s.minutes + 1] = { at = tonumber(entry.at), money = tonumber(entry.money) or 0, xp = tonumber(entry.xp) or 0,
+				reputation = sameLocale and entry.reputation and RestoreReputation(entry.reputation) or nil }
 		end
 	end
 	for hour, value in pairs(type(saved.hours) == "table" and saved.hours or {}) do
 		if tonumber(hour) and tonumber(value) then s.hours[tonumber(hour)] = tonumber(value) end
+	end
+	local current = math.floor(s.elapsed / 60)
+	for minute, bucket in pairs(type(saved.outdoor) == "table" and saved.outdoor or {}) do
+		minute = tonumber(minute)
+		if type(bucket) == "table" and minute and minute >= math.max(0, current - WINDOW + 1) and minute <= current
+			and math.floor(minute) == minute then
+			s.outdoor[minute] = { seconds = math.max(0, math.min(60, tonumber(bucket.seconds) or 0)), xp = math.max(0, tonumber(bucket.xp) or 0) }
+		end
 	end
 	return s
 end
@@ -234,6 +416,7 @@ function Rates:Enable()
 	self.session.since = GetTime()
 	self.lastMoney = Plain(GetMoney())
 	self:ReadXP()
+	self:ReadXPContext()
 	if not self.events then
 		self.events = CreateFrame("Frame")
 		self.events:SetScript("OnEvent", function(_, event, unit)
@@ -241,12 +424,19 @@ function Rates:Enable()
 				Rates:TrackMoney()
 			elseif event == "PLAYER_XP_UPDATE" then
 				if unit == nil or unit == "player" then Rates:TrackXP() end
+			elseif event == "CHAT_MSG_COMBAT_FACTION_CHANGE" then
+				Rates:TrackReputation(unit)
 			elseif event == "PLAYER_LOGOUT" then
 				Rates:Save()
+			else
+				Rates:ReadXPContext()
 			end
 		end)
 	end
-	for _, event in ipairs({ "PLAYER_MONEY", "PLAYER_XP_UPDATE", "PLAYER_LOGOUT" }) do self.events:RegisterEvent(event) end
+	for _, event in ipairs({ "PLAYER_MONEY", "PLAYER_XP_UPDATE", "CHAT_MSG_COMBAT_FACTION_CHANGE",
+		"PLAYER_LOGOUT", "PLAYER_ENTERING_WORLD", "ZONE_CHANGED_NEW_AREA" }) do
+		self.events:RegisterEvent(event)
+	end
 	Changed()
 end
 
@@ -255,6 +445,8 @@ function Rates:Disable()
 	if self.events then self.events:UnregisterAllEvents() end
 	local s = self.session
 	if s and s.since then
+		AddOutdoorTime(s, self:Elapsed())
+		s.outdoorAt = nil
 		s.elapsed, s.since = self:Elapsed(), nil
 	end
 end

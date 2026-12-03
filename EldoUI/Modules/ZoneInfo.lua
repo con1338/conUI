@@ -4,7 +4,8 @@
 --     level range (colored by your level), the herb, ore, skinning and
 --     fishing ranges (colored by your chance of a skill-up), the dungeons
 --     and raids whose entrance lies there (new ones marked "New in Forever")
---     and whose territory it is. Shift lists the node types found there.
+--     and whose territory it is. The coordinate line also opens this on a
+--     zone map. Shift expands gathering, flight and fishing details.
 --     With My Adventure on, your journal adds when you first came, your
 --     time there and your runs in its dungeons (M:RegisterLines).
 --   * Zone toast (off by default): the zone's name, level range and
@@ -30,6 +31,9 @@ local M = E:NewModule("ZoneInfo", {
 	desc = "World map tooltip with a zone's level and gathering ranges, dungeons and territory, and an optional toast when you enter a zone.",
 	defaults = {
 		tooltip = true,        -- the world map hover tooltip
+		zoneMap = true,
+		showFlightMasters = true,
+		showCatches = true,
 		showLevels = true,
 		showGathering = true,  -- herbalism and mining
 		showSkinning = true,
@@ -269,6 +273,8 @@ M.IsOriginalName = IsOriginalName
 
 function M:Instances(mapID)
 	local list, seen = {}, {}
+	mapID = Clean(mapID)
+	if type(mapID) ~= "number" then return list end
 	local Fold = Z.Fold or function(text) return tostring(text or ""):lower() end
 	local zone = Z.zones[mapID]
 	for _, key in ipairs(zone and zone.instances or {}) do
@@ -279,24 +285,19 @@ function M:Instances(mapID)
 			seen[Fold(L[inst.name])] = true
 		end
 	end
-	if C_EncounterJournal and C_EncounterJournal.GetDungeonEntrancesForMap then
-		local entrances = Try(C_EncounterJournal.GetDungeonEntrancesForMap, mapID)
-		if type(entrances) == "table" then
-			for _, entrance in ipairs(entrances) do
-				local name = type(entrance) == "table" and Clean(entrance.name)
-				if type(name) == "string" and name ~= "" then
-					local folded = Fold(name)
-					local known = seen[folded]
-					if not known then
-						for other in pairs(seen) do
-							if other ~= "" and (folded:sub(1, #other) == other or other:sub(1, #folded) == folded) then known = true break end
-						end
-					end
-					if not known then
-						seen[folded] = true
-						list[#list + 1] = { name = name, new = not IsOriginalName(folded) }
-					end
+	for _, entrance in ipairs(E.WorldPlaces:NativeEntrances(mapID) or {}) do
+		local name = entrance.name
+		if name then
+			local folded = Fold(name)
+			local known = seen[folded]
+			if not known then
+				for other in pairs(seen) do
+					if other ~= "" and (folded:sub(1, #other) == other or other:sub(1, #folded) == folded) then known = true break end
 				end
+			end
+			if not known then
+				seen[folded] = true
+				list[#list + 1] = { name = name, new = not IsOriginalName(folded) }
 			end
 		end
 	end
@@ -558,6 +559,41 @@ function M:BuildLines(mapID, shift)
 		end
 	end
 
+	if db.showFlightMasters and E.Transport then
+		local masters = E.Transport:ZoneFlightMasters(mapID)
+		if masters and #masters > 0 then
+			Line(lines, nil)
+			lines[#lines].divider = true
+			local found = 0
+			for _, master in ipairs(masters) do
+				if master.found then found = found + 1 end
+			end
+			Line(lines, L["Flight masters"], (L["%d of %d found"]):format(found, #masters), sr, sg, sb, 1, 1, 1)
+			if shift then
+				for _, master in ipairs(masters) do
+					local r, g, b = sr, sg, sb
+					if master.found then r, g, b = 1, 1, 1 end
+					Line(lines, master.name, nil, r, g, b)
+				end
+			end
+		end
+	end
+	if db.showCatches and E.Fishing then
+		local info = C_Map and Clean(Try(C_Map.GetMapInfo, mapID))
+		local name = type(info) == "table" and Clean(info.name)
+		local catches, items, account = E.Fishing:ZoneCatchSummary(name, shift)
+		if catches then
+			Line(lines, nil)
+			lines[#lines].divider = true
+			local summary = tostring(catches)
+			if not shift and items[1] then summary = (L["%d, mostly %s"]):format(catches, items[1].name) end
+			Line(lines, account and L["Account catches"] or L["Your catches"], summary, sr, sg, sb, 1, 1, 1)
+			if shift then
+				for _, item in ipairs(items) do Line(lines, item.name, tostring(item.count), 1, 1, 1, sr, sg, sb) end
+			end
+		end
+	end
+
 	AddProviderLines(lines, mapID, shift)
 
 	-- No dividers at the edges or twice in a row.
@@ -576,18 +612,20 @@ end
 ---------------------------------------------------------------------------
 -- World map hover
 ---------------------------------------------------------------------------
-local function TipOwner()
-	return M.tipOwner
+function M:HideTip(owner)
+	if owner and owner ~= self.tipAnchor then return end
+	if self.tipShown and GameTooltip:GetOwner() == self.tipAnchor then GameTooltip:Hide() end
+	self.tipShown, self.tipZone, self.tipShift, self.tipAnchor = false, nil, nil, nil
 end
 
-function M:HideTip()
-	if self.tipShown and GameTooltip:GetOwner() == TipOwner() then GameTooltip:Hide() end
-	self.tipShown, self.tipZone, self.tipShift = false, nil, nil
-end
-
-function M:ShowTip(mapID, name, shift)
-	local owner = TipOwner()
+function M:ShowTip(mapID, name, shift, owner)
+	owner = owner or self.tipOwner
 	if not owner then return end
+	local fishing = E.Fishing
+	local catchRevision = self.db.showCatches and fishing and fishing:ZoneCatchRevision()
+	if not self.tipDirty and self.tipShown and mapID == self.tipZone and shift == self.tipShift
+		and catchRevision == self.tipCatchRevision and GameTooltip:GetOwner() == owner and self.tipAnchor == owner then return end
+	self.tipDirty, self.tipCatchRevision = nil, catchRevision
 	local lines = self:BuildLines(mapID, shift)
 	self.lastLines = lines
 	if #lines == 0 then
@@ -606,7 +644,26 @@ function M:ShowTip(mapID, name, shift)
 		end
 	end
 	GameTooltip:Show()
-	self.tipShown, self.tipZone, self.tipShift = true, mapID, shift
+	self.tipShown, self.tipZone, self.tipShift, self.tipAnchor = true, mapID, shift, owner
+end
+
+-- Use the existing coordinate strip as a tooltip anchor without taking input.
+function M:OnCoordinateHover(frame, map)
+	if not (self.active and self.db.tooltip and self.db.zoneMap and frame:IsVisible()) then
+		self:HideTip(frame)
+		return false
+	end
+	local mapID = type(map.GetMapID) == "function" and Clean(map:GetMapID())
+	local info = type(mapID) == "number" and C_Map and Clean(Try(C_Map.GetMapInfo, mapID))
+	local kind = type(info) == "table" and Clean(info.mapType)
+	local types = Enum and Enum.UIMapType
+	local name = type(info) == "table" and Clean(info.name)
+	if not (types and type(kind) == "number" and (kind == types.Zone or kind == types.Micro) and type(name) == "string" and name ~= "") then
+		self:HideTip(frame)
+		return false
+	end
+	self:ShowTip(mapID, name, Clean(IsShiftKeyDown()) == true, frame)
+	return self.tipShown and self.tipAnchor == frame
 end
 
 -- The zone under the cursor on the map shown, when it is a child map
@@ -634,6 +691,7 @@ function M:OnAreaLabel(label)
 		if self.tipShown then self:HideTip() end
 		return
 	end
+	if self.tipAnchor and self.tipAnchor ~= self.tipOwner then return end
 	local types = rawget(_G, "MAP_AREA_LABEL_TYPE")
 	local areaName = type(types) == "table" and types.AREA_NAME or 3
 	local info = type(label.labelInfoByType) == "table" and label.labelInfoByType[areaName]
@@ -642,12 +700,10 @@ function M:OnAreaLabel(label)
 	local zoneID, name
 	if info and info.name and map then zoneID, name = self:HoveredZone(map) end
 	if not zoneID then
-		if self.tipShown then self:HideTip() end
+		self:HideTip(self.tipOwner)
 		return
 	end
-	local shift = IsShiftKeyDown() and true or false
-	if self.tipShown and zoneID == self.tipZone and shift == self.tipShift and GameTooltip:GetOwner() == TipOwner() then return end
-	self:ShowTip(zoneID, name or "", shift)
+	self:ShowTip(zoneID, name or "", Clean(IsShiftKeyDown()) == true)
 end
 
 -- The world map's area label frame (one of its data providers).
@@ -1235,11 +1291,15 @@ function M:OnEnable()
 	E:OnBlizzardAddOn("Blizzard_WorldMap", function() M:HookWorldMap() end)
 	self.lastToastZone = self:CurrentZone() -- no toast for the zone you log in to
 	self:RegisterEvent("ZONE_CHANGED_NEW_AREA", function() M:OnZoneChanged() end)
+	self:RegisterEvent("TAXI_NODE_STATUS_CHANGED", function() M.tipDirty = true end)
+	self:RegisterEvent("TAXIMAP_OPENED", function() M.tipDirty = true end)
 	self:ApplyToast()
 end
 
 function M:OnDisable()
 	self:UnregisterEvent("ZONE_CHANGED_NEW_AREA")
+	self:UnregisterEvent("TAXI_NODE_STATUS_CHANGED")
+	self:UnregisterEvent("TAXIMAP_OPENED")
 	self:HideTip()
 	self:HideToast(true)
 	if self.toastMover then self.toastMover:Hide() end
@@ -1250,13 +1310,21 @@ function M:OnProfileChanged()
 	if self.active then self:ApplyToast() end
 end
 
+function M:Apply()
+	self:OnProfileChanged()
+end
+
 ---------------------------------------------------------------------------
 -- Options and styles
 ---------------------------------------------------------------------------
 M.options = {
-	{ type = "description", label = "Hover a zone on a continent map for its level range, gathering ranges, dungeons and territory. Hold Shift for its node types." },
+	{ type = "description", label = "Hover a zone on a continent map or the coordinate line on a zone map. Hold Shift to see more details." },
 	{ type = "header", label = "World map tooltip" },
-	{ type = "toggle", key = "tooltip", label = "Zone tooltip on the world map", desc = "Show the tooltip when the mouse is over a zone on a continent map." },
+	{ type = "toggle", key = "tooltip", label = "Zone tooltip on the world map", desc = "Show zone details on the world map." },
+	{ type = "toggle", key = "zoneMap", label = "On the zone map too", desc = "Hover the zone map coordinate line to see zone details. Requires Maps Improve and its coordinate line.", dependsOn = "tooltip" },
+	{ type = "toggle", key = "showFlightMasters", label = "Flight masters", desc = "Show how many flight masters of your faction you have found. Hold Shift to see their names.", dependsOn = "tooltip" },
+	{ type = "toggle", key = "showCatches", label = "Your catches", desc = "Show catches in this zone from the fishing log. Hold Shift to see the top three.", dependsOn = "tooltip",
+		hidden = function() return not (E.Fishing and E.Fishing.active and E.Fishing.db.catchLog) end },
 	{ type = "toggle", key = "showLevels", label = "Level range", desc = "The zone's level range: red is too high for you, yellow is right, green and gray are below you.", dependsOn = "tooltip" },
 	{ type = "toggle", key = "showFaction", label = "Territory", desc = "Whose territory the zone is: yours (green), the other faction's (red) or contested (orange).", dependsOn = "tooltip" },
 	{ type = "toggle", key = "showGathering", label = "Herbalism and mining", desc = "The skill range of the herbs and ore veins in the zone.", dependsOn = "tooltip" },
@@ -1284,13 +1352,13 @@ M.options = {
 E:RegisterStyles("ZoneInfo", {
 	{ key = "Standard", title = "Standard", desc = "Every tooltip line in color; the toast as a panel with the name above its details.",
 		settings = { showLevels = true, showFaction = true, showGathering = true, showSkinning = true, showFishing = true, showInstances = true,
-			colorize = true, onlyKnown = false, showJournal = true, toastLayout = "stacked", toastLook = "panel", toastSize = 18, toastAnim = "slide", toastLevels = true, toastFaction = true } },
+			colorize = true, onlyKnown = false, showJournal = true, showFlightMasters = true, showCatches = true, toastLayout = "stacked", toastLook = "panel", toastSize = 18, toastAnim = "slide", toastLevels = true, toastFaction = true } },
 	{ key = "Minimal", title = "Minimal", desc = "Levels and territory only; the toast as one line of text without a background.",
-		settings = { showLevels = true, showFaction = true, showGathering = false, showSkinning = false, showFishing = false, showInstances = false, showJournal = false,
+		settings = { showLevels = true, showFaction = true, showGathering = false, showSkinning = false, showFishing = false, showInstances = false, showJournal = false, showFlightMasters = false, showCatches = false,
 			toastLayout = "line", toastLook = "none", toastSize = 14, toastAnim = "none", toastLevels = true, toastFaction = false } },
 	{ key = "Gatherer", title = "Gatherer", desc = "Only the professions you have, with the node list on Shift; a compact toast.",
 		settings = { showLevels = true, showFaction = false, showGathering = true, showSkinning = true, showFishing = true, showInstances = false, showJournal = false,
-			onlyKnown = true, shiftNodes = true, colorize = true, toastLayout = "line", toastLook = "panel", toastSize = 14 } },
+			onlyKnown = true, shiftNodes = true, colorize = true, showFlightMasters = false, showCatches = true, toastLayout = "line", toastLook = "panel", toastSize = 14 } },
 	{ key = "Banner", title = "Banner", desc = "A wide see-through banner with a large zone name and an accent line.",
 		settings = { toastLayout = "banner", toastLook = "transparent", toastSize = 22, toastAnim = "pop", toastLevels = true, toastFaction = true, toastPvPColor = true } },
 	{ key = "Forever", title = "WoW Forever", desc = "The toast in a thin frame line that matches the WoW Forever art style.",

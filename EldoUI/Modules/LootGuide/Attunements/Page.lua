@@ -829,7 +829,7 @@ function Page:DrawDetail()
 		local mob = LG:Mob(step.ref)
 		P.FlowText(flow, (L["%s drops %s. Your bags count it as soon as you loot it."]):format(mob and mob.name or "?", A.ItemName(step.item)), 12, nil, 0, 4)
 	elseif step.kind == "goal" then
-		P.FlowText(flow, L["In your bags or bank. The step is done as soon as you have it."], 12, "secondary", 0, 4)
+		P.FlowText(flow, L["The step is done while you have the item in your bags, bank or keyring."], 12, "secondary", 0, 4)
 		P.FlowItem(flow, { itemID = step.ref, onClick = function() P.OpenItem(step.ref) end })
 	elseif step.kind == "link" then
 		local linked = step.ref

@@ -190,22 +190,7 @@ local function ListText(rowKey)
 	return own and own[rowKey] or ""
 end
 
-local function Known(id)
-	local book = C_SpellBook and C_SpellBook.IsSpellKnownOrInSpellBook
-	if not book then return true end
-	local ok, known = pcall(book, id)
-	if not ok or not K.Plain(known) then return true end
-	return known and true or false
-end
-
--- The player's own rank of a spell: by name, which the game resolves to the
--- known rank (or override).
-local function OwnSpell(id)
-	local name = C_Spell.GetSpellName and C_Spell.GetSpellName(id)
-	local resolved = name and C_Spell.GetSpellIDForSpellIdentifier and C_Spell.GetSpellIDForSpellIdentifier(name)
-	if K.Plain(resolved) and resolved and Known(resolved) then return resolved end
-	if Known(id) then return id end
-end
+local OwnSpell = K.ResolveKnownCooldownSpell
 
 -- "Fireball, 133, Frost Nova" -> { spellID, ... } (spells the player knows),
 -- in the order typed. A spell typed twice shows twice (a copy).

@@ -562,7 +562,7 @@ function LG:InstanceQuestCounts(key)
 end
 
 ---------------------------------------------------------------------------
--- Rewards: live XP and money
+-- Rewards: observed items and live XP and money
 ---------------------------------------------------------------------------
 local function RewardCache(create)
 	local cacheTable = LG:Cache()
@@ -587,6 +587,24 @@ function LG:QuestReward(questID)
 	return nil, money, false
 end
 
+local function CollectQuestRewardItems(items, getCount, linkKind, sourceKind)
+	local count = E.PlainCall(getCount)
+	if not (type(count) == "number" and count >= 1 and count <= 64 and count % 1 == 0) then return end
+	for index = 1, count do
+		local id = LG:SourceItemID(E.PlainCall(GetQuestItemLink, linkKind, index))
+		if id then items[id] = sourceKind end
+	end
+end
+
+-- The open panel supplies both lists. Read item identities even at max level.
+local function CaptureQuestItemSources(questID)
+	if not (type(questID) == "number" and questID >= 1 and questID <= 2147483647 and questID % 1 == 0) then return end
+	local items = {}
+	CollectQuestRewardItems(items, GetNumQuestChoices, "choice", "choice")
+	CollectQuestRewardItems(items, GetNumQuestRewards, "reward", "quest")
+	if next(items) and E.PlainCall(GetQuestID) == questID then LG:RememberQuestItemSources(questID, items) end
+end
+
 -- Read the quest frame's own numbers (QUEST_DETAIL, QUEST_COMPLETE): only
 -- below the level cap and within 5 levels of the quest, so the XP is a
 -- full-value number.
@@ -608,38 +626,95 @@ function LG:CaptureQuestReward()
 	return xp, money
 end
 
-LG:Listen("QUEST_DETAIL", "quests", function() LG:CaptureQuestReward() end)
-LG:Listen("QUEST_COMPLETE", "quests", function() LG:CaptureQuestReward() end)
+local function CaptureQuestPanelRewards()
+	LG:CaptureQuestReward()
+	CaptureQuestItemSources(E.PlainCall(GetQuestID))
+end
+
+LG:Listen("QUEST_DETAIL", "quests", CaptureQuestPanelRewards)
+LG:Listen("QUEST_COMPLETE", "quests", CaptureQuestPanelRewards)
 
 ---------------------------------------------------------------------------
 -- Objectives
 ---------------------------------------------------------------------------
--- { live = bool, rows = { { text, done, have, need, itemID, npc, object } } }
-function LG:QuestObjectives(questID)
-	questID = tonumber(questID)
-	local out = { live = false, rows = {} }
-	if self:OnQuest(questID) and C_QuestLog and C_QuestLog.GetQuestObjectives then
-		local ok, list = pcall(C_QuestLog.GetQuestObjectives, questID)
-		if ok and type(list) == "table" and #list > 0 then
-			out.live = true
-			for _, objective in ipairs(list) do
-				local text = objective.text
-				if type(text) == "string" and not Secret(text) then
-					local done = objective.finished
-					out.rows[#out.rows + 1] = { text = text, done = not Secret(done) and done and true or false,
-						have = not Secret(objective.numFulfilled) and objective.numFulfilled or nil,
-						need = not Secret(objective.numRequired) and objective.numRequired or nil }
-				end
+local Read, Plain = E.PlainCall, E.Plain
+
+local function ActiveQuestLog(questID)
+	if Secret(questID) or type(questID) ~= "number" or questID <= 0 or not LG:OnQuest(questID) then return end
+	return C_QuestLog
+end
+
+local function QuestZonePoint(mapID, x, y)
+	if not E.IsGamePinPosition(mapID, x, y) then return end
+	local info = Read(C_Map and C_Map.GetMapInfo, mapID)
+	local zone = Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3
+	if type(info) == "table" and (not canaccesstable or canaccesstable(info))
+		and Plain(info.mapID) == mapID and Plain(info.mapType) == zone then
+		return { uiMapID = mapID, x = x, y = y }
+	end
+end
+
+-- Live, normalized quest coordinates in their own zone's map frame.
+function LG:LiveQuestPoint(questID)
+	if Read(IsInInstance) ~= false then return end
+	local log = ActiveQuestLog(questID)
+	if not log then return end
+	local playerMap = Read(C_Map and C_Map.GetBestMapForUnit, "player")
+	if E.IsGamePinPosition(playerMap, 0, 0) then
+		local x, y = E.PlainCallAll(log.GetNextWaypointForMap, questID, playerMap)
+		local point = QuestZonePoint(playerMap, x, y)
+		if point then return point end
+	end
+	return QuestZonePoint(E.PlainCallAll(log.GetNextWaypoint, questID))
+end
+
+function LG:LiveQuestTitle(questID)
+	local log = ActiveQuestLog(questID)
+	local index = log and Read(log.GetLogIndexForQuestID, questID)
+	if type(index) ~= "number" or index <= 0 then return end
+	local info = Read(log.GetInfo, index)
+	if type(info) ~= "table" or Plain(info.questID) ~= questID or Plain(info.isHeader) ~= false then return end
+	local title = Plain(info.title)
+	if type(title) == "string" and title ~= "" then return title end
+end
+
+-- The native record contains progress and text. Item identities come from
+-- the data pack and need a separate match with the native objective.
+function LG:LiveQuestObjectiveRows(questID)
+	local log = ActiveQuestLog(questID)
+	local list = log and Read(log.GetQuestObjectives, questID)
+	if type(list) ~= "table" or #list == 0 then return end
+	local rows = {}
+	for _, value in ipairs(list) do
+		local objective = Plain(value)
+		if type(objective) == "table" then
+			local text = Plain(objective.text)
+			if type(text) == "string" and text ~= "" then
+				rows[#rows + 1] = { text = text, kind = Plain(objective.type), done = Plain(objective.finished),
+					have = Plain(objective.numFulfilled), need = Plain(objective.numRequired) }
 			end
-			return out
 		end
 	end
+	return rows
+end
+
+-- { live = bool, rows = { { text, done, have, need, itemID, npc, object } } }
+function LG:QuestObjectives(questID)
+	questID = not Secret(questID) and tonumber(questID) or nil
+	local live = self:LiveQuestObjectiveRows(questID)
+	if live then return { live = true, rows = live } end
+	local out = { live = false, rows = {} }
 	local quest = self:Quest(questID)
-	if not quest then return out end
-	for _, item in ipairs(quest.reqItems) do
+	if not quest then
+		if questID and self:OnQuest(questID) then return out end
+		quest = self:JourneyQuest(questID)
+		if not quest or quest.removed then return out end
+	end
+	local items = quest.reqItems or Pairs(quest.itemObjectives)
+	for _, item in ipairs(items) do
 		out.rows[#out.rows + 1] = { itemID = item.id, need = item.count }
 	end
-	for _, target in ipairs(quest.reqTargets) do
+	for _, target in ipairs(quest.reqTargets or {}) do
 		out.rows[#out.rows + 1] = { npc = target.kind == "npc" and target.id or nil, object = target.kind == "object" and target.id or nil,
 			need = target.count }
 	end
@@ -655,14 +730,17 @@ local logSignature
 local function Signature()
 	local log = C_QuestLog
 	if not (log and log.GetNumQuestLogEntries and log.GetInfo) then return "" end
-	local ok, count = pcall(log.GetNumQuestLogEntries)
-	if not ok or Secret(count) or type(count) ~= "number" then return "" end
+	local count = Read(log.GetNumQuestLogEntries)
+	if type(count) ~= "number" then return "" end
 	local parts = {}
 	for index = 1, count do
-		local fine, info = pcall(log.GetInfo, index)
-		if fine and type(info) == "table" and not info.isHeader and type(info.questID) == "number" and not Secret(info.questID) then
-			local complete = Log("IsComplete", info.questID)
-			parts[#parts + 1] = info.questID .. (complete and "c" or "")
+		local info = Read(log.GetInfo, index)
+		if type(info) == "table" and not Secret(info.isHeader) and not info.isHeader then
+			local questID = Plain(info.questID)
+			if type(questID) == "number" then
+				local complete = Log("IsComplete", questID)
+				parts[#parts + 1] = questID .. (complete and "c" or "")
+			end
 		end
 	end
 	table.sort(parts)
@@ -774,6 +852,7 @@ local function JourneyRecord(questID)
 		breadcrumbFor = tonumber(f[13]), suggested = tonumber(f[14]), type = tonumber(f[15]),
 		skill = tonumber(skill), skillValue = tonumber(skillValue),
 		repeatable = flags:find("r", 1, true) and true or nil, giverUnknown = flags:find("u", 1, true) and true or nil,
+		itemObjectives = f[18] ~= "" and f[18] or nil,
 	}
 end
 

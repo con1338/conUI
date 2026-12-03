@@ -213,18 +213,20 @@ M.EditState = State
 
 function M:ApplyLimits(editBox)
 	local want = self.active and self.db.split and not Lockdown()
+	local old = limits[editBox]
 	if want then
-		if not limits[editBox] then
-			limits[editBox] = {
-				visible = editBox.GetVisibleTextByteLimit and editBox:GetVisibleTextByteLimit() or DEFAULT_VISIBLE,
-				bytes = editBox.GetMaxBytes and editBox:GetMaxBytes() or DEFAULT_BYTES,
-			}
+		if not old then
+			local visible, bytes = DEFAULT_VISIBLE, DEFAULT_BYTES
+			if editBox.GetVisibleTextByteLimit then visible = E.PlainCall(editBox.GetVisibleTextByteLimit, editBox) end
+			if editBox.GetMaxBytes then bytes = E.PlainCall(editBox.GetMaxBytes, editBox) end
+			-- Take ownership only when both native limits can be restored.
+			if type(visible) ~= "number" or type(bytes) ~= "number" then return end
+			limits[editBox] = { visible = visible, bytes = bytes }
 		end
 		local visible = math.max(LIMIT, math.floor(self.db.maxLetters or 1020))
 		if editBox.SetVisibleTextByteLimit then editBox:SetVisibleTextByteLimit(visible) end
 		if editBox.SetMaxBytes then editBox:SetMaxBytes(visible + 1025) end
-	elseif limits[editBox] then
-		local old = limits[editBox]
+	elseif old then
 		if editBox.SetVisibleTextByteLimit then editBox:SetVisibleTextByteLimit(old.visible) end
 		if editBox.SetMaxBytes then editBox:SetMaxBytes(old.bytes) end
 		limits[editBox] = nil
@@ -269,12 +271,13 @@ end
 
 function M:UpdateCounter(editBox)
 	local frame = Counter()
-	if not (self.active and self.db.counter and editBox and editBox:IsShown()) then
+	if not (self.active and self.db.counter and editBox and E.PlainCall(editBox.IsShown, editBox) == true) then
 		frame:Hide()
 		return
 	end
+	local level = E.PlainCall(editBox.GetFrameLevel, editBox)
 	local text = self:CounterText(editBox)
-	if text == "" then
+	if type(level) ~= "number" or text == "" then
 		frame:Hide()
 		return
 	end
@@ -285,7 +288,7 @@ function M:UpdateCounter(editBox)
 	-- Just above the box's right end: inside it, it would cover the emoji
 	-- button and the last letters typed.
 	frame:SetPoint("BOTTOMRIGHT", editBox, "TOPRIGHT", -8, 2)
-	frame:SetFrameLevel((editBox:GetFrameLevel() or 1) + 5)
+	frame:SetFrameLevel(level + 5)
 	frame:Show()
 end
 
@@ -484,7 +487,7 @@ end
 -- A loading screen with a message open.
 function M:SaveOpenDrafts()
 	for editBox in pairs(state) do
-		local text = editBox:IsShown() and TextOf(editBox)
+		local text = E.PlainCall(editBox.IsShown, editBox) == true and TextOf(editBox)
 		if text and text ~= "" then self:SaveDraft(text, M.Header(editBox), M.TellTarget(editBox)) end
 	end
 end
@@ -641,7 +644,6 @@ function M:OnEnable()
 		EventRegistry:RegisterCallback("ChatFrame.OnEditBoxFocusGained", function(_, editBox)
 			if M.active and not hooked[editBox] then
 				M:HookEditBox(editBox)
-				M:ApplyLimits(editBox)
 			end
 		end, registry)
 	end

@@ -1,6 +1,6 @@
 # Getting started
 
-> Release notes for conUI **0.7.4001**. See [Current release](current-release.md) for this version's changes.
+> Release notes for conUI **0.7.4003**. See [Current release](current-release.md) for this version's changes.
 
 This guide covers the **0.7.1000** setup and features. Get published downloads from the [releases page](https://github.com/con1338/conUI/releases); [Current release](current-release.md) provides the release-note reference.
 
@@ -70,6 +70,8 @@ A new character on an account you already set up gets one short page instead of 
 On an alt that uses a profile another character set up, the steps that change the whole profile (scale, layout, role, Blizzard UI and convenience) start on "keep", so clicking through can't undo your main's setup. Starting that profile fresh asks twice and names the characters that use it. Skipping the setup on a fresh profile still gives it the layout's sizes.
 
 The setup waits while the game asks whether to skip the intro cinematic, and while another addon shows its own first-start window, and opens once you have answered.
+
+In **Profiles**, the usage line lists the characters on the selected profile, and the profile and delete menus mark shared profiles. Choose **Save a copy** to add a named copy to the list while continuing to use your current profile.
 
 ## Find your way around
 

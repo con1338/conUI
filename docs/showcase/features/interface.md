@@ -8,6 +8,8 @@ The frames around the edges of your screen, Blizzard's windows in the conUI look
 
 Full-width bars at the top or bottom of the screen and your own datatext panels anywhere you like. Datatexts show the clock, gold, durability, latency and FPS, your stats, currencies, your hearthstone and more; addons that publish LibDataBroker feeds show up as datatexts too. A second bar and free panels let you split them up, and a battleground swap shows battleground info while you are in one. Session blocks show your gold per hour, XP per hour and the time to your next level, over a reload too, and the Mail block warns before a letter on any of your characters runs out. A Rolls block keeps track of /roll in your group and marks the winner.
 
+The optional Weapon skill block shows an equipped weapon's current rank, cap, and points left. Its tooltip lists your other learned weapon skills and Defense. Click to open the game's Skills tab.
+
 ## Minimap
 
 A square or round minimap with zone text, coordinates and a clock, rebuilt behind Blizzard's minimap. You decide where the minimap buttons sit, and an addon button bin gathers other addons' buttons in one place. The minimap buttons and the queue button have their own Blizzard switches. With the Vanilla Original skin, a round minimap wears the game's own classic border, scaled with the map.

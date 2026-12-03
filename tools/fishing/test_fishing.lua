@@ -486,13 +486,45 @@ do
 	world.loot = nil
 	Fire("LOOT_CLOSED")
 
+	-- Loot from an item (a clam or crate from the bags) never counts, even
+	-- if the game calls it fishing loot: LOOT_OPENED says isFromItem, and
+	-- LOOT_READY counts only right after your own cast (EldoUI 0.7.4003's
+	-- rule, kept with F21).
+	world.now = world.now + 30
+	world.loot = { fishing = true, links = { FISH } }
+	Fire("LOOT_READY", true)
+	Fire("LOOT_OPENED", false, true)
+	world.loot = nil
+	Fire("LOOT_CLOSED")
+	Check(Catches(M) == 6, "loot from an item long after a cast doesn't count: " .. Catches(M))
+	Cast()
+	StopChannel()
+	world.loot = { fishing = true, links = { FISH } }
+	Fire("LOOT_READY", true)
+	world.loot = nil
+	Fire("LOOT_CLOSED")
+	Check(Catches(M) == 7, "a catch right after the cast still counts: " .. Catches(M))
+	world.loot = { fishing = true, links = { FISH } }
+	Fire("LOOT_READY", true)
+	world.loot = nil
+	Fire("LOOT_CLOSED")
+	Check(Catches(M) == 7, "a second loot after that catch, without a new cast, doesn't: " .. Catches(M))
+	Cast()
+	StopChannel()
+	world.now = world.now + 6
+	world.loot = { fishing = true, links = { FISH } }
+	Fire("LOOT_READY", true)
+	world.loot = nil
+	Fire("LOOT_CLOSED")
+	Check(Catches(M) == 7, "LOOT_READY more than 5 s after the cast doesn't count: " .. Catches(M))
+
 	-- Outside fishing mode nothing counts.
 	FishingOff(M)
 	world.loot = { fishing = true, links = { FISH } }
 	Fire("LOOT_READY", true)
 	world.loot = nil
 	Fire("LOOT_CLOSED")
-	Check(Catches(M) == 6, "outside fishing mode nothing counts: " .. Catches(M))
+	Check(Catches(M) == 7, "outside fishing mode nothing counts: " .. Catches(M))
 end
 
 Check(DEFAULT_DB and DEFAULT_DB.interact == true, "the option is on by default")

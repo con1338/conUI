@@ -451,11 +451,13 @@ local function NamesOf(set)
 	return keys
 end
 
-local function DetailLinks(frame, id, quest)
+local function DetailLinks(frame, id, quest, active)
 	local links = {}
-	if LG.Quest and LG:Quest(id) then
+	local known = LG.Quest and LG:Quest(id)
+	if known or active then
 		links[#links + 1] = { L["Quest details"], function() LG:Open("detail", { quest = id }) end,
-			L["Opens the quest in the Loot Guide: where to get it, what it needs, and its rewards."] }
+			known and L["Opens the quest in the Loot Guide: where to get it, what it needs, and its rewards."]
+				or L["Opens the objectives from your quest log."] }
 	end
 	if quest then
 		if quest.archived then
@@ -547,7 +549,7 @@ local function OpenDetail(quest, indent)
 		local H = A.History
 		lines[#lines + 1] = { (L["Doing it with %s"]):format(H and H.Names(with, 6) or table.concat(with, ", ")), "body" }
 	end
-	return { kind = "akDetail", lines = lines, links = DetailLinks(nil, quest.questID, nil), indent = indent }
+	return { kind = "akDetail", lines = lines, links = DetailLinks(nil, quest.questID, nil, true), indent = indent }
 end
 
 local function OpenRow(frame, quest)

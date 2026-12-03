@@ -66,11 +66,39 @@ local _, E = ...
 
 local sqrt, max, abs, cos, sin = math.sqrt, math.max, math.abs, math.cos, math.sin
 
+function E.IsGamePinPosition(mapID, x, y)
+	return type(mapID) == "number" and mapID > 0 and mapID % 1 == 0
+		and type(x) == "number" and x >= 0 and x <= 1 and type(y) == "number" and y >= 0 and y <= 1
+end
+
+local function ReadPinFields(point)
+	if type(point) ~= "table" then return end
+	local mapID, position = E.Plain(point.uiMapID), E.Plain(point.position)
+	if type(position) ~= "table" then return end
+	local getXY = E.Plain(position.GetXY)
+	local x, y
+	if type(getXY) == "function" then
+		x, y = E.PlainCallAll(getXY, position)
+	else
+		x, y = E.Plain(position.x), E.Plain(position.y)
+	end
+	if E.IsGamePinPosition(mapID, x, y) then return mapID, x, y end
+end
+
+-- False means the game confirmed an empty slot. Nil means its identity
+-- could not be read, including a restricted value or an API failure.
+function E.ReadGamePin()
+	if not C_Map then return end
+	local hasPin = E.PlainCall(C_Map.HasUserWaypoint)
+	if hasPin == false then return false end
+	if hasPin == true then return E.PlainCallAll(ReadPinFields, E.PlainCall(C_Map.GetUserWaypoint)) end
+end
+
 local layers, layerOrder = {}, {}
 
-local function Source()
+local function Source(includeInactive)
 	local module = E.GetModule and E:GetModule("MapNotes")
-	if module and module.active and module.db then return module.db end
+	if module and (module.active or includeInactive) and module.db then return module.db end
 end
 
 function E:RegisterMapPinLayer(id, info)
@@ -88,6 +116,17 @@ end
 
 function E:MapPinLayer(id)
 	return layers[id]
+end
+
+function E:UnregisterMapPinLayer(id)
+	if not layers[id] then return end
+	layers[id] = nil
+	for index, key in ipairs(layerOrder) do
+		if key == id then
+			table.remove(layerOrder, index)
+			return
+		end
+	end
 end
 
 ---------------------------------------------------------------------------
@@ -213,14 +252,31 @@ function E:MapPinsShown()
 	return db.shown ~= false
 end
 
+local CLEAN_GROUPS = { user = true, waypoints = true, transport = true, entrances = true, gathering = true }
+local STANDARD_GROUPS = { metRares = true, zonequests = true, ["pack:services"] = true }
+
+local function GroupConfigured(db, id)
+	if not db then return true end
+	local groups = db.groups
+	local override
+	if type(groups) == "table" then override = groups[id] end
+	if type(override) == "boolean" then return override end
+	if db.detail == "clean" then return CLEAN_GROUPS[id] == true end
+	if db.detail == "standard" then return CLEAN_GROUPS[id] == true or STANDARD_GROUPS[id] == true end
+	return true
+end
+
+function E:MapPinGroupConfigured(id)
+	return GroupConfigured(Source(true), id)
+end
+
 function E:MapPinGroupShown(id, where, uiMapID)
 	local db = Source()
 	if not db then return true end
 	if db.shown == false then return false end
 	if where == "world" and db.worldPins == false then return false end
 	if where == "minimap" and db.minimapPins == false then return false end
-	local groups = db.groups
-	if type(groups) == "table" and id and groups[id] == false then return false end
+	if id and not GroupConfigured(db, id) then return false end
 	if where ~= "minimap" and not self:MapPinGroupOnMap(id, uiMapID) then return false end
 	return true
 end
@@ -390,12 +446,12 @@ function E:SetMapPinsShown(on)
 	self:RefreshAllMapPins()
 end
 
-function E:SetMapPinGroupShown(id, on)
-	local db = Source()
+function E:SetMapPinGroupShown(id, on, includeInactive)
+	local db = Source(includeInactive)
 	if not (db and id) then return end
 	if type(db.groups) ~= "table" then db.groups = {} end
 	db.groups[id] = on and true or false
-	self:RefreshAllMapPins()
+	if Source() then self:RefreshAllMapPins() end
 end
 
 function E:MinimapShape()
@@ -429,8 +485,10 @@ function E:MinimapView(north, west, minimap, into)
 	local radius = C_Minimap and C_Minimap.GetViewRadius and E.Plain(Try(C_Minimap.GetViewRadius))
 	if type(radius) ~= "number" or radius <= 0 then return nil end
 	local rotate = E.PlainCall(GetCVar, "rotateMinimap") == "1"
-	local facing = rotate and E.Plain(GetPlayerFacing and Try(GetPlayerFacing)) or 0
-	if type(facing) ~= "number" then facing = 0 end
+	local facing = 0
+	if rotate then facing = E.Plain(GetPlayerFacing and Try(GetPlayerFacing)) end
+	local facingKnown = type(facing) == "number"
+	if not facingKnown then facing = 0 end
 	local width = E.PlainCall(minimap.GetWidth, minimap)
 	local height = E.PlainCall(minimap.GetHeight, minimap)
 	if type(width) ~= "number" or width <= 0 or type(height) ~= "number" or height <= 0 then return end
@@ -443,6 +501,8 @@ function E:MinimapView(north, west, minimap, into)
 		and view.north == north and view.west == west
 	view.minimap, view.half, view.radius, view.square, view.height = minimap, half, radius, square, height
 	view.rotate, view.co, view.si, view.north, view.west = turned, co, si, north, west
+	-- False when the minimap turns but the game withholds the facing.
+	view.facingKnown = facingKnown
 	return view
 end
 
@@ -487,9 +547,10 @@ end
 -- While a wanted modifier is held, out of combat, one EldoUI frame lies
 -- over the map's scroll area and takes only the right button: the map never
 -- sees that click, so it keeps its zone and zoom. Every other button and a
--- plain right-click reach the map as before; in combat the frame is hidden
--- and nothing changes.
+-- plain right-click reach the map as before. The frame stays hidden in
+-- combat and until the game confirms which buttons pass through it.
 local clickHandlers, clickOrder = {}, {}
+local passThrough = { "LeftButton", "MiddleButton", "Button4", "Button5" }
 local catcher
 
 local function KeyDown(fn) return type(fn) == "function" and fn() == true end
@@ -517,11 +578,29 @@ local function MapContainer()
 	return map, map and map.ScrollContainer
 end
 
-local function OnCatcherMouseUp(_, button)
-	if button ~= "RightButton" then return end
-	local handler = ClickHandler(HeldModifier())
+local function CapturesOnlyRightButton(frame)
+	local read = frame.ShouldButtonPassThrough
+	for _, button in ipairs(passThrough) do
+		if E.PlainCall(read, frame, button) ~= true then return false end
+	end
+	return E.PlainCall(read, frame, "RightButton") == false
+end
+
+local function RetireCatcher()
+	if catcher then catcher:Hide() end
+	E.mapClickCatcher = nil
+end
+
+local function OnCatcherMouseUp(frame, button)
+	if button ~= "RightButton" or InCombatLockdown() or E.mapClickCatcher ~= frame
+		or E.PlainCall(frame.IsShown, frame) ~= true then return end
 	local map, container = MapContainer()
-	if not (handler and container and container.GetNormalizedCursorPosition and map.GetMapID) then return end
+	if not container or frame:GetParent() ~= container or not CapturesOnlyRightButton(frame) then
+		RetireCatcher()
+		return
+	end
+	local handler = ClickHandler(HeldModifier())
+	if not (handler and container.GetNormalizedCursorPosition and map.GetMapID) then return end
 	local x, y = container:GetNormalizedCursorPosition()
 	local uiMapID = map:GetMapID()
 	if E.Secret(x) or E.Secret(y) or E.Secret(uiMapID) then return end
@@ -531,28 +610,42 @@ local function OnCatcherMouseUp(_, button)
 	end
 end
 
--- The frame is made out of combat, the first time a modifier is held.
-local function Catcher()
-	if catcher or InCombatLockdown() then return catcher end
-	local _, container = MapContainer()
-	if not (container and container.GetFrameLevel) then return nil end
-	catcher = CreateFrame("Frame", nil, container)
-	catcher:SetAllPoints(container)
-	catcher:SetFrameLevel(math.min(container:GetFrameLevel() + 1000, 9000))
-	catcher:EnableMouse(true)
-	if catcher.SetPassThroughButtons then
-		pcall(catcher.SetPassThroughButtons, catcher, "LeftButton", "MiddleButton", "Button4", "Button5")
+-- Keep a refused frame hidden and retry its setup when the shortcut is
+-- requested again. The pass-through setter can return without applying it.
+local function Catcher(container)
+	if catcher and catcher:GetParent() ~= container then
+		RetireCatcher()
+		catcher = nil
 	end
+	if not container then return end
+	if catcher and E.mapClickCatcher == catcher and CapturesOnlyRightButton(catcher) then return catcher end
+	if not catcher then
+		local level = E.PlainCall(container.GetFrameLevel, container)
+		if type(level) ~= "number" then return end
+		catcher = CreateFrame("Frame", nil, container)
+		catcher:Hide()
+		catcher:SetAllPoints(container)
+		catcher:SetFrameLevel(math.min(level + 1000, 9000))
+	end
+	RetireCatcher()
+	local set, read = catcher.SetPassThroughButtons, catcher.ShouldButtonPassThrough
+	if type(set) ~= "function" or type(read) ~= "function" then return end
+	if not pcall(set, catcher, unpack(passThrough)) or not CapturesOnlyRightButton(catcher) then return end
+
 	catcher:SetScript("OnMouseUp", OnCatcherMouseUp)
-	catcher:Hide()
+	catcher:SetMouseMotionEnabled(false)
 	E.mapClickCatcher = catcher
 	return catcher
 end
 
 local function UpdateCatcher()
-	local wanted = not InCombatLockdown() and ClickHandler(HeldModifier()) ~= nil
-	local frame = wanted and Catcher() or catcher
-	if frame then frame:SetShown(wanted) end
+	if InCombatLockdown() or not ClickHandler(HeldModifier()) then
+		if catcher then catcher:Hide() end
+		return
+	end
+	local _, container = MapContainer()
+	local frame = Catcher(container)
+	if frame then frame:Show() end
 end
 E.UpdateMapClickCatcher = UpdateCatcher
 
@@ -564,6 +657,9 @@ function E:RegisterMapRightClick(id, info)
 		E:RegisterEvent("MODIFIER_STATE_CHANGED", UpdateCatcher, clickHandlers)
 		E:RegisterEvent("PLAYER_REGEN_DISABLED", UpdateCatcher, clickHandlers)
 		E:RegisterEvent("PLAYER_REGEN_ENABLED", UpdateCatcher, clickHandlers)
+		E:OnBlizzardAddOn("Blizzard_WorldMap", function()
+			C_Timer.After(0, UpdateCatcher)
+		end)
 	end
 end
 

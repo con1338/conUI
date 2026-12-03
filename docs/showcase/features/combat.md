@@ -30,6 +30,8 @@ Health, power, combo points, druid mana and a GCD bar under your character, plus
 
 Your own rows of aura icons, each with its own mover: pick the spells, the unit and whether only yours count. The game shows each aura; conUI only places and dresses the icons. Each group has its own visibility rules (in combat, in a group, in instances, per talent group) and can show only in one of your stances or forms. A group can also play a sound when one of its auras starts or ends.
 
+Choose the World Buffs example to track your current WoW: Forever world buffs in one group. Use its duration setting to choose how the remaining time appears.
+
 ## Combat HUD
 
 Skins and places Blizzard's own combat displays: the damage meter, swing timer, loss of control, mirror and quest timers and death recap. Adds conUI's threat meter (`/eui threat`), a combat timer, a cursor ring with GCD and cast sweeps (`/eui cursor`) and a crosshair tinted by the game's own range check (`/eui crosshair`). `/eui hud` opens its settings.

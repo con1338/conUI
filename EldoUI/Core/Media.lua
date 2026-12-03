@@ -546,7 +546,7 @@ E.pixel = 1
 -- The class color of a unit (the player's own, or custom ones from the
 -- Colors page), or the accent color when the class is unknown.
 function E:ClassColor(unit)
-	local _, class = UnitClass(unit or "player")
+	local _, class = E.PlainCallEach(UnitClass, unit or "player")
 	if class and self.GetClassColor then
 		local r, g, b = self:GetClassColor(class)
 		if r then return r, g, b end
@@ -583,6 +583,10 @@ function E:SizeIsSecret(frame)
 	return self:IsSecret(frame:GetWidth()) or self:IsSecret(frame:GetHeight())
 end
 
+local function BackdropGeometryIsSecret(frame)
+	return E:SizeIsSecret(frame) or (frame.GetEffectiveScale and E:IsSecret(frame:GetEffectiveScale()))
+end
+
 -- The backdrop's texture coordinates follow the frame's size. Blizzard's
 -- backdrop code does math on the width and height, which addon code may
 -- not do with a secret size, so a secret size keeps the coordinates it had
@@ -591,28 +595,50 @@ end
 -- frame -> transparent. They get it on their next readable size change or
 -- when combat ends, whichever comes first.
 local waitingBoxes = setmetatable({}, { __mode = "k" })
+local waitingPaints = setmetatable({}, { __mode = "k" })
 local waitingEvents
+
+local function PaintWaitingBackdrop(frame)
+	local paint = waitingPaints[frame]
+	if not paint then return false end
+	waitingPaints[frame] = nil
+	paint(frame)
+	return true
+end
 
 local function ApplyWaiting()
 	for frame, transparent in pairs(waitingBoxes) do
-		if not E:SizeIsSecret(frame) then E:SetTemplate(frame, transparent) end
+		if not BackdropGeometryIsSecret(frame) then E:SetTemplate(frame, transparent) end
+	end
+	local frames = {}
+	for frame in pairs(waitingPaints) do frames[#frames + 1] = frame end
+	for _, frame in ipairs(frames) do
+		if not BackdropGeometryIsSecret(frame) then PaintWaitingBackdrop(frame) end
+	end
+end
+
+local function WatchBackdropSizes()
+	if not waitingEvents then
+		waitingEvents = true
+		E:RegisterEvent("PLAYER_REGEN_ENABLED", ApplyWaiting, waitingBoxes)
+		E:RegisterEvent("ADDON_RESTRICTION_STATE_CHANGED", function(_, _, _, state)
+			if next(waitingPaints) then E:AfterRestrictionEnds(state, ApplyWaiting) end
+		end, waitingPaints)
 	end
 end
 
 local function WaitForSize(frame, transparent)
 	waitingBoxes[frame] = transparent and true or false
-	if not waitingEvents then
-		waitingEvents = true
-		E:RegisterEvent("PLAYER_REGEN_ENABLED", ApplyWaiting, waitingBoxes)
-	end
+	WatchBackdropSizes()
 end
 
 local function BackdropSizeChanged(frame, width, height)
-	if E:IsSecret(width) or E:IsSecret(height) or E:SizeIsSecret(frame) then return end
+	if E:IsSecret(width) or E:IsSecret(height) or BackdropGeometryIsSecret(frame) then return end
 	if waitingBoxes[frame] ~= nil then
 		E:SetTemplate(frame, waitingBoxes[frame])
 		return
 	end
+	if PaintWaitingBackdrop(frame) then return end
 	if not frame.OnBackdropSizeChanged then return end
 	frame:OnBackdropSizeChanged()
 end
@@ -627,6 +653,20 @@ function E:AddBackdrop(frame)
 	return frame
 end
 
+-- Backdrop painters on frames EldoUI owns can wait for readable geometry.
+-- A new request replaces the previous one. Passing no painter cancels it.
+function E:PaintBackdropWhenReady(frame, paint)
+	waitingPaints[frame] = nil
+	if not paint then return end
+	waitingBoxes[frame] = nil
+	if BackdropGeometryIsSecret(frame) then
+		waitingPaints[frame] = paint
+		WatchBackdropSizes()
+	else
+		paint(frame)
+	end
+end
+
 -- Buttons a Masque skin draws (Core/Masque.lua): their E:SetTemplate box
 -- goes and stays gone. A later E:SetTemplate (a module's repaint), a new
 -- UI scale or a theme change would otherwise draw it over the skin.
@@ -634,7 +674,7 @@ local droppedBoxes = setmetatable({}, { __mode = "k" })
 
 function E:DropTemplate(frame)
 	droppedBoxes[frame] = true
-	themedBoxes[frame], pixelEdges[frame], waitingBoxes[frame] = nil, nil, nil
+	themedBoxes[frame], pixelEdges[frame], waitingBoxes[frame], waitingPaints[frame] = nil, nil, nil, nil
 	if frame.SetBackdrop then frame:SetBackdrop(nil) end
 end
 
@@ -1033,8 +1073,12 @@ do
 	-- the game font family it copies, or nil for any other font.
 	function E:NameFontSource(font) return font and madeHow[font] end
 
+	local function HasSecretFontInputs(path, size, flags)
+		return E.Secret(path) or E.Secret(size) or E.Secret(flags)
+	end
+
 	function E:NameFontObject(path, size, flags)
-		if type(path) ~= "string" or path == "" then return nil end
+		if HasSecretFontInputs(path, size, flags) or type(path) ~= "string" or path == "" then return nil end
 		size = math.floor((tonumber(size) or 12) * 10 + 0.5) / 10
 		flags = flags or ""
 		local key = path:lower() .. "|" .. size .. "|" .. flags
@@ -1080,7 +1124,7 @@ do
 	-- be made. Not recorded: the chat modules set it again on every look
 	-- change. True when a font is on.
 	function E:SetMessageFont(target, path, size, flags)
-		if not target then return false end
+		if not target or HasSecretFontInputs(path, size, flags) then return false end
 		local family = self:NameFontObject(path, size, flags)
 		if family then
 			local isFont = target.GetObjectType and target:GetObjectType() == "Font"
@@ -1167,15 +1211,16 @@ function E:SetTemplate(frame, transparent)
 	if droppedBoxes[frame] then return end
 	self:AddBackdrop(frame)
 	local edge = self:EdgeSize()
+	local restricted = BackdropGeometryIsSecret(frame)
 	-- Applying a backdrop measures the frame. A box whose size is secret
 	-- right now keeps the edges it has and still takes the new colors; a
 	-- box that has none yet gets them once its size reads again.
-	if not frame.backdropInfo and self:SizeIsSecret(frame) then
+	if not frame.backdropInfo and restricted then
 		WaitForSize(frame, transparent)
 		return
 	end
 	waitingBoxes[frame] = nil
-	if not (frame.backdropInfo and self:SizeIsSecret(frame)) then
+	if not restricted then
 		frame:SetBackdrop({
 			bgFile = self.media.flat,
 			edgeFile = self.media.flat,
@@ -1261,7 +1306,7 @@ function E:RefreshPixelEdges()
 			-- Applying a backdrop measures the frame: a frame whose size is
 			-- secret right now, or reads no number (a pooled row laid out
 			-- nowhere), keeps its edge until the next refresh.
-			if not self:SizeIsSecret(frame) and type(frame:GetWidth()) == "number" and type(frame:GetHeight()) == "number" then
+			if not BackdropGeometryIsSecret(frame) and type(frame:GetWidth()) == "number" and type(frame:GetHeight()) == "number" then
 				if math.abs(size - pixel) > 0.00001 then
 					local okBg, r, g, b, a = pcall(frame.GetBackdropColor, frame)
 					local okBorder, br, bg, bb, ba = pcall(frame.GetBackdropBorderColor, frame)
@@ -1902,10 +1947,14 @@ end
 
 -- Re-skin every panel, status bar, small box and EldoUI text after the art
 -- style, accent, font or texture changes.
+local function RestylePanel(frame)
+	E:SetPanelTemplate(frame, E.panels[frame] == "transparent")
+end
+
 function E:UpdateArtStyle()
 	self:UpdateStylePalette()
-	for frame, kind in pairs(self.panels) do
-		self:SetPanelTemplate(frame, kind == "transparent")
+	for frame in pairs(self.panels) do
+		if not waitingPaints[frame] then self:PaintBackdropWhenReady(frame, RestylePanel) end
 	end
 	for frame, show in pairs(edgeFrames) do
 		self:SetStyleEdge(frame, show)
@@ -2377,6 +2426,7 @@ E.defaults.general.shadows = false
 E.defaults.general.shadowAlpha = E.tokens.shadow.alpha
 E.defaults.general.shadowSize = E.tokens.shadow.size
 local shadows = setmetatable({}, { __mode = "k" })
+local shadowLooks = setmetatable({}, { __mode = "k" })
 
 -- The shadow's opacity and size: the frame's own when it has them, else
 -- the profile's, kept inside the sliders' range.
@@ -2398,21 +2448,32 @@ end
 function E:UpdateShadow(frame, show, own)
 	local shadow = shadows[frame]
 	if not show then
-		if shadow then shadow:Hide() end
+		if shadow then
+			self:PaintBackdropWhenReady(shadow)
+			shadowLooks[shadow] = nil
+			shadow:Hide()
+		end
 		return
 	end
 	if not shadow then
-		shadow = CreateFrame("Frame", nil, frame, "BackdropTemplate")
+		shadow = self:AddBackdrop(CreateFrame("Frame", nil, frame))
 		shadows[frame] = shadow
 	end
 	local alpha, size = self:ShadowLook(own)
+	local level = self.PlainCall(frame.GetFrameLevel, frame)
+	if type(level) == "number" then shadow:SetFrameLevel(math.max(level - 1, 0)) end
+	local texture, previous = self.media.shadow, shadowLooks[shadow]
+	if previous and previous.alpha == alpha and previous.size == size and previous.texture == texture then return end
+	self:PaintBackdropWhenReady(shadow)
+	shadowLooks[shadow] = { alpha = alpha, size = size, texture = texture }
 	shadow:ClearAllPoints()
 	shadow:SetPoint("TOPLEFT", -size, size)
 	shadow:SetPoint("BOTTOMRIGHT", size, -size)
-	shadow:SetFrameLevel(math.max(frame:GetFrameLevel() - 1, 0))
-	shadow:SetBackdrop({ edgeFile = self.media.shadow, edgeSize = size })
-	shadow:SetBackdropBorderColor(0, 0, 0, alpha)
-	shadow:Show()
+	self:PaintBackdropWhenReady(shadow, function(target)
+		target:SetBackdrop({ edgeFile = texture, edgeSize = size })
+		target:SetBackdropBorderColor(0, 0, 0, alpha)
+		target:Show()
+	end)
 end
 
 ---------------------------------------------------------------------------

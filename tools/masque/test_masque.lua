@@ -42,6 +42,7 @@ local totemOptions = ReadFile("EldoUI/Modules/Totems/Options.lua")
 local mediaChunk = assert(loadstring(table.concat({
 	"local E = ...",
 	Between(media, "local themedBoxes = setmetatable", "-- Is the frame's size secret right now?", "Media.lua"),
+	Between(media, "local function BackdropGeometryIsSecret(frame)", "-- The backdrop's texture coordinates follow", "Media.lua"),
 	Between(media, "local waitingBoxes = setmetatable", "local function SamePath(a, b)", "Media.lua"),
 	Between(media, "function E:SetTemplate(frame, transparent)", "-- A panel's background opacity", "Media.lua"),
 	Between(media, "function E:RefreshTemplates()", "-- The edge size E:RefreshPixelEdges keeps", "Media.lua"),

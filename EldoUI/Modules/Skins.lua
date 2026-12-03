@@ -387,6 +387,12 @@ function Kit.LinkQuality(link)
 	end
 end
 
+local function TreeWalkTime(root)
+	local now = GetTime()
+	local last = walked[root]
+	if not last or now - last >= 0.5 then return now end
+end
+
 -- Walk a window and give every standard widget the EldoUI look: panel
 -- buttons, close buttons, scroll bars, search and input boxes, dropdowns,
 -- labeled check boxes, status bars and insets. Item buttons, models and
@@ -394,9 +400,9 @@ end
 -- to leave a branch out, bars (default true).
 function Kit.SkinTree(root, opts)
 	if not Usable(root) then return end
+	local now = TreeWalkTime(root)
+	if not now then return end
 	opts = opts or {}
-	local now = GetTime()
-	if walked[root] and now - walked[root] < 0.5 then return end
 	walked[root] = now
 	local function Visit(frame, depth)
 		if not Usable(frame) or own[frame] then return end
@@ -2114,10 +2120,19 @@ function M:SetupWindow(win)
 	win.loaded = frame
 	if not win.shownHook then
 		win.shownHook = true
+		local refreshQueued = false
 		frame:HookScript("OnShow", function()
-			if not Skinned(win) or not Active(win, "skin") then return end
+			if refreshQueued or not Skinned(win) or not Active(win, "skin") then return end
 			-- Rows and pages created since the last pass get the look too.
-			C_Timer.After(0, function() E:SkinRecord(RecordKey(win), frame, Kit.SkinTree, frame, win.tree) end)
+			refreshQueued = true
+			C_Timer.After(0, function()
+				refreshQueued = false
+				-- Skip the record's capture as well when the walk is not due.
+				if win.loaded ~= frame or _G[win.frame] ~= frame or not Usable(frame)
+					or E.PlainCall(frame.IsVisible, frame) ~= true
+					or not Skinned(win) or not Active(win, "skin") or not TreeWalkTime(frame) then return end
+				E:SkinRecord(RecordKey(win), frame, Kit.SkinTree, frame, win.tree)
+			end)
 		end)
 	end
 	self:ApplyWindow(win)

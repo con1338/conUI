@@ -1,5 +1,5 @@
--- EldoUI Bags, part five: slot marks. Each is its own switch on the
--- Slots tab, and each only changes how a live slot looks.
+-- EldoUI Bags, part five: slot marks. Color-independent item quality
+-- marks follow the Accessibility page. The Slots tab controls live marks.
 --
 --   Can't use      a red icon on items this character can't use yet, read
 --                  from the red lines of the game's own tooltip data for
@@ -386,9 +386,123 @@ local function SetMark(button)
 	return mark
 end
 
+-- Give uncommon, rare and epic items a color-independent cue. These
+-- coordinates crop the bundled dot and triangle to their visible artwork.
+local QUALITY_SHAPES = {
+	[Enum.ItemQuality.Uncommon] = { "dot", 2 / 32, 30 / 32, 2 / 32, 30 / 32 },
+	[Enum.ItemQuality.Rare] = {},
+	[Enum.ItemQuality.Epic] = { "play", 8 / 32, 26 / 32, 5 / 32, 27 / 32 },
+}
+local QUALITY_CONTRAST = E.tokens.palette.contrast
+local qualityMarks = setmetatable({}, { __mode = "k" })
+local qualityQueue, qualityQueued, qualityOn = {}, false, false
+local QUALITY_NEIGHBORS = { "level", "bind", "eldoCount", "junkCoin", "lockMark", "eldoSetMark", "eldoFoodMark" }
+
+local function HideQualityMark(mark)
+	if not mark then return end
+	mark.background:Hide()
+	mark.glyph:Hide()
+end
+
+local function ClearOf(region, left, bottom, right, top)
+	if not region then return true end
+	local shown = E.PlainCall(region.IsShown, region)
+	if shown ~= true then return shown == false end
+	if region.GetText then
+		local ok, text = pcall(region.GetText, region)
+		if not ok or E.Secret(text) then return false end
+		if text == nil or text == "" then return true end
+	end
+	if not E.RectReady(region) then return false end
+	local x, y, w, h = E.PlainCallAll(region.GetRect, region)
+	if not (x and y and w and h and w > 0 and h > 0) then return false end
+	-- Leave room for the neighboring text outline, too.
+	return x + w + 1 <= left or x >= right + 1 or y + h + 1 <= bottom or y >= top + 1
+end
+
+local function FreeQualityCorner(button, left, bottom, size)
+	for _, key in ipairs(QUALITY_NEIGHBORS) do
+		if not ClearOf(button[key], left, bottom, left + size, bottom + size) then return false end
+	end
+	return true
+end
+
+local function PlaceQualityMark(button, shape)
+	if E.PlainCall(button.IsVisible, button) ~= true or not E.RectReady(button) then return end
+	local x, y, w, h = E.PlainCallAll(button.GetRect, button)
+	if not (x and y and w and h and w >= 24 and h >= 24) then return end
+	local size = math.max(9, math.min(12, math.floor(math.min(w, h) * 0.25 + 0.5)))
+	local left = x + w - 2 - size
+	local point, inset
+	local upgrades = E.modules.Upgrades
+	local arrowAtTopRight = button.eldoRecord and upgrades and upgrades.active and upgrades.db.icons
+		and M:UpgradeOptions().arrowPoint == "TOPRIGHT"
+	if not arrowAtTopRight and FreeQualityCorner(button, left, y + h - 2 - size, size) then
+		point, inset = "TOPRIGHT", -2
+	elseif not tradeMarks[button.bind] and FreeQualityCorner(button, left, y + 2, size) then
+		point, inset = "BOTTOMRIGHT", 2
+	end
+	if not point then return end
+
+	local mark = qualityMarks[button]
+	if not mark then
+		local background = button:CreateTexture(nil, "OVERLAY", nil, 2)
+		background:SetColorTexture(unpack(QUALITY_CONTRAST.backdrop))
+		local glyph = button:CreateTexture(nil, "OVERLAY", nil, 3)
+		glyph:SetPoint("CENTER", background, "CENTER")
+		mark = { background = background, glyph = glyph }
+		qualityMarks[button] = mark
+		button.eldoQualityMark = mark
+	end
+	mark.background:ClearAllPoints()
+	mark.background:SetPoint(point, -2, inset)
+	mark.background:SetSize(size, size)
+	mark.glyph:SetSize(size - 2, size - 2)
+	if shape[1] then
+		E.UIKit.SetGlyph(mark.glyph, shape[1])
+		mark.glyph:SetTexCoord(unpack(shape, 2))
+	else
+		mark.glyph:SetColorTexture(unpack(QUALITY_CONTRAST.border))
+		mark.glyph:SetTexCoord(0, 1, 0, 1)
+	end
+	mark.background:Show()
+	mark.glyph:Show()
+end
+
+local function FlushQualityMarks()
+	qualityQueued = false
+	local pending = qualityQueue
+	qualityQueue = {}
+	if not (qualityOn and M.active) then return end
+	for button, shape in pairs(pending) do PlaceQualityMark(button, shape) end
+end
+
+local function QueueQualityMark(button, record)
+	if not qualityOn then return end
+	HideQualityMark(qualityMarks[button])
+	local shape = not record.empty and QUALITY_SHAPES[E.Plain(record.quality)]
+	qualityQueue[button] = shape or nil
+	if not shape or qualityQueued then return end
+	qualityQueued = true
+	-- Wait for the slot and its font strings to settle before measuring them.
+	C_Timer.After(0, function() E:RunOutOfCombat(FlushQualityMarks, "Bags:quality marks") end)
+end
+
+E:OnStatusColors(function()
+	local enabled = E:ColorBlindActive() and E:StatusMark("good") ~= ""
+	if enabled == qualityOn then return end
+	qualityOn = enabled
+	if not enabled then
+		wipe(qualityQueue)
+		for _, mark in pairs(qualityMarks) do HideQualityMark(mark) end
+	elseif M.active then
+		E:RunOutOfCombat(function() M:RefreshViews() end, "Bags:quality settings")
+	end
+end)
+
 -- After a slot is painted (Core.lua PaintLive and PaintOffline). Offline
--- slots and other characters' items show no marks: they are about what
--- this character can use and what is open now.
+-- slots and other characters' items can show quality marks. Marks about
+-- what this character can use and what is open now require live data.
 -- known: the caller's answer from E:IsItemKnown, when it has one.
 function M:PaintMarks(window, button, record, offline, known)
 	local db = self.db
@@ -405,6 +519,7 @@ function M:PaintMarks(window, button, record, offline, known)
 	end
 	local food = live and self:PetCanEat(record.id)
 	if food or button.eldoFoodMark then FoodMark(button):SetShown(food and true or false) end
+	QueueQualityMark(button, record)
 	button.eldoUnusable = nil
 	if not live then return end
 	local icon = button.icon or button.Icon

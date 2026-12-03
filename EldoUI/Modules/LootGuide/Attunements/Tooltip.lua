@@ -228,7 +228,10 @@ function A:StartJournal()
 			local done, total, _, state = A:Progress(key)
 			if total == 0 then return end
 			local text
-			if state == "done" then
+			if own and own.kind == "key" then
+				local item = own.goalItems and own.goalItems[1]
+				text = item and A:StepState(key, "g" .. item) == "done" and L["Key held"] or L["Check key"]
+			elseif state == "done" then
 				text = A.CheckMark() .. " " .. L["Attuned"]
 			else
 				text = E:Plural(total, "Attunement: %d of %d step", "Attunement: %d of %d steps"):format(done, total)

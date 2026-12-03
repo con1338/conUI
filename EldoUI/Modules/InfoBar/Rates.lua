@@ -50,6 +50,7 @@ local function RefreshBlocks()
 	if not M.active then return end
 	for _, name in ipairs(BLOCKS) do M:RefreshDataText(name) end
 	M:RefreshDataText("Gold")
+	M:RefreshDataText("Reputation")
 	if GameTooltip:IsShown() then
 		local owner = GameTooltip:GetOwner()
 		if owner and owner.dataName and owner:IsMouseOver() then M.ShowTooltip(owner) end

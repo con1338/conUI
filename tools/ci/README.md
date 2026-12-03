@@ -24,7 +24,7 @@ Braucht `lua5.1`, `luac5.1`, `luacheck` und `python3` (Ubuntu: `apt-get install 
 | `syntax` | `luac5.1 -p` über alle Lua-Dateien, Python-Syntax der Werkzeuge |
 | `toc` | `check_toc.py`: jede Datei aus den .toc-Dateien existiert (mit genauer Groß-/Kleinschreibung), keine doppelt, keine Lua-/XML-Datei ungeladen, überall dieselbe Interface-Nummer |
 | `luacheck` | Globals: kein vergessenes `local`, kein Tippfehler in API-Namen (`.luacheckrc`); die Pinnwand zusätzlich mit ihren strengeren Regeln |
-| `tests` | Offline-Tests der Pinnwand (`tools/groupboard/`), der Share-Strings anderer Versionen und der Größenprüfung vor dem Entpacken (`tools/share/`), von Click-Casting (`tools/clickcast/`), des Nameplate-Hooks (`tools/nameplates/`), der Info-Bar-Blöcke für andere Addons (`tools/infobar/`), von Masque außerhalb der Aktionsleisten (`tools/masque/`), der DKP-/EPGP-Stände (`tools/raidloot/`), der Zeitmessung `/eui perf` (`tools/perf/`), der Zauberleisten an Gruppenframes (`tools/groupframes/`), der Weltbuffs (`tools/worldbuffs/`), der Wowhead-Sprache, der Quest-EP im Questlog und des Signals nach dem Essen und des Hinweises bei fast vollen Taschen (`tools/qol/`), der Questgegenstandsleiste (`tools/questbar/`), des Setwechsels nach dem Kampf (`tools/character/`), der Zusatztasten auf der Verbrauchsgüterleiste (`tools/consumablebar/`), der Leistenschalter in den Leisten-Schnappschüssen (`tools/snapshots/`), des Richturteils als Fernkampfangriff in der Kampfsimulation (`tools/lootsim/`), des Tooltip-Verschiebefelds (`tools/tooltip/`), der Tooltip-Zeile „Reagenz für“ (`tools/lootguide/`), der Würfelleisten bei mehreren Würfen (`tools/loot/`), des Gruppenquests-Panels im Kampf und seines Minimap-Knopfs (`tools/partyquests/`), des Verschiebefelds der Taschen (`tools/bags/test_bags_mover.lua`), des Suchfelds der Taschen ohne Neuaufbau in jedem Bild (`tools/bags/test_search_redraw_loop.lua`), der Twinks im Adressbuch der Post und von „Alle öffnen“ bei langsamen Antworten des Servers (`tools/mail/`), der Namen der Gildenhandwerker (`tools/characters/`), des Öffnens von Weltkarte und Questlog (`tools/maps/`), des sichtbaren Namens conUI (`tools/brand/`), der Regeln für `Fork.lua` im deutschen Paket (`tools/locale/test_fork.py`) und des Versionswächters |
+| `tests` | Offline-Tests der Pinnwand (`tools/groupboard/`), der Share-Strings anderer Versionen und der Größenprüfung vor dem Entpacken (`tools/share/`), von Click-Casting (`tools/clickcast/`), des Nameplate-Hooks (`tools/nameplates/`), der Info-Bar-Blöcke für andere Addons (`tools/infobar/`), von Masque außerhalb der Aktionsleisten (`tools/masque/`), der DKP-/EPGP-Stände (`tools/raidloot/`), der Zeitmessung `/eui perf` (`tools/perf/`), der Zauberleisten an Gruppenframes (`tools/groupframes/`), der Weltbuffs (`tools/worldbuffs/`), der Wowhead-Sprache, der Quest-EP im Questlog und des Signals nach dem Essen und des Hinweises bei fast vollen Taschen (`tools/qol/`), der Questgegenstandsleiste (`tools/questbar/`), des Setwechsels nach dem Kampf (`tools/character/`), der Zusatztasten auf der Verbrauchsgüterleiste (`tools/consumablebar/`), der Leistenschalter in den Leisten-Schnappschüssen (`tools/snapshots/`), des Richturteils als Fernkampfangriff in der Kampfsimulation (`tools/lootsim/`), des Tooltip-Verschiebefelds (`tools/tooltip/`), der Würfelleisten bei mehreren Würfen (`tools/loot/`), des Gruppenquests-Panels im Kampf und seines Minimap-Knopfs (`tools/partyquests/`), des Verschiebefelds der Taschen (`tools/bags/test_bags_mover.lua`), des Suchfelds der Taschen ohne Neuaufbau in jedem Bild (`tools/bags/test_search_redraw_loop.lua`), der Twinks im Adressbuch der Post und von „Alle öffnen“ bei langsamen Antworten des Servers (`tools/mail/`), der Namen der Gildenhandwerker (`tools/characters/`), des Öffnens von Weltkarte und Questlog (`tools/maps/`), des sichtbaren Namens conUI (`tools/brand/`), der Regeln für `Fork.lua` im deutschen Paket (`tools/locale/test_fork.py`) und des Versionswächters |
 | `load` | ganzes Addon offline starten (`tools/harness/`, siehe unten), mit englischem und deutschem Client; dazu der Gegentest, dass ein kaputtes Modul auffällt |
 | `locale` | deutsches Paket: Platzhalter und Textcodes, `Fork.lua` (siehe unten), jeder `L["…"]`-Text im Code hat eine Übersetzung, zitierte Beschriftungen, Pinnwand-Texte; der Übersetzungsstand wird nur angezeigt |
 
@@ -89,20 +89,20 @@ mit in die Liste zu rutschen.
 
 ## Release
 
-1. In `EldoUI/EldoUI.toc` (und `EldoUI_Locale_deDE/EldoUI_Locale_deDE.toc`) `## Version:` setzen, z. B. `0.7.4001-p1`, und nach `main` bringen.
+1. In `EldoUI/EldoUI.toc` (und `EldoUI_Locale_deDE/EldoUI_Locale_deDE.toc`) `## Version:` setzen, z. B. `0.7.4003-p1`, und nach `main` bringen.
 2. Release starten, auf einem der zwei Wege:
-   - **Auf GitHub, ohne git:** Actions → **Release** → **Run workflow**, Branch `main`, Tag `v0.7.4001-p1` eintragen → Run.
+   - **Auf GitHub, ohne git:** Actions → **Release** → **Run workflow**, Branch `main`, Tag `v0.7.4003-p1` eintragen → Run.
      Der Workflow legt den Tag auf den neuesten Commit von `main` und das Release dazu.
-   - **Mit git:** `git tag v0.7.4001-p1 && git push origin v0.7.4001-p1`
+   - **Mit git:** `git tag v0.7.4003-p1 && git push origin v0.7.4003-p1`
 
 Der Workflow bricht ab, wenn der Tag nicht zur Version passt, es den Tag schon für einen anderen Stand gibt oder
 eine Prüfung fehlschlägt. Das ZIP heißt
 `conUI-<Version>.zip` und enthält alle `EldoUI*`-Ordner, die git kennt: entpacken nach `Interface\AddOns`, fertig.
 Lokal: `python3 tools/ci/build_zip.py` → `dist/`.
 
-**Versions-Endung `-pN`:** Der Fork hängt an die EldoUI-Version eine Endung an (`0.7.4001-p1`). EldoUIs
+**Versions-Endung `-pN`:** Der Fork hängt an die EldoUI-Version eine Endung an (`0.7.4003-p1`). EldoUIs
 Versionscheck liest nur die Zahlen davor. Andere EldoUI-Spieler in Gilde und Gruppe bekommen so keinen falschen
-Hinweis „neuere Version“, und eine echte neue EldoUI-Version (0.7.4002) wird weiter gemeldet. Der Hinweis
+Hinweis „neuere Version“, und eine echte neue EldoUI-Version (0.7.4004) wird weiter gemeldet. Der Hinweis
 „Was ist neu“ nach einem Update gehört zur EldoUI-Version vor der Endung (`EldoUI/Core/Config.lua`).
 
 ## Neue EldoUI-Version übernehmen
@@ -127,6 +127,17 @@ gibt es zwei Quellen und zwei Merges (zuerst so gemacht für 0.7.3001):
      `git add` die sechs Ordner mit `git rm -r -q --cached` aus dem Index nehmen, damit Git alles neu einliest,
      und den Commit gegen das ZIP prüfen: `git archive <Commit> <die sechs Ordner> | tar -x -C <leerer Ordner>`,
      dann `diff -r` gegen das entpackte ZIP.
+   - Auch ein Merge ohne Konflikt kann brechen (bei 0.7.4003 zweimal): EldoUI benennt eine Funktion um, die ein
+     Fork-Teil aufruft (`Overlaps` in `Modules/Tooltip.lua`, das fanden die Tests), oder führt eine neue mit
+     demselben Namen wie eine des Forks ein (`LG:CraftsUsing` im Loot Guide; die später geladene Datei
+     überschreibt die andere still, kein Test schlug fehl). Darum vor dem Merge die Funktionsnamen abgleichen, die
+     beide neu definieren (`<alt>` = Import der bisherigen Version, `<fork>` = Arbeitsbranch, `<neu>` = neuer
+     Import), und jeden Treffer mit `:` oder `.` ansehen; lokale Namen wie `Add` treffen meist verschiedene Dateien:
+     ```bash
+     names() { git diff "$1" "$2" -- 'EldoUI/*.lua' | grep -oE '^\+\s*(local )?function [A-Za-z_.:]+' \
+       | sed -E 's/^\+\s*(local )?function //' | sort -u; }
+     comm -12 <(names <alt> <fork>) <(names <alt> <neu>)
+     ```
 3. **Doppelte Fixes:** Behebt EldoUI selbst etwas, das der Fork schon behoben hatte, gilt EldoUIs Lösung, und der
    Fork behält nur den Teil, den EldoUI nicht abdeckt (Entscheidung des Nutzers vom 16.11.2026). Das betrifft auch
    Fork-Änderungen, die ohne Konflikt durchgelaufen sind; welche es waren, steht in `review/`.

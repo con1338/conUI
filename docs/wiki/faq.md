@@ -43,7 +43,7 @@ A few settings only take effect after the UI reloads. Forever blocks addons from
 ## How do I report a problem?
 
 1. Type `/eui errors` to open conUI's error log in its own window (the Errors tab in chat shows the same log).
-2. Press **Report** on the error. It shows a ready-to-paste bug report with the version and setup details, and with your character's name, realm, guild and chat text left out.
+2. Press **Report** on the error. Review the report for personal details before copying it. The preview includes the version and basic setup details.
 3. Open the [bug form](https://github.com/con1338/conUI/issues/new?template=bug_report.yml), paste it in, and add a few words on what you were doing.
 
 conUI never sends anything by itself: a report leaves the game only when you paste it.

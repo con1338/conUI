@@ -591,7 +591,8 @@ function R.Facts(unit, run)
 		for position, id in ipairs(f.enc) do encounters[position] = id end
 	end
 	return { kind = f.kind, instanceID = tonumber(f.instID), difficulty = tonumber(f.diff), level = tonumber(f.lvl),
-		levelOut = tonumber(f.lvlOut), bosses = tonumber(f.bosses), xp = tonumber(f.xp), kills = tonumber(f.kills),
+		levelOut = tonumber(f.lvlOut), bosses = tonumber(f.bosses), deaths = tonumber(run.deaths), bossResults = run.bossResults,
+		xp = tonumber(f.xp), kills = tonumber(f.kills),
 		money = tonumber(f.money), wing = type(unit) == "table" and Str(unit, f.wing) or nil, encounters = encounters }
 end
 
@@ -1035,6 +1036,18 @@ local function SetFields(unit, record, run)
 		if enc[1] then facts.enc = enc end
 	end
 	SetFacts(record, facts)
+	local deaths = Number(run.deaths)
+	if deaths and deaths > 0 then record.deaths = deaths end
+	if type(run.bossResults) == "table" and run.bossResults[1] then
+		local rows = {}
+		for index, row in ipairs(run.bossResults) do
+			if index > E.Instances.BOSS_RESULT_LIMIT then break end
+			if type(row) == "table" and Number(row.id) then
+				rows[#rows + 1] = { id = row.id, name = Text(row.name), wipes = Number(row.wipes), at = Number(row.at) }
+			end
+		end
+		record.bossResults = rows[1] and rows or nil
+	end
 	if run.imp then record.imp = run.imp end
 end
 
@@ -1243,7 +1256,8 @@ local function FromInstances(run, extras)
 	return {
 		src = run.id, t = run.enter, leave = run.leave, instance = run.instance, instanceID = run.instanceID,
 		kind = run.kind, difficulty = run.difficulty, level = run.enterLevel, levelOut = run.leaveLevel,
-		bosses = bosses, encounters = encounters, xp = run.xp, kills = run.kills, money = run.money,
+		bosses = bosses, encounters = encounters, deaths = run.deaths, bossResults = run.bossResults,
+		xp = run.xp, kills = run.kills, money = run.money,
 	}
 end
 

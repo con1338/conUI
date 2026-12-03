@@ -273,7 +273,8 @@ local function RefreshArrowTitle(self)
 end
 
 -- Add a waypoint. x and y are 0-1 map coordinates. opts: title, persistent
--- (default true), silent, noArrow (don't point the arrow at it), source.
+-- (default true), silent, noArrow (don't point an existing arrow at it),
+-- pinOnly (temporary map marker excluded from automatic arrow selection), source.
 function M:Add(mapID, x, y, opts)
 	opts = opts or {}
 	-- Titles from other addons can be secret values: drop those.
@@ -287,14 +288,21 @@ function M:Add(mapID, x, y, opts)
 	if opts.source ~= "corpse" then
 		for uid, wp in self:Iterate() do
 			if wp.source ~= "corpse" and wp.mapID == mapID and abs(wp.x - x) < 0.0005 and abs(wp.y - y) < 0.0005 then
+				if opts.pinOnly then return uid end
+				local promoted = wp.pinOnly
+				if promoted then
+					wp.pinOnly = nil
+					wp.persistent = opts.persistent ~= false
+					wp.source = opts.source
+				end
 				local renamed = opts.title and opts.title ~= "" and opts.title ~= wp.title
 					and (opts.source == nil or opts.source == wp.source)
 				if renamed then
 					wp.title = opts.title
 					if self.arrowUid == uid then RefreshArrowTitle(self) end
 				end
-				if not opts.noArrow and self.arrowUid ~= uid then self:SetArrow(uid) end
-				if renamed and not opts.noSave then self:Save() end
+				if not opts.noArrow and self.arrowUid ~= uid then self:SetArrow(uid, opts.source == "game") end
+				if (renamed or promoted) and not opts.noSave then self:Save() end
 				return uid
 			end
 		end
@@ -304,7 +312,7 @@ function M:Add(mapID, x, y, opts)
 	local wp = {
 		uid = nextUid, mapID = mapID, x = x, y = y,
 		title = (opts.title and opts.title ~= "") and opts.title or nil,
-		persistent = opts.persistent ~= false, source = opts.source,
+		persistent = opts.persistent ~= false and not opts.pinOnly, source = opts.source, pinOnly = opts.pinOnly or nil,
 		continent = continent, north = north, west = west,
 	}
 	self.points[nextUid] = wp
@@ -312,8 +320,8 @@ function M:Add(mapID, x, y, opts)
 	if not opts.silent then
 		self:Say(L["Waypoint added: %s, %s %s"]:format(Accent() .. (wp.title or L["waypoint"]) .. "|r", M.MapName(mapID), FormatCoords(x, y)))
 	end
-	if not opts.noArrow or not self.arrowUid then self:SetArrow(nextUid) end
-	if not opts.noSave then self:Save() end
+	if not opts.pinOnly and (not opts.noArrow or not self.arrowUid) then self:SetArrow(nextUid, opts.source == "game") end
+	if not opts.noSave and not opts.pinOnly then self:Save() end
 	self:RefreshPins()
 	return nextUid
 end
@@ -385,55 +393,109 @@ function M:Distance(wp)
 end
 
 function M:Closest()
-	local best, bestDistance
+	local best, bestDistance, first
 	for uid, wp in self:Iterate() do
-		local distance = self:Distance(wp)
-		if distance and (not bestDistance or distance < bestDistance) then best, bestDistance = uid, distance end
+		if not wp.pinOnly then
+			first = first or uid
+			local distance = self:Distance(wp)
+			if distance and (not bestDistance or distance < bestDistance) then best, bestDistance = uid, distance end
+		end
 	end
-	return best or self.order[1]
+	return best or first
 end
 
 ---------------------------------------------------------------------------
--- The game's own map pin (user waypoint and super-track). Only the arrow's
--- waypoint is mirrored; the player's own Ctrl+click pin can become one of ours.
+-- The game's own map pin (user waypoint and super-track). The arrow may
+-- mirror an EldoUI waypoint or follow a pin the player set in the game.
 ---------------------------------------------------------------------------
-function M:SyncGamePin()
-	local mapPoint = rawget(_G, "UiMapPoint")
-	if not (self.db.gamePin and C_Map and C_Map.SetUserWaypoint and mapPoint and mapPoint.CreateFromCoordinates) then return end
-	local wp = self.arrowUid and self.points[self.arrowUid]
+local pinRevision = 0
+
+local ReadGamePin = E.ReadGamePin
+
+local function MatchesGamePin(pin, mapID, x, y)
+	return pin and pin.mapID == mapID and pin.x == x and pin.y == y
+end
+
+local function SamePinSelection(self, profile, uid, wp, pin)
+	if not (self.active and self.db == profile and profile.gamePin
+		and self.arrowUid == uid and (not uid or self.points[uid] == wp)) then return false end
+	return not pin or MatchesGamePin(pin, Clean(wp.mapID), Clean(wp.x), Clean(wp.y))
+end
+
+function M:SyncGamePin(previousUid)
+	if self.settingGamePin then return end
+	local owned, profile, uid = self.ownGamePin, self.db, self.arrowUid
+	self.ownGamePin = nil
+	if not (self.active and profile.gamePin and C_Map) then return end
+	local wp = uid and self.points[uid]
+	if not wp and not (uid == nil and owned and owned.uid == previousUid and owned.profile == profile) then return end
+	local revision = pinRevision
+	local mapID, x, y = ReadGamePin()
+	if mapID == nil or pinRevision ~= revision or not SamePinSelection(self, profile, uid, wp) then return end
+
 	if not wp then
-		if self.ownGamePin and C_Map.ClearUserWaypoint then
-			self.settingGamePin = true
+		if MatchesGamePin(owned, mapID, x, y) then
+			local clearing = {}
+			self.settingGamePin = clearing
 			Try(C_Map.ClearUserWaypoint)
-			self.settingGamePin = nil
+			if self.settingGamePin == clearing then self.settingGamePin = nil end
 		end
-		self.ownGamePin = nil
 		return
 	end
-	if C_Map.CanSetUserWaypointOnMap and not Try(C_Map.CanSetUserWaypointOnMap, wp.mapID) then return end
-	local point = Try(mapPoint.CreateFromCoordinates, wp.mapID, wp.x, wp.y)
-	if not point then return end
-	self.settingGamePin = true
-	Try(C_Map.SetUserWaypoint, point)
-	if C_SuperTrack and C_SuperTrack.SetSuperTrackedUserWaypoint then Try(C_SuperTrack.SetSuperTrackedUserWaypoint, true) end
+
+	local pin = { profile = profile, uid = uid, mapID = Clean(wp.mapID), x = Clean(wp.x), y = Clean(wp.y) }
+	if not E.IsGamePinPosition(pin.mapID, pin.x, pin.y) then return end
+	if MatchesGamePin(pin, mapID, x, y) then
+		if owned and owned.profile == profile and owned.uid == uid and MatchesGamePin(owned, mapID, x, y) then
+			self.ownGamePin = owned
+		end
+		return
+	end
+
+	local mapPoint = rawget(_G, "UiMapPoint")
+	if not (C_Map.SetUserWaypoint and mapPoint and mapPoint.CreateFromCoordinates) then return end
+	if C_Map.CanSetUserWaypointOnMap and E.PlainCall(C_Map.CanSetUserWaypointOnMap, pin.mapID) ~= true then return end
+	local point = E.PlainCall(mapPoint.CreateFromCoordinates, pin.mapID, pin.x, pin.y)
+	if not point or pinRevision ~= revision or not SamePinSelection(self, profile, uid, wp, pin) then return end
+
+	local attempt = { pin = pin }
+	self.settingGamePin = attempt
+	local written = E.PlainCall(C_Map.SetUserWaypoint, point)
+	local liveMap, liveX, liveY = ReadGamePin()
+	if self.settingGamePin ~= attempt then return end
 	self.settingGamePin = nil
-	self.ownGamePin = true
+	if written ~= true or attempt.uncertain or not SamePinSelection(self, profile, uid, wp, pin)
+		or not MatchesGamePin(pin, liveMap, liveX, liveY) then return end
+	self.ownGamePin = pin
+	if C_SuperTrack then Try(C_SuperTrack.SetSuperTrackedUserWaypoint, true) end
 end
 
 function M:OnGamePinChanged()
-	if self.settingGamePin or not self.db.useGamePin then return end
-	if not (C_Map and C_Map.HasUserWaypoint and C_Map.GetUserWaypoint) or not Try(C_Map.HasUserWaypoint) then return end
-	local point = Try(C_Map.GetUserWaypoint)
-	if type(point) ~= "table" or not point.uiMapID or not point.position then return end
-	local x, y = point.position.x, point.position.y
-	if point.position.GetXY then x, y = point.position:GetXY() end
-	if type(x) ~= "number" or type(y) ~= "number" then return end
-	self.ownGamePin = true
-	-- The event for our own SetUserWaypoint can arrive after settingGamePin is
-	-- cleared: the pin on the arrow's waypoint is ours, nothing to add.
+	pinRevision = pinRevision + 1
+	local revision = pinRevision
+	local attempt = self.settingGamePin
+	if attempt then
+		if attempt.pin then
+			if attempt.sawUpdate then
+				attempt.uncertain = true
+			else
+				attempt.sawUpdate = true
+				if not MatchesGamePin(attempt.pin, ReadGamePin()) then attempt.uncertain = true end
+			end
+		end
+		return
+	end
+
+	-- The event carries no identity or source. An exact match outside our
+	-- write could be a delayed echo or the player replacing it at that spot.
+	self.ownGamePin = nil
+	if not self.active or not self.db.useGamePin then return end
+	local profile = self.db
+	local mapID, x, y = ReadGamePin()
+	if not mapID or pinRevision ~= revision or self.db ~= profile or not self.active or not profile.useGamePin then return end
 	local arrow = self.arrowUid and self.points[self.arrowUid]
-	if arrow and arrow.mapID == point.uiMapID and abs(arrow.x - x) < 0.0005 and abs(arrow.y - y) < 0.0005 then return end
-	self:Add(point.uiMapID, x, y, { title = "Map pin", source = "game" })
+	if arrow and arrow.mapID == mapID and abs(arrow.x - x) < 0.0005 and abs(arrow.y - y) < 0.0005 then return end
+	self:Add(mapID, x, y, { title = "Map pin", source = "game" })
 end
 
 ---------------------------------------------------------------------------
@@ -546,7 +608,8 @@ function M:ApplyVisibility()
 	self.visibilityBlock = block
 end
 
-function M:SetArrow(uid)
+function M:SetArrow(uid, followGamePin)
+	local previousUid = self.arrowUid
 	self.arrowUid = uid
 	self.arrowHidden = nil
 	self.lastDistance, self.speed, self.arrived = nil, nil, nil
@@ -556,7 +619,11 @@ function M:SetArrow(uid)
 	end
 	RefreshArrowTitle(self)
 	self:UpdateArrowShown()
-	self:SyncGamePin()
+	if followGamePin then
+		self.ownGamePin = nil
+	else
+		self:SyncGamePin(previousUid)
+	end
 	self:RefreshPins()
 end
 
@@ -701,12 +768,35 @@ function M:ArrowTooltip(owner)
 	GameTooltip:Show()
 end
 
+function M:GoToNearestFlightMaster()
+	if not self.active then return end
+	local inside = E.PlainCall(IsInInstance)
+	local ok, mapID, _, _, continent, north, west = pcall(M.PlayerPos)
+	if inside ~= false or not ok or not (mapID and continent and north and west) then
+		E:Print(L["No position here"])
+		return
+	end
+	local side = E.PlainCall(UnitFactionGroup, "player")
+	local point = E.WorldPlaces:NearestFlight(mapID, side, continent, north, west, M.WorldPos)
+	if not point then
+		E:Print(L["No flight master known for your faction on this continent."])
+		return
+	end
+	return self:Add(point.uiMapID, point.x, point.y, { title = point.name, source = "flightMaster" })
+end
+
+function M:AddNearestMenu(root)
+	local nearest = root:CreateButton(L["Nearest"])
+	nearest:CreateButton(L["Flight master"], function() M:GoToNearestFlightMaster() end)
+end
+
 function M:ArrowMenu(owner)
 	local uid = self.arrowUid
 	E.UIKit.ContextMenu(owner, function(_, root)
 		root:CreateTitle(L["Waypoint"])
 		root:CreateButton(L["Remove this waypoint"], function() if uid then M:Remove(uid) end end)
 		root:CreateButton(L["Point at the closest"], function() M:SetArrow(M:Closest()) end)
+		self:AddNearestMenu(root)
 		root:CreateButton(L["Type coordinates"], function() M:ShowEntry(owner) end)
 		root:CreateButton(L["Waypoint list"], function() M:ShowList() end)
 		root:CreateButton(L["Hide the arrow"], function() M.arrowHidden = true M:UpdateArrowShown() end)
@@ -833,6 +923,12 @@ function M:Command(input)
 	if word == "" or word == "help" then
 		E:Print(L["/way [zone] x y [title]  add a waypoint (zone defaults to where you are)"])
 		E:Print(L["/way list  ·  /way print  ·  /way closest  ·  /way arrow  ·  /way reset [zone|all]  ·  /way paste  ·  /way type"])
+		E:Print(L["/way nearest flight  ·  point at the nearest flight master"])
+		return
+	end
+	if word == "nearest" then
+		if rest:lower() == "flight" then return self:GoToNearestFlightMaster() end
+		E:Print(L["/way nearest flight  ·  point at the nearest flight master"])
 		return
 	end
 	if word == "paste" then return self:ShowPaste() end
@@ -1040,7 +1136,7 @@ function M:RegisterSlash()
 	end
 end
 
-E:AddCommand("way", "[zone] x y [title] | list | print | closest | reset [zone|all]  waypoints and the arrow (also /way)",
+E:AddCommand("way", "[zone] x y [title] | list | print | closest | nearest flight | reset [zone|all]  waypoints and the arrow (also /way)",
 	function(arg)
 		if M.active then M:Command(arg) else E:Print(E:ModuleOffHint("Waypoints")) end
 	end)
@@ -1066,6 +1162,7 @@ end
 
 function M:OnDisable()
 	events:UnregisterAllEvents()
+	self.ownGamePin, self.settingGamePin = nil, nil
 	E.Ticker:UnsubscribeOwner(M)
 	for _, holder in ipairs({ self.arrowHolder, self.coordHolder }) do E:DetachVisibility(holder) end
 	self.visibilityBlock = nil
@@ -1078,6 +1175,9 @@ function M:OnDisable()
 end
 
 function M:OnProfileChanged()
+	if self.ownGamePin and (self.ownGamePin.profile ~= self.db or not self.db.gamePin) then self.ownGamePin = nil end
+	local attempt = self.settingGamePin
+	if attempt and attempt.pin and (attempt.pin.profile ~= self.db or not self.db.gamePin) then attempt.uncertain = true end
 	if not self.active then return end
 	self:LayoutArrow()
 	self:UpdateCoordsShown()

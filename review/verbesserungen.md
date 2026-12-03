@@ -15,7 +15,7 @@ Boss-Mod oder Nameplate-Scripting wie in Plater sind deshalb nicht machbar.
 | B1 | Gruppensuche-Board aus dem Chat (`EldoUI_GroupBoard`) | mittel | umgesetzt | `6fa6000`, `62ae50d` |
 | B2 | Castbars an Party-/Raid-Frames | mittel | umgesetzt | `0192bd9` |
 | B3 | DKP-/EPGP-Stände anzeigen | klein–mittel | umgesetzt | `66b7bee`, `2101fcd` |
-| B4 | Weltbuff-Tracker (Forever hat Weltbuffs, laut Nutzer) | mittel | umgesetzt | `2b77920` |
+| B4 | Weltbuff-Tracker (Forever hat Weltbuffs, laut Nutzer) | mittel | umgesetzt | `2b77920`, `ed1b99c` |
 | B5 | Leiste mit allen benutzbaren Questgegenständen aus den Taschen (Wunsch des Nutzers) | mittel | umgesetzt | `597197f`, `c64271e`, `bbc944e` |
 | B6 | Signal, wenn Essen und Trinken fertig sind (Wunsch des Nutzers) | klein | umgesetzt | `7213a3d`, `f90e7f1` |
 | B7 | Taschen fast voll: früher Hinweis und Liste „Platz schaffen“ | klein–mittel | umgesetzt | `86fba91`, `fc8f1ee` |
@@ -37,9 +37,9 @@ Boss-Mod oder Nameplate-Scripting wie in Plater sind deshalb nicht machbar.
 | C11 | RestedXP: Pfeil auf den Pfeil-Platz des Layouts, aktive Gegenstände und Ziele neben den Guide (Wunsch des Nutzers) | mittel | umgesetzt | `4a50a5d`, `9df8a1d`, `d25ae5e`, `fe372f7` |
 | C12 | Tooltip verschieben: Verschiebefeld im Kampfmodus, der Tooltip wächst vom Rand weg (Wunsch des Nutzers) | klein | umgesetzt | `853eb7e`, `0e18af3` |
 | C13 | Einheitenrahmen: klare Kanten, helle Leistenkanten, Leistentextur „Clean“, dunkle Leisten (Wunsch des Nutzers) | mittel | umgesetzt, im Spiel ungetestet | |
-| C14 | Loot Guide: Tooltip-Zeile „Reagenz für“, wofür ein Handwerksmaterial ist (Wunsch des Nutzers) | klein–mittel | umgesetzt, im Spiel ungetestet | |
+| C14 | Loot Guide: Tooltip-Zeile „Reagenz für“, wofür ein Handwerksmaterial ist (Wunsch des Nutzers) | klein–mittel | entfernt: seit EldoUI 0.7.4003 hat EldoUI das selbst (Entscheidung des Nutzers, 03.12.2026) | `dbf743e`, entfernt in diesem Update |
 | C15 | Gruppenquests: Panel im Kampf ausblenden, an und aus über einen Minimap-Knopf (Wunsch des Nutzers) | klein | umgesetzt, im Spiel teilweise geprüft | |
-| D1 | Upstream-Updates: Releases unverändert importieren, Eigenes als Plugin | klein | umgesetzt | `c77d98e`, `8b8f957`, `c323ceb`, `775b23d`, `f9c0fc9` |
+| D1 | Upstream-Updates: Releases unverändert importieren, Eigenes als Plugin | klein | umgesetzt | `c77d98e`, `8b8f957`, `c323ceb`, `775b23d`, `f9c0fc9`, `8f839e4` |
 | D2 | CI: Syntax, luacheck, TOC, Tests, Release-ZIP | klein–mittel | umgesetzt | `9eb8305` |
 | D3 | Version und Fehler-Links des Forks | klein | umgesetzt | `260d193` |
 | D4 | Offline-Test-Harness: API-Stubs, Dateien in TOC-Reihenfolge laden | mittel | umgesetzt | `fb8c242` … `141e84d` |
@@ -49,6 +49,22 @@ Boss-Mod oder Nameplate-Scripting wie in Plater sind deshalb nicht machbar.
 | E4 | Infoleiste: Speicher-Block hält das Spiel alle 30 s an (mit `/eui perf` gefunden) | klein | umgesetzt | `4c6cf53` |
 
 **Reihenfolge der offenen Punkte** (für „nächster offener Punkt“): B11, C1 (Rest), E1.
+**Stand 03.12.2026 (EldoUI 0.7.4003):** EldoUI bringt vier Funktionen, die sich mit Punkten hier überschneiden.
+Behoben hat EldoUI damit nichts, was der Fork behoben hatte (das steht in `review/fehler.md`); es sind Funktionen.
+- B1: EldoUIs Modul Social hat jetzt eine eigene „Gruppen-Pinnwand“ (`Modules/Social/GroupBoard.lua`, Standard:
+  aus): Gruppeneinträge aus öffentlichen Chats nach Aktivität, Stufe und Rolle, Filter über Spielernotizen, ein
+  Signal bei neuen Treffern. Das Plugin `EldoUI_GroupBoard` bleibt; beide nutzen auf Deutsch denselben Namen.
+- B4: EldoUIs Aura Groups haben ein Beispiel „World Buffs“ mit den Weltbuff-IDs von Forever. Das Fork-Modul kann
+  mehr (Infoleiste, Warnung, Gruppe, Spalte im Bereitschaftsbericht) und kennt diese IDs jetzt auch (`ed1b99c`).
+- B9: EldoUIs Raid Tools zeigen Mitglieder an anderen bekannten Orten und heben Beschwörungsanfragen hervor (mit
+  Liste, `/eui summon`). Das deckt den Kern von B9 ab; vor einer eigenen Umsetzung erst EldoUIs Liste ansehen.
+- C14: EldoUIs Modul Alts (Characters) hat einen Tooltip-Abschnitt „Reagent for“ (`reagentFor`, Standard: mit
+  Umschalt): Zahl der Rezepte, je Beruf Eurer gespeicherten Charaktere, „Andere Berufe“ und bis zu fünf Rezepte,
+  mit denen ein Charakter noch Fertigkeit gewinnt. Mit C14 standen mit Umschalt zwei „Reagenz für“-Blöcke im
+  Tooltip. Der Nutzer wollte das nicht doppelt (03.12.2026): C14 ist entfernt, `Catalogue.lua` und `Tooltip.lua` des
+  Loot Guides sind wieder ganz EldoUIs, der Test `tools/lootguide/test_reagent_tooltip.lua` und drei deutsche Texte
+  in `Fork.lua` sind weg. EldoUIs Abschnitt gehört zum Modul Alts, und das ist ab Werk aus: erst Alts einschalten.
+  Wer „Reagenz für“ ohne Umschalt sehen will, stellt den Abschnitt auf der Seite Tooltip auf „Immer“.
 **Stand 16.11.2026:** B5 bis B12 kommen aus einer Suche nach QoL-Lücken (Abschnitt B, „QoL-Vorschläge“). Der Nutzer
 hat B6, B8 und B10 gewählt. B9 wartet, bis er Stufe 60 erreicht und Gruppeninhalte spielt (seine Auskunft). Bei B11
 erst im Spiel prüfen, ob Forever schon von selbst absitzt. B6 und B8 sind neue Dateien in der `EldoUI.toc`: Nach dem
@@ -1291,7 +1307,7 @@ Inspect-Anfragen, automatische Loot-Verteilung.
       Name und Wert wieder weiß. Bleibt der Wert weiß, kennt der Client die Farbkurve für `[healthcolor]` nicht.
     - Jäger mit Begleiter und „Glücksrand“: Mit klaren Kanten zeigt der Begleiterrahmen den farbigen Rand.
     - Alle neuen Schalter aus: alles wie vorher. `/eui errors` ohne neue Fehler, auch nach einem Kampf.
-- **C14 Tooltip „Reagenz für“:** Wunsch des Nutzers (30.11.2026): Bei Handwerkswaren im Inventar soll das Spiel
+- **C14 Tooltip „Reagenz für“ (entfernt am 03.12.2026, siehe „Stand 03.12.2026“ oben; EldoUI 0.7.4003 hat den Abschnitt selbst):** Wunsch des Nutzers (30.11.2026): Bei Handwerkswaren im Inventar soll das Spiel
   zeigen, für welchen Beruf und welches Rezept sie sind, statt nebenbei Wowhead zu öffnen. Fremde Addons dafür gibt
   es („What's this for?“, „ProfessionTips“ u. a.), ob sie auf Forever laufen, ist offen. conUI hat die Daten schon:
   `EldoUI_LootData/Recipes.lua` (jedes Classic-Rezept mit Reagenzien) und die Forever-Fakten in `Data/Forever.lua`.

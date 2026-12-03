@@ -121,6 +121,7 @@ local PLACES = {
 	journey = { "story", 10 }, book = { "story", 20 }, keepsakes = { "story", 30 }, places = { "story", 40 },
 	quests = { "story", 50 }, fellowship = { "story", 60 }, story = { "story", 70 },
 	attune = { "atlas", 10 }, dungeons = { "atlas", 20 }, world = { "atlas", 30 }, reputation = { "atlas", 40 },
+	crafting = { "atlas", 50 },
 }
 local GROUP_RANK = { today = 1, story = 2, atlas = 3 }
 
@@ -921,6 +922,12 @@ A:RegisterSection("reputation", {
 	desc = "Opens the Catalog on Reputation: every faction and its rewards.",
 	link = function() LG:OpenSection("reputation") end,
 	hidden = function() return not (LG:IsPageOn("catalogue") and LG.CatalogueSection and LG:CatalogueSection("reputation")) end,
+})
+A:RegisterSection("crafting", {
+	title = "Professions", icon = "Interface\\Icons\\Trade_BlackSmithing",
+	desc = "Find recipes, reagents, and skill-ups in the Crafting catalog.",
+	link = function() LG:OpenSection("crafting") end,
+	hidden = function() return not (LG:IsPageOn("catalogue") and LG:CatalogueSection("crafting")) end,
 })
 
 ---------------------------------------------------------------------------

@@ -239,6 +239,23 @@ function LG:IsWished(itemID)
 	return self:WishEntry(itemID) ~= nil
 end
 
+-- Read-only item sets for matching a shortlist. No list sorting, names,
+-- or entry counts are needed when the caller only needs membership.
+function LG:MarkedWishItemSets()
+	local data = self:Char()
+	local sets = {}
+	if not data then return sets end
+	local active = self:ActiveListID()
+	sets[1] = Raw(active).items
+	for id, shown in pairs(data.shownLists) do
+		if shown == true and id ~= active then
+			local list = Raw(id)
+			if list then sets[#sets + 1] = list.items end
+		end
+	end
+	return sets
+end
+
 -- on: add to the active list (or listID). off: take it out of every marked
 -- list (the star means "wished anywhere you see it").
 function LG:SetWished(itemID, on, hint, listID)
@@ -463,6 +480,59 @@ function LG:WishedInInstance(key)
 	for _, boss in ipairs(inst.bosses or {}) do Scan(boss.loot) end
 	Scan(inst.trash)
 	return found
+end
+
+-- Use the recorded encounter ID or an exact name within one known instance.
+-- If the run or a kill cannot identify its source, no remaining list is inferred.
+function LG:WishedFromUnclearedBosses(run)
+	if not self.active or not self:HasData() or (run.kind ~= "party" and run.kind ~= "raid") then return end
+	if type(run.instanceID) ~= "number" or run.instanceID <= 0 then return end
+	local wished = self:WishedItems()
+	if not next(wished) then return end
+	local key
+	for _, info in ipairs(self:Catalog()) do
+		if info.map == run.instanceID then
+			if key then return end
+			key = info.key
+		end
+	end
+	if not key then return end
+	local loot = self:InstanceLoot(key)
+	local killed, known = {}, 0
+	for id, name in pairs(run.bossEncounters or {}) do
+		local match
+		for _, boss in ipairs(loot.bosses) do
+			if boss.encounter == id or (not boss.encounter and type(name) == "string" and name == boss.name) then
+				if match then return end
+				match = boss
+			end
+		end
+		if not match then return end
+		killed[match], known = true, known + 1
+	end
+	if known < (run.bosses or 0) then return end
+	local items, names, count = {}, {}, 0
+	local function Wanted(id)
+		if not wished[id] then return false end
+		if not items[id] then
+			items[id] = true
+			count = count + 1
+		end
+		return true
+	end
+	for _, boss in ipairs(loot.bosses) do
+		if not killed[boss] then
+			local hasWish = false
+			for _, drop in ipairs(boss.loot or {}) do
+				if Wanted(drop.itemID) then hasWish = true end
+			end
+			for id, amount in pairs(boss.seenLoot or {}) do
+				if (tonumber(amount) or 0) > 0 and Wanted(tonumber(id)) then hasWish = true end
+			end
+			if hasWish then names[#names + 1] = boss.name end
+		end
+	end
+	return count, names
 end
 
 -- Entering a dungeon: one alert naming how many wished items drop there.
