@@ -1843,6 +1843,16 @@ local function OverlapBounds(a, b)
 	if al < br and ar > bl and ab < bt and at > bb then return bl, ar - al end
 end
 
+-- Fork (tooltip mover): do two frames overlap? nil when either can't be
+-- measured; EldoUI's OverlapBounds above answers only for an overlap.
+local function Overlaps(a, b)
+	if not (Edges(a) and Edges(b)) then return nil end
+	local sa = E.PlainCall(a.GetEffectiveScale, a)
+	local sb = E.PlainCall(b.GetEffectiveScale, b)
+	if type(sa) ~= "number" or type(sb) ~= "number" then return nil end
+	return OverlapBounds(a, b) ~= nil
+end
+
 -- Smart: the bag zone (or on top of the open bags), and when the tooltip
 -- would still cover the frame it belongs to (a unit frame, a button), it
 -- moves beside that frame.
@@ -1923,7 +1933,7 @@ local function OnDefaultAnchor(tooltip, parent)
 		-- Only bags that cover the mover's spot move the tooltip: a mover
 		-- dragged elsewhere keeps it there while the bags are open. Bags
 		-- that can't be measured count as covering it, as before.
-		if bags and Edges(bags) and Edges(M.anchor) and not Overlaps(bags, M.anchor) then bags = nil end
+		if bags and Overlaps(bags, M.anchor) == false then bags = nil end
 		if bags then
 			-- The bags fill the zone; sit on top of them instead.
 			tooltip:SetPoint("BOTTOMRIGHT", bags, "TOPRIGHT", 0, 8)

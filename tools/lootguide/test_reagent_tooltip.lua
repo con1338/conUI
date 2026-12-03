@@ -71,7 +71,9 @@ Check(linen[3276] and linen[3276].need == 2 and linen[3276].craft.skill == 129, 
 Check(linen[2963] and linen[2963].need == 2 and linen[2963].craft.skill == 197,
 	"Linen Cloth: Bolt of Linen Cloth, only in Forever's craft facts, 2 needed, Tailoring")
 Check(linen[3275] and linen[3275].need == 1 and linen[3275].craft.skill == 129, "Linen Cloth: Linen Bandage (Forever's facts), 1 needed")
-Check(#linenList == 9, "Linen Cloth: 9 crafts (got " .. #linenList .. ")")
+Check(linen[3919] and linen[3919].need == 1 and linen[3919].craft.skill == 202,
+	"Linen Cloth: Rough Dynamite, a Forever craft fact since EldoUI 0.7.4003, 1 needed, Engineering")
+Check(#linenList == 10, "Linen Cloth: 10 crafts (got " .. #linenList .. ")")
 
 local order = {}
 for index, prof in ipairs(LG.PROFESSIONS) do order[prof.id] = index end
@@ -115,7 +117,7 @@ char.crafts.seen[2737] = nil
 LG:Fire("crafts")
 World.RunTimers(2)
 linen, linenList = Uses(LINEN)
-Check(linen[990001] == nil and #linenList == 9 and linen[2737] and linen[2737].need == 2, "and all goes back when they are gone")
+Check(linen[990001] == nil and #linenList == 10 and linen[2737] and linen[2737].need == 2, "and all goes back when they are gone")
 Check(not LG:IsReagent(EXTRA), "the window's extra reagent is no reagent any more")
 
 ---------------------------------------------------------------------------
@@ -162,7 +164,7 @@ local at, bandage = Find(rows, "1 for Linen Bandage")
 Check(at == 5 or at == 6, "with Shift: \"1 for Linen Bandage\" among your profession's recipes (row " .. tostring(at) .. ")")
 Check(rows[5] and rows[6] and rows[5].right and rows[6].right and rows[5].right:find("First Aid", 1, true)
 	and rows[6].right:find("First Aid", 1, true), "your profession's two recipes first, the profession on the right")
-Check(rows[12] and rows[12].left:find("(+1 more)", 1, true) ~= nil, "the ninth recipe as \"(+1 more)\"")
+Check(rows[12] and rows[12].left:find("(+2 more)", 1, true) ~= nil, "the ninth and tenth recipes as \"(+2 more)\"")
 Check(bandage and bandage.right and not bandage.right:find("known", 1, true), "not \"known\" before you know it")
 
 char.crafts.known[3275] = true
