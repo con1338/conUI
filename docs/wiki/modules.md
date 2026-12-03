@@ -66,7 +66,7 @@ Each module name links to its section in the showcase.
 | [Raid Tools](../showcase/features/group.md#raid-tools) | A bar with ready check, role check, pull countdown, world markers, target icons and group tools for leaders and assists. | `raidtools` | On |
 | [Dungeon Routes](../showcase/features/group.md#dungeon-routes) | Packs, patrols and bosses of the Classic dungeons on a map, with numbered pull routes you can edit, draw on, share and send to your group; the dungeon floor on the world map inside a dungeon, and an optional route card. | `dungeonroutes` | On |
 | [Raid Loot](../showcase/features/group.md#raid-loot) | softres.it and That's My BiS imports on tooltips and loot rolls, and a GDKP ledger with sales, cuts and payouts. | `raidloot` | On |
-| [Ready Check Report](../showcase/features/group.md#ready-check-report) | On a ready check, one panel lists each member's missing buffs, flask or elixir, food and shared durability, with one-click Post to group. | `readyreport` | On |
+| [Ready Check Report](../showcase/features/group.md#ready-check-report) | On a ready check, one panel lists each member's missing buffs, flask or elixir, food, selected protection potions, shared resistance and durability, with one-click Post to group. | `readyreport` | On |
 | [Party Quests](../showcase/features/group.md#party-quests) | In a group, compare your quests with your party (Shared, Only mine, Only theirs), with one-click Share and Ask and progress sync with members who run conUI (addon messages only, never chat). | `partyquests` | On |
 | [Blessing Plan](../showcase/features/group.md#blessing-plan) | Plan which blessing each paladin keeps up on each class, then send the plan to the group or post it in chat with one click. | `blessingplan` | On |
 
@@ -107,7 +107,7 @@ Each module name links to its section in the showcase.
 | [Talent Planner](../showcase/features/quality-of-life.md#talent-planner) | Plan your talents, see the plan on Blizzard's talent page and learn the next point with one click. | `talents` | Off |
 | [Legacy Planner](../showcase/features/quality-of-life.md#legacy-planner) | Plan Legacy points in a draft with a cost check, share profiles across characters, and browse challenges. Never spends a point. | `legacy` | Off |
 | [Cast Bar Effects](../showcase/features/combat.md#cast-bar-effects) | Themed cast bars with sparks, trails, particles and finish effects, for conUI's and Blizzard's cast bars. | `castfx` | Off |
-| [Instances](../showcase/features/group.md#instances) | Hourly instance count, a run log with stats, reset notices and a battleground log. | `instances` | Off |
+| [Instances](../showcase/features/group.md#instances) | Tracks dungeon visits and lockouts, with private run summaries for boss progress, personal loot, and known wishlist sources. | `instances` | Off |
 | [Combat Text](../showcase/features/combat.md#combat-text) | Scrolling combat text in movable areas with notifications, nameplate numbers and a Blizzard hand-off. | `combattext` | On (new installs) |
 | [Battleground Timers](../showcase/features/group.md#battleground-timers) | Queue, start, capture, winner and flag timers for battlegrounds. | `battlegrounds` | On |
 | [Cooldown Pulse](../showcase/features/combat.md#cooldown-pulse) | A center pulse when your own spell or item is ready again. | `cdpulse` | Off |
@@ -124,7 +124,7 @@ Each module name links to its section in the showcase.
 | [Gathering](../showcase/features/quality-of-life.md#gathering) | Remembers your herb, ore and treasure finds and shows them on the world map and minimap. | `gathering` | On |
 | [Map Notes](../showcase/features/quality-of-life.md#map-notes) | Rares and your own notes on the world map and minimap, and one button on the map that shows or hides every conUI pin (and HandyNotes). | `mapnotes` | On |
 | [Rare Alerts](../showcase/features/quality-of-life.md#rare-alerts) | A card and one sound when a rare, a treasure or an event shows up on the minimap, a nameplate, your target or in a yell; quiet zones, an optional Rare History window, a tooltip line and a "Rares" data text. | `rarescanner` | On |
-| [Zone Info](../showcase/features/quality-of-life.md#zone-info) | World map zone tooltip with level and gathering ranges, dungeons and territory, and an optional zone toast. | `zoneinfo` | On |
+| [Zone Info](../showcase/features/quality-of-life.md#zone-info) | World map zone tooltip with levels, gathering, dungeons, territory, flight master discovery and logged catches. On a zone map, hover the conUI coordinate line to open it. Maps Improve and its coordinates must be on for this. Hold Shift for more detail. Older fishing records appear as account catches. | `zoneinfo` | On |
 | [Farming](../showcase/features/quality-of-life.md#farming) | A farming session bar: time, looted gold, item value and XP per hour, sessions saved per zone. | `farming` | On |
 | [Camera Situations](../showcase/features/quality-of-life.md#camera-situations) | The camera zooms to your distance at NPCs, in combat, mounted, indoors and in cities, and back afterwards. | `camera` | Off |
 | [Player Notes](../showcase/features/chat-social.md#player-notes) | Your notes and Good/Avoid marks on players, on their tooltip, and a journal of who you grouped with. | `playernotes` | On |

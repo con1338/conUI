@@ -62,7 +62,7 @@ Tracks what you loot from each mob and shows drop rates in item and mob tooltips
 
 ## Alts
 
-An Alts window with every character you log in on: an overview table with level, rested XP, gold and played time, plus tabs for search across all bags, banks, mail and auctions, professions and recipes, mail and auctions, quests, grids for gear, reputation, currencies and lockouts, a character page, a level log and an agenda with reminders. Recipe tooltips and vendors show which of your characters know or can learn a recipe. Each character records itself at login; nothing is ever sent unless you turn on the guild exchange and click. Steps back while Altoholic or DataStore is loaded. `/eui alts` opens the window.
+An Alts window with every character you log in on: an overview table with level, rested XP, gold and played time, plus tabs for search across all bags, banks, mail and auctions, professions and recipes, mail and auctions, quests, grids for gear, reputation, currencies and lockouts, a character page, a level log and an agenda with reminders. Recipe tooltips and vendors show which of your characters know or can learn a recipe. Hold Shift over a reagent to see the recipes that use it and useful skill-ups. Crafted items show the characters who know a matching recipe in the scope selected in Alts. Each character records itself at login; nothing is ever sent unless you turn on the guild exchange and click. Steps back while Altoholic or DataStore is loaded. `/eui alts` opens the window.
 
 ## Appearances
 
@@ -79,3 +79,7 @@ The Loot Guide Catalog gets a Zones section (`/eui zones`) that lists every zone
 ## Quest Starter Drops
 
 Creature tooltips get a "quest starter" line, and conUI nameplates a small icon, when the creature can drop an item that starts a quest. The hint hides when the quest is done, taken or not for you, or when the item is already in your bags, and a minimum drop chance keeps rare drops out.
+
+With Mob and Loot Info enabled and the minimum chance set to zero, these hints also include known WoW: Forever quest starters you saw that exact creature drop. These observations show "Seen by you" on the tooltip.
+
+The Tooltip settings also include collection quests. When the game confirms an unfinished item objective, a creature with a known drop source shows that item and your progress. Hold Shift on a quest tooltip to see up to two known creature sources per item. The Journal's Drop chances setting controls whether you see Classic data, your own observations, or both.

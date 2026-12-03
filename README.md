@@ -142,7 +142,7 @@ conUI never connects to the internet and sends nothing to its author or to any w
 ## Reporting bugs
 
 1. Type `/eui errors` to open conUI's error log.
-2. Press Report on the error. It shows a ready-to-paste bug report with the version and setup details, and with your character's name, realm, guild and chat text left out.
+2. Press Report on the error. Review the report for personal details before copying it. The preview includes the version and basic setup details.
 3. Open the [bug form](https://github.com/con1338/conUI/issues/new?template=bug_report.yml) of this fork and paste it in, with a few words on what you were doing. A bug in EldoUI itself goes on from there to [EldoUI's tracker](https://github.com/Eldodeldo/EldoUI/issues).
 
 conUI never sends anything by itself: a report leaves the game only when you paste it.

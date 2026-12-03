@@ -12,11 +12,15 @@ Open `/eui`, select **conStar**, and use **Guide > Guide on the guide spot** to 
 
 The guide title in the window opens the list again. At the level cap, conStar waits until you start a guide. The `EldoUI_GuideData` companion folder must be installed; it loads when conStar needs the guides. Guide availability depends on that data and your character.
 
+The **Class quests** section lists unfinished quests that have opened for your class and race. Select a quest to see its steps in the Journal.
+
 ## Follow the steps
 
 - The window shows the step, its tip and its goals. Goals update from the information the game makes available, such as your quest log, bags, level, reputation and professions. Click to tick a goal the game cannot check.
+- When a guide asks you to wait, the countdown starts after the required goals above it are complete.
 - **Next** advances to the next step. **Skip** marks this step skipped. **Undo** takes back the last move, skip or check-off.
 - **Move on by itself** in the Guide tab advances a step when its goals are complete; turn it off to advance with Next.
+- A route can check an item's own cooldown when that item is on one of your action buttons. The global cooldown does not count toward it.
 - **Waypoint to the goal** uses the Waypoints module. A guide's coordinates take priority, with quest locations from the Loot Guide where available. A missing location cannot supply an arrow.
 
 conStar never accepts or turns in a quest, buys an item or moves your character. You perform the actions in the guide.

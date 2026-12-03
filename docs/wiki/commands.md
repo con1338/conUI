@@ -38,7 +38,7 @@ Every command starts with `/eui` (or `/eldoui`). Names ignore case, and a unique
 | `/eui editmode [conflicts\|layouts\|forget]` | conUI and Blizzard's Edit Mode |
 | `/eui editlayout [copy]` | Copy Blizzard's active Edit Mode layout as text, or open the import window |
 | `/eui infobar [show\|tab\|hide] [2]` | Show the Info Bar, fold it to a small tab or hide it (`2`: the second bar); alone it opens the Info Bar settings |
-| `/eui kb` | Keybind mode: hover a conUI button and press a key |
+| `/eui kb` | Hover a supported conUI button and press a key. Includes the Consumable Bar, the fishing cast button, and the optional nearby rare action. |
 | `/eui kb movement`, `strafe`, `numbers`, `mouse`, `esdf`, `restore` | Open the key set preview for bars 1-3 (Classic movement, A/D strafe, Number row, Side-button mouse or Shifted hand) and apply it from there, or put your previous keys back |
 | `/eui keys [check\|keyboard\|hidden]` | List where bags, map and the other game shortcuts are; `check` compares your keys with your key set, `keyboard` opens Check my keyboard; `hidden` shows how buttons out of sight are kept, and `hidden invisible` or `hidden hide` switches it (their keys work either way) |
 | `/eui testframes [on\|off]` | Show every enabled unit frame with sample values |
@@ -100,6 +100,7 @@ Commands that belong to one module.
 | `/eui tt` | Chat | Whisper your target: opens the chat box as /w with its name |
 | `/eui chatguild [mute <guild>\|unmute <guild>\|hidden]` | Chat | Muted guilds in chat; no word opens the list |
 | `/eui trade` | Chat | Open the Trade board of recent trade offers (turn it on in Chat settings first) |
+| `/eui lfg` | Group board | Open the board for public group listings. Enable Group board and Improve for Chat and Group finder first. |
 | `/eui note "First Surname" text` | Player Notes | Save a note. Leave off the text to read it, or use `/eui note list` for all your notes. |
 | `/eui note good "First Surname"` and more | Player Notes | Mark a player. Use `avoid` for an Avoid mark and `clear` to remove a mark. Single-word player names can be used without quotes where supported. |
 | `/eui guildlog` | Social | Open your guild history and filterable member list |
@@ -109,6 +110,8 @@ Commands that belong to one module.
 | `/eui clickcast` | Click Casting | The click-casting bindings window |
 | `/eui blessings` | Blessing Plan | Open or close the Blessing Plan window |
 | `/eui raidtools` | Raid Tools | Show the raid tools bar for a minute |
+| `/eui summon` | Raid Tools | Open the summon list |
+| `/eui raidnote` | Raid Tools | Open the raid note |
 | `/eui pull [seconds\|cancel]` | Raid Tools | Start the group pull countdown (party, or lead or assist in a raid), or cancel it |
 | `/eui timeline [test dungeon\|raid\|pull\|stop]` | Encounter Timeline | The timeline settings, or start and stop a test fight |
 | `/eui dbm [setup\|undo\|apply\|test]` | Deadly Boss Mods | Set up Deadly Boss Mods with conUI's profile, switch back, apply it again, or show test timers |
@@ -132,7 +135,7 @@ Commands that belong to one module.
 | `/eui notify test [lane\|errors\|warning\|bg\|pings]` | Alerts and Banners | Preview conUI's alerts and messages |
 | `/eui cutscenes forget` | Alerts and Banners | Play every cutscene again once |
 | `/eui map reset` | Maps | Put the world map, flight map and taxi window back where Blizzard places them |
-| `/eui way [zone] x y [title]`, `/way` | Waypoints | Set a waypoint and follow the arrow; also `list` (the Waypoints window), `print` (the list in chat), `closest` and `reset [zone\|all]` |
+| `/eui way [zone] x y [title]`, `/way` | Waypoints | Set a waypoint and follow the arrow; also `list` (the Waypoints window), `print` (the list in chat), `closest`, `nearest flight` and `reset [zone\|all]` |
 | `/eui eldostar [show\|hide\|guides]` | conStar | Show or hide the guide window, or open the guide list in the Journal |
 | `/eui mapnote [on\|off\|add x y title\|hidden\|undo]` | Map Notes | Show or hide every conUI map pin, or add a map note |
 | `/eui rares [test]` | Rare Alerts | Rare Alerts settings, or show a test card |
