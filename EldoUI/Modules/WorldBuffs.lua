@@ -11,10 +11,11 @@
 --
 -- Which buffs: the world buffs of the classic world (Rallying Cry of the
 -- Dragonslayer, Warchief's Blessing, Spirit of Zandalar, Songflower
--- Serenade, Sayge's Dark Fortune and the three Dire Maul tributes). An aura
--- counts by its spell ID or by the name the client gives for one of these
--- IDs, so a client with its own IDs for the same buff, and every language,
--- still matches; the names come from the client, never from EldoUI.
+-- Serenade, Sayge's Dark Fortune and the three Dire Maul tributes), with
+-- the classic IDs and WoW: Forever's own. An aura counts by its spell ID or
+-- by the name the client gives for one of these IDs, so a client with its
+-- own IDs for the same buff, and every language, still matches; the names
+-- come from the client, never from EldoUI.
 --
 -- Rules (Midnight / Forever): auras are read through C_UnitAuras, every
 -- read in pcall. Other members' auras only out of combat; a secret aura,
@@ -54,6 +55,12 @@ M.BUFFS = {
 	{ key = "FENGUS", spells = { 22817 } },        -- Fengus' Ferocity (Dire Maul)
 	{ key = "MOLDAR", spells = { 22818 } },        -- Mol'dar's Moxie (Dire Maul)
 	{ key = "SLIPKIK", spells = { 22820 } },       -- Slip'kik's Savvy (Dire Maul)
+	-- WoW: Forever's own IDs for these buffs (EldoUI 0.7.4003, Aura Groups
+	-- example "World Buffs", checked against Forever 1.60.1.71139). Which ID
+	-- is which buff isn't known here, so they share one key; the name shown
+	-- is the aura's own. Spirit of Zandalar (24425) is above.
+	{ key = "FOREVER", spells = { 1304452, 1304594, 1304678, 1304690, 1304759, 1304753, 1304751, 1304782, 1304780,
+		1304778, 1304775, 1304772, 1304771, 1304769, 1304767 } },
 }
 
 local lookup -- { ids = { [id] = key }, names = { [name] = key } }, built on first use
@@ -74,7 +81,7 @@ function M.Lookup()
 		for _, id in ipairs(buff.spells) do
 			lookup.ids[id] = buff.key
 			local name = SpellName(id)
-			if name then lookup.names[name] = buff.key end
+			if name and not lookup.names[name] then lookup.names[name] = buff.key end
 		end
 	end
 	return lookup
