@@ -4,9 +4,8 @@ their English name and their quests (QuestLineXQuest) in the line's order.
 Lines in ID order; a line's quests by OrderIndex (then the row's ID, should
 two share an index), each quest once. A line without quests is left out.
 warnings() names QuestLineXQuest rows whose line QuestLine doesn't have (left
-out, as in EldoUI's file)
-and quests a line lists twice (once in the file: the Loot Guide marks every
-place a quest has in its line as the current step).
+out, as in EldoUI's file) and quests a line lists twice (once in the file: the
+Loot Guide marks every place a quest has in its line as the current step).
 """
 import collections
 
