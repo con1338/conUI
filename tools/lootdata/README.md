@@ -202,8 +202,8 @@ Boss-NPC oder Objekt fehlt, eine Kreatur mit Loot auf einer Instanzkarte, die ei
 dort, eine Kreatur mit Loot auf zwei Instanzkarten; Zielquest, -item,
 Instanz oder Fraktion eines Ziels fehlt, `notClassChain` nicht mehr nötig; eine Event-Phase für ein Event, das `LD.events` nicht führt, eine Fraktion, die keine Quest-
 oder Kill-Ruf-Zeile von classic-db nennt (classic-db hat keine Fraktionstabelle). Laufzeit der drei zusammen rund
-11 s (davon `instances` 10 s: `Selection` und `LootRule` noch einmal); der volle `--check` braucht damit rund 47 s
-statt 37 s.
+11 s (davon `instances` 10 s: `Selection` und `LootRule` noch einmal). Der volle `--check` über alle 17 Dateien braucht
+rund 42 bis 52 s, je nach Container (gemessen mit 4 Kernen: 42 s; ein zweiter Container: 52 s).
 
 ## Quests.lua und Journey.lua (gen/quests.py)
 
