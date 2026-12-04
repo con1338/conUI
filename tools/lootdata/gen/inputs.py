@@ -5,7 +5,9 @@ objects and items. One reader, so items and creatures cannot drift apart.
   LD.quests    questID = "...|starts|ends|reqItems|reqTargets|...|providedItem|..."
                fields 12 (starts: n<npc>, o<object>, i<item>), 13 (ends),
                14 (reqItems: item:count,...), 15 (reqTargets: n<npc>:count,
-               o<object>:count), 24 (providedItem)
+               o<object>:count), 16 (choiceRewards: item:count,...),
+               17 (rewards: item:count,...), 24 (providedItem); the numbers
+               are 0-based indexes of the "|" fields
   LD.journey   fields 6 (starts) and 7 (ends), like LD.quests
   LD.attunes   field 6 (goal items: item,...)
 
@@ -16,7 +18,7 @@ import re
 from . import luaread
 
 QUEST_FIELDS = 28
-STARTS, ENDS, REQ_ITEMS, REQ_TARGETS, PROVIDED = 12, 13, 14, 15, 24
+STARTS, ENDS, REQ_ITEMS, REQ_TARGETS, CHOICE_REWARDS, REWARDS, PROVIDED = 12, 13, 14, 15, 16, 17, 24
 JOURNEY_FIELDS = 18
 JOURNEY_STARTS, JOURNEY_ENDS = 6, 7
 ATTUNE_FIELDS = 7

@@ -297,6 +297,17 @@ def kept(row, spells, dropped_by):
     return bool(teaches(row, spells)) or (quality >= 3 and "c" in dropped_by)
 
 
+def with_source(entry, row, spells, dropped_by, named):
+    """Does LD.items list an item that a quest of LD.quests rewards or a craft
+    makes? Sources.lua names it (q, c, k) exactly then, so LD.items lists it
+    through named_elsewhere(): kept() or named by LD.quests or LD.attunes
+    (`named`), gear of quality 1 and up, or quality 3 and up. quests
+    (LD.questByItem) and sources (k) share this rule."""
+    quality = int_(row, "Quality")
+    return (entry in named or (int_(row, "InventoryType") not in NOT_GEAR and quality >= 1) or quality >= 3
+            or kept(row, spells, dropped_by))
+
+
 def named_elsewhere(data):
     """Items the other files name: LD.sources keys; reqItems, providedItem and
     the i<item> starters of LD.quests; the goal items of LD.attunes."""
