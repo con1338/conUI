@@ -11,9 +11,12 @@ file and the place in it; generate.py ends with exit code 2.
   QUESTS     quests.json     toQuests {quest: {why}}, toJourney {quest: {why}},
                              notQuestByItem {item: {why}}
   WORLD      world.json      notWorldDrop {item: {why}}
+  SPAWNS     spawns.json     spawnsOf {npc: {npc, why}}
+  SERVICES   services.json   name {npc: {name, snapshotName, why}}
 
 An override that replaces what the snapshot says also records what the
-snapshot said when it was made (creatures.json: snapshotCount), so the
+snapshot said when it was made (creatures.json: snapshotCount,
+services.json: snapshotName), so the
 generator warns once classic-db says something else.
 
 Licensed Apache-2.0 like the rest of conUI; the JSON files are data,
@@ -54,6 +57,8 @@ WHY = Fields({"why": str})
 QUESTS = Fields({"toQuests": MapOf(ID, WHY, "a quest id"), "toJourney": MapOf(ID, WHY, "a quest id"),
                  "notQuestByItem": MapOf(ID, WHY, "an item id")})
 WORLD = Fields({"notWorldDrop": MapOf(ID, WHY, "an item id")})
+SPAWNS = Fields({"spawnsOf": MapOf(ID, Fields({"npc": int, "why": str}), "a creature id")})
+SERVICES = Fields({"name": MapOf(ID, Fields({"name": str, "snapshotName": str, "why": str}), "a creature id")})
 
 
 def _type_name(spec):
