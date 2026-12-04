@@ -2,7 +2,7 @@
 
 Stand: 2026-12-04. Dies ist der Plan; umgesetzt sind P0 (Gerüst, siehe [`README.md`](README.md) und Abschnitt
 „Befunde aus P0“), P1 (Items), P2 (Dropchancen und Creatures), P3 (Quests und Journey), P4 (World, Vendors und
-Recipes) und P5 (Sources; Abschnitt 2). Er beschreibt, wie `EldoUI_LootData/` (15 Dateien plus
+Recipes), P5 (Sources) und P9 (Locales; Abschnitt 2). Er beschreibt, wie `EldoUI_LootData/` (15 Dateien plus
 `Locale/deDE.lua` und `Locale/zhCN.lua`, zusammen rund 4,6 MB) künftig aus cmangos/classic-db entsteht, ohne EldoUIs
 unveröffentlichten Generator `tools/lootdata/gen_lootdata.py` 1.8.0.
 
@@ -479,6 +479,8 @@ Licensed GPL-3.0-or-later. …`. Wie in Stufe 2 darf nur diese Zeile abweichen; 
   - Auswahl „city services“: 640 Einträge, 539 Kreaturen mit Trainer-Flag in der DB.
   - Waffenmeister `w` (8 Einträge, vermutlich Hand-Liste oder Untertitel).
   - Die Camps nach derselben Regel wie Spawns.
+- **Abhängigkeit (nach P9):** `locale` liest `LD.services` (die Stadt-Dienste bekommen deutsche/chinesische Namen);
+  der Generator von `Services.lua` steht also vor `locale` und liest die Locale-Dateien nicht.
 - **Risiko:** mittel.
 
 ### Routes.lua 🟥/🟨 (Aufwand groß)
@@ -502,25 +504,30 @@ Licensed GPL-3.0-or-later. …`. Wie in Stufe 2 darf nur diese Zeile abweichen; 
   einer Sitzung nachzubauen ist; der Generator prüft dann, dass jede Route jeden Pack genau einmal nennt.
 - **Risiko:** hoch.
 
-### Locale/deDE.lua ✅ (Aufwand klein)
+### Locale/deDE.lua ✅ (umgesetzt in P9)
 
 - **Format:** `L.items`, `L.mobs`, `L.objects`, `L.quests`, `L.questText`.
 - **Liest das Addon:** alles, nur auf einem deutschen Client.
-- **Geprüft:** alle 10 878 Items, 5 118 Mobs und 651 Objekte, jeweils 0 Abweichungen. Von 4 134 Quest-Titeln
-  weichen 4 ab; alle vier kommen aus `OtherLocales_cmangos_fixes.sql` (z. B. 3301 „Mura Runentotem“). Sie stimmen
-  also, sobald die Korrekturen nach den Sprachdateien laufen.
-- **Offen:**
-  - `questText` (Ziele, vermutlich `Objectives_loc3`) prüfen.
-  - Die Auswahl: nur IDs, die in den englischen Tabellen stehen.
-  - Doppelte Einträge in `locales_page_text_german.sql` (Fehler 1062); `page_text` wird nicht gebraucht.
-- **Risiko:** gering.
+- **Stand nach P9:** `gen/locale.py` erzeugt beide Locale-Dateien byte-genau (bis auf die erste Zeile), ohne Ausnahme.
+  Regeln im [README](README.md#localededelua-und-localezhcnlua-genlocalepy); in Kurzform (die offenen Fragen
+  beantwortet):
+  - **Auswahl:** die IDs der englischen Dateien mit einem Text (nicht NULL, nicht leer): `LD.items`; `LD.mobs` **und
+    `LD.services`** (die 5 118 Mobs sind 4 864 aus `LD.mobs` plus 254 Stadt-Dienste); `LD.objects`; Titel für
+    `LD.quests` und `LD.journey`; `questText` (= `Objectives_loc3`) nur für `LD.quests`.
+  - Die 4 Quest-Titel aus `OtherLocales_cmangos_fixes.sql` stimmen (`build_db.sh` wendet sie nach den deutschen
+    Dateien an).
+  - Doppelte Einträge in `locales_page_text_german.sql` (Fehler 1062) bleiben ohne Wirkung; `page_text` wird nicht
+    gebraucht.
+- **Abhängigkeit:** `locale` liest `Items.lua`, `Creatures.lua`, `Services.lua`, `Quests.lua`, `Journey.lua` und steht in
+  `GENERATORS` nach `items` und vor `core`. **Für P6:** der Generator von `Services.lua` muss vor `locale` stehen (und
+  darf die Locale-Dateien nicht lesen; niemand liest sie).
 
-### Locale/zhCN.lua ✅ (Aufwand klein)
+### Locale/zhCN.lua ✅ (umgesetzt in P9, zusammen mit deDE)
 
-- **Geprüft:** 10 994 Items, 5 118 Mobs und 646 Objekte, jeweils 0 Abweichungen. `quests` und `questText` sind
-  leer; die Datei scheitert beim Laden, siehe oben.
+- **Stand nach P9:** byte-genau (10 994 Items, 5 118 Mobs, 646 Objekte; Spalten `_loc4`). `quests` und `questText`
+  sind leere Blöcke, weil `zh.locales_quest` leer ist (die Datei scheitert beim Laden, siehe oben).
 - **Später möglich (nicht byte-genau):** die Spalte beim Import tolerieren und chinesische Quests liefern
-  (Frage 7).
+  (Frage 7); `gen/locale.py` nimmt sie dann ohne Änderung auf.
 
 ## 3. Handgepflegte Teile
 
@@ -567,7 +574,7 @@ tools/lootdata/
 
 - **Aufbau der Generatoren:** wie in Stufe 2: `NAME`, `OUTPUTS`, `TABLES`, `generate(snap, data) -> {path: text}`,
   optional `warnings`. Pfade relativ zu `EldoUI_LootData/`; `data(path)` liefert, was dieser Lauf aus einer anderen
-  Datei gemacht hat, sonst die Datei im Datenordner. Reihenfolge: core zuletzt (Zählungen), sources nach creatures/world/vendors/recipes/quests;
+  Datei gemacht hat, sonst die Datei im Datenordner. Reihenfolge: core zuletzt (Zählungen), davor locale (liest Items, Creatures, Services, Quests, Journey), sources nach creatures/world/vendors/recipes/quests und vor items;
   quests vor creatures und items, instances/attunements/events (P7) vor quests.
   Liest ein Generator die Datei eines gewählten Generators, der erst nach ihm läuft, bricht `generate.py` mit
   Exit-Code 2 ab (falsche Reihenfolge fällt sofort auf); eine aus dem Ordner gelesene Datei eines anderen
@@ -639,7 +646,7 @@ Unterschied außer der ersten Zeile, oder genau die im Paket benannten Ausnahmen
 | P6 | Spawns + Services | `camps.py`, `spawns.py`, `services.py` | P0 | byte-genau; falls das Clustering nicht trifft, benannte Ausnahmen und Rückfrage (Frage 8) | M–L | **hoch** |
 | P7 | Instances + Attunements + Events | `instances.json`, `attunements.json`, `phases.json`, `events.json`; Generatoren dazu | P2, P3 | drei Dateien byte-genau | L | mittel |
 | P8 | Routes | `routes.py` (Packs, Pfade, routeMobs); routeShipped nachbauen oder einfrieren | P2, P6, P7 | byte-genau (mit `routes.json`, falls eingefroren) | L | **hoch** |
-| P9 | Locales | `locale.py` deDE, zhCN (Auswahl über die englischen Tabellen) | P1, P2, P3 | beide byte-genau | S | gering |
+| P9 ✅ | Locales | `locale.py` deDE, zhCN (Auswahl über die englischen Tabellen) | P1, P2, P3 | beide byte-genau; erreicht ohne Ausnahme (Mobs auch aus `LD.services`, P6 davor) | S | gering |
 | P10 | Abschluss | `README.md` (Ordner und Daten), `.toc`, Kopfzeilen, Lizenzhinweise, Workflow `lootdata.yml`, Wächter (Abschnitt 7), Eintrag im Forever-README unter „Grenzen“ | alle | vollständiges `--check` grün im Workflow; Doku | M | gering |
 
 **Reihenfolge:** P0 → P1 → P2 → P3 → P4 → P5 → P9 → P6 → P7 → P8 → P10. P6 hängt nur an P0 und kann vorgezogen

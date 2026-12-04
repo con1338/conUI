@@ -3,9 +3,9 @@
 `EldoUI_LootData/` entsteht hier aus [cmangos/classic-db](https://github.com/cmangos/classic-db), ohne EldoUIs
 unveröffentlichten Generator. Der Plan mit allen Regeln und Arbeitspaketen steht in [`BAUPLAN.md`](BAUPLAN.md).
 Stand: Pakete P0 (Gerüst), P1 (Items), P2 (Dropchancen, Creatures), P3 (Quests, Journey), P4 (World, Vendors,
-Recipes) und P5 (Sources). Erzeugt werden `Quests.lua`, `Journey.lua`, `Vendors.lua`, `Recipes.lua`, `World.lua`,
-`Creatures.lua`, `Sources.lua`, `Items.lua` und `Core.lua`, alle byte-genau (bis auf die erste Zeile); die anderen
-Dateien bleiben, wie sie sind, bis ihr Generator kommt.
+Recipes), P5 (Sources) und P9 (Locales). Erzeugt werden `Quests.lua`, `Journey.lua`, `Vendors.lua`, `Recipes.lua`,
+`World.lua`, `Creatures.lua`, `Sources.lua`, `Items.lua`, `Locale/deDE.lua`, `Locale/zhCN.lua` und `Core.lua`, alle
+byte-genau (bis auf die erste Zeile); die anderen Dateien bleiben, wie sie sind, bis ihr Generator kommt.
 
 ## Aufruf
 
@@ -65,7 +65,7 @@ Hash der Client-Tabelle).
 |---|---|
 | `build_db.sh` | Client-Tabellen holen und prüfen (`export.py --fetch-client`, mit `LOOTDATA_CLIENT_CSV` aus einem Ordner); MariaDB: Dump, `Updates/[0-9]*.sql`, `Updates/Instances/[0-9]*.sql` in `lootdata_world` (der erste Fehler bricht ab, ein Ordner ohne Dateien auch); `locales/German/*.sql` und danach `locales/OtherLocales_cmangos_fixes.sql` in `lootdata_de`, `locales/Chinese/*.sql` in `lootdata_zh` (utf8mb4, `--force`; nur die bekannten Fehler gehen durch und werden genannt, erkannt an Datei **und** Fehlermeldung); dann `export.py` |
 | `export.py` | schreibt die Tabellen als `<db>.<tabelle>.tsv.gz` (db: `world`, `de`, `zh`), dazu die Client-Tabellen, die classic-db fehlen, als `client.<tabelle>.tsv.gz` (bisher nur `CreatureSpellData`, von wago.tools über `tools/forever/wago.py`, Produkt `wow_classic_era`, Build `CLIENT_BUILD` 1.15.9.70576; ohne Netz mit `--client-csv <ordner>`), und `meta.json` (Commit, Datum, Server, Client-Build und sha256 je Client-Tabelle, Spalten, Schlüssel, Zeilenzahlen). Erst in einen temporären Ordner, der bei Erfolg die alte Momentaufnahme ersetzt; jeder Fehler: Exit-Code 2 |
-| `generate.py` | `--db`, `--check`, `--only`, `--data`, `--out`, `--lines`; ruft die Generatoren aus `gen/` auf: `quests`, `vendors`, `recipes`, `world`, `creatures`, `sources`, `items`, `core` |
+| `generate.py` | `--db`, `--check`, `--only`, `--data`, `--out`, `--lines`; ruft die Generatoren aus `gen/` auf: `quests`, `vendors`, `recipes`, `world`, `creatures`, `sources`, `items`, `locale`, `core` |
 | `gen/common.py` | Leser der Momentaufnahme (eine fehlende Spalte ist ein Fehler mit Tabellenname), Fehlerklassen, Kopfzeile und ihr Commit, Lua-Ausgabe (Quoting, Zahlen, sortierte Schlüssel), Zählen der Einträge, Gemeinsames (`NOT_GEAR`, `CHEST`, `int_`) |
 | `gen/inputs.py` | liest die Felder von `LD.quests`, `LD.journey` und `LD.attunes`, die `items` und `creatures` brauchen (ein Leser für beide; `quests` nimmt daraus die Feldnummern von `LD.attunes`) |
 | `gen/overrides.py` | liest `overrides/*.json` und prüft jede Datei gegen ihr Schema (erlaubte Schlüssel, Typen) |
@@ -75,6 +75,7 @@ Hash der Client-Tabelle).
 | `gen/world.py` | `World.lua`: `LD.worldDrops`, `LD.rares`, `LD.rareFlags`, `LD.worldMobs` (Regeln unten) |
 | `gen/sources.py` | `Sources.lua`: `LD.sources`, eine Zusammenfassung der anderen Tabellen (Regeln unten) |
 | `gen/items.py` | `Items.lua`: `LD.items` (Regeln unten) und `LD.itemNotes` aus `overrides/notes.json`; `with_source()`, die Regel für Quest-Belohnungen und Crafts, die `quests` und `sources` teilen |
+| `gen/locale.py` | `Locale/deDE.lua` und `Locale/zhCN.lua`: `LD.L.items`, `.mobs`, `.objects`, `.quests`, `.questText` (Regeln unten) |
 | `gen/loot.py` | Dropchancen von Kreaturen, Objekten und Referenzen (Regel unten); geteilt von creatures, world und später instances |
 | `gen/creatures.py` | `Creatures.lua`: `LD.mobs`, `LD.tameSpells`, `LD.loot`, `LD.objects`, `LD.objectLoot` (Regeln unten) |
 | `gen/core.py` | `Core.lua`: Version (aus `overrides/version.json`), Format, Commit, Datum, Zählungen (aus den anderen Dateien) |
@@ -318,6 +319,30 @@ herstellt (24) oder verzaubert (53).
 **`LD.itemNotes`** kommt aus `overrides/notes.json` (`itemNotes`). Eine Notiz zu einem Item, das `LD.items` nicht
 hat, ist eine `WARNING` (Exit-Code 1, die Datei wird trotzdem geschrieben).
 
+## Locale/deDE.lua und Locale/zhCN.lua (gen/locale.py)
+
+Beide byte-genau, ohne Ausnahme (Deutsch: 10 878 Items, 5 118 Mobs, 651 Objekte, 4 134 Quest-Titel, 2 604 Questtexte;
+Chinesisch: 10 994, 5 118, 646, keine Quests). Die Texte kommen aus den Locale-Tabellen der Momentaufnahme (`de.*` mit
+den Spalten `_loc3`, `zh.*` mit `_loc4`), so wie sie dort stehen; NULL und leere Texte fallen weg (352 leere Texte bei
+`ec4f596`). **Welche IDs:** die, die die englischen Dateien führen:
+
+- `L.items`: die Schlüssel von `LD.items` (`locales_item.name`).
+- `L.mobs`: die Schlüssel von `LD.mobs` **und** von `LD.services` (`Services.lua`; die 254 Mobs mehr als `LD.mobs` sind
+  genau die Stadt-Dienste, `locales_creature.name`).
+- `L.objects`: die Schlüssel von `LD.objects` (`locales_gameobject.name`).
+- `L.quests`: die Schlüssel von `LD.quests` und `LD.journey` (`locales_quest.Title`).
+- `L.questText`: nur die Schlüssel von `LD.quests` (`locales_quest.Objectives`). Zwei Quests (9339, 9365) haben einen
+  deutschen Text, aber keinen englischen; sie stehen hier, in `LD.questText` nicht.
+
+Die deutschen Quest-Titel enthalten die vier Korrekturen aus `locales/OtherLocales_cmangos_fixes.sql` (z. B. 3301
+„Mura Runentotem“); `build_db.sh` wendet die Datei nach den deutschen Dateien an. Die chinesische Questdatei lädt nicht
+(siehe unten), `zh.locales_quest` ist leer, `L.quests` und `L.questText` von `zhCN.lua` sind leere Blöcke; chinesische
+Quests sind ein späteres Paket (BAUPLAN, Entscheidungen 7).
+
+`locale` liest `Items.lua`, `Creatures.lua`, `Services.lua`, `Quests.lua` und `Journey.lua` über `data(path)`; ihre
+Generatoren laufen vorher (der von `Services.lua`, P6, muss vor `locale` stehen). Keine Datei liest die
+Locale-Dateien. Laufzeit unter 1 s.
+
 ## Dropchancen (gen/loot.py)
 
 Trifft alle 9 197 Chancen in EldoUIs `LD.loot` und alle 11 342 in `LD.objectLoot` (Wert und Vorzeichen):
@@ -431,7 +456,7 @@ lesen (BAUPLAN, Abhängigkeiten).
   Loot-Tabelle nötig ist, belegen die Fraktionsführer (Rang 3: Thrall, Cairne, …).
 
 - `locales/Chinese/locales_quest.sql` scheitert (`Unknown column 'CompletedText_loc4'`), wie bei EldoUI; daher
-  gibt es keine chinesischen Quests. `locales/German/locales_page_text_german.sql` hat doppelte Schlüssel
+  gibt es keine chinesischen Quests (leere Blöcke in `Locale/zhCN.lua`). `locales/German/locales_page_text_german.sql` hat doppelte Schlüssel
   (Seitentexte braucht niemand). `build_db.sh` nennt beide bei jedem Lauf.
 - `LD.build` ist das Datum des classic-db-Commits (`git log -1 --format=%cs`).
 - `LD.version` bleibt „1.8.0“, solange sich der Inhalt nicht ändert (BAUPLAN, Entscheidungen).
@@ -519,6 +544,7 @@ lesen (BAUPLAN, Abhängigkeiten).
   | `LD.crafts`: höchster Rang mehrerer Rezepte | 7153 (Rezepte mit 125 und 185) | Crafts mit mehreren Rezepten verschiedenen Rangs |
   | `LD.worldDrops` Regel 2: draußen mit beliebiger Chance | AQ-Formeln 20727 ff. über General Rajaxx (5,8 %) | weitere Items, deren einziger Dropper draußen über 2 % liegt |
   | `LD.rares`: Spawns nur draußen | General Rajaxx 15341 (auch Karte 509) | Rares mit Spawns drinnen und draußen |
+  | Locales: Texte, wie sie stehen (kein Abschneiden von Leerzeichen am Ende) | keiner: kein gewählter Text endet bei `ec4f596` mit einem Leerzeichen, mit `rstrip` kommt dasselbe heraus | Locale-Texte mit Leerzeichen am Ende (`LD.questText` schneidet sie im Englischen ab) |
   | `LD.sources`: bei gleicher Chance Kreaturen vor Objekten | 6 Items mit Gleichstand zwischen `n` und `o` (z. B. 12800 `n6146:0.5` vor `o153453:0.5`); in allen hat die Kreatur auch die kleinere ID, „nach ID über beide Arten“ gibt dasselbe, „Objekte zuerst“ nicht | ein Gleichstand, bei dem das Objekt die kleinere ID hat |
 
 - `Vendors.lua`, Regel 5 (Ruf und von einer Quest genannt) belegen nur zwei Items (Enriched Manna Biscuit 13724,

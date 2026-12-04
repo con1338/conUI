@@ -27,7 +27,8 @@ sys.dont_write_bytecode = True
 import export  # noqa: E402
 import extract  # noqa: E402
 import generate as G  # noqa: E402
-from gen import common, core, creatures as creatures_gen, items as items_gen, loot as loot_gen, luaread  # noqa: E402
+from gen import common, core, creatures as creatures_gen, items as items_gen, locale as locale_gen  # noqa: E402
+from gen import loot as loot_gen, luaread  # noqa: E402
 from gen import quests as quests_gen, recipes as recipes_gen, sources as sources_gen, vendors as vendors_gen  # noqa: E402
 from gen import world as world_gen  # noqa: E402
 
@@ -222,10 +223,10 @@ check("generate: pick", [m.NAME for m in G.pick("core")], ["core"])
 raises("generate: unknown generator", ValueError, G.pick, "core,nope")
 check("generate: generator_for", (G.generator_for("Core.lua"), G.generator_for("Items.lua"),
                                   G.generator_for("Journey.lua"), G.generator_for("Sources.lua"),
-                                  G.generator_for("Spawns.lua")),
-      ("core", "items", "quests", "sources", None))
+                                  G.generator_for("Spawns.lua"), G.generator_for("Locale/zhCN.lua")),
+      ("core", "items", "quests", "sources", None, "locale"))
 check("generate: the order of GENERATORS", [m.NAME for m in G.GENERATORS],
-      ["quests", "vendors", "recipes", "world", "creatures", "sources", "items", "core"])
+      ["quests", "vendors", "recipes", "world", "creatures", "sources", "items", "locale", "core"])
 
 # The core fixture has only item_template; items has its own tests below.
 argv = ["--db", FIXTURE, "--data", out, "--only", "core"]
@@ -2013,6 +2014,80 @@ check("main: sources without reference_loot_template is exit 2",
       (result, "no table world.reference_loot_template" in out_text, common.read(sdata_dir, "Sources.lua") == stext),
       (2, True, True))
 shutil.rmtree(stmp)
+
+# ----------------------------------------------------------------------
+# locale: Locale/deDE.lua and Locale/zhCN.lua from a small snapshot built here
+# ----------------------------------------------------------------------
+LDATA = {
+    "Items.lua": 'LD.items = {\n[1]="a",\n[2]="b",\n[3]="c",\n}\n',
+    "Creatures.lua": 'LD.mobs = {\n[10]="a",\n}\nLD.objects = {\n[20]="a|3",\n}\n',
+    "Services.lua": 'LD.services = {\n[11]="t|1|0|1,2,3,1|N|S",\n}\n',
+    "Quests.lua": 'LD.quests = {\n[30]="Q",\n}\n',
+    "Journey.lua": 'LD.journey = {\n[31]="J",\n}\n',
+}
+ltmp = tempfile.mkdtemp(prefix="lootdata-locale-")
+lsnap_dir = os.path.join(ltmp, "snap")
+os.makedirs(lsnap_dir)
+write_table(lsnap_dir, "de.locales_item", ["entry", "name_loc3"],
+            [{"entry": 1, "name_loc3": "Eins"}, {"entry": 2, "name_loc3": ""}, {"entry": 3, "name_loc3": None},
+             {"entry": 4, "name_loc3": "Vier"}])
+write_table(lsnap_dir, "zh.locales_item", ["entry", "name_loc4"],
+            [{"entry": 3, "name_loc4": "三"}, {"entry": 1, "name_loc4": "一"}])  # out of order: sorted on output
+for db, n in (("de", 3), ("zh", 4)):
+    write_table(lsnap_dir, db + ".locales_creature", ["entry", "name_loc%d" % n],
+                [{"entry": e, "name_loc%d" % n: "%s %d" % (db, e)} for e in (10, 11, 12)])
+    write_table(lsnap_dir, db + ".locales_gameobject", ["entry", "name_loc%d" % n],
+                [{"entry": e, "name_loc%d" % n: "%s %d" % (db, e)} for e in (20, 21)])
+write_table(lsnap_dir, "de.locales_quest", ["entry", "Title_loc3", "Objectives_loc3"],
+            [{"entry": 30, "Title_loc3": "Dreißig", "Objectives_loc3": 'Sagt "Hallo"\nund geht. '},
+             {"entry": 31, "Title_loc3": "Einunddreißig", "Objectives_loc3": "Nur Journey"},
+             {"entry": 32, "Title_loc3": "Nicht gelistet", "Objectives_loc3": "x"}])
+write_table(lsnap_dir, "zh.locales_quest", ["entry", "Title_loc4", "Objectives_loc4"], [])  # the file does not load
+with open(os.path.join(lsnap_dir, "meta.json"), "w", encoding="utf-8") as fh:
+    fh.write('{"commit": "%s", "date": "2026-01-02", "source": "cmangos/classic-db"}\n' % COMMIT)
+lsnap = common.Snapshot(lsnap_dir)
+lfiles = locale_gen.generate(lsnap, LDATA.get)
+check("locale: deDE.lua: the ids the English files list (LD.items; LD.mobs and LD.services; LD.objects; LD.quests and "
+      "LD.journey; questText only LD.quests) with a text; no NULL or empty text; the text as it is",
+      lfiles["Locale/deDE.lua"], "\n".join([
+          common.header(COMMIT), "", 'if GetLocale() ~= "deDE" then return end', "local LD = EldoUI_LootData",
+          "if not LD then return end", "LD.L = {}",
+          "LD.L.items = {", '[1]="Eins",', "}",
+          "LD.L.mobs = {", '[10]="de 10",', '[11]="de 11",', "}",
+          "LD.L.objects = {", '[20]="de 20",', "}",
+          "LD.L.quests = {", '[30]="Dreißig",', '[31]="Einunddreißig",', "}",
+          "LD.L.questText = {", '[30]="Sagt \\"Hallo\\"\\nund geht. ",', "}", ""]))
+check("locale: zhCN.lua: column _loc4; empty quest blocks while zh.locales_quest is empty",
+      lfiles["Locale/zhCN.lua"], "\n".join([
+          common.header(COMMIT), "", 'if GetLocale() ~= "zhCN" then return end', "local LD = EldoUI_LootData",
+          "if not LD then return end", "LD.L = {}",
+          "LD.L.items = {", '[1]="一",', '[3]="三",', "}",
+          "LD.L.mobs = {", '[10]="zh 10",', '[11]="zh 11",', "}",
+          "LD.L.objects = {", '[20]="zh 20",', "}",
+          "LD.L.quests = {", "}", "LD.L.questText = {", "}", ""]))
+check("locale: the order in GENERATORS: after items (and every file it reads), before core",
+      [G.GENERATORS.index(m) < G.GENERATORS.index(locale_gen) for m in (items_gen, creatures_gen, quests_gen)]
+      + [G.GENERATORS.index(locale_gen) < G.GENERATORS.index(core)], [True] * 4)
+
+# through main: both files written (Locale/ made); a missing input or table is exit 2, nothing written
+ldata_dir = os.path.join(ltmp, "data")
+os.makedirs(ldata_dir)
+for name, body in LDATA.items():
+    write(os.path.join(ldata_dir, name), body)
+largv = ["--db", lsnap_dir, "--data", ldata_dir, "--only", "locale"]
+result, out_text = quiet(G.main, largv)
+check("main: locale on the fixture", (result, [common.read(ldata_dir, p) == lfiles[p] for p in locale_gen.OUTPUTS]),
+      (0, [True, True]))
+os.remove(os.path.join(ldata_dir, "Services.lua"))
+result, out_text = quiet(G.main, largv)
+check("main: locale without Services.lua is exit 2", (result, "Traceback" in out_text), (2, False))
+write(os.path.join(ldata_dir, "Services.lua"), LDATA["Services.lua"])
+os.remove(os.path.join(lsnap_dir, "de.locales_quest.tsv"))
+write(os.path.join(ldata_dir, "Locale", "zhCN.lua"), "old\n")
+result, out_text = quiet(G.main, largv)
+check("main: locale without de.locales_quest is exit 2, nothing written",
+      (result, "no table de.locales_quest" in out_text, common.read(ldata_dir, "Locale/zhCN.lua")), (2, True, "old\n"))
+shutil.rmtree(ltmp)
 
 # ----------------------------------------------------------------------
 # The repository: Core.lua is what core makes of the other files
