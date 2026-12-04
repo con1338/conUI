@@ -15,17 +15,18 @@ permissions:
   contents: read
   issues: write
 
-# Opening an issue from the form sends "opened" and "labeled" at once: one
-# run after the other, so the second updates the first one's comment.
-concurrency:
-  group: journal-${{ github.event.issue.number }}
-
 jobs:
   read:
     name: Meldung lesen
     if: >-
       (github.event.action != 'labeled' || github.event.label.name == 'journal-data') &&
       (contains(github.event.issue.labels.*.name, 'journal-data') || contains(github.event.issue.body, '!EUJD1!'))
+    # Opening an issue from the form sends "opened" and "labeled" at once: one
+    # run after the other, so the second updates the first one's comment. On
+    # the job, not the workflow: an event the job skips (another label, a
+    # title edit) never queues here and can't cancel a waiting run.
+    concurrency:
+      group: journal-${{ github.event.issue.number }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

@@ -104,13 +104,46 @@ class Parser:
         if got != value or kind not in ("symbol",):
             raise LuaSyntaxError("expected %r, got %r" % (value, got))
 
+    BINARY = {"+", "-", "*", "/", "%", "^", "..", "==", "~=", "<", "<=", ">", ">="}
+
     def value(self):
+        """A value; an expression with operators (Enum.A.B + Enum.A.C, 2 * 60)
+        is kept as its text, the way names are."""
+        first = self.primary()
+        if not (self.peek()[0] == "symbol" and self.peek()[1] in self.BINARY):
+            return first
+        parts = [self.text(first)]
+        while self.peek()[0] == "symbol" and self.peek()[1] in self.BINARY:
+            parts.append(self.take()[1])
+            parts.append(self.text(self.primary()))
+        return " ".join(parts)
+
+    @staticmethod
+    def text(value):
+        if isinstance(value, bool):
+            return "true" if value else "false"
+        if value is None:
+            return "nil"
+        if isinstance(value, (dict, list)):
+            return "{…}"
+        return str(value)
+
+    def primary(self):
         kind, val = self.peek()
+        if kind == "symbol" and val == "(":
+            self.take()
+            inner = self.value()
+            self.expect(")")
+            return "(%s)" % self.text(inner)
+        if (kind == "symbol" and val == "#") or (kind == "name" and val == "not"):
+            self.take()
+            return "%s %s" % (val, self.text(self.primary()))
         if kind == "symbol" and val == "{":
             return self.table()
-        if kind == "symbol" and val == "-" and self.peek(1)[0] == "number":
+        if kind == "symbol" and val == "-":
             self.take()
-            return -self.take()[1]
+            inner = self.primary()
+            return -inner if isinstance(inner, (int, float)) and not isinstance(inner, bool) else "-" + self.text(inner)
         if kind in ("string", "number"):
             self.take()
             return val
@@ -213,6 +246,8 @@ def _param(p):
         text += "?"
     if "Default" in p:
         text += " = %s" % _scalar(p["Default"])
+    if "Value" in p:  # Constants: the value is what changes
+        text += " = %s" % _scalar(p["Value"])
     for flag in ("StrideIndex", "ConditionalReturn"):
         if p.get(flag):
             text += " [%s]" % flag
@@ -239,18 +274,26 @@ def _flags(entry):
 
 def doc_entries(text):
     """{key: signature} of one documentation file. Keys: "C_Item.GetItemInfo",
-    "UnitHealth" (no namespace), "event:BAG_UPDATE", "Enum.ItemQuality",
-    "struct:ItemInfo", "<Type>:<Name>" for other tables."""
+    "UnitHealth" (no namespace), "widget:SimpleFrameAPI:Show" (a widget's
+    method: many widgets share a name such as SetFont), "event:BAG_UPDATE",
+    "Enum.ItemQuality", "struct:ItemInfo", "<Type>:<Name>" for other tables
+    ("Constants:CurrencyConsts")."""
     out = {}
     for doc in parse_tables(text):
         if not isinstance(doc, dict) or not ("Functions" in doc or "Events" in doc or "Tables" in doc):
             continue
         namespace = doc.get("Namespace")
+        widget = not namespace and doc.get("Type") == "ScriptObject" and doc.get("Name")
         for fn in _list(doc.get("Functions")):
             if not isinstance(fn, dict) or not fn.get("Name"):
                 continue
-            key = "%s.%s" % (namespace, fn["Name"]) if namespace else fn["Name"]
-            sig = "%s(%s)" % (key, ", ".join(_param(p) for p in _list(fn.get("Arguments"))))
+            if namespace:
+                key = shown = "%s.%s" % (namespace, fn["Name"])
+            elif widget:
+                key, shown = "widget:%s:%s" % (widget, fn["Name"]), "%s:%s" % (widget, fn["Name"])
+            else:
+                key = shown = fn["Name"]
+            sig = "%s(%s)" % (shown, ", ".join(_param(p) for p in _list(fn.get("Arguments"))))
             returns = _list(fn.get("Returns"))
             if returns:
                 sig += " -> " + ", ".join(_param(p) for p in returns)
@@ -285,6 +328,10 @@ def doc_entries(text):
 # UI code (FrameXML and Blizzard's addons)
 # ----------------------------------------------------------------------
 LUA_FUNCTION = re.compile(r"^function\s+([A-Za-z_]\w*(?:[.:][A-Za-z_]\w*)*)\s*\(", re.M)
+# The end of a top-level function: "end" at the start of a line, also "end;",
+# "end)" or "end -- comment".
+LUA_END = re.compile(r"^end\b[\s;),]*(?:--.*)?$")
+ONE_LINE = re.compile(r"\).*\bend[\s;),]*$")  # the header line holds the whole function
 LUA_ASSIGN = re.compile(r"^([A-Za-z_]\w*)\s*=(?!=)", re.M)
 XML_NAME = re.compile(r"<[A-Za-z]+\b[^>]*?\bname=\"([A-Za-z_]\w*)\"")
 KEYWORDS = {"local", "return", "end", "if", "for", "while", "repeat", "until", "do", "then", "else", "elseif",
@@ -320,10 +367,16 @@ def code_entries(path, text):
             globals_.add(name)
         body = [lines[i]]
         j = i + 1
-        while j < len(lines) and lines[j].rstrip() != "end" and not LUA_FUNCTION.match(lines[j]):
-            body.append(lines[j])
-            j += 1
-        body = "\n".join(line.strip() for line in body if line.strip())
+        if ONE_LINE.search(lines[i].split("--", 1)[0].rstrip()):
+            j = i  # function X() return 1 end
+        else:
+            while j < len(lines) and not LUA_END.match(lines[j]) and not LUA_FUNCTION.match(lines[j]):
+                body.append(lines[j])
+                j += 1
+            if j < len(lines) and LUA_END.match(lines[j]):
+                body.append("end")
+        body = "\n".join(line.strip() for line in body if line.strip() and not line.strip().startswith("--"))
         functions[name] = hashlib.sha1(body.encode("utf-8")).hexdigest()[:12]
-        i = j + 1
+        # The next line to read: after the "end", or the next function's header itself.
+        i = j + 1 if j < len(lines) and not LUA_FUNCTION.match(lines[j]) else max(j, i + 1)
     return globals_, functions

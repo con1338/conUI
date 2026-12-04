@@ -173,6 +173,10 @@ class Uses:
         self.strings = {}   # "BAG_UPDATE" and other upper-case strings (events)
         self.enums = {}     # "Enum.ItemQuality"
         self.hooks = {}     # "QuestInfo_Display" or "GameTooltip.SetHyperlink"
+        self.methods = {}   # "SetFont" from any :SetFont( call (widget methods)
+        self.constants = {} # "CurrencyConsts" from Constants.CurrencyConsts
+        self.quoted = {}    # names in quotes ("QuestLog_Update"): hooks through a
+                            # loop, _G[name] reads, frame names
 
     @staticmethod
     def _add(table, name, rel):
@@ -186,6 +190,9 @@ ENUM = re.compile(r"\bEnum\.([A-Za-z_][A-Za-z0-9_]*)")
 UPPER = re.compile(r"[\"']([A-Z][A-Z0-9_]{2,})[\"']")
 HOOK_GLOBAL = re.compile(r"hooksecurefunc\(\s*[\"']([A-Za-z_]\w*)[\"']")
 HOOK_TABLE = re.compile(r"hooksecurefunc\(\s*([A-Za-z_][\w.]*)\s*,\s*[\"']([A-Za-z_]\w*)[\"']")
+METHOD = re.compile(r":\s*([A-Z][A-Za-z0-9_]*)\s*\(")
+CONSTANTS = re.compile(r"\bConstants\.([A-Za-z_][A-Za-z0-9_]*)")
+QUOTED = re.compile(r"[\"']([A-Za-z_][A-Za-z0-9_]*(?:[A-Z_][A-Za-z0-9_]*))[\"']")
 G_READ = re.compile(r"(?:_G\[\s*[\"']([A-Za-z_]\w*)[\"']\s*\]|rawget\(\s*_G\s*,\s*[\"']([A-Za-z_]\w*)[\"']\s*\))")
 NAME = re.compile(r"\b([A-Za-z_][A-Za-z0-9_]*)\b")
 SKIP_DIRS = ("EldoUI_LootData", "EldoUI_GuideData", "EldoUI_Locale_")
@@ -226,6 +233,12 @@ def code_uses(root):
                 uses._add(uses.hooks, "%s.%s" % (table, method), rel)
         for a, b in G_READ.findall(text):
             uses._add(uses.globals, a or b, rel)
+        for name in METHOD.findall(text):
+            uses._add(uses.methods, name, rel)
+        for name in CONSTANTS.findall(text):
+            uses._add(uses.constants, name, rel)
+        for name in QUOTED.findall(text):
+            uses._add(uses.quoted, name, rel)
         if listed:
             for name in set(NAME.findall(text)) & listed:
                 uses._add(uses.globals, name, rel)

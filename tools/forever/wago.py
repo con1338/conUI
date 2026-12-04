@@ -29,7 +29,16 @@ MAX_PAGES = 200  # 25 files a page; a normal build changes 2 to 60 pages
 
 
 class WagoError(RuntimeError):
-    pass
+    def __init__(self, message, status=None, body=b""):
+        RuntimeError.__init__(self, message)
+        self.status = status
+        self.body = body or b""
+
+
+# wago.tools' answer for a table a build doesn't have. A 400 with anything else
+# (an HTML page for a build whose tables it hasn't exported yet) is an error:
+# reading it as "no table" would make every row look removed.
+TABLE_MISSING = b"Table not found"
 
 
 class Client:
@@ -70,13 +79,19 @@ class Client:
                 if exc.code == 404:
                     return None
                 if exc.code < 500 and exc.code != 429:
-                    raise WagoError("%s: HTTP %d" % (url, exc.code))
+                    try:
+                        body = exc.read(4096)
+                    except OSError:
+                        body = b""
+                    raise WagoError("%s: HTTP %d" % (url, exc.code), exc.code, body)
                 last = "HTTP %d" % exc.code
             except (urllib.error.URLError, TimeoutError, OSError) as exc:
                 last = str(getattr(exc, "reason", exc))
             else:
                 if status == 404:
                     return None
+                if status < 500 and status not in (200, 429):
+                    raise WagoError("%s: HTTP %d" % (url, status), status, body[:4096])
                 if status == 200:
                     if cached:
                         os.makedirs(os.path.dirname(cached), exist_ok=True)
@@ -136,12 +151,12 @@ class Client:
         try:
             body = self.get(path, "db2/%s-%s.csv" % (name, build))
         except WagoError as exc:
-            if "HTTP 400" in str(exc):  # {"errors":"Table not found."}
+            if exc.status == 400 and TABLE_MISSING in exc.body:  # {"errors":"Table not found."}
                 return None
             raise
         if body is None:
             return None
-        return parse_csv(body)
+        return parse_csv(body, path)
 
     def file(self, fdid, build):
         """A client file's bytes in a build, None if the build doesn't have it."""
@@ -161,10 +176,12 @@ def page_props(text):
         raise WagoError("page data: %s" % exc)
 
 
-def parse_csv(body):
+def parse_csv(body, path="csv"):
     text = body.decode("utf-8-sig", "replace")
-    if text.lstrip().startswith("{"):
-        return None  # an error answer in JSON
+    if text.lstrip().startswith(("{", "<")):  # an answer in JSON or HTML, not a table
+        if TABLE_MISSING in body:
+            return None
+        raise WagoError("%s: not a table (%s)" % (path, text.strip()[:80]))
     reader = csv.reader(io.StringIO(text, newline=""))
     rows = list(reader)
     if not rows:

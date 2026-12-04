@@ -40,7 +40,8 @@ LUA_STRING = re.compile(S)
 SIMPLE = {
     "L": re.compile(r"\bL\[\s*" + S + r"\s*\]"),
     "Translate": re.compile(r":Translate\(\s*" + S + r"\s*\)"),
-    "Key": re.compile(r"\bKey\(\s*" + S + r"\s*\)"),
+    # Key("...") and E.Key("..."), not other tables' Key methods (J:Key("player") names a unit)
+    "Key": re.compile(r"(?:(?<![\w.:])|(?<=\bE\.))Key\(\s*" + S + r"\s*\)"),
     "field": re.compile(r"\b(?:title|desc|label)\s*=\s*" + S),
     "AddCommand": re.compile(r":AddCommand\(\s*" + S + r"\s*,\s*" + S),
     "ConfigPage": re.compile(r":RegisterConfigPage\(\s*" + S + r"\s*,\s*" + S),

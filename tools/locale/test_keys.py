@@ -37,6 +37,7 @@ check("L single quotes", found("help = L['Required level. \"r:32\" means level 3
 check("escapes", found(r'L["Say \"hi\"\226\128\147now"]'), [('Say "hi"–now', False, "L")])
 check("Key", found('local S = { { "name", Key("Name") }, E.Key("Level") }'),
       [("Level", False, "Key"), ("Name", False, "Key")])
+check("other tables' Key methods are no texts", found('local mine = J:Key("player") M.Key("x") obj.Key("y")'), [])
 check("Translate", found('E:Translate("Shown later")'), [("Shown later", False, "Translate")])
 check("fields", found('{ type = "toggle", key = "x", label = "Show the clock", desc = "A clock.", title = "Clock" }'),
       [("A clock.", False, "field"), ("Clock", False, "field"), ("Show the clock", False, "field")])
@@ -90,12 +91,17 @@ ref = deDE.key_sections("code")
 german = deDE.german_sections()
 kept = sum(1 for s in deDE.SECTIONS for k in german[s] if k in ref[s])
 total = sum(len(german[s]) for s in deDE.SECTIONS)
-check("German texts kept with --keys code (%d of %d)" % (kept, total), total - kept <= 50, True)
-check("every key in one file only", sum(len(ref[s]) for s in deDE.SECTIONS)
-      == len({k for s in deDE.SECTIONS for k in ref[s]}), True)
+# Today 12 German texts have no key in the code (texts the fork changed, or
+# only in the Danish pack). More means the scan lost a rule.
+check("German texts kept with --keys code (%d of %d)" % (kept, total), total - kept <= 15, True)
+listed = [k for s in deDE.SECTIONS for k in ref[s]]
+check("every key in one file only", len(listed) == len(set(listed)), True)
 fork = deDE.fork_texts()
-check("Fork.lua keys stay in Fork.lua", any(k in ref[s] for s in deDE.SECTIONS for k in fork if
-                                            not any(k in german[t] for t in deDE.SECTIONS)), False)
+check("Fork.lua keys are not in a section", sorted(k for k in fork if k in set(listed)), [])
+# The German pack stays complete in code mode: else writing would take German
+# out of General > EldoUI language.
+check("German complete with --keys code", deDE.missing_keys(german, ref), [])
+check("German complete with the Danish list", deDE.missing_keys(german, deDE.key_sections("daDK")), [])
 
 print("%d of %d checks passed" % (count - failures, count))
 sys.exit(1 if failures else 0)

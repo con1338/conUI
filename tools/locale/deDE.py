@@ -179,9 +179,30 @@ def write_all(de):
     """Writes every section; the core marks German complete once each
     key of the key list has a German text."""
     ref = key_sections()
-    complete = all(k in de[s] for s in SECTIONS for k in ref[s] if k not in ref.optional)
+    missing = missing_keys(de, ref)
+    complete = not missing
+    if not complete and was_complete():
+        # Not an error (a new EldoUI release brings new keys, the chunks come
+        # in one by one), but never a quiet one.
+        print("WARNING: German is no longer complete, so General > EldoUI language won't offer it until "
+              "these %d keys have a German text: %s" % (len(missing), ", ".join(repr(k[:50]) for k in missing[:10])),
+              file=sys.stderr)
     for s in SECTIONS:
         write_section(s, de[s], complete)
+
+
+def missing_keys(de, ref=None):
+    """The keys of the key list without a German text (optional ones aside)."""
+    ref = ref or key_sections()
+    return [k for s in SECTIONS for k in ref[s] if k not in de[s] and k not in ref.optional]
+
+
+def was_complete():
+    try:
+        with open(os.path.join(DE, "Core.lua"), encoding="utf-8") as fh:
+            return "E.completeLanguages.deDE = true" in fh.read()
+    except OSError:
+        return False
 
 
 def write_section(section, entries, complete=False):

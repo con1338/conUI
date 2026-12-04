@@ -145,12 +145,11 @@ def compare_tables(client, old, new, names, ours, uses):
     for spec in TABLES:
         if spec["name"].lower() not in names:
             continue
-        try:
-            before = client.table(spec["name"], old)
-            after = client.table(spec["name"], new)
-        except wago.WagoError as exc:
-            problems.append("%s: %s" % (spec["name"], exc))
-            continue
+        # A wago error stops the whole run (WagoError goes up): an issue with a
+        # table missing would mark the build reported, and the table's changes
+        # would never be read again.
+        before = client.table(spec["name"], old)
+        after = client.table(spec["name"], new)
         if not before and not after:
             continue
         before = before or ((after[0], []) if after else None)
@@ -165,12 +164,7 @@ def compare_tables(client, old, new, names, ours, uses):
         labels = {}
         label = spec.get("label")
         if label and ":" in label:
-            try:
-                labels = labels_from(label, new)
-                old_labels = labels_from(label, old)
-                labels = dict(old_labels, **labels)
-            except wago.WagoError as exc:
-                problems.append("%s: %s" % (label, exc))
+            labels = dict(labels_from(label, old), **labels_from(label, new))
         elif label:
             for header, rows in (before, after):
                 if label in header and spec.get("key", "ID") in header:
@@ -229,14 +223,17 @@ def compare_interface(client, old, new, files, uses):
             skipped += 1
             continue
         budget -= 1
+        before, after = pair(entry)
         try:
-            before, after = pair(entry)
-            if before:
-                api_old.update(apidoc.doc_entries(before))
-            if after:
-                api_new.update(apidoc.doc_entries(after))
-        except (wago.WagoError, apidoc.LuaSyntaxError) as exc:
+            # Both sides first: one that can't be read must not make the
+            # other side's entries look new or gone.
+            old_entries = apidoc.doc_entries(before) if before else {}
+            new_entries = apidoc.doc_entries(after) if after else {}
+        except apidoc.LuaSyntaxError as exc:
             problems.append("%s: %s" % (entry["path"], exc))
+            continue
+        api_old.update(old_entries)
+        api_new.update(new_entries)
     api = diff_entries(api_old, api_new)
 
     # UI code
@@ -246,11 +243,7 @@ def compare_interface(client, old, new, files, uses):
             skipped += 1
             continue
         budget -= 1
-        try:
-            before, after = pair(entry)
-        except wago.WagoError as exc:
-            problems.append("%s: %s" % (entry["path"], exc))
-            continue
+        before, after = pair(entry)
         if before:
             g, f = apidoc.code_entries(entry["path"], before)
             g_old |= g
@@ -286,6 +279,8 @@ def api_name(key):
         return key[6:] + " (Event)"
     if key.startswith("struct:"):
         return key[7:]
+    if key.startswith("widget:"):
+        return key[7:] + " (Widget)"
     return key
 
 
@@ -295,6 +290,10 @@ def api_users(key, uses):
         return uses.strings.get(key[6:], [])
     if key.startswith("Enum."):
         return uses.enums.get(key, [])
+    if key.startswith("widget:"):
+        return uses.methods.get(key.rsplit(":", 1)[1], [])
+    if key.startswith("Constants:"):
+        return uses.constants.get(key.split(":", 1)[1], [])
     if ":" in key:
         return []
     if "." in key:
@@ -315,17 +314,22 @@ def interface_ours(api, ui, uses):
         if files:
             found.append(("anders", "API `%s` geändert" % api_name(key), files))
     for name in ui["globals_removed"]:
-        files = uses.globals.get(name, [])
+        files = uses.globals.get(name, []) or uses.quoted.get(name, [])
         if files:
             found.append(("weg", "Blizzard-Name `%s` ist weg" % name, files))
-    for name in ui["functions_removed"]:
-        for hook in refs.hook_matches(uses.hooks, name):
-            found.append(("weg", "Blizzard-Funktion `%s` ist weg, conUI hängt sich in `%s` ein"
-                          % (name, hook), uses.hooks[hook]))
-    for name in ui["functions_changed"]:
-        for hook in refs.hook_matches(uses.hooks, name):
-            found.append(("anders", "Blizzard-Funktion `%s` geändert, conUI hängt sich in `%s` ein"
-                          % (name, hook), uses.hooks[hook]))
+    for severity, names, what in (("weg", ui["functions_removed"], "ist weg"),
+                                  ("anders", ui["functions_changed"], "geändert")):
+        for name in names:
+            hooks = refs.hook_matches(uses.hooks, name)
+            for hook in hooks:
+                found.append((severity, "Blizzard-Funktion `%s` %s, conUI hängt sich in `%s` ein"
+                              % (name, what, hook), uses.hooks[hook]))
+            # A name in quotes: a hook through a loop (hooksecurefunc(name, …)),
+            # a _G[name] read. Removed globals are already listed above.
+            if not hooks and "." not in name and uses.quoted.get(name) and not (
+                    severity == "weg" and name in ui["globals_removed"]):
+                found.append((severity, "Blizzard-Funktion `%s` %s, conUI nennt sie als Text" % (name, what),
+                              uses.quoted[name]))
     return found
 
 
@@ -402,7 +406,7 @@ def where(files, limit=2):
 
 def row_name(result, key):
     label = result["labels"].get(key)
-    return "`%s` %s" % (clean(key, 40), clean(label, 50)) if label and label != key else "`%s`" % clean(key, 40)
+    return "`%s` `%s`" % (clean(key, 40), clean(label, 50)) if label and label != key else "`%s`" % clean(key, 40)
 
 
 def concerns(report):
@@ -582,10 +586,12 @@ def known_floor(data_builds):
 
 
 def plan(builds, reported, floor, limit=MAX_BUILDS_PER_RUN):
-    """[(old, new)] for the builds to report, oldest first: newer than the
-    data's build and than every build already reported."""
-    numbers = [wago.build_number(v) for v in reported]
-    start = max([floor] + [n for n in numbers if n])
+    """[(old, new)] for the builds to report, oldest first: newer than every
+    build already reported. The data's build (floor) counts only before the
+    first issue: data made later from a newer build must not hide the builds
+    in between (their API and interface changes are not in the data)."""
+    numbers = [n for n in (wago.build_number(v) for v in reported) if n]
+    start = max(numbers) if numbers else floor
     out = []
     for i, build in enumerate(builds):
         if i == 0 or wago.build_number(build["version"]) <= start:

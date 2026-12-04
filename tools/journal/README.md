@@ -21,7 +21,10 @@ geöffnet oder bearbeitet wird. `journal_intake.py` liest den Block selbst, ohne
 - Er antwortet mit **einem** Kommentar (Englisch, für die Spieler) und aktualisiert ihn, wenn das Issue bearbeitet
   wird: was im Block steht, welche Quests, Rares und Dungeons conUIs Daten noch nicht kennen, und die Daten als JSON.
 - Fehlt der Block oder ist er kaputt, sagt der Kommentar, was zu tun ist, und das Issue bekommt `needs-info`. Das
-  Label verschwindet, sobald der Block lesbar ist. „Quest gone“ braucht keinen Block, nur Quest-IDs.
+  Label verschwindet, sobald der Block lesbar ist; die Labels liest der Bot dafür frisch vom Issue, nicht aus dem
+  Event. „Quest gone“ braucht keinen Block, nur Quest-IDs.
+- Er bearbeitet nur seinen eigenen Kommentar (Marker und Absender `github-actions[bot]`). Ein Block mit Daten, die
+  das Addon nie schreibt, bekommt eine Antwort wie ein kaputter Block, statt den Lauf abbrechen zu lassen.
 - Nennt ein Freitextfeld Wowhead, nimmt der Bot nichts an (das Häkchen im Formular zählt nicht).
 - Texte aus dem Block stehen in `Code`, `@` erwähnt niemanden, `|`, `` ` ``, `<` und `>` werden ersetzt.
 

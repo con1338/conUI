@@ -14,9 +14,12 @@ python3 tools/forever/test_watch_forever.py                               # Test
 ```
 
 Läuft täglich mit dem Versionswächter (`.github/workflows/watch.yml`) und legt für jeden neuen Build ein Issue mit
-dem Label **Forever-Build** an. Builds bis zu dem, aus dem conUIs Daten stammen (`Client tables of WoW: Forever
-1.60.1.71139` in den Dateiköpfen), gelten als bekannt. Pro Lauf höchstens drei Builds, der älteste zuerst. Bricht
-einer ab, folgt kein späterer, damit keiner ohne Issue bleibt.
+dem Label **Forever-Build** an. Vor dem ersten Issue gelten Builds bis zu dem, aus dem conUIs Daten stammen
+(`Client tables of WoW: Forever 1.60.1.71139` in den Dateiköpfen), als bekannt; danach zählt nur noch das zuletzt
+gemeldete Build, auch wenn die Daten später aus einem neueren Build kommen. Pro Lauf höchstens drei Builds, der
+älteste zuerst. Liefert wago.tools eine Tabelle oder Datei nicht, bricht der Lauf ab (rot), bevor er das Issue
+anlegt, und es folgt kein späterer Build: Keiner bleibt ohne Issue oder mit Lücken. Eine Datei, die sich nicht
+lesen lässt, steht im Issue unter „Nicht vollständig gelesen“; ihre Einträge zählen dann weder als neu noch als weg.
 
 ## Woher die Daten kommen
 
@@ -43,15 +46,19 @@ Versionswächter.
    nur mit Namen im Issue.
 2. **Unsere Daten**: Welche geänderten Zeilen in conUIs Datendateien vorkommen, liest `refs.py` aus den Dateien
    (`DATA`), z. B. Item-IDs aus `EldoUI_LootData/Items.lua` und `EldoUI/Data/ItemOverlay.lua`.
-3. **API-Dokumentation** (`Blizzard_APIDocumentationGenerated`): Funktionen, Events, Enums und Strukturen, die neu,
-   anders oder weg sind (`apidoc.py` liest die Lua-Tabellen, ohne sie auszuführen). „Anders“ heißt: andere
-   Argumente, Rückgaben oder Kennzeichen wie `SecretArguments`.
+3. **API-Dokumentation** (`Blizzard_APIDocumentationGenerated`): Funktionen, Events, Enums, Strukturen,
+   Konstanten und Widget-Methoden, die neu, anders oder weg sind (`apidoc.py` liest die Lua-Tabellen, ohne sie
+   auszuführen). „Anders“ heißt: andere Argumente, Rückgaben, Werte (bei Konstanten) oder Kennzeichen wie
+   `SecretArguments`. Widget-Methoden behalten ihr Widget im Namen (`SimpleEditBoxAPI:SetFont`), weil viele
+   Widgets dieselben Methodennamen haben.
 4. **Interface-Code** (Blizzards Lua und XML): neue und verschwundene globale Namen sowie Funktionen, deren Inhalt
    sich geändert hat.
 
-Was conUIs Code benutzt, findet `refs.py`: `C_…`-Aufrufe, `Enum.…`, Event-Namen als Text, die Namen aus
-`tools/ci/globals.lua` und jedes `hooksecurefunc`. Ein Hook auf `WorldMapFrame:OnShow` zählt auch für
-`WorldMapMixin.OnShow`, weil der Frame seine Methoden aus dem Mixin hat.
+Was conUIs Code benutzt, findet `refs.py`: `C_…`-Aufrufe, `Enum.…`, `Constants.…`, Methodenaufrufe
+(`:SetFont(`), Event-Namen als Text, die Namen aus `tools/ci/globals.lua`, jedes `hooksecurefunc` mit dem Namen
+im Aufruf und jeden Blizzard-Namen, der im Code in Anführungszeichen steht (ein Hook über eine Schleife wie
+`for _, name in ipairs({ "QuestLog_Update" })`, ein `rawget(_G, "…")`). Ein Hook auf `WorldMapFrame:OnShow` zählt
+auch für `WorldMapMixin.OnShow`, weil der Frame seine Methoden aus dem Mixin hat.
 
 ## Das Issue
 
@@ -68,6 +75,8 @@ direkt verglichen und das Interface nicht. Das Issue sagt das dann.
 
 ## Grenzen
 
+- Ändert ein Build eine Methode wie `SetFont`, meldet der Wächter jede Datei mit `:SetFont(`, auch wenn sie
+  eine gleichnamige Methode von conUI selbst meint: lieber eine Stelle zu viel ansehen.
 - Was der Server ändert (Hotfixes, Dropchancen, Skripte, Events), steht in keiner Clientdatei. Das zeigen nur das
   Spiel und die Meldungen der Spieler (Journal → „Report new content“).
 - Der Wächter sagt, *was* sich geändert hat, nicht *ob* conUI dadurch kaputtgeht. 🟡 heißt „ansehen“, nicht

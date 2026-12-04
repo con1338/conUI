@@ -192,6 +192,70 @@ check("xml names", sorted(apidoc.code_entries("b.xml", '<Frame name="FooFrame" p
                                                        '<Button name="$parentClose"/></Frame>')[0]),
       ["FooFrame"])
 
+# How Blizzard ends functions: "end;", "end)", a comment after "end", and
+# comments between functions. A body must never run on into the next
+# function (that one would be lost, and a hook on it never flagged).
+ENDS = """-- file header
+function A()
+	if x then return end
+	return 1
+end;
+-- a comment between
+function QuestInfo_Display()
+	QuestInfo_Show();
+end
+function One() return 1 end
+function Two(x)
+	return x
+end -- trailing
+function NoEnd()
+	local y = 1
+function Next()
+	return 2
+end
+"""
+g_ends, f_ends = apidoc.code_entries("e.lua", ENDS)
+check("ends: every function found", sorted(f_ends), ["A", "Next", "NoEnd", "One", "QuestInfo_Display", "Two"])
+check("ends: globals", sorted(g_ends), ["A", "Next", "NoEnd", "One", "QuestInfo_Display", "Two"])
+check("ends: a comment between functions changes nothing",
+      apidoc.code_entries("e.lua", ENDS.replace("a comment between", "another comment"))[1], f_ends)
+check("ends: a changed body after \"end;\" is seen",
+      apidoc.code_entries("e.lua", ENDS.replace("QuestInfo_Show", "QuestInfo_Hide"))[1]["QuestInfo_Display"]
+      != f_ends["QuestInfo_Display"], True)
+check("ends: a removed function after \"end;\" is seen",
+      "QuestInfo_Display" in apidoc.code_entries("e.lua", ENDS.replace("function QuestInfo_Display()", "local function Q()"))[1],
+      False)
+
+# Values with operators (real: CurrencyConstants, PetConstants, GamePadUI).
+check("lua expressions", apidoc.parse_tables(
+    'X = { A = Enum.C.A + Enum.C.B, B = M - N + 1, C = 2 * 60, D = -5, E = (1 + 2) * 3, F = -X.Y, G = 1 }'),
+    [{"A": "Enum.C.A + Enum.C.B", "B": "M - N + 1", "C": "2 * 60", "D": -5, "E": "(1 + 2) * 3", "F": "-X.Y",
+      "G": 1}])
+
+# Widgets share method names (SetFont on a FontString and an EditBox): each
+# keeps its own key. Constants keep their value.
+WIDGETS = """
+local SimpleFontStringAPI = { Name = "SimpleFontStringAPI", Type = "ScriptObject",
+	Functions = { { Name = "SetFont", Type = "Function", Arguments = { { Name = "size", Type = "number" } } } } };
+local SimpleEditBoxAPI = { Name = "SimpleEditBoxAPI", Type = "ScriptObject",
+	Functions = { { Name = "SetFont", Type = "Function", Arguments = { { Name = "path", Type = "string" } } } } };
+local Consts = { Name = "C", Type = "System", Tables = { { Name = "CurrencyConsts", Type = "Constants", Values = {
+	{ Name = "MAX", Type = "number", Value = 10 } } } } };
+"""
+widgets = apidoc.doc_entries(WIDGETS)
+check("widget keys", sorted(widgets), ["Constants:CurrencyConsts", "widget:SimpleEditBoxAPI:SetFont",
+                                       "widget:SimpleFontStringAPI:SetFont"])
+check("widget signature", widgets["widget:SimpleFontStringAPI:SetFont"], "SimpleFontStringAPI:SetFont(size: number)")
+check("constant value", widgets["Constants:CurrencyConsts"], "Constants CurrencyConsts {MAX: number = 10}")
+check("constant value changed", apidoc.doc_entries(WIDGETS.replace("Value = 10", "Value = 20"))
+      ["Constants:CurrencyConsts"] != widgets["Constants:CurrencyConsts"], True)
+widget_uses = refs.Uses()
+widget_uses.methods["SetFont"] = ["a.lua"]
+widget_uses.constants["CurrencyConsts"] = ["b.lua"]
+check("widget used through :SetFont(", F.api_users("widget:SimpleEditBoxAPI:SetFont", widget_uses), ["a.lua"])
+check("widget name", F.api_name("widget:SimpleEditBoxAPI:SetFont"), "SimpleEditBoxAPI:SetFont (Widget)")
+check("constants used", F.api_users("Constants:CurrencyConsts", widget_uses), ["b.lua"])
+
 # ----------------------------------------------------------------------
 # wago.tools answers
 # ----------------------------------------------------------------------
@@ -257,9 +321,29 @@ check("build diff complete", d["complete"], True)
 check("huge build diff", client.build_diff("a", "huge"), {"counts": {"added": 0, "removed": 0, "changed": 3},
                                                           "complete": False, "files": []})
 
+import io  # noqa: E402
 import urllib.error  # noqa: E402
-missing = wago.Client(opener=Opener({"/db2/Nope/csv": urllib.error.HTTPError("u", 400, "bad", {}, None)}))
+
+
+def http_error(code, body):
+    return urllib.error.HTTPError("u", code, "bad", {}, io.BytesIO(body))
+
+
+missing = wago.Client(opener=Opener({"/db2/Nope/csv": http_error(400, b'{"errors":"Table not found."}')}))
 check("table not found", missing.table("Nope", "1.60.1.1"), None)
+# A 400 with anything else (wago's HTML page for a build whose tables it hasn't
+# exported yet) is an error: as "no table", every row would look removed.
+not_yet = wago.Client(opener=Opener({"/db2/ItemSparse/csv": http_error(400, b"<!DOCTYPE html><html>")}))
+try:
+    not_yet.table("ItemSparse", "1.60.1.99999")
+    check("400 page raises", "no error", "WagoError")
+except wago.WagoError:
+    check("400 page raises", "WagoError", "WagoError")
+try:
+    wago.parse_csv(b"<!DOCTYPE html><html>")
+    check("HTML instead of a table raises", "no error", "WagoError")
+except wago.WagoError:
+    check("HTML instead of a table raises", "WagoError", "WagoError")
 broken = wago.Client(opener=Opener({"/api/builds": urllib.error.HTTPError("u", 403, "no", {}, None)}))
 try:
     broken.builds()
@@ -335,6 +419,8 @@ check("plan: nothing after the data's build", F.plan(B, set(), 600), [])
 check("plan: after the data's build", F.plan(B, set(), 400), [("1.60.1.400", "1.60.1.500"),
                                                               ("1.60.1.500", "1.60.1.600")])
 check("plan: after the last report", F.plan(B, {"1.60.1.500"}, 100), [("1.60.1.500", "1.60.1.600")])
+check("plan: newer data does not hide builds after the last report", F.plan(B, {"1.60.1.200"}, 500),
+      [("1.60.1.200", "1.60.1.300"), ("1.60.1.300", "1.60.1.400"), ("1.60.1.400", "1.60.1.500")])
 check("plan: oldest first, a few per run", F.plan(B, set(), 0, limit=2),
       [("1.60.1.100", "1.60.1.200"), ("1.60.1.200", "1.60.1.300")])
 
@@ -358,7 +444,8 @@ write("EldoUI/Modules/Things.lua", 'local t = C_Thing.GetThing(1)\n'
       'hooksecurefunc("FooFrame_Update", function() end)\n'
       'hooksecurefunc(FooFrame, "OnLoad", function() end)\n'
       'local x = Foo_Gone\n'
-      'if FooFrame then print(OKAY) end\n')
+      'if FooFrame then print(OKAY) end\n'
+      'for _, name in ipairs({ "FooLoop_Update" }) do hooksecurefunc(name, print) end\n')
 write("tools/ci/globals.lua", 'return {\n\t"FooFrame",\n\t"Foo_Gone",\n\t"OKAY",\n}\n')
 
 SPARSE_OLD = b'ID,Display_lang,Bonding\n100,"Sword",0\n101,"Mace",0\n'
@@ -371,6 +458,8 @@ fake = wago.Client(opener=Opener({
         {"Action": "modified", "FDID": 13, "Filename": DOCS, "Type": "lua"},
         {"Action": "modified", "FDID": 14, "Filename": "Interface/AddOns/Blizzard_Foo/Foo.lua", "Type": "lua"},
         {"Action": "modified", "FDID": 15, "Filename": "Wow.exe", "Type": "exe"},
+        {"Action": "modified", "FDID": 16, "Filename": "Interface/AddOns/Blizzard_Foo/Loop.lua", "Type": "lua"},
+        {"Action": "modified", "FDID": 17, "Filename": DOCS.replace("thing", "broken"), "Type": "lua"},
     ]),
     "/db2/ItemSparse/csv?build=1.60.1.200": (200, SPARSE_OLD),
     "/db2/ItemSparse/csv?build=1.60.1.300": (200, SPARSE_NEW),
@@ -378,12 +467,20 @@ fake = wago.Client(opener=Opener({
     "/api/casc/13?version=1.60.1.300": (200, DOC_NEW.encode()),
     "/api/casc/14?version=1.60.1.200": (200, CODE_OLD.encode()),
     "/api/casc/14?version=1.60.1.300": (200, CODE_NEW.replace("self:Show()", "self:Hide()").encode()),
+    "/api/casc/16?version=1.60.1.200": (200, b"function FooLoop_Update()\n\treturn 1\nend;\n"),
+    "/api/casc/16?version=1.60.1.300": (200, b"function FooLoop_Update()\n\treturn 2\nend;\n"),
+    # The new side can't be read: its entries must not all count as removed.
+    "/api/casc/17?version=1.60.1.200": (200, DOC_OLD.replace("C_Thing", "C_Broken").encode()),
+    "/api/casc/17?version=1.60.1.300": (200, DOC_OLD.replace("C_Thing", "C_Broken").replace("= false", "= = ").encode()),
 }))
 try:
     report = F.compare(fake, "1.60.1.200", "1.60.1.300", root=addon)
 finally:
     shutil.rmtree(addon)
-check("report: no problems", report["problems"], [])
+check("report: the unreadable file named", [p.split(":")[0] for p in report["problems"]],
+      [DOCS.replace("thing", "broken")])
+check("report: nothing of the unreadable file counts as removed",
+      [k for k in report["interface"]["api"]["removed"] if "Broken" in k], [])
 sparse = report["tables"][0]
 check("report: table", (sparse["name"], sparse["added"], list(sparse["changed"])), ("ItemSparse", ["102"], ["100", "101"]))
 check("report: our rows", list(sparse["ours"]), ["100"])
@@ -392,17 +489,32 @@ kinds = sorted((s, text.split("`")[1]) for s, text, _files in report["interface"
 check("report: what concerns conUI", kinds, [
     ("anders", "C_Thing.GetThing"),
     ("anders", "FooFrame_Update"),
+    ("anders", "FooLoop_Update"),
     ("anders", "FooMixin.OnLoad"),
     ("weg", "Foo_Gone"),
 ])
 ok("report: changed hook in the files", any("Things.lua" in files[0] for _s, _t, files in report["interface"]["ours"]))
 title, body = F.render(report)
-check("title", title, "Forever-Build 1.60.1.300: betrifft conUI: 4 Stellen im Code, Daten")
+check("title", title, "Forever-Build 1.60.1.300: betrifft conUI: 5 Stellen im Code, Daten")
+ok("body: names from the game in code spans", "`101` `Mace @​someone`" in body)
 ok("body marker", "<!-- forever-watch:1.60.1.300 -->" in body)
 ok("body: no mention", "@someone" not in body and "@​someone" in body)
 ok("body: no backtick from the game", "`thing`" not in body)
 ok("body: red first", body.index("🔴") < body.index("🟡") < body.index("🔵"))
 ok("body: other files", "1 × exe" in body)
+
+# A table wago.tools can't deliver stops the run: an issue without it would
+# mark the build reported and the table would never be read again.
+stopped = wago.Client(opener=Opener({
+    "/builds-diff?from=1.60.1.200&to=1.60.1.300&page=1": diff_page(1, 1, [
+        {"Action": "modified", "FDID": 11, "Filename": "DBFilesClient/ItemSparse.db2", "Type": "db2"}]),
+    "/db2/ItemSparse/csv": http_error(403, b"no"),
+}))
+try:
+    F.compare(stopped, "1.60.1.200", "1.60.1.300", root=ROOT)
+    check("a table that fails stops the run", "no error", "WagoError")
+except wago.WagoError:
+    check("a table that fails stops the run", "WagoError", "WagoError")
 
 quiet = dict(report, tables=[], interface=dict(report["interface"], ours=[]))
 check("quiet title", F.render(quiet)[0], "Forever-Build 1.60.1.300: nichts betrifft conUI direkt")

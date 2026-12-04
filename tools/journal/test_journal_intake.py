@@ -69,7 +69,10 @@ for name, bad in (("cut short", b"{s1:a"), ("bad number", b"nabc;"), ("extra dat
 for compressed in (True, False):
     block = J.encode(PAYLOAD, compressed)
     check("decode %s" % ("z" if compressed else "p"), J.decode(block), PAYLOAD)
-check("find in a form", J.find_block("### Export block\n\n```text\n!EUJD1!zAB\nCD==\n```\n"), "!EUJD1!zABCD==")
+check("find in a form", J.find_block("### Export block\n\n```text\n!EUJD1!zABCDEFGHIJKLMNOP\n"
+                                     "QRSTUVWXYZabcdef==\n```\n"), "!EUJD1!zABCDEFGHIJKLMNOPQRSTUVWXYZabcdef==")
+check("prose after a block stays out", J.find_block("!EUJD1!zABCD==\nSaw it at level 8\nThanks"), "!EUJD1!zABCD==")
+check("a short word after a block stays out", J.find_block("!EUJD1!zABCD==\nThanks\n"), "!EUJD1!zABCD==")
 check("no block", J.find_block("nothing here"), None)
 
 
@@ -86,6 +89,24 @@ fails("damaged deflate", "!EUJD1!zAAAA", "damaged")
 fails("other kind", J.encode({"kind": "wishlist", "data": {}}), "not a journal data report")
 bomb = J.encode({"kind": "journaldata", "data": {"x": "a" * (J.MAX_TEXT + 10)}})
 fails("too long when unpacked", bomb, "too long")
+
+# A block the addon never writes: the answer says so, the run doesn't fail.
+for name, data in (("quests as text", dict(DATA, quests="lots")),
+                   ("keys of mixed kinds", dict(DATA, quests={1: {"title": "a"}, "x": {"title": "b"}})),
+                   ("5 and 5.5", dict(DATA, quests={5: {"title": "a"}, 5.5: {"title": "b"}})),
+                   ("game as a number", dict(DATA, game=3))):
+    try:
+        text, needs = J.assess(J.encode(dict(PAYLOAD, data=data)), {"quests": set(), "rares": set(),
+                                                                     "instances": set()})
+        check("odd block, no crash: " + name, needs in (True, False) and text.startswith(J.MARKER), True)
+    except Exception as exc:  # noqa: BLE001
+        check("odd block, no crash: " + name, repr(exc), "no exception")
+
+# A long line can't make the form reader slow (a regex that backtracks).
+import time  # noqa: E402
+started = time.time()
+J.form_fields("### a" + " " * 60000 + "b\n")
+ok("long heading line read fast", time.time() - started < 0.5)
 
 # --- the addon's own code makes a block this script reads ---------------
 LUA = r'''
@@ -141,6 +162,10 @@ gone = J.handle("### What kind of data\n\nQuest gone\n\n### Quest, NPC, or map I
 ok("quest gone", "**Quest gone**: 2 quest IDs" in gone and "1 of them are in conUI's data." in gone)
 broken = J.handle("### Export block\n\n```text\n!EUJD1!zAAAA\n```", KNOWN)
 ok("damaged block: says so", "damaged" in broken)
+gone_broken, needs = J.assess("### What kind of data\n\nQuest gone\n\n### Export block\n\n```\n!EUJD1!zAAAA\n```\n\n"
+                              "### Quest, NPC, or map IDs (if you know them)\n\n2, 77\n", KNOWN)
+ok("quest gone with a damaged block: both said", "**Quest gone**" in gone_broken and "damaged" in gone_broken)
+check("quest gone with a damaged block: needs info", needs, True)
 german = dict(PAYLOAD, data=dict(DATA, locale="deDE"))
 ok("other client language noted", "names are taken from English clients only" in J.handle(J.encode(german), KNOWN))
 big = dict(PAYLOAD, data=dict(DATA, quests={i: {"title": "Q%d" % i, "level": 1} for i in range(5000)}))
@@ -177,6 +202,7 @@ import watch_versions as W  # noqa: E402
 class Stand(http.server.BaseHTTPRequestHandler):
     comments = []
     calls = []
+    labels = []  # the issue's labels now
 
     def log_message(self, *_):
         pass
@@ -196,6 +222,8 @@ class Stand(http.server.BaseHTTPRequestHandler):
         Stand.calls.append(("GET", self.path.split("?")[0]))
         if self.path.startswith("/repos/me/fork/issues/7/comments?"):
             return self.answer(200, Stand.comments)
+        if self.path.startswith("/repos/me/fork/issues/7/labels?"):
+            return self.answer(200, [{"name": n} for n in Stand.labels])
         self.answer(404, {})
 
     def do_POST(self):
@@ -204,9 +232,11 @@ class Stand(http.server.BaseHTTPRequestHandler):
         if self.path == "/repos/me/fork/labels":
             return self.answer(201, data)
         if self.path == "/repos/me/fork/issues/7/labels":
-            return self.answer(200, [{"name": n} for n in data["labels"]])
+            Stand.labels += [n for n in data["labels"] if n not in Stand.labels]
+            return self.answer(200, [{"name": n} for n in Stand.labels])
         if self.path == "/repos/me/fork/issues/7/comments":
-            Stand.comments.append({"id": 50 + len(Stand.comments), "body": data["body"], "user": {"type": "Bot"}})
+            Stand.comments.append({"id": 50 + len(Stand.comments), "body": data["body"],
+                                   "user": {"type": "Bot", "login": "github-actions[bot]"}})
             return self.answer(201, Stand.comments[-1])
         self.answer(404, {})
 
@@ -221,7 +251,11 @@ class Stand(http.server.BaseHTTPRequestHandler):
 
     def do_DELETE(self):
         Stand.calls.append(("DELETE", self.path))
-        self.answer(200, [])
+        name = self.path.rsplit("/", 1)[1]
+        if name not in Stand.labels:
+            return self.answer(404, {})
+        Stand.labels.remove(name)
+        self.answer(200, [{"name": n} for n in Stand.labels])
 
 
 os.environ["no_proxy"] = os.environ["NO_PROXY"] = "127.0.0.1,localhost"
@@ -244,24 +278,29 @@ def run(body, labels):
     return code, out.getvalue(), [c[:2] for c in Stand.calls if c[0] != "GET"]
 
 
-# A user's comment quoting the bot is not the bot's.
-Stand.comments = [{"id": 9, "body": "> " + J.MARKER + " quoted", "user": {"type": "User"}}]
+# A user's comment quoting the bot is not the bot's, nor another app's.
+Stand.comments = [{"id": 8, "body": "> " + J.MARKER + " quoted", "user": {"type": "Bot", "login": "other[bot]"}},
+                  {"id": 9, "body": "> " + J.MARKER + " quoted", "user": {"type": "User", "login": "someone"}}]
+Stand.labels = []
 code, out, calls = run("### What kind of data\n\nNew quest\n", [])
 check("no block: exit code", code, 0)
 check("no block: labels made, set, one comment",
       calls, [("POST", "/repos/me/fork/labels"), ("POST", "/repos/me/fork/labels"),
               ("POST", "/repos/me/fork/issues/7/labels"), ("POST", "/repos/me/fork/issues/7/comments")])
-check("no block: both labels", [c[2] for c in Stand.calls if c[1] == "/repos/me/fork/issues/7/labels"],
+check("no block: both labels", [c[2] for c in Stand.calls if c[:2] == ("POST", "/repos/me/fork/issues/7/labels")],
       [{"labels": [J.LABEL, J.NEEDS_INFO]}])
 ok("no block: says so", "(needs info)" in out)
-code, out, calls = run(form + CHECKBOX, [J.LABEL, J.NEEDS_INFO])
-check("edited with a block: the bot's comment updated, needs-info gone",
-      calls, [("DELETE", "/repos/me/fork/issues/7/labels/needs-info"), ("PATCH", "/repos/me/fork/issues/comments/51")])
-check("edited with a block: still one bot comment", len(Stand.comments), 2)
-ok("edited with a block: the new answer", "Journal data block read" in Stand.comments[1]["body"])
-check("user's comment untouched", Stand.comments[0]["body"], "> " + J.MARKER + " quoted")
+# The edit's event was made before the first run set needs-info: the issue's
+# labels now count, not the event's.
 code, out, calls = run(form + CHECKBOX, [J.LABEL])
-check("nothing new to set: only the comment", calls, [("PATCH", "/repos/me/fork/issues/comments/51")])
+check("edited with a block: the bot's comment updated, needs-info gone",
+      calls, [("DELETE", "/repos/me/fork/issues/7/labels/needs-info"), ("PATCH", "/repos/me/fork/issues/comments/52")])
+check("edited with a block: labels now", Stand.labels, [J.LABEL])
+check("edited with a block: still one bot comment", len(Stand.comments), 3)
+ok("edited with a block: the new answer", "Journal data block read" in Stand.comments[2]["body"])
+check("others' comments untouched", [c["body"] for c in Stand.comments[:2]], ["> " + J.MARKER + " quoted"] * 2)
+code, out, calls = run(form + CHECKBOX, [J.LABEL])
+check("nothing new to set: only the comment", calls, [("PATCH", "/repos/me/fork/issues/comments/52")])
 server.shutdown()
 
 # conUI's real data

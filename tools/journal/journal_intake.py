@@ -47,12 +47,17 @@ PREFIX = "!EUJD1!"
 MAX_TEXT = 1024 * 1024          # the addon's own limit (MAX_STRING in Core/Share.lua)
 MAX_DEPTH = 20              # Core/Share.lua's own limit
 LABEL = "journal-data"
+BOT = "github-actions[bot]"  # who writes the comment (GITHUB_TOKEN)
 NEEDS_INFO = "needs-info"
 MARKER = "<!-- journal-intake -->"
 UPSTREAM_FORM = "https://github.com/Eldodeldo/EldoUI/issues/new?template=journal-data.yml"
 COMMENT_LIMIT = 60000
 MAX_ROWS = 60
-BLOCK = re.compile(re.escape(PREFIX) + r"[zp][A-Za-z0-9+/=\s]+")
+# The block, and lines of Base64 after it when the paste was wrapped: only
+# whole lines of 16 or more Base64 characters, so prose after a block in the
+# same field ("Saw it at level 8") stays out.
+BLOCK = re.compile(re.escape(PREFIX) + r"[zp][A-Za-z0-9+/=]+"
+                   r"(?:[ \t]*\r?\n[ \t]*[A-Za-z0-9+/=]{16,}(?=[ \t]*(?:\r?\n|$)))*")
 IDS_FIELD = "Quest, NPC, or map IDs (if you know them)"
 RULES_FIELD = "Where it comes from"
 COPIED = re.compile(r"wowhead", re.I)
@@ -186,9 +191,8 @@ def form_fields(body):
     """{heading: text} of an issue made from a form ("### What kind of data")."""
     fields, current = {}, None
     for line in (body or "").replace("\r\n", "\n").split("\n"):
-        heading = re.match(r"^###\s+(.+?)\s*$", line)
-        if heading:
-            current = heading.group(1)
+        if line.startswith("###") and line[3:4].isspace() and line[3:].strip():
+            current = line[3:].strip()
             fields[current] = []
         elif current:
             fields[current].append(line)
@@ -236,11 +240,22 @@ def number(value):
 
 
 def rows_of(table):
-    out = []
-    for key, row in (table or {}).items():
-        if isinstance(row, dict) and number(key) is not None:
-            out.append((int(key), row))
-    return sorted(out)
+    """[(id, row)] of a table of the block, by id: whole-number keys with a
+    table as value; anything else in it is left out."""
+    if not isinstance(table, dict):
+        return []
+    rows = {}
+    for key, row in table.items():
+        if isinstance(row, dict) and number(key) is not None and float(key).is_integer():
+            rows.setdefault(int(key), row)
+    return sorted(rows.items(), key=lambda pair: pair[0])
+
+
+def jsonable(value):
+    """The block's data for json.dumps: keys as text (a block can mix kinds of keys)."""
+    if isinstance(value, dict):
+        return {str(k): jsonable(v) for k, v in value.items()}
+    return value
 
 
 def where(row):
@@ -262,6 +277,9 @@ def answer(fields, known, error=None, payload=None):
             known_ids_ = [i for i in ids if i in known["quests"]]
             lines += ["**Quest gone**: %d quest IDs (%s)." % (len(ids), ", ".join("`%s`" % i for i in ids[:30])),
                       "", "%d of them are in conUI's data." % len(known_ids_), ""]
+            if error:
+                lines += ["The block in this issue could not be read: %s A \"Quest gone\" report needs no block; "
+                          "for anything else, copy it again in full." % error, ""]
         else:
             lines += ["**I could not read a journal data block in this issue.** %s" % (
                 error or "There is no `%s` block in it." % PREFIX), "",
@@ -344,7 +362,7 @@ def footer(data):
                  "with a later update. conUI's Journal data still builds on EldoUI's, so it helps if you paste the "
                  "same block into [EldoUI's journal data form](%s) too." % UPSTREAM_FORM]
     if data is not None:
-        dump = json.dumps(data, ensure_ascii=False, sort_keys=True, default=str)
+        dump = json.dumps(jsonable(data), ensure_ascii=False, sort_keys=True, default=str)
         if len(dump) < 30000:
             lines += ["", "<details><summary>The data as JSON (for the data tools)</summary>", "", "```json",
                       dump.replace("`", "'").replace("@", "@​"), "```", "", "</details>"]
@@ -374,7 +392,10 @@ def assess(body, known):
         payload = decode(block)
     except ReportError as exc:
         return answer(fields, known, error=str(exc)), True
-    return answer(fields, known, payload=payload), False
+    try:
+        return answer(fields, known, payload=payload), False
+    except Exception:  # noqa: BLE001 - a block the addon never writes: say so, don't fail the run
+        return answer(fields, known, error="The block holds data in a form the addon never writes."), True
 
 
 def handle(body, known):
@@ -387,8 +408,12 @@ def handle(body, known):
 # ----------------------------------------------------------------------
 def post(repo, token, number_, body, needs_info=False, labels=()):
     """Writes the answer as the bot's one comment on the issue and sets the labels.
-    labels: the issue's labels now (from the event)."""
+    labels: the issue's labels from the event; the labels the issue has now
+    are read again (another run may have changed them since)."""
     import watch_versions as W  # tools/ci: fetch() with retries and GitHub headers
+    status, text = W.fetch("%s/repos/%s/issues/%d/labels?per_page=100" % (W.API, repo, number_), token)
+    if status == 200:
+        labels = tuple(label.get("name") for label in json.loads(text) if isinstance(label, dict))
     want = [LABEL] + ([NEEDS_INFO] if needs_info else [])
     for name, color, about in ((LABEL, "c5def5", "Journal data report (Report new content)"),
                                (NEEDS_INFO, "fbca04", "The report needs more from the player")):
@@ -411,7 +436,8 @@ def post(repo, token, number_, body, needs_info=False, labels=()):
             raise RuntimeError("GitHub, comments: HTTP %d" % status)
         batch = json.loads(text)
         for comment in batch:
-            if MARKER in (comment.get("body") or "") and (comment.get("user") or {}).get("type") == "Bot":
+            user = comment.get("user") or {}
+            if MARKER in (comment.get("body") or "") and user.get("type") == "Bot" and user.get("login") == BOT:
                 mine = comment
                 break
         if len(batch) < 100:
