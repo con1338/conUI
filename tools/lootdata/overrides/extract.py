@@ -53,6 +53,10 @@ SPECS = {
     "routes.json": tables(("Routes.lua", "routeShipped")),
 }
 
+# JSON files in this folder that never were part of the Lua files: written by
+# hand from the start (a named exception to a rule, with its reason).
+HAND_KEPT = ["creatures.json"]
+
 
 def jsonable(value):
     """Lua tables with number keys become JSON objects with text keys."""

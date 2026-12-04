@@ -14,9 +14,12 @@ The rule (it gives every one of the 9 197 chances in EldoUI's LD.loot):
   3. A row with mincountOrRef < 0 rolls reference table -mincountOrRef
      maxcount times, each roll with its own chance p (rule 2); an item the
      table drops with chance v comes out at least once with 1 - (1 - p*v)^n.
-     References nest; a table already being walked (a loop) adds nothing.
+     Several rows of one table that point to the same reference table roll
+     it each on their own: their misses multiply (the Scarab Coffers, three
+     rows on one idol table: 1 - (7/8)(31/32)(7/8) = 25.8). References nest;
+     a table already being walked (a loop) adds nothing.
   4. Several ways to the same item: the best direct row d and the best
-     reference r, then 1 - (1 - d) * (1 - r).
+     reference table r (rule 3), then 1 - (1 - d) * (1 - r).
   5. A negative chance is a quest drop (only for players on the quest); the
      item is a quest drop when any way to it is one.
   6. Chances are exact fractions until they are written: percent rounded
@@ -110,21 +113,30 @@ class Loot:
             if ref > 0 and ref in WORLD_REFS:
                 continue  # rule 1
             groups.setdefault(_int(row["groupid"]), []).append(row)
+        refs = {}  # reference table -> [(chance, rolls, quest, event)], rule 3
         for group in sorted(groups):
             rows_ = groups[group]
             if group == 0:
                 for row in rows_:
-                    self._add(out, row, Fraction(row["ChanceOrQuestChance"]) / 100)
+                    self._add(out, refs, row, Fraction(row["ChanceOrQuestChance"]) / 100)
                 continue
             own = sum(abs(Fraction(r["ChanceOrQuestChance"])) for r in rows_)
             shared = [r for r in rows_ if Fraction(r["ChanceOrQuestChance"]) == 0]
             share = Fraction(max(0, 100 - own)) / len(shared) if shared else 0
             for row in rows_:
                 chance = Fraction(row["ChanceOrQuestChance"]) or share
-                self._add(out, row, chance / 100)
+                self._add(out, refs, row, chance / 100)
+        for ref in sorted(refs):
+            for item, c in self.chances("reference", ref).items():
+                miss = Fraction(1)
+                quest, event = c.quest, c.event
+                for chance, rolls, row_quest, row_event in refs[ref]:
+                    miss *= (1 - chance * c.p) ** rolls
+                    quest, event = quest or row_quest, event or row_event
+                _merge(out, item, ref=1 - miss, quest=quest, event=event)
         return out
 
-    def _add(self, out, row, chance):
+    def _add(self, out, refs, row, chance):
         quest = chance < 0
         chance = abs(chance)
         event = _int(row.get("condition_id")) in self._event_conditions
@@ -132,9 +144,7 @@ class Loot:
         if ref <= 0:
             _merge(out, _int(row["item"]), direct=chance, quest=quest, event=event)
             return
-        rolls = max(1, _int(row["maxcount"]))
-        for item, c in self.chances("reference", ref).items():
-            _merge(out, item, ref=1 - (1 - chance * c.p) ** rolls, quest=quest or c.quest, event=event or c.event)
+        refs.setdefault(ref, []).append((chance, max(1, _int(row["maxcount"])), quest, event))
 
 
 def _merge(out, item, direct=Fraction(0), ref=Fraction(0), quest=False, event=False):

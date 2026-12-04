@@ -204,7 +204,7 @@ check("generate: pick", [m.NAME for m in G.pick("core")], ["core"])
 raises("generate: unknown generator", ValueError, G.pick, "core,nope")
 check("generate: generator_for", (G.generator_for("Core.lua"), G.generator_for("Items.lua"), G.generator_for("Quests.lua")),
       ("core", "items", None))
-check("generate: items before core", [m.NAME for m in G.GENERATORS], ["items", "core"])
+check("generate: creatures, items, core", [m.NAME for m in G.GENERATORS], ["creatures", "items", "core"])
 
 # The core fixture has only item_template; items has its own tests below.
 argv = ["--db", FIXTURE, "--out", out, "--only", "core"]
@@ -590,12 +590,15 @@ CLOOT = [
     lrow(100, 0, "50", ref=205), lrow(100, 0, "100", ref=207),
     lrow(100, 36, "100", condition=9), lrow(100, 0, "100", ref=209),
     lrow(101, 50, "0", 1), lrow(101, 51, "60", 1), lrow(101, 52, "50", 1),  # own chances over 100: nothing left
+    # three rows on one idol table (8 idols): 1 - (7/8)(31/32)(7/8) = 25.8 %, not the best row's 12.5 %
+    lrow(102, 0, "100", ref=210), lrow(102, 0, "25", ref=210), lrow(102, 0, "100", ref=210),
+    lrow(103, 0, "25", ref=210), lrow(103, 0, "-100", ref=210),
 ]
 RLOOT = ([lrow(200, i, "0", 1) for i in (8, 9, 10, 11)] + [lrow(201, 12, "10"), lrow(202, 13, "0", 1),
          lrow(203, 13, "2.5")] + [lrow(204, i, "0", 1) for i in range(14, 32)]
          + [lrow(205, 0, "50", ref=206), lrow(206, 34, "100"), lrow(207, 0, "100", ref=208),
             lrow(208, 35, "100"), lrow(208, 0, "100", ref=207), lrow(209, 37, "-50", condition=10),
-            lrow(60001, 99, "100")])
+            lrow(60001, 99, "100")] + [lrow(210, i, "0", 1) for i in range(60, 68)])
 OLOOT = [lrow(300, 40, "-100")]
 ltmp = tempfile.mkdtemp(prefix="lootdata-loot-")
 write_table(ltmp, "world.creature_loot_template", LOOT_ROWS, CLOOT)
@@ -627,6 +630,14 @@ check("loot: own chances over 100 leave the shared rows nothing",
       {50: "0", 51: "60", 52: "50"})
 check("loot: objects", {i: loot_gen.format_chance(c) for i, c in lt.chances("object", 300).items()}, {40: "-100"})
 check("loot: an empty table", lt.chances("creature", 999), {})
+check("loot: rows on the same reference table roll it each on their own (Scarab Coffer)",
+      {i: loot_gen.format_chance(c) for i, c in lt.chances("creature", 102).items()},
+      {i: "25.8" for i in range(60, 68)})
+check("loot: ... a quest row among them makes it a quest drop",
+      {i: loot_gen.format_chance(c) for i, c in lt.chances("creature", 103).items()}, {60: "-15.2", 61: "-15.2",
+                                                                                     62: "-15.2", 63: "-15.2",
+                                                                                     64: "-15.2", 65: "-15.2",
+                                                                                     66: "-15.2", 67: "-15.2"})
 check("loot: round_percent", [loot_gen.round_percent(loot_gen.Chance(direct=common_f)) for common_f in
                               (Fraction(1, 2), Fraction(1, 1000), Fraction(0), Fraction(1, 8))], [50.0, 0.1, 0.0, 12.5])
 shutil.rmtree(ltmp)
@@ -701,6 +712,193 @@ check("creatures: the LD.loot block", csection,
 shutil.rmtree(ctmp)
 
 # ----------------------------------------------------------------------
+# gen/creatures.py: the whole file - LD.mobs, LD.tameSpells, LD.objects,
+# LD.objectLoot (and LD.loot through it)
+# ----------------------------------------------------------------------
+mtmp = tempfile.mkdtemp(prefix="lootdata-mobs-")
+MT_COLUMNS = ["Entry", "Name", "MinLevel", "MaxLevel", "Rank", "DisplayId1", "CreatureType", "Family",
+              "CreatureTypeFlags", "NpcFlags", "PetSpellDataId", "LootId"]
+
+
+def mob(entry, loot_id=0, **kw):
+    row = {"Entry": entry, "Name": "Mob %d" % entry, "MinLevel": 10, "MaxLevel": 11, "Rank": 0,
+           "DisplayId1": 1000 + entry, "CreatureType": 7, "LootId": loot_id}
+    row.update(kw)
+    return row
+
+
+def item_row(entry, name, **kw):
+    """item() of the items tests (the name item is taken by a loop there)."""
+    row = {"entry": entry, "name": name, "Quality": 1, "class": 15}
+    row.update(kw)
+    return row
+
+
+BEAST = {"CreatureType": 1, "Family": 2, "CreatureTypeFlags": 1}
+MOB_ROWS = (
+    [mob(1), mob(2), mob(3), mob(4), mob(5), mob(6), mob(7), mob(8), mob(9), mob(99)]
+    # item 50 (8 droppers, fewer than FARM_FEW): the best 6, also below 2 %; a tie at the edge goes to the lower id
+    + [mob(e, e) for e in range(101, 109)]
+    # item 51 (31 droppers): below 2 % does not count
+    + [mob(e, e) for e in range(300, 331)]
+    + [mob(120, 120), mob(121, 121), mob(130, 130), mob(140, 140)]
+    + [mob(600, PetSpellDataId=7, **BEAST), mob(601, PetSpellDataId=7, **BEAST),
+       mob(602, PetSpellDataId=7, NpcFlags=2, **BEAST), mob(603, PetSpellDataId=7),
+       mob(604, PetSpellDataId=8, **dict(BEAST, Family=1)), mob(605, PetSpellDataId=99, **BEAST)]
+    + [mob(e) for e in (500, 501, 502, 503, 510, 511, 512, 513, 514, 515, 516)]
+    + [mob(10813, Name="Balnazzar")]
+    # three open-world creatures drop the named gem 64: a creature lists it only from 2 %, a chest always
+    + [mob(e, 700) for e in (701, 702, 703)])
+FARM_CHANCES = {101: "30", 102: "30", 103: "20", 104: "10", 105: "5", 106: "1.5", 107: "1.5", 108: "1"}
+FARM_LOOT = ([lrow(e, 50, c) for e, c in FARM_CHANCES.items()]
+             + [lrow(e, 51, "1") for e in range(300, 305)] + [lrow(e, 51, "3") for e in range(305, 309)]
+             + [lrow(309, 51, "1.5"), lrow(310, 51, "2")] + [lrow(e, 51, "1.5") for e in range(311, 331)]
+             + [lrow(120, 52, "0.5"), lrow(121, 52, "0.5"), lrow(130, 53, "1"), lrow(140, 54, "50")]
+             + [lrow(120, 60, "0.5"), lrow(120, 61, "0.5"), lrow(120, 62, "50"), lrow(700, 64, "1")])
+M_ITEMS = [item_row(50, "Wanted Cloth", **{"class": 7}), item_row(51, "Common Wanted Thing", **{"class": 7}),
+           item_row(52, "Rare Wanted Thing", **{"class": 7}), item_row(53, "Quest Letter", **{"class": 12}),
+           item_row(54, "Nobody Wants This", **{"class": 7}),
+           item_row(60, "Chest Robe", **GEAR), item_row(61, "Chest World Robe", **GEAR),
+           item_row(62, "Chest White Vest", **dict(GEAR, Quality=1)), item_row(63, "Chest Green Gem", Quality=2,
+                                                                          **{"class": 7}),
+           item_row(64, "Chest Named Gem", Quality=2, **{"class": 7}), item_row(65, "Chest Ref Robe", **GEAR)]
+# chests: 400 gives the quest letter, 401-408 item 50, 409 item 50 best but has no spawn
+GO_ROWS = ([{"entry": 400, "name": "Letter Box", "type": 3, "data1": 400}]
+           + [{"entry": e, "name": "Chest %d" % e, "type": 3, "data1": e} for e in range(401, 410)]
+           + [{"entry": 420, "name": "Quest Stone", "type": 2, "data1": 0},
+              {"entry": 421, "name": "Unwanted Chest", "type": 3, "data1": 421}])
+GO_LOOT = ([lrow(400, 53, "100")] + [lrow(e, 50, str(10 + e - 401)) for e in range(401, 409)]
+           + [lrow(409, 50, "100"), lrow(421, 54, "100")]
+           + [lrow(408, i, c) for i, c in [(60, "0.5"), (61, "0.5"), (62, "50"), (63, "1"), (64, "1")]]
+           + [lrow(408, 0, "6", ref=700)])
+write_table(mtmp, "world.item_template", ITEM_COLUMNS, M_ITEMS)
+write_table(mtmp, "world.creature_template", MT_COLUMNS, MOB_ROWS)
+write_table(mtmp, "world.creature_loot_template", LOOT_ROWS, FARM_LOOT)
+write_table(mtmp, "world.reference_loot_template", LOOT_ROWS, [lrow(700, 65, "10")])
+write_table(mtmp, "world.gameobject_loot_template", LOOT_ROWS, GO_LOOT)
+write_table(mtmp, "world.conditions", ["condition_entry", "type"], [])
+write_table(mtmp, "world.gameobject_template", ["entry", "name", "type", "data1"], GO_ROWS)
+GO_SPAWNS = [{"guid": e, "id": e, "map": 0} for e in list(range(400, 409)) + [420, 421]]
+write_table(mtmp, "world.gameobject", ["guid", "id", "map"], GO_SPAWNS)
+write_table(mtmp, "world.gameobject_spawn_entry", ["guid", "entry"], [])
+
+
+def spawn(guid, npc, map_, x=0, y=0, z=0):
+    return {"guid": guid, "id": npc, "map": map_, "position_x": x, "position_y": y, "position_z": z}
+
+
+C_SPAWNS = ([spawn(1000 + e, e, 0) for e in (600, 602, 603, 604, 605)]
+            + [spawn(1500, 500, 33, 5), spawn(1501, 503, 33, 9), spawn(1510, 510, 189, 0), spawn(1511, 511, 189, 100),
+               spawn(1512, 512, 189, 10), spawn(1513, 512, 189, 30), spawn(1514, 513, 189, 80),
+               spawn(1515, 513, 189, 90), spawn(1516, 502, 189, 95), spawn(1517, 514, 0, 1),
+               spawn(1518, 515, 33, 1), spawn(1519, 515, 189, 1)]
+            + [spawn(1700 + e, e, 1) for e in (701, 702, 703)])
+write_table(mtmp, "world.creature", ["guid", "id", "map", "position_x", "position_y", "position_z"], C_SPAWNS)
+write_table(mtmp, "world.creature_spawn_entry", ["guid", "entry"], [])
+write_table(mtmp, "world.spawn_group", ["Id", "Type"], [])
+write_table(mtmp, "world.spawn_group_entry", ["Id", "Entry"], [])
+write_table(mtmp, "world.spawn_group_spawn", ["Id", "Guid"], [])
+write_table(mtmp, "client.CreatureSpellData", ["ID", "Spells_0", "Spells_1", "Spells_2", "Spells_3"],
+            [{"ID": 7, "Spells_0": 17253, "Spells_1": 23099}, {"ID": 8}])
+with open(os.path.join(mtmp, "meta.json"), "w", encoding="utf-8") as fh:
+    fh.write('{"commit": "%s", "date": "2026-01-02", "source": "cmangos/classic-db"}\n' % COMMIT)
+QFIELDS = ["Q", "1", "1"] + [""] * 25
+QFIELDS[12], QFIELDS[13], QFIELDS[14], QFIELDS[15] = "n1,o420,i53", "n2", "50:5,51:1,52:1", "n3:10,o421:1"
+JFIELDS = ["J", "1", "1"] + [""] * 15
+JFIELDS[6], JFIELDS[7], JFIELDS[17] = "n4", "n5,o404", "54:1"
+MDATA = {
+    "Quests.lua": 'LD.quests = {\n[1]="%s",\n}\n' % "|".join(QFIELDS),
+    "Journey.lua": 'LD.journey = {\n[2]="%s",\n}\n' % "|".join(JFIELDS),
+    "Attunements.lua": 'LD.attunes = {\nk="key|g|both|x|1-60|1|64",\n}\n',
+    "Instances.lua": ('LD.instances = {\na={bosses={{also={501},npc=500}},map=33,trash="1:5:502"},\n'
+                      'b1={bosses={{npc=510}},map=189},\nb2={bosses={{npc=511}},map=189},\n}\n'
+                      'LD.instanceOrder = {"a","b1","b2"}\n'),
+    "World.lua": 'LD.worldDrops = {\n[61]="1-10:0.05",\n[65]="1-10:0.05",\n}\nLD.rares = {6}\nLD.worldMobs = {7}\n',
+    "Vendors.lua": 'LD.vendors = {\n[8]="1",\n[603]="1",\n}\n',
+    "Recipes.lua": 'LD.trainerSets = {\n[1]="9,99",\n}\n',
+}
+msnap = common.Snapshot(mtmp)
+mquests = creatures_gen.Quests(MDATA.get)
+check("creatures: quest npcs (starters, enders, kill targets, journey)", sorted(mquests.npcs), [1, 2, 3, 4, 5])
+check("creatures: quest objects", sorted(mquests.objects), [404, 420, 421])
+check("creatures: items quests ask for, items that start one", (sorted(mquests.required), sorted(mquests.starters)),
+      ([50, 51, 52], [53]))
+mtables = loot_gen.Loot(msnap)
+mguids, mmaps = creatures_gen.spawn_guids(msnap)
+mnpcs = creatures_gen.select_mobs(msnap, MDATA.get, mtables, mquests, mguids)
+FARMED = {101, 102, 103, 104, 105, 106, 305, 306, 307, 308, 310, 120, 121, 130}
+check("creatures: LD.mobs", sorted(mnpcs),
+      sorted({1, 2, 3, 4, 5, 6, 7, 8, 9, 99, 500, 501, 502, 510, 511, 603, 600, 604, 605} | FARMED))
+for label, npc in [("a tie at the edge goes to the lower id", 107), ("the 8th dropper", 108),
+                   ("below 2 % for an item 30 or more drop", 309), ("... even with the lowest ids", 300),
+                   ("an item no quest asks for (only journey)", 140), ("a tameable beast without spawn", 601),
+                   ("a tameable beast with NPC flags", 602), ("a creature nobody names", 503)]:
+    check("creatures: not in LD.mobs: %s" % label, npc in mnpcs, False)
+check("creatures: best_sources without few: every chance counts",
+      creatures_gen.best_sources({1: [(Fraction(1, 100), 5), (Fraction(3, 100), 6)]}, [1], top=1), {6})
+check("creatures: best_sources with few: below low only for rare items",
+      (creatures_gen.best_sources({1: [(Fraction(1, 100), 5)]}, [1], few=2),
+       creatures_gen.best_sources({1: [(Fraction(1, 100), 5), (Fraction(1, 100), 6)]}, [1], few=2)), ({5}, set()))
+mkeys = creatures_gen.instance_keys(msnap, MDATA.get, mguids, mmaps, [500, 501, 502, 503, 512, 513, 514, 1])
+check("creatures: instanceKey", mkeys,
+      {500: "a", 501: "a", 502: "a", 503: "a", 512: "b1", 513: "b2", 514: "", 1: ""})
+raises("creatures: instanceKey for spawns on two instance maps is an error", ValueError,
+       creatures_gen.instance_keys, msnap, MDATA.get, mguids, mmaps, [515])
+mtemplates = msnap.by_key("creature_template", "Entry")
+check("creatures: a mob record drops empty fields at the end", creatures_gen.mob_record(mtemplates[1], "", 0, False),
+      "Mob 1|10|11|0||1001|0|7")
+check("creatures: a mob record with a key and a pet family",
+      creatures_gen.mob_record(mtemplates[600], "a", 2, True), "Mob 600|10|11|0|a|1600|2|1|2")
+check("creatures: LD.tameSpells (tameable beasts in LD.mobs with spells)",
+      creatures_gen.tame_spells(msnap, mnpcs | {601}), {600: "17253,23099", 601: "17253,23099"})
+mobjects = creatures_gen.select_objects(msnap, mtables, mquests)
+check("creatures: LD.objects: quest objects and the 6 best spawned chests of each required item",
+      sorted(mobjects), [403, 404, 405, 406, 407, 408, 420, 421])
+mrule = creatures_gen.LootRule(msnap, MDATA.get, mtables)
+check("creatures: LD.objectLoot: gear also from a world drop, no white gear, no unnamed green gem, a named one "
+      "also below 2 %; a world drop through a reference only is left out",
+      creatures_gen.loot_text(mrule.object_entry(408, 408)), "64:1,60:0.5,61:0.5")
+check("creatures: ... for a creature the world drop is left out (and white gear from a normal one)",
+      creatures_gen.loot_text(mrule.entry(120)), "60:0.5")
+check("creatures: ... and a named gem below 2 % that 3 open-world creatures drop",
+      (mrule.open_world.get(64), creatures_gen.loot_text(mrule.entry(701))), (3, ""))
+OV = os.path.join(mtmp, "creatures.json")
+with open(OV, "w", encoding="utf-8") as fh:
+    fh.write('{"spawnCount": {"10813": {"count": 1, "why": "x"}, "6": {"count": 0, "why": "y"}, '
+             '"7": {"count": 3, "why": "z"}}}\n')
+mfile = creatures_gen.generate(msnap, MDATA.get, OV)["Creatures.lua"]
+mlines = mfile.split("\n")
+check("creatures: the file starts with our header", mlines[:4],
+      [common.header(COMMIT), "", "local LD = EldoUI_LootData", "if not LD then return end"])
+check("creatures: the sections in order", [line for line in mlines if line.startswith("LD.")],
+      ["LD.mobs = {", "LD.tameSpells = {", "LD.loot = {", "LD.objects = {", "LD.objectLoot = {"])
+ok("creatures: mobs line", '[600]="Mob 600|10|11|0||1600|1|1|2",' in mlines)
+ok("creatures: objects line", '[420]="Quest Stone|2",' in mlines)
+ok("creatures: spawnCount from the override", '[7]="Mob 7|10|11|0||1007|3|7",' in mlines)
+ok("creatures: objectLoot lines (none for chests with nothing to list)",
+   [line for line in mlines[mlines.index("LD.objectLoot = {"):] if line.startswith("[")] == ['[408]="64:1,60:0.5,61:0.5",'])
+check("creatures: warnings for an override nobody needs", creatures_gen.warnings(msnap, lambda p: mfile, OV),
+      ["overrides/creatures.json: creature 6 has 0 spawns in the snapshot; the override is no longer needed",
+       "overrides/creatures.json: creature 10813 has a spawnCount but is not in LD.mobs"])
+check("creatures: the repository's override", creatures_gen.overrides(), {10813: 1})
+shutil.rmtree(mtmp)
+
+# ----------------------------------------------------------------------
+# export.py: client tables
+# ----------------------------------------------------------------------
+etmp = tempfile.mkdtemp(prefix="lootdata-export-")
+epath = os.path.join(etmp, "client.CreatureSpellData.tsv.gz")
+info = export.export_client("ID,Spells_0,Spells_1\r\n9,3,0\r\n2,17253,-1\r\n", epath)
+with gzip.open(epath, "rt", encoding="utf-8") as fh:
+    check("export: a client table, rows by ID", fh.read(), "ID\tSpells_0\tSpells_1\n2\t17253\t-1\n9\t3\t0\n")
+check("export: its meta", info, {"columns": ["ID", "Spells_0", "Spells_1"], "key": ["ID"], "rows": 2})
+raises("export: a client row that is not numbers", RuntimeError, export.export_client, "ID,A\n1,x\n", epath)
+with open(os.path.join(etmp, "CreatureSpellData.csv"), "w", encoding="utf-8") as fh:
+    fh.write("ID,Spells_0\n1,2\n")
+check("export: --client-csv reads the folder", export.client_csv("CreatureSpellData", "1.0", etmp), "ID,Spells_0\n1,2\n")
+shutil.rmtree(etmp)
+
+# ----------------------------------------------------------------------
 # The repository: Core.lua is what core makes of the other files
 # ----------------------------------------------------------------------
 data = os.path.join(ROOT, "EldoUI_LootData")
@@ -722,7 +920,8 @@ for module in G.GENERATORS:
         check("repository: %s names its generator" % path, first, common.header(commit))
 for name in sorted(os.listdir(os.path.join(HERE, "overrides"))):
     if name.endswith(".json"):
-        ok("overrides/%s: named in extract.SPECS" % name, name in extract.SPECS)
+        ok("overrides/%s: named in extract.SPECS or HAND_KEPT" % name,
+           name in extract.SPECS or name in extract.HAND_KEPT)
 
 print("%d of %d checks passed" % (count - failures, count))
 sys.exit(1 if failures else 0)

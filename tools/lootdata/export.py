@@ -3,10 +3,16 @@
 in MariaDB (tools/lootdata/build_db.sh) into a snapshot folder:
 
   <snap>/<db>.<table>.tsv.gz    one file per table (db: world, de, zh)
-  <snap>/meta.json              commit, date, server, tables with columns and rows
+  <snap>/client.<table>.tsv.gz  client tables classic-db lacks (CLIENT_TABLES),
+                                from wago.tools (wow_classic_era, CLIENT_BUILD)
+  <snap>/meta.json              commit, date, server, client build, tables with
+                                columns and rows
 
   python3 tools/lootdata/export.py --commit <sha> --date <yyyy-mm-dd> \\
       --world lootdata_world --de lootdata_de --zh lootdata_zh <snap>
+
+--client-csv <folder> reads <folder>/<table>.csv instead of wago.tools (no
+network; the CSV as wago.tools gives it).
 
 The client command comes from LOOTDATA_MYSQL_ARGV (one argument per line,
 as build_db.sh passes it) or LOOTDATA_MYSQL (split like a shell would),
@@ -26,6 +32,8 @@ import os
 import shlex
 import subprocess
 import sys
+import urllib.parse
+import urllib.request
 
 # The tables the generators read or may read (BAUPLAN.md); rather one too many.
 WORLD_TABLES = [
@@ -57,6 +65,14 @@ WORLD_TABLES = [
 ]
 LOCALE_TABLES = ["locales_creature", "locales_gameobject", "locales_item", "locales_quest"]
 DATABASES = {"world": WORLD_TABLES, "de": LOCALE_TABLES, "zh": LOCALE_TABLES}
+
+# Client tables (DBC/DB2) the loot data needs and classic-db does not have:
+# CreatureSpellData (a tamed beast's pet spells, LD.tameSpells). The Classic
+# Era client; any build since 1.13 has the same rows for classic-db's beasts.
+CLIENT_TABLES = ["CreatureSpellData"]
+CLIENT_PRODUCT = "wow_classic_era"
+CLIENT_BUILD = "1.15.9.70576"
+WAGO = os.environ.get("WAGO_URL", "https://wago.tools").rstrip("/")
 
 STRING_TYPES = {"char", "varchar", "tinytext", "text", "mediumtext", "longtext", "enum", "set",
                 "binary", "varbinary", "tinyblob", "blob", "mediumblob", "longblob"}
@@ -128,6 +144,40 @@ def export_table(base, db, table, path):
     return {"columns": [n for n, _t in cols], "key": key, "rows": rows}
 
 
+def client_csv(table, build, folder=None):
+    """The CSV text of a client table: from folder/<table>.csv, else from
+    wago.tools for the build."""
+    if folder:
+        with open(os.path.join(folder, table + ".csv"), encoding="utf-8", newline="") as fh:
+            return fh.read()
+    url = "%s/db2/%s/csv?%s" % (WAGO, urllib.parse.quote(table), urllib.parse.urlencode({"build": build}))
+    request = urllib.request.Request(url, headers={"User-Agent": "conUI-lootdata"})
+    try:
+        with urllib.request.urlopen(request, timeout=120) as response:
+            body = response.read()
+    except OSError as exc:
+        raise RuntimeError("%s: %s" % (url, exc))
+    text = body.decode("utf-8")
+    if not text.startswith("ID,"):
+        raise RuntimeError("%s: not a table (%s)" % (url, text[:80]))
+    return text
+
+
+def export_client(text, path):
+    """A client table's CSV (numbers only) as a snapshot table, rows by ID."""
+    lines = [line for line in text.replace("\r\n", "\n").split("\n") if line]
+    header = lines[0].split(",")
+    rows = [line.split(",") for line in lines[1:]]
+    for cells in rows:
+        if len(cells) != len(header) or not all(c.lstrip("-").isdigit() for c in cells):
+            raise RuntimeError("%s: a row that is not %d numbers: %s" % (path, len(header), ",".join(cells)))
+    rows.sort(key=lambda cells: int(cells[0]))
+    with open(path, "wb") as raw, gzip.GzipFile(filename="", mode="wb", fileobj=raw, mtime=0, compresslevel=9) as gz:
+        for cells in [header] + rows:
+            gz.write(("\t".join(cells) + "\n").encode("utf-8"))
+    return {"columns": header, "key": [header[0]], "rows": len(rows)}
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Export classic-db tables to a loot data snapshot.")
     parser.add_argument("snapshot", help="folder to write (created; old .tsv.gz files in it are replaced)")
@@ -136,6 +186,8 @@ def main(argv=None):
     parser.add_argument("--world", default="lootdata_world")
     parser.add_argument("--de", default="lootdata_de")
     parser.add_argument("--zh", default="lootdata_zh")
+    parser.add_argument("--client-build", default=CLIENT_BUILD, help="wow_classic_era build of the client tables")
+    parser.add_argument("--client-csv", help="folder with <table>.csv for the client tables (instead of wago.tools)")
     args = parser.parse_args(argv)
     base = client()
     names = {"world": args.world, "de": args.de, "zh": args.zh}
@@ -145,12 +197,17 @@ def main(argv=None):
             os.remove(os.path.join(args.snapshot, name))
     server = next(query(base, "SELECT VERSION()"))[0]
     meta = {"format": 1, "source": "cmangos/classic-db", "commit": args.commit, "date": args.date,
-            "server": server, "tables": {}}
+            "server": server, "client": {"product": CLIENT_PRODUCT, "build": args.client_build}, "tables": {}}
     for short, tables in DATABASES.items():
         for table in tables:
             path = os.path.join(args.snapshot, "%s.%s.tsv.gz" % (short, table))
             meta["tables"]["%s.%s" % (short, table)] = info = export_table(base, names[short], table, path)
             print("  %s.%s: %d rows" % (short, table, info["rows"]))
+    for table in CLIENT_TABLES:
+        path = os.path.join(args.snapshot, "client.%s.tsv.gz" % table)
+        text = client_csv(table, args.client_build, args.client_csv)
+        meta["tables"]["client.%s" % table] = info = export_client(text, path)
+        print("  client.%s: %d rows" % (table, info["rows"]))
     with open(os.path.join(args.snapshot, "meta.json"), "w", encoding="utf-8", newline="\n") as fh:
         json.dump(meta, fh, indent=1, sort_keys=True, ensure_ascii=False)
         fh.write("\n")
