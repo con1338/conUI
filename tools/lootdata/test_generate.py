@@ -2758,6 +2758,20 @@ check("attunements: door quests only for a raid goal and only the ones that are 
         dict(A_GOALS["miscx"], kind="raid"), dict(A_GOALS["raidx"], instance="nowhere"))],
       [[50], [], [], [30, 50], []])
 chains, dropped = attunements_gen.class_chains(rows)
+
+
+def crow(level, prev=0):
+    return {"PrevQuestId": prev, "NextQuestId": 0, "NextQuestInChain": 0, "RequiredClasses": WARRIOR,
+            "BreadcrumbForQuestId": 0, "QuestLevel": level}
+
+
+check("attunements: class_chains: a negative NextQuestId links like a positive one (abs)",
+      attunements_gen.class_chains({300: dict(crow(10), NextQuestId=-301), 301: crow(10)})[0],
+      {"WARRIOR": [[300, 301]]})
+check("attunements: class_chains: chains of a class at the same last level by their first quest (the last would "
+      "give 150,160 first)",
+      attunements_gen.class_chains({100: crow(10), 205: crow(20, 100), 150: crow(10), 160: crow(20, 150)})[0],
+      {"WARRIOR": [[100, 205], [150, 160]]})
 check("attunements: class_chains without notClassChain", (chains["WARRIOR"], dropped), ([[190, 191], [195, 196]], set()))
 check("attunements: no warning", attunements_gen.warnings(asnap, None, aov, ainst), [])
 write_attunes(attunes=dict(A_GOALS, raidx=dict(A_GOALS["raidx"], goalQuests=[30, 9999], goalItems=[9998],
@@ -2977,6 +2991,9 @@ check("instances: ordered: rounded chance down, then item (a quest drop by its s
                                             3: (loot_gen.Chance(Fraction(1, 10)), 1),
                                             9: (loot_gen.Chance(Fraction(1, 2), quest=True), 1),
                                             1: (loot_gen.Chance(Fraction(1, 1000)), 1)})], [9, 3, 7, 1])
+check("instances: ordered: the rounded chance, not the exact one (10.01 and 10.04 are both 10: by item)",
+      [i for i, _v in instances_gen.ordered({7: (loot_gen.Chance(Fraction(1004, 10000)), 1),
+                                            3: (loot_gen.Chance(Fraction(1001, 10000)), 1)})], [3, 7])
 check("instances: access(): the highest level of every trigger into the map, open world maps too",
       instances_gen.access(isnap)[0], {"level": 30})
 check("instances: zone_quests: an instance's area, the group of the wings' area",
@@ -3205,6 +3222,9 @@ GROW = [(i * 10, [0, 3, 0, 4, 0, 6, 0, 3.2, 0, 2.5, 0][i]) for i in range(11)]
 check("routes: thin: epsilon grows by 1.5 until 8 points or fewer (2: 11 points, 3: 7, 4.5 would give 5)",
       [len(routes_gen.rdp(GROW, 2)), len(routes_gen.rdp(GROW, 4.5)), routes_gen.thin(GROW)],
       [11, 5, [(0, 0), (30, 4), (40, 0), (50, 6), (60, 0), (70, 3.2), (100, 0)]])
+GROW2 = [(i * 10, y) for i, y in enumerate([0, 3, 0, 5, 0, 3.5, 0, 2.5, 0])]
+check("routes: thin: the second round uses epsilon 3 (2 * 1.5; 2.8 would keep 10,3)", routes_gen.thin(GROW2),
+      [(0, 0), (20, 0), (30, 5), (40, 0), (50, 3.5), (80, 0)])
 check("routes: rdp: a point exactly epsilon off is dropped, a bit more is kept",
       [routes_gen.rdp([(0, 0), (5, 2), (10, 0)], 2), routes_gen.rdp([(0, 0), (5, 2), (10, 0)], 1.99)],
       [[(0, 0), (10, 0)], [(0, 0), (5, 2), (10, 0)]])
@@ -3264,6 +3284,12 @@ check("routes: shipped: a tie between bosses goes to the earlier one; a tie of n
        routes_gen.shipped([rpack(1, 0, boss=1), rpack(2, 200, boss=2), rpack(3, 160, 30), rpack(4, 160, -30)])],
       [[2, 1, 3], [1, 3, 4, 2]])
 raises("routes: shipped: no boss pack is an InputError", common.InputError, routes_gen.shipped, [rpack(1, 0)])
+check("routes: shipped: the skeleton takes the first pack of a boss, not the last (the last would give 1,4,2,3)",
+      routes_gen.shipped([rpack(1, 0, boss=1), rpack(2, 100, boss=1), rpack(3, 300, boss=2), rpack(4, 200)]),
+      [2, 1, 4, 3])
+check("routes: by_position: x, then y, then z, then id (y first would give 1,3,5,2)",
+      [p.id for p in routes_gen.by_position([rpack(1, 10, 0), rpack(2, 0, 5), rpack(5, 0, 1, 2), rpack(3, 0, 1, 2)])],
+      [3, 5, 2, 1])
 check("common: weighted: height twice", common.weighted((0, 0, 0), (3, 0, 2)), 5.0)
 check("routes and instances: one distance (common.weighted)", routes_gen.weighted is common.weighted, True)
 
@@ -3295,7 +3321,8 @@ for name, value, case in [("RADIUS", 13.9, lambda: rpacks(rspawns(*EIGHT))),
                                                                       rpack(3, 40, 0, 8, boss=2)])),
                           ("PATH_POINTS", 9, lambda: routes_gen.thin(NINE_PTS)),
                           ("PATH_EPSILON", 4, lambda: routes_gen.thin(GROW)),
-                          ("PATH_GROWTH", 2, lambda: routes_gen.thin(GROW))]:
+                          ("PATH_GROWTH", 2, lambda: routes_gen.thin(GROW)),
+                          ("PATH_GROWTH", 1.4, lambda: routes_gen.thin(GROW2))]:
     module = common if name == "Z_WEIGHT" else routes_gen
     before = case()
     saved = getattr(module, name)
@@ -3326,7 +3353,8 @@ R_CREATURES = [rspawn(1, 50, 100, 0), rspawn(2, 10, 100, 10),          # boss 1 
                rspawn(10, 52, 100, 400),                                # also of boss 2: counts, no flag
                rspawn(11, 60, 300, 0),                                  # a raid: no route
                rspawn(12, 70, 200, 0), rspawn(13, 71, 200, 100),        # two wings on map 200
-               rspawn(14, 10, 200, 10, 0, 0), rspawn(15, 10, 200, 90, 0, 4)]
+               rspawn(14, 10, 200, 10, 0, 0), rspawn(15, 10, 200, 90, 0, 4),
+               rspawn(16, 71, 999, 10, 0, 0)]                           # w2's boss elsewhere: no point of w2
 write_table(rsnap_dir, "world.creature", R_POS, R_CREATURES)
 write_table(rsnap_dir, "world.creature_spawn_entry", ["guid", "entry"],
             [{"guid": 8, "entry": 15}, {"guid": 8, "entry": 14}])
@@ -3343,7 +3371,12 @@ write_table(rsnap_dir, "world.spawn_group_formation", ["Id"], [])
 write_table(rsnap_dir, "world.creature_movement", ["Id", "Point", "PositionX", "PositionY"],
             [{"Id": 5, "Point": 2, "PositionX": 210, "PositionY": 5}, {"Id": 5, "Point": 1, "PositionX": 200,
                                                                          "PositionY": 0}])
-write_table(rsnap_dir, "world.creature_movement_template", ["Entry", "PathId", "Point", "PositionX", "PositionY"], [])
+write_table(rsnap_dir, "world.creature_movement_template", ["Entry", "PathId", "Point", "PositionX", "PositionY"],
+            [{"Entry": 11, "PathId": 0, "Point": 2, "PositionX": 3, "PositionY": 4},
+             {"Entry": 11, "PathId": 0, "Point": 1, "PositionX": 1, "PositionY": 2},
+             {"Entry": 11, "PathId": 1, "Point": 1, "PositionX": 9, "PositionY": 9},
+             {"Entry": 12, "PathId": 2, "Point": 1, "PositionX": 7, "PositionY": 7},
+             {"Entry": 12, "PathId": 2, "Point": 2, "PositionX": 8, "PositionY": 8}])
 with open(os.path.join(rsnap_dir, "meta.json"), "w", encoding="utf-8") as fh:
     fh.write('{"commit": "%s", "date": "2026-01-02", "source": "cmangos/classic-db"}\n' % COMMIT)
 RDATA = {"Instances.lua": ('LD.instances = {\nd1={bosses={{npc=50},{also={52},npc=51,rare=true}},kind="dungeon",'
@@ -3352,6 +3385,12 @@ RDATA = {"Instances.lua": ('LD.instances = {\nd1={bosses={{npc=50},{also={52},np
                            'map=200},\n}\n'),
          "Creatures.lua": 'LD.mobs = {\n[10]="Ten|1|2|0||1|1|7",\n[50]="Boss|1|2|3||1|1|7",\n}\n'}
 rsnap = common.Snapshot(rsnap_dir)
+check("routes: waypoints: creature_movement_template with PathId 0 only, by Point",
+      routes_gen.waypoints(rsnap)[1], {11: [(1.0, 2.0), (3.0, 4.0)]})
+check("routes: boss_points: npc and also, only the spawns on the dungeon's map",
+      [routes_gen.boss_points(rsnap, {"map": 200, "bosses": [{"npc": 71}, {"npc": 70, "also": [10]}]}),
+       routes_gen.boss_points(rsnap, {"map": 999, "bosses": [{"npc": 71}]})],
+      [[(100.0, 0.0, 0.0), (0.0, 0.0, 0.0), (10.0, 0.0, 0.0), (90.0, 0.0, 4.0)], [(10.0, 0.0, 0.0)]])
 rtext = routes_gen.generate(rsnap, RDATA.get)["Routes.lua"]
 check("routes: routePacks: dungeons only, packs by x; boss flags, a path, also without a flag; the two wings of "
       "map 200 each with their spawns",

@@ -72,6 +72,7 @@ Licensed Apache-2.0 like the rest of conUI (tools/lootdata/README.md).
 """
 import collections
 import math
+import weakref
 
 from . import common, creatures, luaread
 from .common import int_, weighted  # weighted: height counts twice (common.Z_WEIGHT)
@@ -152,20 +153,23 @@ def spawns_by_map(snap, maps, instances):
     return out
 
 
-_SPAWNS = {}  # snapshot -> (creatures.spawn_guids, {guid: (x, y, z)}), worked out once
+# snapshot -> (creatures.spawn_guids, {guid: (x, y, z)}), worked out once
+_SPAWNS = weakref.WeakKeyDictionary()
 
 
 def boss_points(snap, inst):
-    """The spawn positions of a dungeon's bosses (npc and also)."""
+    """The spawn positions of a dungeon's bosses (npc and also) on its map
+    (like spawns_by_map: a boss's spawn elsewhere, General Rajaxx's in
+    Silithus, is no point of the dungeon)."""
     if snap not in _SPAWNS:
-        guids, _maps = creatures.spawn_guids(snap)
-        _SPAWNS[snap] = (guids, {int_(r, "guid"): (float(r["position_x"]), float(r["position_y"]),
-                                                  float(r["position_z"])) for r in snap.rows("creature")})
-    guids, where = _SPAWNS[snap]
+        guids, maps = creatures.spawn_guids(snap)
+        _SPAWNS[snap] = (guids, maps, {int_(r, "guid"): (float(r["position_x"]), float(r["position_y"]),
+                                                        float(r["position_z"])) for r in snap.rows("creature")})
+    guids, maps, where = _SPAWNS[snap]
     points = []
     for boss in inst.get("bosses", []):
         for npc in [boss.get("npc")] + list(boss.get("also") or []):
-            points += [where[g] for g in sorted(guids.get(npc, ())) if npc and g in where]
+            points += [where[g] for g in sorted(guids.get(npc, ())) if npc and g in where and maps[g] == inst["map"]]
     return points
 
 
@@ -385,6 +389,11 @@ def record(group, spawns, order, paths):
     return pack
 
 
+def by_position(records):
+    """routePacks order: rounded x, then y, z, then id."""
+    return sorted(records, key=lambda p: (p.pos, p.id))
+
+
 def shipped(packs_):
     """The route: 1-based indices into packs_ (in routePacks order)."""
     skeleton = []
@@ -438,8 +447,7 @@ def build(snap, data):
             mine = {g: s for g, s in on_map.items() if wing[g] == key}
             links = top_links(rows, mine)
             order = kill_order(instances[key])
-            records = [record(group, mine, order, paths) for group in packs(mine, links)]
-            records.sort(key=lambda p: (p.pos, p.id))
+            records = by_position(record(group, mine, order, paths) for group in packs(mine, links))
             out[key] = (records, {s.npc for s in mine.values()})
     routes = {key: shipped(records) for key, (records, _npcs) in out.items()}
     templates = snap.by_key("creature_template", "Entry")
