@@ -8,6 +8,9 @@ file and the place in it; generate.py ends with exit code 2.
   NOTES      notes.json      itemNotes {item: text}, roleNotes {role: text}
   CREATURES  creatures.json  spawnCount {npc: {count, snapshotCount, why}}
   VERSION    version.json    version, attuneVersion, commit, why
+  QUESTS     quests.json     toQuests {quest: {why}}, toJourney {quest: {why}},
+                             notQuestByItem {item: {why}}
+  WORLD      world.json      notWorldDrop {item: {why}}
 
 An override that replaces what the snapshot says also records what the
 snapshot said when it was made (creatures.json: snapshotCount), so the
@@ -47,6 +50,10 @@ NOTES = Fields({"itemNotes": MapOf(ID, str, "an item id"), "roleNotes": MapOf(r"
 CREATURES = Fields({"spawnCount": MapOf(ID, Fields({"count": int, "snapshotCount": int, "why": str}),
                                         "a creature id")})
 VERSION = Fields({"version": str, "attuneVersion": str, "commit": str, "why": str})
+WHY = Fields({"why": str})
+QUESTS = Fields({"toQuests": MapOf(ID, WHY, "a quest id"), "toJourney": MapOf(ID, WHY, "a quest id"),
+                 "notQuestByItem": MapOf(ID, WHY, "an item id")})
+WORLD = Fields({"notWorldDrop": MapOf(ID, WHY, "an item id")})
 
 
 def _type_name(spec):

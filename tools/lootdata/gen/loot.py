@@ -1,6 +1,6 @@
 """Drop chances: what a creature, an object or a reference table drops, and
 with what chance per kill or per opening. Shared by every generator that
-writes chances (creatures; later instances, world, sources).
+writes chances (creatures, world; later instances, sources).
 
 The rule (it gives every one of the 9 197 chances in EldoUI's LD.loot):
 
@@ -206,12 +206,19 @@ def condition_warnings(snap):
 class Loot:
     """The loot tables of a snapshot. chances(kind, entry) -> {item: Chance}
     for kind "creature" (creature_loot_template), "object"
-    (gameobject_loot_template) or "reference" (reference_loot_template)."""
+    (gameobject_loot_template) or "reference" (reference_loot_template).
+    With world_refs, rule 1 is off: the world drop tables 60000-60999 count
+    like any other reference (gen/world.py, LD.worldDrops). With only (a
+    set of item ids), the tables give just those items, with the same
+    chances (a group still shares what is left by all its rows); it saves
+    the time of the many grey and white world drops."""
 
     KINDS = {"creature": "creature_loot_template", "object": "gameobject_loot_template",
              "reference": "reference_loot_template"}
 
-    def __init__(self, snap):
+    def __init__(self, snap, world_refs=False, only=None):
+        self.world_refs = world_refs
+        self.only = only
         self._tables = {kind: _rows_by_entry(snap, table) for kind, table in self.KINDS.items()}
         self.conditions = Conditions(snap)
         self._cache = {}
@@ -241,7 +248,7 @@ class Loot:
         groups = {}
         for row in rows:
             ref = -_int(row["mincountOrRef"])
-            if ref > 0 and ref in WORLD_REFS:
+            if ref > 0 and ref in WORLD_REFS and not self.world_refs:
                 continue  # rule 1
             groups.setdefault(_int(row["groupid"]), []).append(row)
         refs = {}  # reference table -> [(chance, rolls, quest, event)], rule 3
@@ -259,10 +266,11 @@ class Loot:
                 self._add(out, refs, row, chance / 100)
         for ref in sorted(refs):
             for item, c in self.chances("reference", ref).items():
+                p = c.p
                 miss = Fraction(1)
                 quest, event = c.quest, c.event
                 for chance, rolls, row_quest, row_event in refs[ref]:
-                    miss *= 1 - chance * (1 - (1 - c.p) ** rolls)
+                    miss *= 1 - chance * (1 - (1 - p) ** rolls)
                     quest, event = quest or row_quest, event or row_event
                 _merge(out, item, ref=1 - miss, quest=quest, event=event)
         return out
@@ -273,7 +281,8 @@ class Loot:
         event = self.conditions.is_event(_int(row["condition_id"]))
         ref = -_int(row["mincountOrRef"])
         if ref <= 0:
-            _merge(out, _int(row["item"]), direct=chance, quest=quest, event=event)
+            if self.only is None or _int(row["item"]) in self.only:
+                _merge(out, _int(row["item"]), direct=chance, quest=quest, event=event)
             return
         refs.setdefault(ref, []).append((chance, max(1, _int(row["maxcount"])), quest, event))
 

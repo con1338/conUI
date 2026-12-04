@@ -40,7 +40,9 @@ table, the random world drop tables 60000-60999 included: white gear that
 only a world drop table gives is still in LD.items (14086 Beaded Sandals).
 
 LD.itemNotes comes from tools/lootdata/overrides/notes.json (schema in
-gen/overrides.py); a note on an item LD.items lacks is a warning.
+gen/overrides.py); a note on an item LD.items lacks is a warning. So is a
+reward of LD.quests that LD.items lists but LD.questByItem (Quests.lua)
+does not (unlisted_rewards()).
 
 Licensed Apache-2.0 like the rest of conUI (tools/lootdata/README.md).
 """
@@ -297,6 +299,17 @@ def kept(row, spells, dropped_by):
     return bool(teaches(row, spells)) or (quality >= 3 and "c" in dropped_by)
 
 
+def with_source(entry, row, spells, dropped_by, named):
+    """Does LD.items list an item that a quest of LD.quests rewards or a craft
+    makes? Sources.lua names it (q, c, k) exactly then, so LD.items lists it
+    through named_elsewhere(): kept() or named by LD.quests or LD.attunes
+    (`named`), gear of quality 1 and up, or quality 3 and up. quests
+    (LD.questByItem) and sources (k) share this rule."""
+    quality = int_(row, "Quality")
+    return (entry in named or (int_(row, "InventoryType") not in NOT_GEAR and quality >= 1) or quality >= 3
+            or kept(row, spells, dropped_by))
+
+
 def named_elsewhere(data):
     """Items the other files name: LD.sources keys; reqItems, providedItem and
     the i<item> starters of LD.quests; the goal items of LD.attunes."""
@@ -338,8 +351,29 @@ def generate(snap, data, notes_path=None):
     return {OUTPUTS[0]: "\n".join(lines)}
 
 
+def unlisted_rewards(data, listed, left_out):
+    """The reward items of LD.quests that LD.items (`listed`) lists but
+    LD.questByItem does not, apart from `left_out` (overrides/quests.json
+    notQuestByItem). quests works out LD.questByItem with with_source(),
+    which comes close to "LD.items lists it" but misses an item that only
+    Sources.lua brings in (v, w, n/o); this finds such an item."""
+    text = data("Quests.lua")
+    by_item = luaread.assignment(text, "questByItem")
+    rewarded = set()
+    for record_ in luaread.assignment(text, "quests").values():
+        f = inputs.fields(record_, inputs.QUEST_FIELDS)
+        rewarded.update(inputs.first_ids(f[inputs.CHOICE_REWARDS]) + inputs.first_ids(f[inputs.REWARDS]))
+    return sorted(i for i in rewarded & listed if i not in by_item and i not in left_out)
+
+
 def warnings(snap, data, notes_path=None):
-    """A note on an item LD.items does not list."""
+    """A note on an item LD.items does not list; a reward of LD.quests that
+    LD.items lists and LD.questByItem lacks (unlisted_rewards())."""
+    from . import quests  # quests imports this module
     listed = set(luaread.assignment(data(OUTPUTS[0]), "items"))
-    return ["overrides/notes.json: item %d has a note but is not in LD.items" % entry
-            for entry in sorted(notes(notes_path)) if entry not in listed]
+    out = ["overrides/notes.json: item %d has a note but is not in LD.items" % entry
+           for entry in sorted(notes(notes_path)) if entry not in listed]
+    out += ["Quests.lua: item %d is a reward of LD.quests and in LD.items, but not in LD.questByItem (the rule of "
+            "quests.listed_items() no longer matches LD.items)" % entry
+            for entry in unlisted_rewards(data, listed, quests.load_overrides()["notQuestByItem"])]
+    return out

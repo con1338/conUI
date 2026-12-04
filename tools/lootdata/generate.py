@@ -41,19 +41,32 @@ DATA = os.path.join(ROOT, "EldoUI_LootData")
 sys.path.insert(0, HERE)
 sys.dont_write_bytecode = True
 
-from gen import common, core, creatures, items  # noqa: E402
+from gen import common, core, creatures, items, locale, quests, recipes, sources, vendors, world  # noqa: E402
 
 # A generator reads other files through data(path): what this run made of
 # them, else the file in the data folder. So a generator whose file another
 # one reads comes first, and the two must not read each other:
+#   quests reads Events, Attunements and Instances (seeds, instanceKey): their
+#     generators come before it and do not read Quests.lua or Journey.lua;
+#   vendors reads Quests and Attunements (items a quest names), recipes reads
+#     no other file, world reads Quests, Attunements and Instances (through
+#     creatures.LootRule, with the world drops it makes itself); none of them
+#     reads Creatures.lua, Sources.lua or Items.lua (Sources.lua lists the
+#     vendor items and world drops, Items.lua the items of Sources);
 #   creatures reads Quests, Journey, Attunements, Instances, World, Vendors
 #     and Recipes (LD.mobs, LD.loot): quests, attunements, instances, world,
 #     vendors and recipes come before it and do not read Creatures.lua;
-#     sources (it reads LD.loot and LD.objectLoot) comes after it;
+#   sources reads Creatures (LD.loot, LD.objectLoot), World, Vendors,
+#     Recipes, Quests (LD.questByItem, LD.tokens) and Attunements: it comes
+#     after all of them, and none of them reads Sources.lua; it does not read
+#     Items.lua (the rule for k is items.with_source() on the snapshot);
 #   items reads Sources, Quests and Attunements: their generators come before
 #     it and do not read Items.lua;
+#   locale reads Items, Creatures, Services, Quests and Journey (which ids to
+#     name): their generators come before it (services, P6, too); no file
+#     reads Locale/deDE.lua or Locale/zhCN.lua;
 #   core counts every file, so it is last.
-GENERATORS = [creatures, items, core]
+GENERATORS = [quests, vendors, recipes, world, creatures, sources, items, locale, core]
 
 
 def generator_for(path):
