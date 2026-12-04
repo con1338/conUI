@@ -304,16 +304,18 @@ Licensed GPL-3.0-or-later. …`. Wie in Stufe 2 darf nur diese Zeile abweichen; 
 - **Format:** `worldDrops` (`min-max:chance`), `rares`, `rareFlags`, `worldMobs`.
 - **Liest das Addon:** `worldDrops`, `rares`, `worldMobs`. **`rareFlags` liest niemand.**
 - **Stand nach P4:** `gen/world.py` erzeugt die Datei byte-genau (bis auf die erste Zeile), mit **11 benannten
-  Ausnahmen** in `overrides/world.json` (`notWorldDrop`, 0,38 % von 2 923; Weltboss-/Raid-Rezepte, die keine Regel von
-  12720/12728 trennt). Regeln im [README](README.md#worldlua-genworldpy); in Kurzform (die offenen Fragen beantwortet):
-  - Chancen über `gen/loot.py` **mit** 60000–60999 (`Loot(…, world_refs=True, only=…)`), Event-Wege zählen nicht.
+  Ausnahmen** in `overrides/world.json` (`notWorldDrop`, 0,38 % von 2 923; Weltboss-/Raid-Rezepte, die von
+  12720/12728 nur eine eingepasste Schwelle der Dropperzahl trennt, README). Regeln im [README](README.md#worldlua-genworldpy); in Kurzform (die offenen Fragen beantwortet):
+  - Chancen über `gen/loot.py` **mit** 60000–60999 (`Loot(…, world_refs=True, only=…)`); ein Kreatur-Item-Paar mit
+    einem Event-Weg fällt ganz weg (bei `ec4f596` hat keins daneben einen normalen Weg).
   - **Welche Items** (Klasse 2/4/9 ab Qualität 2): Niedrig-Dropper = gespawnte Kreaturen unter 2 %. Weltdrop, wenn es
     einen gibt, eine gespawnte Kreatur mit dem Item in der offenen Welt steht (beliebige Chance) und ein Niedrig-Dropper
     es über eine Referenz bekommt oder es mindestens 8 Niedrig-Dropper gibt (Spielraum 8–46). Die Abgrenzung
     „60000–60999“ ist damit keine eigene Regel: alle ihre Items erfüllen das; dazu kommen Zone-Drops (mit Kreaturen
     auch draußen), die Beruf-Weltdrop-Tabellen 50xxx, Weltboss-Tabellen, AQ-Formeln und drei direkte Massendrops.
   - **Perzentil:** Min- und Max-Stufe jedes Niedrig-Droppers in einer Liste, `xs[round(p·(len−1))]`, p = 0,05/0,95; die
-    Liste ist immer gerade lang, es gibt also keinen Halbfall. **Chance:** Median der Niedrig-Dropper.
+    Liste ist immer gerade lang, es gibt also keinen Halbfall. **Chance:** Median der Niedrig-Dropper (bei gerader
+    Zahl geben unterer, oberer und Mittelwert dasselbe; die Wahl ist offen).
   - **`rares`:** Rang 2/3/4, Loot-Tabelle, alle Spawns auf Karte 0/1 (344 von 344). `rareFlags`: e/r/b + l.
   - **`worldMobs`:** nicht Rare, alle Spawns draußen, `LD.loot`-Eintrag (`creatures.LootRule` mit den eigenen
     Weltdrops) mit Waffe/Rüstung/Rezept ab Qualität 2 (267 von 267).
@@ -336,18 +338,23 @@ Licensed GPL-3.0-or-later. …`. Wie in Stufe 2 darf nur diese Zeile abweichen; 
   `gen/quests.py`; in Kurzform:
   - **Auswahl:** `quests` = Saaten (gibt Ausrüstung; hat `instanceKey`; Event-Quests aus `Events.lua`;
     `LD.classChains`; Ziel-Quests von `LD.attunes`) plus Ketten (rückwärts über `PrevQuestId` > 0 und „deren
-    `NextQuestId` hierher zeigt“, vorwärts über `NextQuestInChain`; Breadcrumbs dazu, ihre Kette nicht). Geber und
+    `NextQuestId` hierher zeigt“, vorwärts über `NextQuestInChain`; danach die Breadcrumbs dieser Menge dazu, ihre
+    Kette nicht; zwei Schritte, also unabhängig von der Reihenfolge). Geber und
     `Method` zählen nicht. `journey` = alle anderen mit Geber und `Method` ≠ 1. Keine Liste: 111 ohne Geber oder
     Method 1 (die Frage aus der Planung ist damit beantwortet; es braucht keine Liste ausgeschlossener Quests).
   - **Felder:** wie `quest_template`; `instanceKey` aus den `quests` von `LD.instances`/`LD.groups`; `allOf`/`anyOf`
     nach Exklusivgruppe < 0 bzw. sonst (einzeln = `allOf`), `activeQuest` = −`PrevQuestId`; Geber sortiert nach Art
-    (i, n, o) und Nummer; `reqTargets` in Slot-Reihenfolge.
+    (i, n, o) und Nummer; `reqTargets` in Slot-Reihenfolge. Ein `PrevQuestId`, `NextQuestInChain` oder
+    `BreadcrumbForQuestId` auf eine Quest, die es nicht gibt, steht unverändert drin, mit `WARNING` (bei `ec4f596`
+    keiner).
   - **`questClosedBy`** (alle 4 245 Quests): `NextQuestInChain`, Breadcrumb-Ziel, andere Quests der Exklusivgruppe > 0.
   - **`questEligibilityUnknown`** (alle Quests): Bedingung, Fertigkeit, Mindest-/Höchstruf, `MaxLevel` < 255.
   - **`tokens`:** verlangtes Item, selbst keine Ausrüstung, kein Handwerksgut, ab Qualität 2, wenn die Quest
     Ausrüstung ab Qualität 3 gibt; Klassenmaske aus `RequiredClasses`.
   - **`questByItem`:** Belohnungs-Items, die `LD.items` führt (die Regel von `items` aus der Momentaufnahme
-    nachgerechnet, dazu Ausrüstung ab Qualität 1 und alles ab Qualität 3 aus den Quest-Belohnungen).
+    nachgerechnet, dazu Ausrüstung ab Qualität 1 und alles ab Qualität 3 aus den Quest-Belohnungen). Das nähert
+    „`LD.items` führt es“ nur an (ein Item, das nur über `v`, `w`, `n`/`o` aus `Sources.lua` kommt, fehlte);
+    `items` gibt für jede solche Belohnung eine `WARNING` (bei `ec4f596` keine).
 - **Abhängigkeit:** `quests` liest `Events.lua`, `Attunements.lua` (`classChains`, `attunes`) und `Instances.lua`
   (`instances`/`groups` mit `quests`) über `data(path)` und steht in `GENERATORS` vor `creatures` und `items` (die
   `Quests.lua`/`Journey.lua` lesen). **Für P7:** die Generatoren von Instances, Attunements und Events kommen vor
