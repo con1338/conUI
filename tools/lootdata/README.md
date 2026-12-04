@@ -16,11 +16,14 @@ git -C ~/src/classic-db fetch --depth 1 origin <commit> && git -C ~/src/classic-
 # 2. Datenbank bauen und die Momentaufnahme schreiben (braucht MariaDB: apt-get install mariadb-server,
 #    und Netz zu wago.tools für die Client-Tabelle CreatureSpellData)
 tools/lootdata/build_db.sh ~/src/classic-db /tmp/lootsnap
+#    ohne Netz: die Client-Tabellen aus einem Ordner (<ordner>/CreatureSpellData.csv, wie wago.tools sie gibt)
+LOOTDATA_CLIENT_CSV=~/src/client-csv tools/lootdata/build_db.sh ~/src/classic-db /tmp/lootsnap
 
 # 3. Dateien erzeugen oder vergleichen (reines Python, ohne Server und ohne Netz)
 python3 tools/lootdata/generate.py --db /tmp/lootsnap --check            # nur vergleichen
+python3 tools/lootdata/generate.py --db /tmp/lootsnap --check --lines 50 # mehr Diff-Zeilen je Datei
 python3 tools/lootdata/generate.py --db /tmp/lootsnap                    # schreiben
-python3 tools/lootdata/generate.py --db /tmp/lootsnap --only core --out /tmp/out --lines 50
+python3 tools/lootdata/generate.py --db /tmp/lootsnap --only core --out /tmp/out  # nach /tmp/out schreiben
 
 # 4. nach einem neuen Items.lua: das Forever-Overlay daraus (Stufe 2, braucht Netz zu wago.tools)
 python3 tools/forever/generate.py --check --only item_overlay
@@ -28,30 +31,49 @@ python3 tools/forever/generate.py --check --only item_overlay
 python3 tools/lootdata/test_generate.py                                  # Tests (auch in tools/ci/check_all.sh)
 ```
 
-Exit-Codes von `generate.py` wie in Stufe 2: 0 alles gleich bzw. geschrieben; 1 bei einer Abweichung (`--check`)
-oder einer Warnung (eine Eingabe aus `overrides/` passt nicht mehr, die Dateien werden trotzdem geschrieben);
-2 bei einem Fehler (keine Momentaufnahme, Tabelle oder Spalte fehlt, unbekannter Generator), dann wird nichts
-geschrieben. `--check` sagt dazu, wenn nur die erste Zeile abweicht (EldoUIs Kopf statt unserem).
+`--data` ist der Ordner, aus dem die anderen Dateien gelesen werden (Standard `EldoUI_LootData`), `--out` der, in
+den geschrieben und mit dem verglichen wird (Standard: der `--data`-Ordner). `--lines` wirkt nur mit `--check`.
 
-`build_db.sh` startet ohne weitere Angaben einen eigenen MariaDB-Server in einem temporären Ordner und beendet ihn
+Exit-Codes von `generate.py` wie in Stufe 2:
+
+- **0** alles gleich bzw. geschrieben.
+- **1** eine Abweichung (`--check`) oder eine `WARNING` (die Dateien werden trotzdem geschrieben): eine Eingabe aus
+  `overrides/` passt nicht mehr zur Momentaufnahme (ihre festgehaltene Voraussetzung stimmt nicht mehr, die
+  Momentaufnahme hat einen anderen Commit als `version.json`), eine aus dem Datenordner gelesene Datei nennt in
+  Zeile 1 einen anderen classic-db-Commit als die Momentaufnahme (ihr Generator lief nicht; EldoUIs Kopfzeile und
+  unsere werden erkannt), eine Loot-Bedingung ist nicht eindeutig (unten).
+- **2** ein Fehler, dann wird nichts geschrieben: keine oder kaputte Momentaufnahme (auch eine abgeschnittene
+  `.tsv.gz`), Tabelle, Spalte oder Datendatei fehlt, ein Override ist kein JSON oder passt nicht zu seinem Schema
+  (Meldung mit Dateiname und Stelle), ein Generator liest die Ausgabe eines Generators, der im selben Lauf erst
+  nach ihm läuft (falsche Reihenfolge in `GENERATORS`), unbekannter Generator, und **jede andere Ausnahme** (mit
+  Traceback).
+
+`--check` sagt dazu, wenn nur die erste Zeile abweicht (EldoUIs Kopf statt unserem).
+
+`build_db.sh` holt zuerst die Client-Tabellen und prüft sie (ein Netz- oder Inhaltsfehler kommt so vor dem Aufbau),
+verlangt einen sauberen classic-db-Checkout (`git status` leer, auch ohne unversionierte Dateien) und endet bei
+jedem Fehler mit Exit-Code 2. Es startet ohne weitere Angaben einen eigenen MariaDB-Server in einem temporären Ordner und beendet ihn
 am Ende. Mit `LOOTDATA_MYSQL="mariadb -h127.0.0.1 -uroot -proot"` nimmt es einen laufenden Server (CI-Service);
 dort legt es die Datenbanken `lootdata_world`, `lootdata_de` und `lootdata_zh` neu an. Gemessen im Container
-(4 Kerne): rund 40 Sekunden für Aufbau und Export. Zweimal gebaut gibt dieselben Bytes.
+(4 Kerne): rund 55 Sekunden für Aufbau und Export. Zweimal gebaut gibt dieselben Bytes (auch `meta.json` mit dem
+Hash der Client-Tabelle).
 
 ## Aufbau
 
 | Datei | Was |
 |---|---|
-| `build_db.sh` | MariaDB: Dump, `Updates/[0-9]*.sql`, `Updates/Instances/[0-9]*.sql` in `lootdata_world` (der erste Fehler bricht ab); `locales/German/*.sql` und danach `locales/OtherLocales_cmangos_fixes.sql` in `lootdata_de`, `locales/Chinese/*.sql` in `lootdata_zh` (utf8mb4, `--force`; nur die bekannten Fehler gehen durch und werden genannt); dann `export.py` |
-| `export.py` | schreibt die Tabellen als `<db>.<tabelle>.tsv.gz` (db: `world`, `de`, `zh`), dazu die Client-Tabellen, die classic-db fehlen, als `client.<tabelle>.tsv.gz` (bisher nur `CreatureSpellData`, von wago.tools, Produkt `wow_classic_era`, Build `CLIENT_BUILD` 1.15.9.70576; ohne Netz mit `--client-csv <ordner>`), und `meta.json` (Commit, Datum, Server, Client-Build, Spalten, Schlüssel, Zeilenzahlen) |
-| `generate.py` | `--db`, `--check`, `--only`, `--out`, `--lines`; ruft die Generatoren aus `gen/` auf: `creatures`, `items`, `core` |
-| `gen/common.py` | Leser der Momentaufnahme, Kopfzeile, Lua-Ausgabe (Quoting, Zahlen, sortierte Schlüssel), Zählen der Einträge |
+| `build_db.sh` | Client-Tabellen holen und prüfen (`export.py --fetch-client`, mit `LOOTDATA_CLIENT_CSV` aus einem Ordner); MariaDB: Dump, `Updates/[0-9]*.sql`, `Updates/Instances/[0-9]*.sql` in `lootdata_world` (der erste Fehler bricht ab, ein Ordner ohne Dateien auch); `locales/German/*.sql` und danach `locales/OtherLocales_cmangos_fixes.sql` in `lootdata_de`, `locales/Chinese/*.sql` in `lootdata_zh` (utf8mb4, `--force`; nur die bekannten Fehler gehen durch und werden genannt, erkannt an Datei **und** Fehlermeldung); dann `export.py` |
+| `export.py` | schreibt die Tabellen als `<db>.<tabelle>.tsv.gz` (db: `world`, `de`, `zh`), dazu die Client-Tabellen, die classic-db fehlen, als `client.<tabelle>.tsv.gz` (bisher nur `CreatureSpellData`, von wago.tools über `tools/forever/wago.py`, Produkt `wow_classic_era`, Build `CLIENT_BUILD` 1.15.9.70576; ohne Netz mit `--client-csv <ordner>`), und `meta.json` (Commit, Datum, Server, Client-Build und sha256 je Client-Tabelle, Spalten, Schlüssel, Zeilenzahlen). Erst in einen temporären Ordner, der bei Erfolg die alte Momentaufnahme ersetzt; jeder Fehler: Exit-Code 2 |
+| `generate.py` | `--db`, `--check`, `--only`, `--data`, `--out`, `--lines`; ruft die Generatoren aus `gen/` auf: `creatures`, `items`, `core` |
+| `gen/common.py` | Leser der Momentaufnahme (eine fehlende Spalte ist ein Fehler mit Tabellenname), Fehlerklassen, Kopfzeile und ihr Commit, Lua-Ausgabe (Quoting, Zahlen, sortierte Schlüssel), Zählen der Einträge, Gemeinsames (`NOT_GEAR`, `CHEST`, `int_`) |
+| `gen/inputs.py` | liest die Felder von `LD.quests`, `LD.journey` und `LD.attunes`, die `items` und `creatures` brauchen (ein Leser für beide) |
+| `gen/overrides.py` | liest `overrides/*.json` und prüft jede Datei gegen ihr Schema (erlaubte Schlüssel, Typen) |
 | `gen/items.py` | `Items.lua`: `LD.items` (Regeln unten) und `LD.itemNotes` aus `overrides/notes.json` |
 | `gen/loot.py` | Dropchancen von Kreaturen, Objekten und Referenzen (Regel unten); geteilt von creatures und später instances, world, sources |
 | `gen/creatures.py` | `Creatures.lua`: `LD.mobs`, `LD.tameSpells`, `LD.loot`, `LD.objects`, `LD.objectLoot` (Regeln unten) |
-| `gen/core.py` | `Core.lua`: Version, Format, Commit, Datum, Zählungen (aus den anderen Dateien) |
+| `gen/core.py` | `Core.lua`: Version (aus `overrides/version.json`), Format, Commit, Datum, Zählungen (aus den anderen Dateien) |
 | `gen/luaread.py` | liest Lua-Literale der Datendateien zurück (für `overrides/extract.py` und Tests) |
-| `overrides/` | handgepflegte Eingaben als JSON; `extract.py` zieht sie einmalig aus den heutigen Lua-Dateien. Bisher: `notes.json` (`itemNotes`, dazu `roleNotes` für Events.lua) und, von Hand und nicht aus den Lua-Dateien (`extract.HAND_KEPT`), `creatures.json` (benannte Ausnahmen mit Begründung) |
+| `overrides/` | handgepflegte Eingaben als JSON (GPL-3.0-or-later, [`overrides/README.md`](overrides/README.md)); `extract.py` zieht sie einmalig aus den heutigen Lua-Dateien. Bisher: `notes.json` (`itemNotes`, dazu `roleNotes` für Events.lua) und, von Hand und nicht aus den Lua-Dateien (`extract.HAND_KEPT`), `creatures.json` (benannte Ausnahmen mit Begründung und der Voraussetzung, unter der sie entstanden) und `version.json` (`LD.version`, `attuneVersion` und der Commit, für den sie gelten) |
 | `fixtures/snapshot/` | kleine Momentaufnahme für `test_generate.py` |
 
 **Momentaufnahme:** je Tabelle eine Kopfzeile mit den Spaltennamen, dann eine Zeile je Datensatz, sortiert nach
@@ -74,7 +96,9 @@ fallen weg. `tools/forever/gen/item_overlay.py` liest `LD.items` und `LD.itemNot
 1. Ausrüstung ab Qualität 2 (grün). Ausrüstung heißt: ein Slot außer keinem, Hemd (4), Tasche (18), Wappenrock (19)
    und Munition (24), unabhängig von der Item-Klasse (also auch Schmuckstücke der Klassen 7, 12, 15).
 2. Ausrüstung der Qualität 1 (weiß), die eine Kreatur (`creature_template.LootId`) oder eine Truhe
-   (`gameobject_template` Typ 3, `data1`) fallen lassen kann, Referenz-Tabellen eingeschlossen.
+   (`gameobject_template` Typ 3, `data1`) fallen lassen kann, Referenz-Tabellen eingeschlossen, **auch** die
+   zufälligen Weltdrop-Tabellen 60000–60999 (umgekehrt zu Regel 1 der Dropchancen unten; ohne sie fehlen 41 Items,
+   z. B. 14086 Beaded Sandals).
 3. Rezepte, die ein Handwerk lehren (siehe `teaches`).
 4. Alles andere ab Qualität 3 (blau), das eine Kreatur fallen lassen kann (die Darkmoon-Karten, „Bottom Half of
    Advanced Armorsmithing: Volume II“).
@@ -106,8 +130,11 @@ Trifft alle 9 197 Chancen in EldoUIs `LD.loot` und alle 11 342 in `LD.objectLoot
 1. Referenzen auf die zufälligen Weltdrop-Tabellen 60000–60999 fallen weg, auch in Gruppen.
 2. Gruppe 0: jede Zeile mit ihrer `ChanceOrQuestChance`. Gruppe > 0: Zeilen mit eigener Chance behalten sie, die
    Zeilen mit 0 teilen sich, was von 100 bleibt (nie unter 0).
-3. Referenz (`mincountOrRef < 0`) mit Chance p und `maxcount` n: ein Item, das die Tabelle mit v gibt, kommt mit
-   1 − (1 − p·v)^n mindestens einmal. Zeigen mehrere Zeilen einer Tabelle auf dieselbe Referenztabelle, würfelt jede
+3. Referenz (`mincountOrRef < 0`) mit Chance p und `maxcount` n: die Zeile würfelt einmal mit p, trifft sie, wird
+   die Tabelle n-mal verarbeitet; ein Item, das die Tabelle mit v gibt, kommt mit p·(1 − (1 − v)^n) mindestens
+   einmal (wie der Server: mangos-classic `src/game/Loot/LootMgr.cpp`, `LootTemplate::Process`). Bei `ec4f596`
+   unterscheidet keine Zeile das von 1 − (1 − p·v)^n (keine Referenz mit Chance unter 100 und `maxcount` > 1
+   außerhalb 60000–60999). Zeigen mehrere Zeilen einer Tabelle auf dieselbe Referenztabelle, würfelt jede
    für sich, ihre Fehlwürfe multiplizieren sich (Scarab Coffer: drei Zeilen auf eine Götzen-Tabelle,
    1 − (7/8)(31/32)(7/8) = 25.8, nicht 12.5). Referenzen schachteln; eine Schleife bricht ab.
 4. Mehrere Wege: der beste direkte Weg d und die beste Referenztabelle r (Regel 3), dann 1 − (1 − d)(1 − r).
@@ -115,8 +142,16 @@ Trifft alle 9 197 Chancen in EldoUIs `LD.loot` und alle 11 342 in `LD.objectLoot
 6. Exakt als Bruch gerechnet, in Prozent kaufmännisch auf eine Nachkommastelle, über 0 mindestens 0.05.
    (Mit Float wird aus 13.5/18 = 0.75 eine 0.7.)
 
-`condition_id` ändert keine Chance; eine Zeile mit Bedingung „Event aktiv“ (Typ 12) oder „Feiertag aktiv“ (26)
-markiert ihre Items als Event-Drop (`Chance.event`).
+`condition_id` ändert keine Chance; eine Zeile, deren Bedingung nur mit einem aktiven Event erfüllt sein kann,
+markiert ihre Items als Event-Drop (`Chance.event`). Event-Bedingungen sind „Event aktiv“ (Typ 12) und „Feiertag
+aktiv“ (26); kombinierte Bedingungen (NOT −3, OR −2, AND −1, mit `value3`/`value4`) werden aufgelöst, das
+Umkehr-Flag (`flags & 1`) gilt für jedes Ergebnis (wie mangos-classic `src/game/Globals/Conditions.cpp`). Gleiche
+Einzelbedingungen (gleicher Typ, gleiche Werte) zählen als eine. Event-Drop: ohne Event nie erfüllbar, mit einem
+schon, egal was die übrigen Bedingungen sagen; normal: ohne Event erfüllbar („Event NICHT aktiv“ gehört dazu).
+Alles andere ist **nicht eindeutig** (es hängt von einer anderen Bedingung ab, ob ein Event nötig ist; nie
+erfüllbar; Verweis auf eine fehlende Bedingung; mehr als 12 Einzelbedingungen): die Zeile zählt wie bisher nach
+ihrem eigenen Typ, und `generate.py` gibt eine `WARNING` mit Tabelle, Eintrag und Item. Bei `ec4f596` ist jede
+in Loot benutzte Bedingung eindeutig, die Ausgabe ist dieselbe wie mit der alten Regel.
 
 ## Creatures.lua (gen/creatures.py)
 
@@ -181,12 +216,18 @@ lesen (BAUPLAN, Abhängigkeiten).
   (Seitentexte braucht niemand). `build_db.sh` nennt beide bei jedem Lauf.
 - `LD.build` ist das Datum des classic-db-Commits (`git log -1 --format=%cs`).
 - `LD.version` bleibt „1.8.0“, solange sich der Inhalt nicht ändert (BAUPLAN, Entscheidungen).
+  `overrides/version.json` hält Version, `attuneVersion` und den Commit fest, für den sie gelten; eine
+  Momentaufnahme eines anderen Commits gibt eine `WARNING` („LD.version und attuneVersion prüfen“), ebenso eine
+  andere `attuneVersion` in `Attunements.lua`.
 - **Benannte Ausnahme** (`overrides/creatures.json`, 1 von 4 864 Kreaturen): Balnazzar (10813) hat in classic-db
-  keinen Spawn, er entsteht im Kampf aus Grand Crusader Dathrohan (10812); EldoUI zählt 1. Wird die Ausnahme
-  überflüssig (die Spawns stimmen) oder fehlt die Kreatur, gibt `generate.py` eine `WARNING` (Exit-Code 1).
+  keinen Spawn, er entsteht im Kampf aus Grand Crusader Dathrohan (10812); EldoUI zählt 1. Die Datei hält die
+  Voraussetzung fest (`snapshotCount` 0: so viele Spawns hatte classic-db). Liefert die Momentaufnahme etwas
+  anderes (auch 1, dann ist die Ausnahme überflüssig) oder fehlt die Kreatur in `LD.mobs`, gibt `generate.py` eine
+  `WARNING` (Exit-Code 1).
 - `LD.mobs`, Farmquellen: **6** ist exakt (5 oder 7: 59 bzw. 41 Kreaturen falsch); die Gleichstandsregel ebenso
-  (größere ID zuerst: 114 fehlen, 109 zu viel). **2 %** ist die Schwelle von `LD.loot`; die Daten erlauben 1,6 %
-  bis 2,1 %. **Weniger als 30 Droppern** ist eine Schwelle mit Spielraum: das größte Item, dessen Chancen unter 2 %
+  (größere ID zuerst: 114 fehlen, 109 zu viel). **2 %** ist die Schwelle von `LD.loot`; für die Farmquellen
+  geben nur Werte in (1,82 %, 2,16 %] dasselbe `LD.mobs` (1,5 bis 1,7 % nehmen 3 Kreaturen mehr auf, 2,17 % eine
+  weniger). **Weniger als 30 Droppern** ist eine Schwelle mit Spielraum: das größte Item, dessen Chancen unter 2 %
   zählen müssen, hat 24 Dropper (Narain's Scrying Goggles, Flamewaker Priest/Healer mit 1 %), das kleinste, bei dem
   sie nicht zählen dürfen, 45 (Purple Lotus, Firebloom); jede Grenze von 25 bis 45 gibt dasselbe.
 - `LD.mobs`, Regel 3: dass Tiere mit NPC-Flags nicht zählen, belegt nur Crag Stalker (4126, Questgeber-Flag). Ziele
@@ -221,6 +262,17 @@ lesen (BAUPLAN, Abhängigkeiten).
 - Items, Regel 4: Dass Truhen hier nicht zählen, belegt nur ein Item („Heated Ancient Blade“, Qualität 4, nur aus
   einer Truhe, nicht dabei). „Genau Qualität 3 von irgendwem“ erklärt die Daten ebenso; ein neuer classic-db-Stand
   kann zwischen beiden Lesarten unterscheiden.
+- **Regeln mit nur einem Beleg** (bei `ec4f596`; der Code bleibt, wie er ist, aber ein neuer classic-db-Stand kann
+  sie widerlegen):
+
+  | Regel | einziger Beleg | bei neuen Daten prüfen |
+  |---|---|---|
+  | `LD.loot`: Qualität 1 erst ab 1 % (`Q1_MIN`) | Burning Key 4483 bei 2760 (0,06 %) fällt weg | ob weiße Quest-Items/Schlüssel unter 1 % dazukommen, die EldoUI zeigen würde; jeder Wert über 0,06 % bis 1 % trennt heute gleich |
+  | `LD.objectLoot`: Weltdrop-Ausnahme nur über eine Referenz | Battered Chest 106318 (Rezepte über Referenz 50502) | Truhen mit direkten Weltdrop-Zeilen unter 2 %; „Referenztabellen mit World Drop im Namen“ erklärt es ebenso |
+  | `LD.loot`: Rang 2 in `RARE_RANKS` (weiße Ausrüstung) | Sister Hatelash 5785 (Item 4772; der andere Rang-2-Fall, 6228, ist zugleich Instanzboss) | weitere Rang-2-Kreaturen mit weißer Ausrüstung ab 1 % |
+  | `LD.mobs` Regel 3: zähmbare Tiere ohne NPC-Flags | Crag Stalker 4126 (Questgeber-Flag) | neue zähmbare Tiere mit NPC-Flags (Händler, Questgeber) |
+  | Items, Regel 4: nur von Kreaturen, nicht aus Truhen | Heated Ancient Blade (Qualität 4, nur aus einer Truhe) | blaue/lila Items, die nur Truhen geben; „genau Qualität 3 von irgendwem“ erklärt es ebenso |
+
 - Items, nicht belegt bei `ec4f596` (kein ausgewähltes Item hat sie): die Waffenfertigkeiten 136, 176, 228, 229
   und 473 (aus der Liste der Classic-Waffenfertigkeiten übernommen), Aura 85 mit einer anderen Energie als Mana
   (wird als `e<id>` gelistet), Angelplätze (Typ 25) als Quelle für Regel 2. Ein unbekannter `stat_type` oder ein
@@ -228,6 +280,11 @@ lesen (BAUPLAN, Abhängigkeiten).
 
 ## Lizenz
 
-Der Code in diesem Ordner ist Apache-2.0 wie der Rest von conUI. Die Dateien, die er erzeugt
-(`EldoUI_LootData/`), sind von classic-db (GPL-3.0) abgeleitet und stehen unter GPL-3.0-or-later; dieser Ordner
-ist ihre „corresponding source“ im Sinne der GPL: die Skripte, mit denen die Daten aus classic-db entstehen.
+- Der **Code** in diesem Ordner (Python, Shell: `*.py`, `gen/*.py`, `overrides/extract.py`, `build_db.sh`) ist
+  Apache-2.0 wie der Rest von conUI; jede Datei sagt es in ihrem Kopf.
+- Die **Overrides** (`overrides/*.json`) sind Daten und stehen unter **GPL-3.0-or-later**: `notes.json` ist
+  wörtlich aus EldoUIs `Items.lua`/`Events.lua` übernommen, und alle sind Teil der „corresponding source“ der
+  Daten ([`overrides/README.md`](overrides/README.md), Lizenztext `EldoUI_LootData/LICENSE`).
+- Die **erzeugten Dateien** (`EldoUI_LootData/`) sind von classic-db (GPL-3.0) abgeleitet und stehen unter
+  GPL-3.0-or-later. Dieser Ordner ist ihre „corresponding source“ im Sinne der GPL: die Skripte und Eingaben, mit
+  denen die Daten aus classic-db entstehen.

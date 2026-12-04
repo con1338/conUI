@@ -30,7 +30,8 @@ Dateien, damit die Untersitzungen sie nachbauen können.
 Vom Nutzer am 2026-12-04 zu den Fragen in Abschnitt 8 entschieden; sie gelten für alle Pakete.
 
 1. Generator-Code unter `tools/lootdata/`: **Apache-2.0** wie der Rest des Repos. Die erzeugten Daten bleiben
-   GPL-3.0-or-later; `tools/lootdata/` ist ihre „corresponding source“.
+   GPL-3.0-or-later; `tools/lootdata/` ist ihre „corresponding source“. Die Overrides (`overrides/*.json`) sind
+   Daten und **GPL-3.0-or-later** (nach der Prüfung von PR A; Abschnitt 5).
 2. **MariaDB** als Werkzeug zum Aufbau der Datenbank: ja (lokal per apt, in CI als Service).
 3. Erst **byte-genau gegen `ec4f596`**; der Wechsel auf den neuesten classic-db-Commit kommt danach als eigenes Paket.
 4. Tabellen und Felder, die das Addon nicht liest, werden **vorerst weiter erzeugt** (byte-genau bleibt der Maßstab).
@@ -158,6 +159,18 @@ Ein Update lohnt sich: Spawns, Dropchancen, Events und Routen ändern sich spür
 `ec4f596` byte-genau nachgebaut ist. Sonst lässt sich ein Fehler im Generator nicht von einer Änderung der Quelle
 unterscheiden.
 
+**Offene Punkte für das Update-Paket** (neuer classic-db-Commit):
+
+- **Farmquellen ohne Spawn** (Prüfung von PR A, L3): Im neuesten classic-db würden Ingenieurs-Kreaturen zu
+  Farmquellen in `LD.mobs`: Target Dummy 2673, Masterwork Target Dummy 12426, Compact Harvest Reaper 2676. EldoUIs
+  Regel verlangt dafür keinen Spawn (Advanced Target Dummy 2674 steht schon bei `ec4f596` in `LD.mobs`).
+  Vorschlag: keine neue allgemeine Regel, sondern eine **benannte Ausnahme in den Overrides** (z. B.
+  `creatures.json` `notFarmed {npc: why}`), damit `ec4f596` byte-genau bleibt; im Spiel ansehen, bevor entschieden
+  wird.
+- Die Regeln mit nur einem Beleg (README, „Bekannte Eigenheiten“) mit den neuen Daten prüfen.
+- `overrides/version.json` und `snapshotCount` in `overrides/creatures.json` melden sich beim ersten Lauf mit dem
+  neuen Commit (`WARNING`); beides bewusst nachziehen.
+
 ## 2. Je Ausgabedatei
 
 **Legende zur Einschätzung:**
@@ -240,7 +253,9 @@ Licensed GPL-3.0-or-later. …`. Wie in Stufe 2 darf nur diese Zeile abweichen; 
   - **tameFamily** = `Family`, wenn `CreatureTypeFlags` Bit 1. **`tameSpells`** = Zauber der `PetSpellDataId` aus der
     **Client-Tabelle `CreatureSpellData`** (nicht in classic-db): `export.py` holt sie von wago.tools
     (`wow_classic_era` 1.15.9.70576) als `client.CreatureSpellData` in die Momentaufnahme (304 von 304).
-    `build_db.sh` braucht dafür Netz zu wago.tools (oder `--client-csv`); im Workflow (P10) beachten.
+    `build_db.sh` braucht dafür Netz zu wago.tools (oder `LOOTDATA_CLIENT_CSV=<ordner>`, an `export.py
+    --client-csv` durchgereicht); es holt die Client-Tabelle zuerst und prüft Kopfzeile, Zahlen und sha256
+    (`export.CLIENT_SHA256`), bevor die Datenbank gebaut wird. Im Workflow (P10) beachten.
   - **`objects`** (651 von 651) = Questgeber/-ender (`o…`) von `quests`/`journey`, `reqTargets` und je `reqItems`-Item
     die 6 Truhen mit Spawn mit der besten Chance (ohne Untergrenze, ohne `i`-Starter). **`objectLoot`** = `LootRule`
     mit drei Unterschieden (keine weiße Ausrüstung, Weltdrop-Ausnahme nur bei reinen Referenzwegen, keine zweite
@@ -496,16 +511,19 @@ die JSON die Quelle. Wie in Stufe 2 gilt: Passt ein Eintrag nicht mehr zur DB, g
 tools/lootdata/
   README.md            Aufruf, Regeln, bekannte Eigenheiten (wie tools/forever/README.md)
   build_db.sh          MariaDB: Dump + Updates + Instanzen + Locales (utf8mb4, Fixes zuletzt) → Momentaufnahme
-  export.py            die benötigten Tabellen → <snap>/<db>.<tabelle>.tsv.gz + meta.json (Commit, Zeilenzahlen)
-  generate.py          --db <snap> [--check] [--only items,creatures,…] [--out EldoUI_LootData] [--lines N]
+  export.py            die benötigten Tabellen → <snap>/<db>.<tabelle>.tsv.gz + meta.json (Commit, Zeilenzahlen,
+                       sha256 der Client-Tabellen); --fetch-client holt und prüft nur die Client-Tabellen
+  generate.py          --db <snap> [--check [--lines N]] [--only items,creatures,…] [--data EldoUI_LootData] [--out <ordner>]
   gen/
-    common.py          Snapshot-Leser (Tables wie in Stufe 2), Lua-Ausgabe (sortierte Schlüssel, Quoting, Zahlen-Format)
+    common.py          Snapshot-Leser (Tables wie in Stufe 2), Fehlerklassen, Lua-Ausgabe (sortierte Schlüssel, Quoting, Zahlen-Format)
+    inputs.py          die Felder von LD.quests, LD.journey, LD.attunes, die mehrere Generatoren lesen
+    overrides.py       overrides/*.json lesen und gegen ihr Schema prüfen
     luaread.py         Lua-Literale der Datendateien zurücklesen (overrides/extract.py, Tests)
     loot.py            Dropchancen (Gruppen, Referenzen, Rundung): geteilt von creatures, instances, world, sources
     camps.py           Zusammenfassen von Spawns zu Camps: geteilt von spawns, services
     core.py items.py creatures.py instances.py world.py quests.py   (quests schreibt Quests.lua + Journey.lua)
     spawns.py services.py vendors.py recipes.py events.py attunements.py routes.py sources.py locale.py
-  overrides/*.json     handgepflegte Eingaben (Abschnitt 3)
+  overrides/*.json     handgepflegte Eingaben (Abschnitt 3), GPL-3.0-or-later (overrides/README.md)
   overrides/extract.py zieht sie einmalig aus den heutigen Lua-Dateien
   fixtures/            kleine TSVs (einige Dutzend Zeilen je Tabelle) + erwartete Lua-Ausschnitte
   test_generate.py     Offline-Tests, in tools/ci/check_all.sh eingehängt
@@ -514,6 +532,9 @@ tools/lootdata/
 - **Aufbau der Generatoren:** wie in Stufe 2: `NAME`, `OUTPUTS`, `TABLES`, `generate(snap, data) -> {path: text}`,
   optional `warnings`. Pfade relativ zu `EldoUI_LootData/`; `data(path)` liefert, was dieser Lauf aus einer anderen
   Datei gemacht hat, sonst die Datei im Datenordner. Reihenfolge: core zuletzt (Zählungen), sources nach creatures/world/vendors/recipes/quests.
+  Liest ein Generator die Datei eines gewählten Generators, der erst nach ihm läuft, bricht `generate.py` mit
+  Exit-Code 2 ab (falsche Reihenfolge fällt sofort auf); eine aus dem Ordner gelesene Datei eines anderen
+  classic-db-Commits gibt eine `WARNING`.
 - **`--check` gegen echte Daten:**
   - *Lokal:* `build_db.sh ~/src/classic-db /tmp/lootsnap && python3 tools/lootdata/generate.py --db /tmp/lootsnap
     --check`.
@@ -548,13 +569,16 @@ tools/lootdata/
   - `Author` um conUI ergänzen. Das ist eine Entscheidung; „Eldodeldo“ ist Urheber der bisherigen Fassung.
 - Kopfzeilen: `-- Generated by tools/lootdata/generate.py from cmangos/classic-db @ <commit>. Licensed
   GPL-3.0-or-later. …`
-- `NOTICE`/`THIRD_PARTY_NOTICES.md`: Hinweis auf `tools/lootdata` und dessen Lizenz.
+- `NOTICE`/`THIRD_PARTY_NOTICES.md`: Hinweis auf `tools/lootdata` und dessen Lizenz (die Zeile zu
+  `EldoUI_LootData` nennt seit der Prüfung von PR A auch die GPL-Overrides).
 
 **Optionen für den Generator-Code** (Frage 1):
 
 - **A. Apache-2.0** wie der Rest des Repos und wie EldoUI es angibt. Unser eigener Code ist kein Werk, das von
-  classic-db abgeleitet ist; die Ausgabe bleibt GPL. Einfach und einheitlich. Die `overrides/*.json` wären dann
-  auch Apache-2.0, landen aber in GPL-Daten. Das ist erlaubt, Apache-2.0 ist mit GPLv3 vereinbar.
+  classic-db abgeleitet ist; die Ausgabe bleibt GPL. Einfach und einheitlich. **Die `overrides/*.json` aber sind
+  GPL-3.0-or-later** (korrigiert nach der Prüfung von PR A): `notes.json` ist wörtlich aus EldoUIs GPL-Dateien
+  kopiert, und die Overrides sind Teil der „corresponding source“ der GPL-Daten. Code (Python, Shell) bleibt
+  Apache-2.0, Daten (JSON) sind GPL; `overrides/README.md` sagt es im Ordner.
 - **B. GPL-3.0-or-later für `tools/lootdata/`.** Alles, was die GPL-Daten erzeugt, steht unter derselben Lizenz;
   das hat keine Grauzone. Eine eigene `LICENSE` im Ordner und ein Eintrag in `LICENSES/`.
 
