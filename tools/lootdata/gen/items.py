@@ -35,20 +35,25 @@ quality 3 and up that a creature drops; items named like EldoUI's leftovers
 name: the keys of LD.sources, the required, provided and quest-starting
 items of LD.quests and the goal items of LD.attunes.
 
-LD.itemNotes comes from tools/lootdata/overrides/notes.json; a note on an
-item LD.items lacks is a warning.
+Unlike gen/loot.py (rule 1 there), droppers() follows every reference
+table, the random world drop tables 60000-60999 included: white gear that
+only a world drop table gives is still in LD.items (14086 Beaded Sandals).
+
+LD.itemNotes comes from tools/lootdata/overrides/notes.json (schema in
+gen/overrides.py); a note on an item LD.items lacks is a warning.
+
+Licensed Apache-2.0 like the rest of conUI (tools/lootdata/README.md).
 """
-import json
 import os
 import re
 
-from . import common, luaread
+from . import common, inputs, luaread, overrides
 
 NAME = "items"
 OUTPUTS = ["Items.lua"]
 TABLES = ["item_template", "spell_template", "creature_template", "creature_loot_template",
           "gameobject_template", "gameobject_loot_template", "reference_loot_template"]
-NOTES = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "overrides", "notes.json")
+NOTES = os.path.join(overrides.FOLDER, "notes.json")
 
 FIELDS = ("name|quality|class|subclass|slot|itemLevel|reqLevel|classMask|raceMask|bind|skill:rank|stats|weapon|"
           "set|spells|flags|startsQuest|faction:rank|honorRank|teaches")
@@ -77,14 +82,11 @@ DEFENSE = 95
 WEAPON_SKILLS = {43, 44, 45, 46, 54, 55, 136, 160, 162, 172, 173, 176, 226, 228, 229, 473}
 
 TRIGGERS = {0: "u", 1: "e", 2: "p"}
-NOT_GEAR = {0, 4, 18, 19, 24}  # no slot, shirt, bag, tabard, ammo
+NOT_GEAR = common.NOT_GEAR
 # EldoUI's leftovers: "Deprecated ...", "Test ...", "ZZZZZ sword", "Monster - ...".
 JUNK_NAME = re.compile(r"(Deprecated|Test\b|TEST\b|ZZ|Monster - )")
-CHEST = 3
-
-
-def int_(row, column):
-    return int(common.num(row[column]))
+CHEST = common.CHEST
+int_ = common.int_
 
 
 # ----------------------------------------------------------------------
@@ -251,7 +253,8 @@ def record(entry, row, spells):
 def droppers(snap):
     """{item: {"c", "o"}}: items a creature ("c", creature_template.LootId)
     or a chest ("o", gameobject_template.data1 of type 3) can drop,
-    reference tables followed."""
+    every reference table followed (the world drop tables 60000-60999 too,
+    unlike gen/loot.py)."""
     refs = {}
     for row in snap.rows("reference_loot_template"):
         refs.setdefault(int_(row, "entry"), []).append(row)
@@ -294,23 +297,10 @@ def kept(row, spells, dropped_by):
     return bool(teaches(row, spells)) or (quality >= 3 and "c" in dropped_by)
 
 
-def first_ids(text):
-    """The leading numbers of "id:x,id:y" or "id,id"."""
-    return [int(m.group(1)) for m in (re.match(r"(\d+)", part) for part in text.split(",")) if m]
-
-
 def named_elsewhere(data):
     """Items the other files name: LD.sources keys; reqItems, providedItem and
     the i<item> starters of LD.quests; the goal items of LD.attunes."""
-    out = set(luaread.assignment(data("Sources.lua"), "sources"))
-    for text in luaread.assignment(data("Quests.lua"), "quests").values():
-        fields = text.split("|") + [""] * 28
-        out.update(first_ids(fields[14]))  # reqItems
-        out.update(first_ids(fields[24]))  # providedItem
-        out.update(int(s[1:]) for s in fields[12].split(",") if s.startswith("i") and s[1:].isdigit())  # starts
-    for text in luaread.assignment(data("Attunements.lua"), "attunes").values():
-        out.update(first_ids((text.split("|") + [""] * 7)[6]))  # goalItems
-    return out
+    return set(luaread.assignment(data("Sources.lua"), "sources")) | inputs.named_items(data)
 
 
 def select(snap, data, templates, spells):
@@ -323,8 +313,9 @@ def select(snap, data, templates, spells):
 # Notes and the file
 # ----------------------------------------------------------------------
 def notes(path=None):
-    with open(path or NOTES, encoding="utf-8") as fh:
-        return {int(k): v for k, v in json.load(fh)["itemNotes"].items()}
+    """{item: note} of overrides/notes.json."""
+    raw = overrides.load(path or NOTES, overrides.NOTES)
+    return {int(k): v for k, v in raw["itemNotes"].items()}
 
 
 def generate(snap, data, notes_path=None):

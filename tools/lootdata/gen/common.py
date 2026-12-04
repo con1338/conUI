@@ -11,17 +11,52 @@ A generator is a module with
   warnings(snap, data) -> [text]
             optional: hand-kept input that no longer fits (data as above,
             with what this run made)
+
+An error a generator can name (a table, a column or a data file it needs
+is missing, an override is broken) is a LootDataError: generate.py prints
+its message and ends with exit code 2.
+
+Licensed Apache-2.0 like the rest of conUI (tools/lootdata/README.md).
 """
 import gzip
 import json
 import os
 import re
+import zlib
 
 GENERATOR = "tools/lootdata/generate.py"
 
 
-class MissingTable(RuntimeError):
-    pass
+class LootDataError(Exception):
+    """An error generate.py reports with its message alone (exit code 2)."""
+
+
+class MissingTable(LootDataError):
+    """The snapshot lacks a table or a file of it cannot be read."""
+
+
+class MissingColumn(MissingTable):
+    """A table of the snapshot lacks a column a generator reads."""
+
+
+class OverrideError(LootDataError):
+    """A file in tools/lootdata/overrides/ is missing, not JSON or does not
+    fit its schema (gen/overrides.py)."""
+
+
+class InputError(LootDataError):
+    """A data file this run reads is not usable (a generator reads the file
+    of one that runs after it, a rule finds no data to work with)."""
+
+
+# Shared by the generators: what counts as gear and which object is a chest.
+NOT_GEAR = {0, 4, 18, 19, 24}  # InventoryType: no slot, shirt, bag, tabard, ammo
+CHEST = 3                      # gameobject type GAMEOBJECT_TYPE_CHEST: data1 is the loot table
+
+
+def int_(row, column):
+    """A cell as an int (None and "" count as 0, 7.0 is 7)."""
+    return int(num(row[column]))
 
 
 # ----------------------------------------------------------------------
@@ -48,6 +83,16 @@ def unescape(cell):
     return _ESCAPE_RE.sub(lambda m: _ESCAPES.get(m.group(1), m.group(0)), cell)
 
 
+class Row(dict):
+    """A row of a table: {column: value}. A column the table lacks is a
+    MissingColumn, not a KeyError (the snapshot is at fault, not the code)."""
+    table = "?"
+
+    def __missing__(self, column):
+        raise MissingColumn("%s has no column %s; rebuild the snapshot (tools/lootdata/build_db.sh) or check "
+                            "export.py and the generator that reads it" % (self.table, column))
+
+
 class Snapshot:
     """The tables of one snapshot folder, read once each. A table is
     "<db>.<table>"; a bare name means "world.<name>". Cells are text, NULL
@@ -62,8 +107,12 @@ class Snapshot:
         except OSError as exc:
             raise MissingTable("%s: no meta.json; build the snapshot with tools/lootdata/build_db.sh (%s)"
                                % (path, exc.strerror))
+        except ValueError as exc:
+            raise MissingTable("%s/meta.json is not JSON (%s); rebuild the snapshot" % (path, exc))
+        if not isinstance(self.meta, dict):
+            raise MissingTable("%s/meta.json is not an object; rebuild the snapshot" % path)
         for key in ("commit", "date", "source"):
-            if not self.meta.get(key):
+            if not isinstance(self.meta.get(key), str) or not self.meta.get(key):
                 raise MissingTable("%s/meta.json: no %s" % (path, key))
 
     @property
@@ -85,16 +134,25 @@ class Snapshot:
     def _read(self, name):
         name = self.full_name(name)
         if name not in self._rows:
-            with self._open(name) as fh:
-                header = fh.readline().rstrip("\n").split("\t")
-                rows = []
-                for number, line in enumerate(fh, 2):
-                    cells = line.rstrip("\n").split("\t")
-                    if len(cells) != len(header):
-                        raise MissingTable("%s line %d: %d cells for %d columns"
-                                           % (name, number, len(cells), len(header)))
-                    rows.append([unescape(c) for c in cells])
-            self._rows[name] = (header, rows)
+            try:
+                with self._open(name) as fh:
+                    first = fh.readline()
+                    if not first.endswith("\n"):
+                        raise MissingTable("%s: %s has no header line" % (self.path, name))
+                    header = first.rstrip("\n").split("\t")
+                    rows = []
+                    for number, line in enumerate(fh, 2):
+                        cells = line.rstrip("\n").split("\t")
+                        if len(cells) != len(header):
+                            raise MissingTable("%s line %d: %d cells for %d columns"
+                                               % (name, number, len(cells), len(header)))
+                        rows.append([unescape(c) for c in cells])
+            except (OSError, EOFError, UnicodeDecodeError, zlib.error) as exc:
+                # A cut or broken .tsv.gz (gzip.BadGzipFile is an OSError).
+                raise MissingTable("%s: %s cannot be read (%s: %s); rebuild the snapshot"
+                                   % (self.path, name, type(exc).__name__, exc))
+            row_type = type("Row", (Row,), {"table": name})
+            self._rows[name] = (header, rows, row_type)
         return self._rows[name]
 
     def columns(self, name):
@@ -102,8 +160,8 @@ class Snapshot:
 
     def rows(self, name):
         """[{column: value}]"""
-        header, rows = self._read(name)
-        return [dict(zip(header, row)) for row in rows]
+        header, rows, row_type = self._read(name)
+        return [row_type(zip(header, row)) for row in rows]
 
     def by_key(self, name, key="entry"):
         return {int(row[key]): row for row in self.rows(name)}
@@ -128,6 +186,21 @@ def header(commit):
     return ("-- Generated by %s from cmangos/classic-db @ %s. Licensed GPL-3.0-or-later. "
             "Classic values; WoW: Forever may differ." % (GENERATOR, commit))
 
+
+# The first line of our files and of EldoUI's (tools/lootdata/gen_lootdata.py):
+# both name the classic-db commit after "@".
+_HEADER_COMMIT = re.compile(r"-- Generated by \S+ from cmangos/classic-db @ ([0-9a-f]{7,40})\b")
+
+
+def header_commit(text):
+    """The classic-db commit the first line of a data file names, or None."""
+    match = _HEADER_COMMIT.match(text.split("\n", 1)[0])
+    return match.group(1) if match else None
+
+
+def same_commit(a, b):
+    """Do two commit ids (full or short) name the same commit?"""
+    return bool(a) and bool(b) and (a.startswith(b) or b.startswith(a))
 
 
 def lua_string(text):

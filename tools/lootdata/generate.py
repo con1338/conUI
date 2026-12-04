@@ -4,19 +4,30 @@
   tools/lootdata/build_db.sh <classic-db-checkout> /tmp/lootsnap      # once per classic-db commit
   python3 tools/lootdata/generate.py --db /tmp/lootsnap               # every file
   python3 tools/lootdata/generate.py --db /tmp/lootsnap --check       # compare only; exit 1 on a difference
+  python3 tools/lootdata/generate.py --db /tmp/lootsnap --check --lines 50  # more diff lines per file
   python3 tools/lootdata/generate.py --db /tmp/lootsnap --only core --out /tmp/out
 
-Exit code 1 also when a generator warns (the files are still written): a
-hand-kept input in tools/lootdata/overrides/ no longer fits the snapshot.
-Exit code 2 on an error (no snapshot, a table or column missing, an unknown
-generator); then nothing is written.
+--data is the folder the other files are read from (default
+EldoUI_LootData), --out the one written to and compared with (default: the
+--data folder). So --out /tmp/out writes there and reads the rest from
+EldoUI_LootData.
+
+Exit codes: 0 nothing differs or the files are written; 1 a file differs
+(--check) or a generator warns (the files are still written): a hand-kept
+input in tools/lootdata/overrides/ no longer fits the snapshot, a data file
+read from the folder names another classic-db commit than the snapshot, a
+loot condition is unclear; 2 an error, then nothing is written: no snapshot,
+a table, column or data file missing or unreadable, an override that does
+not fit its schema, a generator that reads the output of one that runs
+after it, an unknown generator, and any other exception (with its
+traceback).
 
 Each generator is a module in tools/lootdata/gen/ (GENERATORS, core last:
 it counts the other files' tables). Without the generator of a file, the
 file in the data folder stays as it is and core counts what it holds.
 
-Licensed Apache-2.0 like the rest of conUI; the files it writes are
-GPL-3.0-or-later (tools/lootdata/README.md).
+Licensed Apache-2.0 like the rest of conUI; the files it writes and the
+JSON in tools/lootdata/overrides/ are GPL-3.0-or-later (tools/lootdata/README.md).
 """
 import argparse
 import difflib
@@ -66,20 +77,53 @@ def pick(only):
     return [m for m in GENERATORS if m.NAME in names]
 
 
-def reader(out, made):
-    """data(path): what this run made of a file, else the file in the data folder."""
-    def data(path):
-        return made[path] if path in made else common.read(out, path)
-    return data
+class Reader:
+    """data(path): what this run made of a file, else the file in the data
+    folder. Reading the file of a chosen generator that has not run yet
+    (pending) is an InputError: GENERATORS has them in the wrong order. A
+    file read from the folder whose first line names another classic-db
+    commit than the snapshot adds a note (a warning)."""
+
+    def __init__(self, folder, made, commit=None):
+        self.folder = folder
+        self.made = made
+        self.commit = commit
+        self.pending = {}   # path -> NAME of the chosen generator that writes it later
+        self.current = None
+        self.notes = []
+
+    def __call__(self, path):
+        if path in self.made:
+            return self.made[path]
+        if path in self.pending:
+            raise common.InputError(
+                "generator %s reads %s, which generator %s writes later in this run; it would read the old file. "
+                "Put %s before %s in GENERATORS (tools/lootdata/generate.py)"
+                % (self.current, path, self.pending[path], self.pending[path], self.current))
+        text = common.read(self.folder, path)
+        named = common.header_commit(text)
+        if self.commit and named and not common.same_commit(named, self.commit):
+            note = ("%s names classic-db %s, the snapshot is %s: this run reads it as it is (its generator did "
+                    "not run)" % (path, named[:7], self.commit[:7]))
+            if note not in self.notes:
+                self.notes.append(note)
+        return text
 
 
-def run(snap, out, modules):
+def reader(out, made, commit=None):
+    return Reader(out, made, commit)
+
+
+def run(snap, out, modules, data=None):
     """{path: text} of every chosen generator; each sees what the ones before
     it made, and the data folder for the rest."""
-    made = {}
-    data = reader(out, made)
-    for module in modules:
+    data = data or Reader(out, {}, snap.commit)
+    made = data.made
+    for i, module in enumerate(modules):
+        data.current = module.NAME
+        data.pending = {path: m.NAME for m in modules[i:] for path in m.OUTPUTS}
         made.update(module.generate(snap, data))
+    data.current, data.pending = None, {}
     return made
 
 
@@ -113,30 +157,39 @@ def main(argv=None, root=ROOT):
     parser.add_argument("--db", required=True, help="snapshot folder (tools/lootdata/build_db.sh)")
     parser.add_argument("--only", help="comma-separated generators: %s" % ", ".join(m.NAME for m in GENERATORS))
     parser.add_argument("--check", action="store_true", help="write nothing; exit 1 when a file would change")
-    parser.add_argument("--out", help="data folder to compare with and write to (default: EldoUI_LootData)")
-    parser.add_argument("--lines", type=int, default=20, help="diff lines shown per file with --check")
+    parser.add_argument("--data", help="data folder the other files are read from (default: EldoUI_LootData)")
+    parser.add_argument("--out", help="folder to write to and compare with (default: the --data folder)")
+    parser.add_argument("--lines", type=int, default=20, help="with --check: diff lines shown per file")
     args = parser.parse_args(argv)
     try:
         modules = pick(args.only)
     except ValueError as exc:
         parser.error(str(exc))
-    out = args.out or os.path.join(root, "EldoUI_LootData")
+    folder = args.data or os.path.join(root, "EldoUI_LootData")
+    out = args.out or folder
 
     try:
         snap = common.Snapshot(args.db)
-        files = run(snap, out, modules)
-        notes = warnings(snap, modules, reader(out, files))
-    except (common.MissingTable, ValueError, OSError) as exc:
+        data = Reader(folder, {}, snap.commit)
+        files = run(snap, folder, modules, data)
+        notes = warnings(snap, modules, data)
+        notes = data.notes + notes
+        changed = differences(out, files)
+    except (common.LootDataError, ValueError) as exc:
+        # The generators' own errors (luaread.LuaError is a ValueError too).
         print("error: %s" % exc, file=sys.stderr)
+        print("Nothing written.", file=sys.stderr)
         return 2
-    except (KeyError, IndexError, TypeError) as exc:
-        # A column or value a generator reads is not there: a changed table.
+    except OSError as exc:
+        print("error: %s: %s" % (type(exc).__name__, exc), file=sys.stderr)
+        print("Nothing written.", file=sys.stderr)
+        return 2
+    except Exception as exc:  # noqa: BLE001 - anything else is a bug or a broken input: exit 2, not 1
         traceback.print_exc()
-        print("error: %s %s; a generator reads something the snapshot doesn't have"
+        print("error: unexpected %s: %s. Nothing written; exit code 2 (an error, not a difference)."
               % (type(exc).__name__, exc), file=sys.stderr)
         return 2
 
-    changed = differences(out, files)
     print("classic-db %s: %d of %d files %s." % (snap.commit[:7], len(changed), len(files),
                                                 "differ" if args.check else "changed"))
     for path, diff, header_only in changed:
@@ -151,13 +204,17 @@ def main(argv=None, root=ROOT):
                 print("    …")
         else:
             target = os.path.join(out, path)
-            os.makedirs(os.path.dirname(target), exist_ok=True)
-            with open(target, "w", encoding="utf-8", newline="\n") as fh:
-                fh.write(files[path])
+            try:
+                os.makedirs(os.path.dirname(target), exist_ok=True)
+                with open(target, "w", encoding="utf-8", newline="\n") as fh:
+                    fh.write(files[path])
+            except OSError as exc:
+                print("error: %s: %s" % (target, exc), file=sys.stderr)
+                return 2
     for note in notes:
         print("WARNING: %s" % note)
     if notes:
-        print("A hand-kept input no longer fits; see tools/lootdata/README.md.")
+        print("An input no longer fits the snapshot; see tools/lootdata/README.md.")
     return 1 if (notes or (args.check and changed)) else 0
 
 

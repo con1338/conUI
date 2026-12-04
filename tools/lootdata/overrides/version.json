@@ -1,0 +1,6 @@
+{
+ "attuneVersion": "1.8.0-ec4f596",
+ "commit": "ec4f596146be6467ea93c57397858e329e2db852",
+ "version": "1.8.0",
+ "why": "EldoUI's versions: they stay while the content stays the same (BAUPLAN.md, Entscheidungen 6). attuneVersion keys the guild sync with EldoUI players. Once a snapshot of another commit changes the content, set our own scheme (con-1, con-1-<commit>) and this commit."
+}

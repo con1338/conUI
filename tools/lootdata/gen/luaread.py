@@ -4,6 +4,8 @@ strings, numbers, true/false/nil. Enough for EldoUI_LootData's own files;
 not a Lua parser.
 
   value = luaread.assignment(text, "phases")   # the value of `LD.phases = ...`
+
+Licensed Apache-2.0 like the rest of conUI (tools/lootdata/README.md).
 """
 import re
 

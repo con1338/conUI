@@ -12,7 +12,8 @@ files today. The packages that add a generator narrow its entry to what the
 generator cannot derive (e.g. instances: names and boss order, not the loot)
 and then write the file. An existing JSON is not overwritten without --force.
 
-Licensed Apache-2.0 like the rest of conUI.
+Licensed Apache-2.0 like the rest of conUI; the JSON it writes is data
+from the Lua files, GPL-3.0-or-later (overrides/README.md).
 """
 import argparse
 import json
@@ -54,8 +55,9 @@ SPECS = {
 }
 
 # JSON files in this folder that never were part of the Lua files: written by
-# hand from the start (a named exception to a rule, with its reason).
-HAND_KEPT = ["creatures.json"]
+# hand from the start (a named exception to a rule with its reason, the
+# version and the commit it is for).
+HAND_KEPT = ["creatures.json", "version.json"]
 
 
 def jsonable(value):
