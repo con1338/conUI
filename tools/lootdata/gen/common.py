@@ -8,7 +8,9 @@ A generator is a module with
   generate(snap, data) -> {path: text}
             data(path) is the text of another output: what this run made of
             it, else the file in the data folder
-  warnings(snap) -> [text]   optional: hand-kept input that no longer fits
+  warnings(snap, data) -> [text]
+            optional: hand-kept input that no longer fits (data as above,
+            with what this run made)
 """
 import gzip
 import json

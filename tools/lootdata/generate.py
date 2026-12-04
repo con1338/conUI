@@ -30,9 +30,11 @@ DATA = os.path.join(ROOT, "EldoUI_LootData")
 sys.path.insert(0, HERE)
 sys.dont_write_bytecode = True
 
-from gen import common, core  # noqa: E402
+from gen import common, core, items  # noqa: E402
 
-GENERATORS = [core]
+# items reads LD.sources, LD.quests and LD.attunes (the items they name), so
+# their generators come before it; core counts every file, so it is last.
+GENERATORS = [items, core]
 
 
 def generator_for(path):
@@ -56,24 +58,28 @@ def pick(only):
     return [m for m in GENERATORS if m.NAME in names]
 
 
+def reader(out, made):
+    """data(path): what this run made of a file, else the file in the data folder."""
+    def data(path):
+        return made[path] if path in made else common.read(out, path)
+    return data
+
+
 def run(snap, out, modules):
     """{path: text} of every chosen generator; each sees what the ones before
     it made, and the data folder for the rest."""
     made = {}
-
-    def data(path):
-        return made[path] if path in made else common.read(out, path)
-
+    data = reader(out, made)
     for module in modules:
         made.update(module.generate(snap, data))
     return made
 
 
-def warnings(snap, modules):
+def warnings(snap, modules, data):
     out = []
     for module in modules:
         if hasattr(module, "warnings"):
-            out += module.warnings(snap)
+            out += module.warnings(snap, data)
     return out
 
 
@@ -111,7 +117,7 @@ def main(argv=None, root=ROOT):
     try:
         snap = common.Snapshot(args.db)
         files = run(snap, out, modules)
-        notes = warnings(snap, modules)
+        notes = warnings(snap, modules, reader(out, files))
     except (common.MissingTable, ValueError, OSError) as exc:
         print("error: %s" % exc, file=sys.stderr)
         return 2

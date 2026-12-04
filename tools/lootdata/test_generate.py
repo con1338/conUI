@@ -24,7 +24,7 @@ sys.dont_write_bytecode = True
 import export  # noqa: E402
 import extract  # noqa: E402
 import generate as G  # noqa: E402
-from gen import common, core, luaread  # noqa: E402
+from gen import common, core, items as items_gen, luaread  # noqa: E402
 
 FIXTURE = os.path.join(HERE, "fixtures", "snapshot")
 COMMIT = "0123456789abcdef0123456789abcdef01234567"
@@ -201,14 +201,17 @@ check("core: the file", made, {"Core.lua": expected_core(COUNTS)})
 check("generate: core last", G.GENERATORS[-1], core)
 check("generate: pick", [m.NAME for m in G.pick("core")], ["core"])
 raises("generate: unknown generator", ValueError, G.pick, "core,nope")
-check("generate: generator_for", (G.generator_for("Core.lua"), G.generator_for("Items.lua")), ("core", None))
+check("generate: generator_for", (G.generator_for("Core.lua"), G.generator_for("Items.lua"), G.generator_for("Quests.lua")),
+      ("core", "items", None))
+check("generate: items before core", [m.NAME for m in G.GENERATORS], ["items", "core"])
 
-argv = ["--db", FIXTURE, "--out", out]
+# The core fixture has only item_template; items has its own tests below.
+argv = ["--db", FIXTURE, "--out", out, "--only", "core"]
 result, text = quiet(G.main, argv + ["--check"])
 check("--check: a new file differs", result, 1)
 ok("--check: names it", "Core.lua (core)" in text)
 check("--check: writes nothing", os.path.exists(os.path.join(out, "Core.lua")), False)
-result, text = quiet(G.main, argv + ["--only", "core"])
+result, text = quiet(G.main, argv)
 check("write: exit 0", result, 0)
 check("write: the file", common.read(out, "Core.lua"), expected_core(COUNTS))
 result, text = quiet(G.main, argv + ["--check"])
@@ -232,7 +235,7 @@ os.rename(os.path.join(out, "Items.bak"), os.path.join(out, "Items.lua"))
 result, text = quiet(G.main, ["--db", os.path.join(tmp, "nope"), "--out", out])
 check("error: no snapshot", (result, "no meta.json" in text), (2, True))
 check("error: nothing written either", common.read(out, "Core.lua"), before)
-result, text = quiet(G.main, argv + ["--only", "nope"])
+result, text = quiet(G.main, argv[:-2] + ["--only", "nope"])
 check("error: unknown --only", result, "exit 2")
 
 # ----------------------------------------------------------------------
@@ -266,6 +269,301 @@ check("extract: a table the file lacks", (result, "no LD.attunes" in text), (2, 
 result, text = quiet(extract.main, ["--only", "nope"])
 check("extract: unknown name", result, "exit 2")
 shutil.rmtree(tmp)
+
+# ----------------------------------------------------------------------
+# items: Items.lua from a small snapshot built here (every column the
+# generator reads; cells not given are 0)
+# ----------------------------------------------------------------------
+ITEM_COLUMNS = (["entry", "class", "subclass", "name", "Quality", "Flags", "InventoryType", "AllowableClass",
+                 "AllowableRace", "ItemLevel", "RequiredLevel", "RequiredSkill", "RequiredSkillRank",
+                 "requiredhonorrank", "RequiredReputationFaction", "RequiredReputationRank", "maxcount",
+                 "ContainerSlots"]
+                + ["stat_%s%d" % (k, i) for i in range(1, 11) for k in ("type", "value")]
+                + ["dmg_%s%d" % (k, i) for i in range(1, 6) for k in ("min", "max", "type")]
+                + ["armor", "holy_res", "fire_res", "nature_res", "frost_res", "shadow_res", "arcane_res", "delay"]
+                + ["spell%s_%d" % (k, i) for i in range(1, 6) for k in ("id", "trigger")]
+                + ["bonding", "startquest", "block", "itemset"])
+SPELL_COLUMNS = (["Id", "Stances"] + ["%s%d" % (k, e) for e in (1, 2, 3) for k in (
+    "Effect", "EffectApplyAuraName", "EffectMiscValue", "EffectBasePoints", "EffectBaseDice", "EffectTriggerSpell")])
+LOOT_COLUMNS = ["entry", "item", "ChanceOrQuestChance", "groupid", "mincountOrRef", "maxcount"]
+
+
+def write_table(folder, name, columns, rows):
+    lines = ["\t".join(columns)]
+    for row in rows:
+        lines.append("\t".join(common.escape(None if row.get(c, "0") is None else str(row.get(c, "0")))
+                               for c in columns))
+    with open(os.path.join(folder, name + ".tsv"), "w", encoding="utf-8", newline="\n") as fh:
+        fh.write("\n".join(lines) + "\n")
+
+
+def item(entry, name, **kw):
+    """An item_template row: quality 1, class 15, no slot, unless given."""
+    row = {"entry": entry, "name": name, "Quality": 1, "class": 15, "AllowableClass": -1, "AllowableRace": -1,
+           "ItemLevel": 10, "RequiredLevel": 5}
+    row.update(kw)
+    return row
+
+
+def aura(spell_id, *effects, **kw):
+    """A spell_template row; effects are (aura, misc, value) applied as auras
+    or (effect,) for another effect."""
+    row = {"Id": spell_id}
+    row.update(kw)
+    for e, eff in enumerate(effects, 1):
+        if len(eff) == 1:
+            row["Effect%d" % e] = eff[0]
+            continue
+        row.update({"Effect%d" % e: 6, "EffectApplyAuraName%d" % e: eff[0], "EffectMiscValue%d" % e: eff[1],
+                    "EffectBasePoints%d" % e: eff[2] - 1, "EffectBaseDice%d" % e: 1})
+    return row
+
+
+def equip(*spells):
+    """Item spell slots, trigger given per spell as (id, trigger)."""
+    out = {}
+    for i, (spell_id, trigger) in enumerate(spells, 1):
+        out.update({"spellid_%d" % i: spell_id, "spelltrigger_%d" % i: trigger})
+    return out
+
+
+GEAR = {"class": 4, "subclass": 1, "InventoryType": 5, "Quality": 2}
+ITEMS = [
+    # gear of quality 2: every plain field
+    item(1001, "Plain Robe ", AllowableClass=1503, AllowableRace=255, bonding=1, RequiredSkill=165,
+         RequiredSkillRank=200, RequiredReputationFaction=529, RequiredReputationRank=5, requiredhonorrank=7,
+         itemset=1, startquest=4000, **GEAR),
+    item(1002, 'The "Masked" One', AllowableClass=262143, AllowableRace=32767, **GEAR),
+    item(1003, "Masks", AllowableClass=8, AllowableRace=77, **GEAR),
+    item(1004, "Mask Zero", AllowableClass=0, AllowableRace=0, **GEAR),
+    item(1005, "Masks Without Bit", AllowableClass=1502, AllowableRace=254, **GEAR),
+    # stats: own, armor, resistances, block, then equip spells
+    item(1010, "Stat Shield", stat_type1=7, stat_value1=5, stat_type2=4, stat_value2=3, stat_type3=7,
+         stat_value3=2, armor=100, fire_res=10, block=6, **GEAR),
+    item(1011, "Spell Ring", **dict(GEAR, InventoryType=11, **equip((501, 1), (502, 1), (503, 1), (504, 1)))),
+    item(1012, "Odd Ring", **dict(GEAR, InventoryType=11, **equip((505, 1), (506, 1), (507, 1), (508, 1)))),
+    item(1013, "Mixed Blade", **dict(GEAR, InventoryType=13, **equip((509, 1), (510, 0), (511, 2)))),
+    item(1014, "Feral Staff", **dict(GEAR, InventoryType=17, **equip((512, 1), (513, 1)))),
+    item(1015, "Penetrating Cowl", **dict(GEAR, InventoryType=1, **equip((514, 1), (599, 1)))),
+    item(1016, "Zero Sum", stat_type1=7, stat_value1=-4, **dict(GEAR, **equip((515, 1)))),
+    # weapons
+    item(1020, "Halves", dmg_min1="20.5", dmg_max1="33.5", delay=3000, **dict(GEAR, InventoryType=13)),
+    item(1021, "Twin Blades", dmg_min1="162", dmg_max1="169", dmg_min2="60", dmg_max2="40", dmg_type2=5,
+         dmg_min3="1", dmg_max3="2", dmg_type3=6, dmg_type1=2, delay=1500, **dict(GEAR, InventoryType=13)),
+    item(1022, "No Damage", dmg_min1="5", dmg_max1="0", delay=2000, **dict(GEAR, InventoryType=13)),
+    # flags
+    item(1030, "Unique Bag", Quality=3, InventoryType=18, ContainerSlots=18, maxcount=1, startquest=1),
+    item(1031, "Mount", Quality=3, maxcount=1, **equip((520, 0))),
+    item(1032, "Whistle", Quality=3, maxcount=4, **equip((521, 0))),
+    # recipes: a craft (in), an enchant (in), a class book (out)
+    item(1040, "Recipe: Stew", **dict({"class": 9, "subclass": 5}, **equip((530, 0)))),
+    item(1041, "Formula: Shine", **dict({"class": 9, "subclass": 8}, **equip((531, 0)))),
+    item(1042, "Tome of Bolt", **dict({"class": 9, "subclass": 0}, **equip((532, 0)))),
+    item(1043, "Deprecated Recipe: Old Stew", **dict({"class": 9, "subclass": 5}, **equip((530, 0)))),
+    # which items
+    item(1050, "Test Fire Res Cloth", **GEAR),
+    item(1051, "Testament of Gear", **GEAR),
+    item(1052, "ZZZ Sword", **GEAR),
+    item(1053, "Monster - Staff", **GEAR),
+    item(1054, "Gear Of Fury DEPRECATED", **GEAR),
+    item(1055, "Shiny Shirt", **dict(GEAR, InventoryType=4, Quality=6)),
+    item(1056, "Green Tabard", **dict(GEAR, InventoryType=19)),
+    item(1057, "Green Bag", Quality=2, InventoryType=18, ContainerSlots=10),
+    item(1058, "Green Arrow", Quality=2, InventoryType=24),
+    item(1059, "Green Trinket", Quality=2, InventoryType=12),
+    item(1060, "White Vest Dropped", **dict(GEAR, Quality=1)),
+    item(1061, "White Vest By Reference", **dict(GEAR, Quality=1)),
+    item(1062, "White Vest In A Chest", **dict(GEAR, Quality=1)),
+    item(1063, "White Vest Of No One", **dict(GEAR, Quality=1)),
+    item(1064, "White Shirt Dropped", **dict(GEAR, Quality=1, InventoryType=4)),
+    item(1065, "White Vest Fished", **dict(GEAR, Quality=1)),
+    item(1066, "Grey Vest Dropped", **dict(GEAR, Quality=0)),
+    item(1067, "Test White Vest Dropped", **dict(GEAR, Quality=1)),
+    item(1070, "Blue Card", Quality=3),
+    item(1071, "Purple Blade Of A Chest", Quality=4, **{"class": 12}),
+    item(1072, "Green Gem Dropped", Quality=2, **{"class": 7}),
+    item(1073, "Blue Card Of No One", Quality=3),
+    item(1080, "Linen Sources", **{"class": 7}),
+    item(1081, "Quest Thing", **{"class": 12}),
+    item(1082, "Provided Thing", **{"class": 12}),
+    item(1083, "Starter Letter", **{"class": 12}),
+    item(1084, "Attune Key", **{"class": 13}),
+    item(1085, "White Vest Sold", **dict(GEAR, Quality=1)),
+]
+SPELLS = [
+    aura(501, (13, 126, 20), (135, 0, 37)),           # spd, heal
+    aura(502, (13, 4, 7), (13, 20, 3)),               # spd_fire 7+3, spd_frost 3
+    aura(503, (52, 0, 1), (54, 0, 2), (71, 126, 1)),  # crit, hit, scrit
+    aura(504, (85, 0, 5), (22, 1, 50), (30, 95, 7)),  # mp5, arm, def
+    aura(505, (30, 356, 15)),                         # fishing: not a stat -> e505
+    aura(506, (71, 32, 1)),                           # shadow crit only -> e506
+    aura(507, (13, 1, 5)),                            # physical damage only -> e507
+    aura(508, (30, 173, 3), (22, 126, 10)),           # ws173, every resistance
+    aura(509, (52, 0, 1), (56, 0, 0)),                # crit + an aura the stats lack -> e509
+    aura(510, (24,)), aura(511, (2,)),
+    aura(512, (99, 0, 154), Stances=145),             # apferal
+    aura(513, (99, 0, 20), (124, 0, 20)),             # ap, rap
+    aura(514, (123, 0, -10)),                         # spen 10
+    aura(515, (7, 0, 4)),                             # unknown aura 7 -> e515 and sta stays -4
+    aura(520, (78, 0, 60)), aura(521, (97,)),
+    aura(530, (36,), EffectTriggerSpell1=540), aura(531, (36,), EffectTriggerSpell1=541),
+    aura(532, (36,), EffectTriggerSpell1=542),
+    aura(540, (24,)), aura(541, (53,)), aura(542, (2,)),
+]
+CREATURES = [{"Entry": 1, "LootId": 10}, {"Entry": 2, "LootId": 0}, {"Entry": 3, "LootId": 30}]
+CREATURE_LOOT = [
+    {"entry": 10, "item": 1060, "ChanceOrQuestChance": "0.02", "mincountOrRef": 1},
+    {"entry": 10, "item": 1064, "ChanceOrQuestChance": "2", "mincountOrRef": 1},
+    {"entry": 10, "item": 1066, "ChanceOrQuestChance": "50", "mincountOrRef": 1},
+    {"entry": 10, "item": 1067, "ChanceOrQuestChance": "5", "mincountOrRef": 1},
+    {"entry": 10, "item": 1072, "ChanceOrQuestChance": "5", "mincountOrRef": 1},
+    {"entry": 10, "item": 0, "ChanceOrQuestChance": "100", "mincountOrRef": -900},
+    {"entry": 20, "item": 1073, "ChanceOrQuestChance": "5", "mincountOrRef": 1},  # no creature has LootId 20
+]
+REFERENCES = [
+    {"entry": 900, "item": 1061, "ChanceOrQuestChance": "0", "mincountOrRef": 1},
+    {"entry": 900, "item": 0, "ChanceOrQuestChance": "100", "mincountOrRef": -901},
+    {"entry": 901, "item": 1070, "ChanceOrQuestChance": "0", "mincountOrRef": 1},
+    {"entry": 901, "item": 0, "ChanceOrQuestChance": "100", "mincountOrRef": -900},  # a loop ends
+]
+OBJECTS = [{"entry": 5, "type": 3, "data1": 50}, {"entry": 6, "type": 25, "data1": 60},
+           {"entry": 7, "type": 2, "data1": 50}]
+OBJECT_LOOT = [
+    {"entry": 50, "item": 1062, "ChanceOrQuestChance": "100", "mincountOrRef": 1},
+    {"entry": 50, "item": 1071, "ChanceOrQuestChance": "100", "mincountOrRef": 1},
+    {"entry": 60, "item": 1065, "ChanceOrQuestChance": "10", "mincountOrRef": 1},
+]
+
+
+def item_snapshot(folder, items=ITEMS, spells=SPELLS):
+    os.makedirs(folder)
+    write_table(folder, "world.item_template", ITEM_COLUMNS, items)
+    write_table(folder, "world.spell_template", SPELL_COLUMNS, spells)
+    write_table(folder, "world.creature_template", ["Entry", "LootId"], CREATURES)
+    write_table(folder, "world.creature_loot_template", LOOT_COLUMNS, CREATURE_LOOT)
+    write_table(folder, "world.reference_loot_template", LOOT_COLUMNS, REFERENCES)
+    write_table(folder, "world.gameobject_template", ["entry", "type", "data1"], OBJECTS)
+    write_table(folder, "world.gameobject_loot_template", LOOT_COLUMNS, OBJECT_LOOT)
+    with open(os.path.join(folder, "meta.json"), "w", encoding="utf-8") as fh:
+        fh.write('{"commit": "%s", "date": "2026-01-02", "source": "cmangos/classic-db"}\n' % COMMIT)
+
+
+def quest(starts="", req="", provided=""):
+    fields = ["Q", "1", "1"] + [""] * 25
+    fields[12], fields[14], fields[24] = starts, req, provided
+    return "|".join(fields)
+
+
+OTHER_FILES = {
+    "Sources.lua": ('LD.sources = {\n[1030]="v",\n[1031]="v",\n[1032]="q9",\n[1080]="n1:5",\n[1085]="v",\n'
+                    '[7777]="v",\n}\n'),
+    "Quests.lua": 'LD.quests = {\n[1]="%s",\n[2]="%s",\n}\n' % (quest("i1083,n5", "1081:3,1080:1"),
+                                                                 quest("n5", "", "1082")),
+    "Attunements.lua": 'LD.attunes = {\nkey="key|keys|both|x|1-60|1|1084,1081",\n}\n',
+}
+NOTES_JSON = '{"itemNotes": {"1001": "A \\"robe\\".", "1010": "Shield."}, "roleNotes": {}}\n'
+
+itmp = tempfile.mkdtemp(prefix="lootdata-items-")
+isnap_dir = os.path.join(itmp, "snap")
+item_snapshot(isnap_dir)
+idata = os.path.join(itmp, "data")
+os.makedirs(idata)
+for name, text in OTHER_FILES.items():
+    with open(os.path.join(idata, name), "w", encoding="utf-8", newline="\n") as fh:
+        fh.write(text)
+notes_path = os.path.join(itmp, "notes.json")
+with open(notes_path, "w", encoding="utf-8") as fh:
+    fh.write(NOTES_JSON)
+isnap = common.Snapshot(isnap_dir)
+text = items_gen.generate(isnap, lambda p: common.read(idata, p), notes_path)["Items.lua"]
+records = luaread.assignment(text, "items")
+
+
+def rec(entry):
+    return records.get(entry)
+
+
+check("items: every field", rec(1001), "Plain Robe|2|4|1|5|10|5|||1|165:200|||1|||4000|529:5|7")
+check("items: quotes in a name", rec(1002), 'The "Masked" One|2|4|1|5|10|5|||0')
+ok("items: quotes written escaped", '[1002]="The \\"Masked\\" One|' in text)
+check("items: masks kept", rec(1003), "Masks|2|4|1|5|10|5|8|77|0")
+check("items: mask 0 is empty", rec(1004), "Mask Zero|2|4|1|5|10|5|||0")
+check("items: a mask without a needed bit stays", rec(1005), "Masks Without Bit|2|4|1|5|10|5|1502|254|0")
+check("items: own stats, armor, resistance, block", rec(1010),
+      "Stat Shield|2|4|1|5|10|5|||0||arm=100,blk=6,fire=10,sta=7,str=3")
+check("items: equip spells add up", rec(1011),
+      "Spell Ring|2|4|1|11|10|5|||0||arm=50,crit=1,def=7,heal=37,hit=2,mp5=5,scrit=1,spd=20,spd_fire=10,spd_frost=3")
+check("items: equip spells the stats lack", rec(1012),
+      "Odd Ring|2|4|1|11|10|5|||0||arcane=10,fire=10,frost=10,holy=10,nature=10,shadow=10,ws173=3|||e505,e506,e507")
+check("items: spells in slot order, a mixed equip spell listed", rec(1013),
+      "Mixed Blade|2|4|1|13|10|5|||0||crit=1|||e509,u510,p511")
+check("items: feral attack power", rec(1014), "Feral Staff|2|4|1|17|10|5|||0||ap=20,apferal=154,rap=20")
+check("items: spell penetration, a spell the table lacks", rec(1015),
+      "Penetrating Cowl|2|4|1|1|10|5|||0||spen=10|||e599")
+check("items: unknown aura listed, the stat kept", rec(1016), "Zero Sum|2|4|1|5|10|5|||0||sta=-4|||e515")
+check("items: damage rounded half to even", rec(1020), "Halves|2|4|1|13|10|5|||0|||20-34@3000")
+check("items: more damage ranges with their school", rec(1021),
+      "Twin Blades|2|4|1|13|10|5|||0|||162-169+60-40:5+1-2:6@1500")
+check("items: no maximum, no weapon", rec(1022), "No Damage|2|4|1|13|10|5|||0")
+check("items: unique bag", rec(1030), "Unique Bag|3|15|0|18|10|5|||0||||||UB18|1")
+check("items: mount", rec(1031), "Mount|3|15|0|0|10|5|||0|||||u520|UM")
+check("items: companion", rec(1032), "Whistle|3|15|0|0|10|5|||0|||||u521|P")
+check("items: recipe teaches a craft", rec(1040), "Recipe: Stew|1|9|5|0|10|5|||0|||||u530|||||540")
+check("items: recipe teaches an enchant", rec(1041), "Formula: Shine|1|9|8|0|10|5|||0|||||u531|||||541")
+check("items: a class book is left out", rec(1042), None)
+check("items: leftovers by name", [rec(e) is not None for e in (1043, 1050, 1051, 1052, 1053, 1054, 1067)],
+      [False, False, True, False, False, True, False])
+check("items: shirt, tabard, bag and ammo are no gear",
+      [rec(e) is not None for e in (1055, 1056, 1057, 1058, 1059)], [False, False, False, False, True])
+check("items: white gear that drops",
+      [rec(e) is not None for e in (1060, 1061, 1062, 1063, 1064, 1065, 1066)],
+      [True, True, True, False, False, False, False])
+check("items: blue and up from a creature only",
+      [rec(e) is not None for e in (1070, 1071, 1072, 1073)], [True, False, False, False])
+check("items: named by the other files",
+      [rec(e) is not None for e in (1080, 1081, 1082, 1083, 1084, 1085)], [True] * 6)
+check("items: a named item item_template lacks", rec(7777), None)
+check("items: sorted by id", list(records), sorted(records))
+check("items: notes", luaread.assignment(text, "itemNotes"), {1001: 'A "robe".', 1010: "Shield."})
+lines = text.split("\n")
+check("items: the head", lines[:6], [common.header(COMMIT), "", "local LD = EldoUI_LootData",
+                                     "if not LD then return end", '-- itemID = "%s"' % items_gen.FIELDS,
+                                     "LD.items = {"])
+check("items: the tail", lines[-7:-4], ["}", "-- our own short notes (tools/lootdata/overrides/notes.json)",
+                                         "LD.itemNotes = {"])
+check("items: ends with a line break", lines[-2:], ["}", ""])
+check("items: notes fit", items_gen.warnings(isnap, lambda p: text, notes_path), [])
+
+with open(notes_path, "w", encoding="utf-8") as fh:
+    fh.write('{"itemNotes": {"1001": "x", "1063": "y", "9": "z"}}\n')
+check("items: a note on an item LD.items lacks", items_gen.warnings(isnap, lambda p: text, notes_path),
+      ["overrides/notes.json: item 9 has a note but is not in LD.items",
+       "overrides/notes.json: item 1063 has a note but is not in LD.items"])
+
+# through generate.py: warning exit 1 (written anyway), errors exit 2
+items_gen.NOTES = notes_path
+iargv = ["--db", isnap_dir, "--out", idata, "--only", "items"]
+result, out_text = quiet(G.main, iargv)
+check("items: a warning is exit 1", (result, "WARNING: overrides/notes.json: item 1063" in out_text), (1, True))
+ok("items: written anyway", os.path.exists(os.path.join(idata, "Items.lua")))
+with open(notes_path, "w", encoding="utf-8") as fh:
+    fh.write(NOTES_JSON)
+result, out_text = quiet(G.main, iargv + ["--check"])
+check("items: --check on what it wrote, notes changed", result, 1)
+quiet(G.main, iargv)
+result, out_text = quiet(G.main, iargv + ["--check"])
+check("items: --check clean", (result, "0 of 1 files differ" in out_text), (0, True))
+for label, bad in [("an unknown stat type", item(1099, "Mana Gear", stat_type1=0, stat_value1=5, **GEAR)),
+                   ("an unknown trigger", item(1099, "Soul Gear", **dict(GEAR, **equip((501, 4)))))]:
+    bad_dir = os.path.join(itmp, "bad%d" % len(label))
+    item_snapshot(bad_dir, ITEMS + [bad])
+    result, out_text = quiet(G.main, ["--db", bad_dir, "--out", idata, "--only", "items"])
+    check("items: %s is an error" % label, (result, "item 1099" in out_text), (2, True))
+os.remove(os.path.join(idata, "Sources.lua"))
+result, out_text = quiet(G.main, iargv)
+check("items: Sources.lua missing is an error", result, 2)
+items_gen.NOTES = os.path.join(HERE, "overrides", "notes.json")
+shutil.rmtree(itmp)
 
 # ----------------------------------------------------------------------
 # The repository: Core.lua is what core makes of the other files
