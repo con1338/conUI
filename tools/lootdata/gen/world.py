@@ -8,8 +8,11 @@ the other open-world creatures with gear of their own (LD.worldMobs).
   LD.worldMobs   {npcID, ...}
 
 Chances are gen/loot.py's with the world drop tables 60000-60999 counted
-(Loot(snap, world_refs=True)); a way through an event-only row does not
-count. A creature counts as spawned when spawn_guids (gen/creatures.py)
+(Loot(snap, world_refs=True)). A creature-item pair with an event drop
+(Chance.event) is left out as a whole: gen/loot.py merges the ways of a
+pair and sets event when any of them passes an event-only row, so a normal
+way beside an event way would be lost too (at ec4f596 no pair has both;
+skipping only the event ways gives the same chances). A creature counts as spawned when spawn_guids (gen/creatures.py)
 gives it a spawn, as in the open world when one of its spawns is on map 0
 or 1.
 
@@ -124,7 +127,8 @@ def candidates(snap):
 
 def droppers(snap, templates, only=None):
     """{item: [(npc, Chance)]} over every creature with a loot table, the
-    world drop tables counted; event drops left out. only: the items to
+    world drop tables counted; a pair with an event way left out (module
+    docstring). only: the items to
     look at (all without it)."""
     tables = loot.Loot(snap, world_refs=True, only=only)
     out = {}
