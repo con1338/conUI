@@ -111,8 +111,8 @@ NAME = "quests"
 OUTPUTS = ["Quests.lua", "Journey.lua"]
 TABLES = ["quest_template", "creature_questrelation", "gameobject_questrelation", "creature_involvedrelation",
           "gameobject_involvedrelation", "creature", "creature_spawn_entry", "gameobject", "gameobject_spawn_entry",
-          "spawn_group", "spawn_group_entry", "spawn_group_spawn", "game_event_quest",
-          "game_event_creature"] + items.TABLES
+          "spawn_group", "spawn_group_entry", "spawn_group_spawn", "game_event",
+          "game_event_quest", "game_event_creature"] + items.TABLES
 OVERRIDES = os.path.join(overrides_.FOLDER, "quests.json")
 
 DISABLED = 1          # quest_template.Method: QUEST_METHOD_DISABLED

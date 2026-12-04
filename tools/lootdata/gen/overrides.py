@@ -22,7 +22,6 @@ file and the place in it; generate.py ends with exit code 2.
                              reputation?, links?, flags?}}, attuneOrder [key],
                              attuneForever {key: text}, notClassChain
                              {quest: {why}}
-  EVENTS     events.json     name {event: {name, snapshotName, why}}
   PHASES     phases.json     phases {n: {name, note}}, phaseByFaction
                              {faction: n}, phaseHonor n, eventPhase {event: n}
 
@@ -97,7 +96,6 @@ ATTUNEMENTS = Fields({
     "attuneOrder": ListOf(str),
     "attuneForever": MapOf(KEY, str, "an instance key"),
     "notClassChain": MapOf(ID, WHY, "a quest id")})
-EVENTS = Fields({"name": MapOf(ID, Fields({"name": str, "snapshotName": str, "why": str}), "an event id")})
 PHASES = Fields({"phases": MapOf(ID, Fields({"name": str, "note": str}), "a phase number"),
                  "phaseByFaction": MapOf(ID, int, "a faction id"), "phaseHonor": int,
                  "eventPhase": MapOf(ID, int, "an event id")})

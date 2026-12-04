@@ -96,7 +96,7 @@ Hash der Client-Tabelle).
 | `gen/luaread.py` | liest Lua-Literale der Datendateien zurück (für `overrides/extract.py` und Tests) |
 | `overrides/` | handgepflegte Eingaben als JSON (GPL-3.0-or-later, [`overrides/README.md`](overrides/README.md)); `extract.py` zieht sie einmalig aus den heutigen Lua-Dateien. Bisher: `notes.json` (`itemNotes`, dazu `roleNotes` für Events.lua) und, von Hand und nicht aus den Lua-Dateien (`extract.HAND_KEPT`), `creatures.json` (benannte Ausnahmen mit Begründung und der Voraussetzung, unter der sie entstanden), `quests.json` (benannte Ausnahmen der Quest-Auswahl und von `questByItem`, je mit Begründung), `world.json`
 (benannte Ausnahmen von `LD.worldDrops`), `spawns.json` und `services.json` (benannte Ausnahmen von `Spawns.lua` und
-`Services.lua`), `events.json` (zwei Event-Namen) und `version.json` (`LD.version`, `attuneVersion` und der Commit, für den sie gelten); aus den Lua-Dateien gezogen und danach von Hand eingegrenzt: `instances.json`, `attunements.json`, `phases.json` (Abschnitt unten) |
+`Services.lua`) und `version.json` (`LD.version`, `attuneVersion` und der Commit, für den sie gelten); aus den Lua-Dateien gezogen und danach von Hand eingegrenzt: `instances.json`, `attunements.json`, `phases.json` (Abschnitt unten) |
 | `fixtures/snapshot/` | kleine Momentaufnahme für `test_generate.py` |
 
 **Momentaufnahme:** je Tabelle eine Kopfzeile mit den Spaltennamen, dann eine Zeile je Datensatz, sortiert nach
@@ -123,7 +123,6 @@ Momentaufnahme.
 | `attunements.json` | die 13 Ziele (`kind`, `group`, `side`, `instance`, Stufen, Zielquests und -items, Ruf, `links`, `flags`), `attuneOrder`, `attuneForever` (leer) | was als Zugang zählt, ist eine Auswahl |
 | `attunements.json` `notClassChain` | 4 Ketten | benannte Ausnahmen der Kettenregel (unten) |
 | `phases.json` | `phases`, `phaseByFaction`, `phaseHonor`, die Phase je Event | Inhaltsphasen sind unsere Notiz, classic-db kennt sie nicht |
-| `events.json` | 2 Namen (Events 4 und 5) | Kürzung, die keine Regel trägt |
 | `notes.json` | `roleNotes` | unsere Texte |
 | `version.json` | `attuneVersion` | Gildenabgleich mit EldoUI (BAUPLAN, Entscheidungen 6) |
 
@@ -177,8 +176,10 @@ dann noch 4 Ketten mehr als EldoUI; `notClassChain` nimmt sie heraus.
 - **Welche:** jedes Event mit Quests, Händlern oder Mobs (unten); die 35 anderen haben nichts davon (Noblegarden nur
   Objekte, die Call-to-Arms-, Edge-of-Madness- und Ressourcen-Events nichts, was der Guide zeigt).
 - **`name`** = `description` ohne Leerzeichen am Ende und ohne einen datierten Teil „ - <Monat> <Jahr>“
-  („Darkmoon Faire (Mulgore) - June 2020 - Building Stage 1“ → „… - Building Stage 1“); `events.json` ersetzt zwei
-  Namen („… - Darkmoon Faire Open“ → nur der Ort) und hält fest, was die Regel gab (`snapshotName`).
+  („Darkmoon Faire (Mulgore) - June 2020 - Building Stage 1“ → „… - Building Stage 1“); danach fällt ein letzter Teil
+  „ - X“ weg, wenn X mit dem Namen vor „ (“ (im ersten Teil) beginnt („Darkmoon Faire (Mulgore) - Darkmoon Faire
+  Open“ → „Darkmoon Faire (Mulgore)“, Events 4 und 5). Ohne benannte Ausnahme (bis P8 standen die beiden Namen in
+  `overrides/events.json`).
 - **`every`, `length`, `holiday`** = `occurence`, `length`, `holiday` (0 bleibt weg).
 - **`quests`:** `game_event_quest` und jede Quest, die eine Kreatur des Events gibt (`game_event_creature` mit
   positivem Event, die guid über `spawn_guids`: `creature.id`, `creature_spawn_entry`, Spawngruppen;
@@ -880,8 +881,9 @@ lesen (BAUPLAN, Abhängigkeiten).
   Wahlbelohnung (nur `RewItemId` zählt).
 - `LD.events`, `quests`: Quests, die ein Event-Objekt gibt, zählen nicht (sonst 8 zu viel: 9029 in Love is in the
   Air, 8409 in Hallow's End, sechs Geschenke in Winter Veil: Gifts); Kreaturen, die das Event nur entfernt (negatives
-  Event), auch nicht. Event-Namen: nur Event 28 belegt die Datumsregel allein (bei 4 und 5 ersetzt `events.json` den
-  ganzen Namen).
+  Event), auch nicht. Event-Namen: die Datumsregel belegen Event 28 allein und die Events 4 und 5 zusammen mit der
+  Regel für den letzten Teil; die belegen nur diese beiden (bei `ec4f596` und 04bc476 die einzigen Beschreibungen,
+  deren letzter Teil mit dem Namen beginnt).
 - **Regeln mit nur einem Beleg** (bei `ec4f596`; der Code bleibt, wie er ist, aber ein neuer classic-db-Stand kann
   sie widerlegen):
 
@@ -908,6 +910,7 @@ lesen (BAUPLAN, Abhängigkeiten).
   | `LD.services`, `LD.serviceExtras`: nur Karte 0 und 1 | 2 Trainer (Henry Stern 8696, Annora 11073) und 11 Stallmeister/Reparierer in Instanzen und Schlachtfeldern | Dienste in Städten außerhalb von 0/1 |
   | `LD.attunes` `doorQuest` nur bei Raid-Zielen | Naxxramas 9378 (einziger Eintrag); Gegenbeleg die Aqual-Essenz (`misc`, Molten Core) ohne 7848 | weitere Raids mit Tür-Quest, die nicht Zielquest ist |
   | `LD.events` `name` ohne „ - <Monat> <Jahr>“ | Event 28 (Darkmoon Faire (Mulgore) - Building Stage 1) | weitere datierte Event-Namen |
+  | `LD.events` `name` ohne letzten Teil, der mit dem Namen vor „ (“ beginnt | Events 4 und 5 („Darkmoon Faire (…) - Darkmoon Faire Open“; beide nach derselben Lesart) | weitere Event-Namen, deren letzter Teil den Namen wiederholt oder nur ähnlich beginnt |
   | `LD.instances` Boss-`loot`: beim Gleichstand die erste Quelle (`npc`, dann `also`, dann `object`) | keiner (ein Gleichstand gibt dieselbe Zahl; anders würde es nur bei Quest- gegen Normaldrop) | ein Item, das Boss und Truhe gleich wahrscheinlich geben, eins davon als Questdrop |
   | Flügel: beim Gleichstand der Summe der erste in `instanceOrder` | keiner | eine Kreatur genau zwischen zwei Flügeln |
   | Routen: Grenze der Verlinkung (35 Yards) | ohne Grenze ändern sich 4 Packs, die Ränder des Spielraums 33,7–36,1 hängen an 1 (Zul'Farrak 2090281) bzw. 2 Packs (BRD 2300528/2300534) | Verlinkungen über 30 Yards in Dungeons |

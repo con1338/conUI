@@ -15,18 +15,25 @@ Madness rows nothing the loot guide shows).
 
 Fields of an event (game_event):
   name      description without trailing blanks and without a dated
-            middle part " - <Month> <Year>" ("Darkmoon Faire (Mulgore) -
-            June 2020 - Building Stage 1" -> "... - Building Stage 1");
-            overrides/events.json name replaces single names (the two
-            "... - Darkmoon Faire Open" rows) and records the name the rule
-            gave (snapshotName), so a new description is a warning
+            part " - <Month> <Year>" ("Darkmoon Faire (Mulgore) - June 2020
+            - Building Stage 1" -> "... - Building Stage 1"; the lookahead
+            keeps it to a whole part between " - " or at the end); then a
+            last part " - X" goes when X starts with the name before " ("
+            of the first part ("Darkmoon Faire (Mulgore) - Darkmoon Faire
+            Open" -> "Darkmoon Faire (Mulgore)", events 4 and 5; only those
+            two at ec4f596 and 04bc476)
   every     occurence, length: length, holiday: holiday when not 0
   quests    the quests of game_event_quest for the event and every quest a
             creature the event spawns gives (creature_questrelation); the
-            event's creatures are the ones of game_event_creature (the guid
-            through spawn_guids(): creature.id, creature_spawn_entry, spawn
-            groups). Quests an event object gives do not count (the Winter
-            Veil presents, the Love is in the Air cauldron). By quest id.
+            event's creatures are the ones of game_event_creature with a
+            positive event (the guid through spawn_guids(): creature.id,
+            creature_spawn_entry, spawn groups). Quests an event object
+            gives do not count (the Winter Veil presents, the Love is in the
+            Air cauldron). By quest id. Only events game_event has: an event
+            with a quest is always in LD.events, so event_quests() is the
+            quests of LD.events (rows of a game_event_quest or
+            game_event_creature for an event game_event lacks: none at
+            ec4f596 and 04bc476).
   vendors   the event's creatures that LD.vendors lists (Vendors.lua)
   mobs      the event's creatures that LD.loot lists (Creatures.lua)
   phase     overrides/phases.json eventPhase
@@ -34,6 +41,7 @@ Fields of an event (game_event):
 LD.phases, LD.phaseByFaction, LD.phaseHonor and the phase of each event
 are our own (overrides/phases.json), LD.roleNotes too
 (overrides/notes.json). Nothing in classic-db says when content arrived.
+No named exception: the names come from the rule alone.
 
 Order: vendors and mobs come from Vendors.lua and Creatures.lua, so this
 generator runs after vendors and creatures and none of them reads
@@ -52,7 +60,6 @@ OUTPUTS = ["Events.lua"]
 TABLES = ["game_event", "game_event_quest", "game_event_creature", "creature_questrelation", "creature",
           "creature_spawn_entry", "spawn_group", "spawn_group_entry", "spawn_group_spawn", "quest_template",
           "creature_onkill_reputation"]
-OVERRIDES = os.path.join(overrides_.FOLDER, "events.json")
 PHASES = os.path.join(overrides_.FOLDER, "phases.json")
 
 MONTHS = ("January|February|March|April|May|June|July|August|September|October|November|December")
@@ -70,45 +77,52 @@ int_ = common.int_
 
 def rule_name(description):
     """The name the rule gives a description (module docstring)."""
-    return DATED.sub("", description.rstrip())
+    name = DATED.sub("", description.rstrip())
+    parts = name.split(" - ")
+    if len(parts) > 1 and parts[-1].startswith(parts[0].split(" (")[0]):
+        name = " - ".join(parts[:-1])
+    return name
+
+
+def known_events(snap):
+    """The entries of game_event."""
+    return {int_(r, "entry") for r in snap.rows("game_event")}
 
 
 def event_creatures(snap):
-    """{event: set of creature ids} of game_event_creature (positive events:
-    the creatures the event spawns)."""
+    """{event: set of creature ids} of game_event_creature (positive events
+    of game_event: the creatures the event spawns)."""
     guids, _maps = creatures.spawn_guids(snap)
     by_guid = {}
     for npc, gs in guids.items():
         for guid in gs:
             by_guid.setdefault(guid, set()).add(npc)
+    known = known_events(snap)
     out = {}
     for row in snap.rows("game_event_creature"):
         event = int_(row, "event")
-        if event > 0:
+        if event > 0 and event in known:
             out.setdefault(event, set()).update(by_guid.get(int_(row, "guid"), ()))
     return out
 
 
 def event_quests(snap):
     """{event: set of quests}: game_event_quest and the quests the event's
-    creatures give. quests.py seeds LD.quests with them."""
+    creatures give, events of game_event only (the quests of LD.events).
+    quests.py seeds LD.quests with them."""
     gives = {}
     for row in snap.rows("creature_questrelation"):
         gives.setdefault(int_(row, "id"), set()).add(int_(row, "quest"))
+    known = known_events(snap)
     out = {}
     for row in snap.rows("game_event_quest"):
-        out.setdefault(int_(row, "event"), set()).add(int_(row, "quest"))
+        if int_(row, "event") in known:
+            out.setdefault(int_(row, "event"), set()).add(int_(row, "quest"))
     for event, npcs in event_creatures(snap).items():
         for npc in npcs:
             if npc in gives:
                 out.setdefault(event, set()).update(gives[npc])
     return out
-
-
-def load_overrides(path=None):
-    """overrides/events.json: {event: (name, snapshotName)}."""
-    raw = overrides_.load(path or OVERRIDES, overrides_.EVENTS)
-    return {int(k): (v["name"], v["snapshotName"]) for k, v in raw["name"].items()}
 
 
 def load_phases(path=None):
@@ -139,9 +153,8 @@ def text(ids):
     return ",".join(str(i) for i in sorted(ids))
 
 
-def events(snap, data, overrides_path=None, phases_path=None):
+def events(snap, data, phases_path=None):
     """{event: the LD.events record}."""
-    names = load_overrides(overrides_path)
     phases = load_phases(phases_path)["eventPhase"]
     vendors = set(luaread.assignment(data("Vendors.lua"), "vendors"))
     mobs = set(luaread.assignment(data("Creatures.lua"), "loot"))
@@ -155,7 +168,7 @@ def events(snap, data, overrides_path=None, phases_path=None):
         record = {k: v for k, v in record.items() if v}
         if not record:
             continue
-        record.update(name=names[event][0] if event in names else rule_name(row["description"] or ""),
+        record.update(name=rule_name(row["description"] or ""),
                       every=int_(row, "occurence"), length=int_(row, "length"))
         if int_(row, "holiday"):
             record["holiday"] = int_(row, "holiday")
@@ -165,8 +178,8 @@ def events(snap, data, overrides_path=None, phases_path=None):
     return out
 
 
-def generate(snap, data, overrides_path=None, phases_path=None, notes_path=None):
-    records = events(snap, data, overrides_path, phases_path)
+def generate(snap, data, phases_path=None, notes_path=None):
+    records = events(snap, data, phases_path)
     phases = load_phases(phases_path)
     roles = role_notes(notes_path)
     lines = [common.header(snap.commit), "", "local LD = EldoUI_LootData", "if not LD then return end",
@@ -196,20 +209,11 @@ def factions(snap):
     return out
 
 
-def warnings(snap, data, overrides_path=None, phases_path=None):
-    """A name override whose rule name changed or whose event is gone, an
-    event phase for an event LD.events does not list, a faction classic-db
-    does not name."""
+def warnings(snap, data, phases_path=None):
+    """An event phase for an event LD.events does not list, a faction
+    classic-db does not name."""
     out = []
-    descriptions = {int_(r, "entry"): r["description"] or "" for r in snap.rows("game_event")}
-    listed = events(snap, data, overrides_path, phases_path)
-    for event, (_name, snapshot_name) in sorted(load_overrides(overrides_path).items()):
-        if event not in listed:
-            out.append("overrides/events.json: name: event %d is not in LD.events; the override is no longer needed"
-                       % event)
-        elif rule_name(descriptions[event]) != snapshot_name:
-            out.append("overrides/events.json: name: event %d is %r by the rule, the override was made for %r: "
-                       "check it" % (event, rule_name(descriptions[event]), snapshot_name))
+    listed = events(snap, data, phases_path)
     phases = load_phases(phases_path)
     for event in sorted(phases["eventPhase"]):
         if event not in listed:

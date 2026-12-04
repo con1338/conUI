@@ -1483,6 +1483,7 @@ write_table(qsnap_dir, "world.gameobject_spawn_entry", ["guid", "entry"], [])
 write_table(qsnap_dir, "world.spawn_group", ["Id", "Type"], [])
 write_table(qsnap_dir, "world.spawn_group_entry", ["Id", "Entry"], [])
 write_table(qsnap_dir, "world.spawn_group_spawn", ["Id", "Guid"], [])
+write_table(qsnap_dir, "world.game_event", ["entry"], [{"entry": 1}])
 write_table(qsnap_dir, "world.game_event_quest", ["quest", "event"], [{"quest": 22, "event": 1}])
 write_table(qsnap_dir, "world.game_event_creature", ["guid", "event"], [])
 qov = os.path.join(qtmp, "quests.json")
@@ -2526,21 +2527,25 @@ def gevent(entry, description, every=100, length=10, holiday=0):
 
 
 E_EVENTS = [
-    gevent(1, "Fair (Town) - July 2020 - Fair Open", 86400, 8640, 374),  # name override; quests, vendor, mob
+    gevent(1, "Fair (Town) - July 2020 - Fair Open", 86400, 8640, 374),  # last part repeats the name; quests ...
     gevent(2, "Fair (Town) - June 2020 - Building Stage 1  ", 86400, 4320),  # dated part out, trailing blanks
     gevent(3, "Objects Only"),                    # only an object and a creature that brings nothing: left out
     gevent(4, "Winter Gifts - December 2019"),    # the dated part at the end
     gevent(5, "Long Ago - March 20201 - Still Here"),  # five digits: no date
     gevent(6, "Despawned"),                       # its creature only leaves (event -6): nothing
+    gevent(7, "Fair - Faire Open"),               # "Faire" starts with "Fair": the part goes (no "(" needed)
+    gevent(8, "Show (Town) - Fair Open"),         # "Fair" does not start with "Show": kept
+    gevent(9, "Fair (Town) - Fair Open - Late"),  # only the last part is looked at
 ]
 write_table(esnap_dir, "world.game_event", GE_COLUMNS, E_EVENTS)
 write_table(esnap_dir, "world.game_event_quest", ["quest", "event"],
             [{"quest": 11, "event": 1}, {"quest": 15, "event": 2}, {"quest": 16, "event": 4},
-             {"quest": 17, "event": 5}, {"quest": 11, "event": 5}])
+             {"quest": 17, "event": 5}, {"quest": 11, "event": 5}, {"quest": 19, "event": 77}])  # 77: no event
 # guid 1: creature 501 (gives 12), 2: vendor 502, 3: mob 503, 4: 504 through creature_spawn_entry (gives 13),
 # 5: 505 only leaves with event 6 (gives 14), 6: 506 brings nothing, 7: 507 through a spawn group (gives 18)
 write_table(esnap_dir, "world.game_event_creature", ["guid", "event"],
-            [{"guid": g, "event": 1} for g in (1, 2, 3, 4, 7)] + [{"guid": 5, "event": -6}, {"guid": 6, "event": 3}])
+            [{"guid": g, "event": 1} for g in (1, 2, 3, 4, 7)] + [{"guid": 5, "event": -6}, {"guid": 6, "event": 3},
+                                                                   {"guid": 1, "event": 78}])  # 78: no event
 write_table(esnap_dir, "world.creature", POS, [spawn(1, 501, 0), spawn(2, 502, 0), spawn(3, 503, 0),
                                                spawn(4, 0, 0), spawn(5, 505, 0), spawn(6, 506, 0), spawn(7, 0, 0)])
 write_table(esnap_dir, "world.creature_spawn_entry", ["guid", "entry"], [{"guid": 4, "entry": 504}])
@@ -2559,24 +2564,24 @@ with open(os.path.join(esnap_dir, "meta.json"), "w", encoding="utf-8") as fh:
 esnap = common.Snapshot(esnap_dir)
 EDATA = {"Vendors.lua": 'LD.vendors = {\n[502]="1",\n[600]="2",\n}\n',
          "Creatures.lua": 'LD.loot = {\n[503]="1:5",\n[508]="2:5",\n}\n'}
-eov = os.path.join(etmp, "events.json")
 eph = os.path.join(etmp, "phases.json")
 enotes = os.path.join(etmp, "notes.json")
-E_OVERRIDE = ('{"name": {"1": {"name": "Fair (Town)", "snapshotName": "Fair (Town) - Fair Open", '
-              '"why": "the place alone"}}}\n')
 E_PHASES = ('{"phases": {"1": {"name": "Phase 1", "note": "First."}, "2": {"name": "Phase 2", "note": "Second."}}, '
             '"phaseByFaction": {"81": 2, "72": 1}, "phaseHonor": 2, "eventPhase": {"4": 2, "1": 1}}\n')
-write(eov, E_OVERRIDE)
 write(eph, E_PHASES)
 write(enotes, '{"itemNotes": {}, "roleNotes": {"tank": "Stamina.", "healer": "Healing \\"power\\"."}}\n')
 check("events: rule_name", [events_gen.rule_name(r["description"]) for r in E_EVENTS],
-      ["Fair (Town) - Fair Open", "Fair (Town) - Building Stage 1", "Objects Only", "Winter Gifts",
-       "Long Ago - March 20201 - Still Here", "Despawned"])
-check("events: event_creatures: positive events, every way to a guid",
+      ["Fair (Town)", "Fair (Town) - Building Stage 1", "Objects Only", "Winter Gifts",
+       "Long Ago - March 20201 - Still Here", "Despawned", "Fair", "Show (Town) - Fair Open",
+       "Fair (Town) - Fair Open - Late"])
+check("events: rule_name: the dated part only as a whole part (lookahead)",
+      [events_gen.rule_name(d) for d in ("Fair - June 2020x - Open", "Fair - June 2020 - Open")],
+      ["Fair - June 2020x - Open", "Fair - Open"])
+check("events: event_creatures: positive events of game_event, every way to a guid",
       events_gen.event_creatures(esnap), {1: {501, 502, 503, 504, 507}, 3: {506}})
 check("events: event_quests: game_event_quest and the givers among the event's creatures (not the one that "
-      "leaves)", events_gen.event_quests(esnap), {1: {11, 12, 13, 18}, 2: {15}, 4: {16}, 5: {11, 17}})
-etext = events_gen.generate(esnap, EDATA.get, eov, eph, enotes)["Events.lua"]
+      "leaves), events of game_event only", events_gen.event_quests(esnap), {1: {11, 12, 13, 18}, 2: {15}, 4: {16}, 5: {11, 17}})
+etext = events_gen.generate(esnap, EDATA.get, eph, enotes)["Events.lua"]
 check("events: the file", etext.split("\n")[1:], [
     "", "local LD = EldoUI_LootData", "if not LD then return end", events_gen.EVENTS_HEAD, "LD.events = {",
     '[1]={every=86400,holiday=374,length=8640,mobs="503",name="Fair (Town)",phase=1,quests="11,12,13,18",'
@@ -2591,16 +2596,11 @@ check("events: the file", etext.split("\n")[1:], [
     'healer="Healing \\"power\\".",', 'tank="Stamina.",', "}", ""])
 check("events: the first line", etext.split("\n")[0], common.header(COMMIT))
 check("events: factions of quests and kill reputation", events_gen.factions(esnap), {72, 81})
-check("events: no warning", events_gen.warnings(esnap, EDATA.get, eov, eph), [])
-write(eov, '{"name": {"1": {"name": "x", "snapshotName": "Fair (Town) - Open", "why": "a"}, '
-           '"3": {"name": "y", "snapshotName": "Objects Only", "why": "b"}}}\n')
+check("events: no warning", events_gen.warnings(esnap, EDATA.get, eph), [])
 write(eph, E_PHASES.replace('"81": 2', '"99": 2').replace('"4": 2', '"3": 2'))
-check("events: warnings: another rule name, an event not listed, an event phase of an event not listed, a faction "
-      "classic-db does not name", events_gen.warnings(esnap, EDATA.get, eov, eph),
-      ["overrides/events.json: name: event 1 is 'Fair (Town) - Fair Open' by the rule, the override was made for "
-       "'Fair (Town) - Open': check it",
-       "overrides/events.json: name: event 3 is not in LD.events; the override is no longer needed",
-       "overrides/phases.json: eventPhase: event 3 is not in LD.events",
+check("events: warnings: an event phase of an event not listed, a faction classic-db does not name",
+      events_gen.warnings(esnap, EDATA.get, eph),
+      ["overrides/phases.json: eventPhase: event 3 is not in LD.events",
        "overrides/phases.json: phaseByFaction: faction 99 is in no quest or kill reputation of classic-db"])
 for label, body, want in [
         ("an event phase that LD.phases lacks", E_PHASES.replace('"4": 2', '"4": 3'), "eventPhase.4: phase 3"),
@@ -2613,8 +2613,10 @@ for label, body, want in [
     except common.OverrideError as exc:
         ok("events: ... names it (%s)" % label, want in str(exc))
 write(eph, E_PHASES)
-check("events: the repository's overrides", (sorted(events_gen.load_overrides()), events_gen.load_phases()["phaseHonor"],
-                                            sorted(events_gen.load_phases()["phaseByFaction"])), ([4, 5], 2, [270, 609, 910]))
+check("events: the repository's overrides", (events_gen.load_phases()["phaseHonor"],
+                                            sorted(events_gen.load_phases()["phaseByFaction"])), (2, [270, 609, 910]))
+ok("events: no overrides/events.json (the names are a rule)",
+   not os.path.exists(os.path.join(HERE, "overrides", "events.json")))
 check("events: the order in GENERATORS: after vendors and creatures (it reads LD.vendors, LD.loot), before core",
       [G.GENERATORS.index(m) < G.GENERATORS.index(events_gen) for m in (vendors_gen, creatures_gen)]
       + [G.GENERATORS.index(events_gen) < G.GENERATORS.index(core)], [True] * 3)
@@ -2626,27 +2628,21 @@ edata_dir = os.path.join(etmp, "data")
 os.makedirs(edata_dir)
 for name, body in EDATA.items():
     write(os.path.join(edata_dir, name), body)
-saved_events = (events_gen.OVERRIDES, events_gen.PHASES, items_gen.NOTES)
-events_gen.OVERRIDES, events_gen.PHASES, items_gen.NOTES = eov, eph, enotes
-write(eov, E_OVERRIDE)
+saved_events = (events_gen.PHASES, items_gen.NOTES)
+events_gen.PHASES, items_gen.NOTES = eph, enotes
 eargv = ["--db", esnap_dir, "--data", edata_dir, "--only", "events"]
 result, out_text = quiet(G.main, eargv)
 check("main: events on the fixture", (result, common.read(edata_dir, "Events.lua") == etext), (0, True))
-write(eov, E_OVERRIDE.replace("Fair (Town) - Fair Open", "Fair - Open"))
+write(eph, E_PHASES.replace('"4": 2', '"3": 2'))
 result, out_text = quiet(G.main, eargv + ["--check"])
-check("main: a name override made for another name is exit 1",
-      (result, "WARNING: overrides/events.json: name: event 1" in out_text), (1, True))
-write(eov, '{"name": {"1": {"name": "x", "why": "a"}}}\n')
-result, out_text = quiet(G.main, eargv)
-check("main: overrides/events.json without snapshotName is exit 2",
-      (result, "key 'snapshotName' missing" in out_text, "Traceback" in out_text), (2, True, False))
-write(eov, E_OVERRIDE)
+check("main: an event phase of an event LD.events does not list is exit 1",
+      (result, "WARNING: overrides/phases.json: eventPhase: event 3" in out_text), (1, True))
 write(eph, "{")
 result, out_text = quiet(G.main, eargv)
 check("main: phases.json that is not JSON is exit 2, nothing written",
       (result, "overrides/phases.json: not JSON" in out_text, common.read(edata_dir, "Events.lua") == etext),
       (2, True, True))
-events_gen.OVERRIDES, events_gen.PHASES, items_gen.NOTES = saved_events
+events_gen.PHASES, items_gen.NOTES = saved_events
 shutil.rmtree(etmp)
 
 # ----------------------------------------------------------------------
@@ -2869,7 +2865,8 @@ for name, cols in (("creature_spawn_entry", ["guid", "entry"]), ("spawn_group", 
                    ("spawn_group_entry", ["Id", "Entry"]), ("spawn_group_spawn", ["Id", "Guid"]),
                    ("creature_questrelation", ["id", "quest"]), ("gameobject_questrelation", ["id", "quest"]),
                    ("creature_involvedrelation", ["id", "quest"]), ("gameobject_involvedrelation", ["id", "quest"]),
-                   ("game_event_quest", ["quest", "event"]), ("game_event_creature", ["guid", "event"])):
+                   ("game_event", ["entry"]), ("game_event_quest", ["quest", "event"]),
+                   ("game_event_creature", ["guid", "event"])):
     write_table(isnap_dir, "world." + name, cols, [])
 write_table(isnap_dir, "world.quest_template", QT_COLUMNS, [
     qrow(60, QuestLevel=12, ZoneOrSort=999), qrow(61, QuestLevel=12, ZoneOrSort=500, **needs((1007, 1))),

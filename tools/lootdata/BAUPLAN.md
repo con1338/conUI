@@ -460,10 +460,11 @@ Licensed GPL-3.0-or-later. …`. Wie in Stufe 2 darf nur diese Zeile abweichen; 
   `phaseHonor` liest niemand.**
 - **Stand nach P7:** `gen/events.py` erzeugt die Datei byte-genau (bis auf die erste Zeile). Die Auswahl ist eine Regel:
   jedes Event mit Quests, Händlern oder Mobs (32 von 67, keine zu viel). `every`/`length`/`holiday` aus `game_event`;
-  Name = `description` ohne Leerzeichen am Ende und ohne „ - <Monat> <Jahr>“; Quests = `game_event_quest` ∪ Quests der
+  Name = `description` ohne Leerzeichen am Ende und ohne „ - <Monat> <Jahr>“, dazu ohne einen letzten Teil, der mit
+  dem Namen vor „ (“ beginnt (die beiden „… - Darkmoon Faire Open“); Quests = `game_event_quest` ∪ Quests der
   Questgeber unter den Event-Kreaturen (Objekte zählen nicht); Händler/Mobs = Event-Kreaturen in `LD.vendors`/`LD.loot`.
-- **Von Hand:** 2 Namen (`overrides/events.json`, „… - Darkmoon Faire Open“), Phasen (`overrides/phases.json`),
-  `roleNotes` (`overrides/notes.json`).
+- **Von Hand:** Phasen (`overrides/phases.json`), `roleNotes` (`overrides/notes.json`). Die zwei Namen, die bis P8
+  in `overrides/events.json` standen, gibt jetzt die Regel für den letzten Teil; die Datei ist weg.
 - **Abhängigkeit:** liest `Vendors.lua` und `Creatures.lua` und steht daher **nach** `creatures` (nicht am Anfang wie
   die anderen beiden P7-Generatoren). `quests` liest `Events.lua` nicht mehr, sondern nimmt die Event-Quests aus
   `events.event_quests()` (nur die Momentaufnahme). Kein Kreis.
@@ -569,7 +570,6 @@ Licensed GPL-3.0-or-later. …`. Wie in Stufe 2 darf nur diese Zeile abweichen; 
 | Benannte Ausnahmen zu Creatures (bisher spawnCount von Balnazzar) | Creatures.lua | 1 | `overrides/creatures.json` (von Hand, mit Begründung; `extract.HAND_KEPT`) | Kreatur steht in `LD.mobs`; Ausnahme noch nötig |
 | Benannte Ausnahmen der Weltdrops (Rezepte, die die Regel zu Weltdrops macht, EldoUI nicht) | World.lua | 11 | `overrides/world.json` (`notWorldDrop`, von Hand, mit Begründung; `extract.HAND_KEPT`) | Item existiert; die Regel braucht die Ausnahme noch |
 | Instanzen: Namen, Karte, Art, Stufen, Größe, Status, Aliase, Eltern, Gebiet, Phase, Boss-Reihenfolge mit `rare`/`also`/`object`, Flügel, die Quests, die die Zonenregel nicht stellt (229), `instanceOrder`, `groups` | Instances.lua | 33 Instanzen, 272 Bosse, 4 Gruppen | `overrides/instances.json` (P7 ✅) | Karte, Boss-NPCs, Objekte und Quests existieren; jeder Boss (Rang 3 oder Kredit von `instance_encounters`) mit Loot ist genannt; Hand-Quest noch nötig (`WARNING`); Aliase eindeutig, Reihenfolge vollständig, Flügel und `parent` passen, keine Quest doppelt (Exit-Code 2) |
-| Event-Namen (Kürzungen); die Auswahl ist eine Regel | Events.lua | 2 Namen | `overrides/events.json` (P7 ✅) | Event steht in `LD.events`, die Regel gibt noch den Namen von `snapshotName` |
 | Benannte Ausnahmen zu Spawns und Services (P6: Waffenmeister kommen aus dem Untertitel, keine Liste) | Spawns.lua, Services.lua | 1 + 1 | `overrides/spawns.json` (`spawnsOf`), `overrides/services.json` (`name`), von Hand mit Begründung (`extract.HAND_KEPT`) | Kreatur steht in der Tabelle; die Ausnahme ist noch nötig |
 | Ausnahmen der Quest-Auswahl und von `questByItem` (P3: keine Liste ausgeschlossener Quests nötig, die Regel erklärt alle 111) | Quests/Journey | 3 | `overrides/quests.json` (von Hand, mit Begründung; `extract.HAND_KEPT`) | Quest/Item existiert; die Regel braucht die Ausnahme noch |
 
@@ -673,7 +673,7 @@ Unterschied außer der ersten Zeile, oder genau die im Paket benannten Ausnahmen
 | P4 ✅ | World + Vendors + Recipes | `world.py` (Perzentil-Band), `vendors.py`, `recipes.py` | P1, P2 | drei Dateien byte-genau; erreicht, World mit 11 benannten Ausnahmen (`world.json`) | M | mittel |
 | P5 ✅ | Sources | `sources.py` (Zusammenfassung, Kappung `+n`) | P2, P3, P4 | byte-genau; erreicht ohne Ausnahme | S | gering |
 | P6 ✅ | Spawns + Services | `camps.py`, `spawns.py`, `services.py` | P0 (P2 für die IDs) | byte-genau; erreicht mit je einer benannten Ausnahme (Balnazzar in `spawns.json`, Michaels Name in `services.json`); Clustering ohne Ausnahme | M–L | erledigt |
-| P7 ✅ | Instances + Attunements + Events | `instances.json`, `attunements.json`, `phases.json`, `events.json`; Generatoren dazu | P2, P3 | drei Dateien byte-genau; erreicht, mit Hand-Listen und Ausnahmen: 229 Instanz-Quests (keine Regel gefunden), `notClassChain` 4 (die Ausnahme `trashWing` fiel später weg: die gewichtete Metrik der Routen ordnet 10372 selbst ein), 2 Event-Namen | L | erledigt |
+| P7 ✅ | Instances + Attunements + Events | `instances.json`, `attunements.json`, `phases.json`; Generatoren dazu | P2, P3 | drei Dateien byte-genau; erreicht, mit Hand-Listen und Ausnahmen: 229 Instanz-Quests (keine Regel gefunden), `notClassChain` 4 (die Ausnahme `trashWing` fiel später weg: die gewichtete Metrik der Routen ordnet 10372 selbst ein; ebenso die 2 Event-Namen von `events.json`: eine Regel) | L | erledigt |
 | P8 ✅ | Routes | `routes.py` (Packs, Pfade, routeMobs, routeShipped) | P2, P7 | byte-genau; erreicht ohne Ausnahme, `routeShipped` nachgebaut (kein Einfrieren) | L | erledigt |
 | P9 ✅ | Locales | `locale.py` deDE, zhCN (Auswahl über die englischen Tabellen) | P1, P2, P3 | beide byte-genau; erreicht ohne Ausnahme (Mobs auch aus `LD.services`, P6 davor) | S | gering |
 | P10 | Abschluss | `README.md` (Ordner und Daten), `.toc`, Kopfzeilen, Lizenzhinweise, Workflow `lootdata.yml`, Wächter (Abschnitt 7), Eintrag im Forever-README unter „Grenzen“ | alle | vollständiges `--check` grün im Workflow; Doku | M | gering |
