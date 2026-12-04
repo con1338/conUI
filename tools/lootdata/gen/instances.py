@@ -32,12 +32,12 @@ From the snapshot:
            creatures of an instance: those with a spawn on its map; on a
            map several instances share (the wings), the instance whose
            bosses are nearest: for each wing the sum over the creature's
-           spawns there of the distance (3D) to the nearest spawn of a boss
-           (npc or also) of the wing, the smallest sum (the first wing in
-           instanceOrder at a tie). That gives 183 of the 184 creatures of
-           LD.mobs on those maps; overrides/instances.json trashWing names
-           the other (Rage Talon Fire Tongue, 4 spawns nearer to each wing).
-           A creature with spawns on two instance maps counts for none (the
+           spawns there of the distance to the nearest spawn of a boss (npc
+           or also) of the wing, the smallest sum (the first wing in
+           instanceOrder at a tie). The distance is common.weighted(), height
+           counted twice, the one routes uses for its wings: that places all
+           184 creatures of LD.mobs on those maps (plain 3D misses Rage Talon
+           Fire Tongue, 4 of its spawns nearer to each wing). A creature with spawns on two instance maps counts for none (the
            critters); with an LD.loot entry that is a warning.
   quests   "questID,..." sorted by QuestLevel, then id. Which quests: a
            quest whose ZoneOrSort is an area of the instance (area), unless
@@ -58,7 +58,6 @@ Instances.lua).
 
 Licensed Apache-2.0 like the rest of conUI (tools/lootdata/README.md).
 """
-import math
 import os
 import weakref
 
@@ -90,7 +89,7 @@ def load_overrides(path=None):
     every instance once; a group's wings are instances whose parent is the
     group, a parent is a group; aliases are unique among the instances and
     among the groups; a quest is listed once; an area belongs to one
-    instance or to wings of one group; trashWing names an instance."""
+    instance or to wings of one group."""
     path = path or OVERRIDES
     name = "overrides/" + os.path.basename(path)
     raw = overrides_.load(path, overrides_.INSTANCES)
@@ -125,10 +124,6 @@ def load_overrides(path=None):
     for area, keys in sorted(area_keys(raw).items()):
         if len(keys) > 1 and len({insts[k].get("parent") for k in keys} - {None}) != 1:
             fail("area %d belongs to %s, which are not wings of one group" % (area, ", ".join(sorted(keys))))
-    for npc, entry in sorted(raw["trashWing"].items()):
-        if entry["instance"] not in insts:
-            fail("trashWing.%s: %r is not an instance" % (npc, entry["instance"]))
-    raw["trashWing"] = {int(k): v["instance"] for k, v in raw["trashWing"].items()}
     return raw
 
 
@@ -211,7 +206,7 @@ def bosses_of(inst):
 
 def instance_of(raw, guids, maps, pos):
     """{npc: key} for every creature with a spawn on an instance map (wings
-    by the distance rule, trashWing first) and the creatures with spawns on
+    by the distance rule) and the creatures with spawns on
     two instance maps."""
     insts, order = raw["instances"], raw["instanceOrder"]
     by_map = {}
@@ -231,9 +226,7 @@ def instance_of(raw, guids, maps, pos):
         if not on:
             continue
         keys = by_map[on[0]]
-        if npc in raw["trashWing"]:
-            out[npc] = raw["trashWing"][npc]
-        elif len(keys) == 1:
+        if len(keys) == 1:
             out[npc] = keys[0]
         else:
             points = [pos[g] for g in sorted(spawns) if maps[g] == on[0]]
@@ -242,13 +235,8 @@ def instance_of(raw, guids, maps, pos):
             if missing:
                 raise common.InputError("map %d: no boss of %s has a spawn there; the wing of a creature needs one "
                                         "(overrides/instances.json)" % (on[0], ", ".join(missing)))
-            out[npc] = min(keys, key=lambda k: sum(min(math.dist(p, b) for b in near[k]) for p in points))
+            out[npc] = min(keys, key=lambda k: sum(min(common.weighted(p, b) for b in near[k]) for p in points))
     return out, two
-
-
-def wing_by_rule(raw, guids, maps, pos):
-    """instance_of() without trashWing (warnings: is an override still needed?)."""
-    return instance_of(dict(raw, trashWing={}), guids, maps, pos)[0]
 
 
 def best(entries):
@@ -362,8 +350,8 @@ def warnings(snap, data, overrides_path=None):
     instance_template row, a boss npc or object that does not exist, a boss
     (Rank 3 or an encounter credit of instance_encounters) with loot on an
     instance map that no instance names, a listed quest that does not exist
-    or that the zone rule already puts there, a trashWing the rule no longer
-    needs, a creature with loot on two instance maps."""
+    or that the zone rule already puts there, a creature with loot on two
+    instance maps."""
     made = made_for(snap, data, overrides_path)
     raw = made.raw
     out = []
@@ -393,12 +381,6 @@ def warnings(snap, data, overrides_path=None):
             elif zone.get(quest) == key:
                 out.append("%s: %s: quest %d is there by the zone rule; the entry is no longer needed"
                            % (where, key, quest))
-    ruled = wing_by_rule(raw, made.guids, made.maps, made.pos)
-    for npc, key in sorted(raw["trashWing"].items()):
-        if npc not in ruled:
-            out.append("%s: trashWing.%d: the creature has no spawn on an instance map" % (where, npc))
-        elif ruled[npc] == key:
-            out.append("%s: trashWing.%d: the rule gives %s too; the override is no longer needed" % (where, npc, key))
     for npc in sorted(made.two_maps):
         if npc in made.templates and made.rule.entry(npc):
             out.append("%s: creature %d has spawns on two instance maps and loot; its trash counts for none"

@@ -1876,11 +1876,5 @@
    ],
    "quests": []
   }
- },
- "trashWing": {
-  "10372": {
-   "instance": "ubrs",
-   "why": "Rage Talon Fire Tongue has 8 spawns on the Blackrock Spire map, 4 nearer to a boss of each wing; the sum of the distances (595 yards to LBRS bosses, 630 to UBRS) puts it in lbrs, EldoUI has it in ubrs (it drops the Magister's Bindings, 16683, there). The one creature of 184 on the shared maps the rule does not place; no other measure tried (middle point, majority, 2D, without rare bosses) gets all others right."
-  }
  }
 }

@@ -120,7 +120,6 @@ Momentaufnahme.
 |---|---|---|
 | `instances.json` | je Instanz `name`, `map`, `kind`, `min`/`max`, `size`, `status`, `aliases`, `parent`, `area`, `phase`; die Bosse in ihrer Reihenfolge mit `also`, `object`, `rare`; `instanceOrder`; `groups` (`name`, `aliases`, `wings`) | Anzeige-Namen, Stufenempfehlung, Suchbegriffe, Phasen und die Aufteilung einer Karte in Flügel stehen nirgends in classic-db; die Boss-Reihenfolge weicht von der des Clients (`DungeonEncounter`) ab |
 | `instances.json` `quests` | 229 Quests, die die Zonenregel nicht dorthin stellt (unten) | keine Regel gefunden |
-| `instances.json` `trashWing` | 1 Kreatur (Rage Talon Fire Tongue 10372 → `ubrs`) | benannte Ausnahme der Flügelregel |
 | `attunements.json` | die 13 Ziele (`kind`, `group`, `side`, `instance`, Stufen, Zielquests und -items, Ruf, `links`, `flags`), `attuneOrder`, `attuneForever` (leer) | was als Zugang zählt, ist eine Auswahl |
 | `attunements.json` `notClassChain` | 4 Ketten | benannte Ausnahmen der Kettenregel (unten) |
 | `phases.json` | `phases`, `phaseByFaction`, `phaseHonor`, die Phase je Event | Inhaltsphasen sind unsere Notiz, classic-db kennt sie nicht |
@@ -140,8 +139,9 @@ Momentaufnahme.
    Instanz), mit der besten exakten Chance (`LootRule`; beim Gleichstand die kleinere ID); 483 Einträge, alle. Die
    Kreaturen einer Instanz sind die mit einem Spawn auf ihrer Karte. Auf geteilten Karten (Scharlachrotes Kloster,
    Düsterbruch, Stratholme, Schwarzfelsspitze) gehört eine Kreatur zu dem Flügel mit der **kleinsten Summe** über
-   ihre Spawns dort der Abstände (3D) zum nächsten Boss-Spawn (`npc` oder `also`) des Flügels; beim Gleichstand der
-   erste in `instanceOrder`. Eine Kreatur mit Spawns auf zwei Instanzkarten (Kleintiere) zählt für keine.
+   ihre Spawns dort der Abstände zum nächsten Boss-Spawn (`npc` oder `also`) des Flügels; beim Gleichstand der
+   erste in `instanceOrder`. Der Abstand ist derselbe wie bei den Routen (`common.weighted`, die Höhe zählt
+   doppelt: √(dx² + dy² + (2·dz)²)). Eine Kreatur mit Spawns auf zwei Instanzkarten (Kleintiere) zählt für keine.
 4. **`quests`** sortiert nach `QuestLevel`, dann ID (das ist die Reihenfolge der Datei, keine Hand-Reihenfolge). Welche
    Quests: `ZoneOrSort` = eine `area` der Instanz; gehört das Gebiet mehreren Flügeln einer Gruppe, bekommt die
    Gruppe die Quest. Dazu die Hand-Liste je Instanz oder Gruppe; eine Quest dort steht nur dort.
@@ -194,7 +194,7 @@ Event-Quests aus `events.event_quests()` (nur die Momentaufnahme).
 **Prüfungen** (`WARNING`, Exit-Code 1, die Dateien werden trotzdem geschrieben): Karte nicht in `instance_template`,
 Boss-NPC oder Objekt fehlt, eine Kreatur mit Loot auf einer Instanzkarte, die ein Boss ist (Rang 3 oder Kredit in
 `instance_encounters`), aber in keiner Instanz steht, eine Hand-Quest fehlt oder steht schon durch die Zonenregel
-dort, `trashWing` nicht mehr nötig oder ohne Spawn, eine Kreatur mit Loot auf zwei Instanzkarten; Zielquest, -item,
+dort, eine Kreatur mit Loot auf zwei Instanzkarten; Zielquest, -item,
 Instanz oder Fraktion eines Ziels fehlt, `notClassChain` nicht mehr nötig; ein Event-Name, den die Regel anders gibt
 oder dessen Event fehlt, eine Event-Phase für ein Event, das `LD.events` nicht führt, eine Fraktion, die keine Quest-
 oder Kill-Ruf-Zeile von classic-db nennt (classic-db hat keine Fraktionstabelle). Laufzeit der drei zusammen rund
@@ -454,7 +454,8 @@ Byte-genau, ohne Ausnahme: alle 2 545 Packs der 26 Dungeons, die 26 vorgeschlage
    Auslöser und Totems) und nicht `Faction` 35 hat. Damit steht jede NPC-ID einer Karte ganz oder gar nicht in den
    Packs (690 IDs auf 26 Karten, keine falsch).
 3. **Flügel** (SM, DM, Stratholme, Blackrock Spire): je Spawn der Dungeon mit dem nächsten Boss-Spawn (`npc` und
-   `also`, Rare-Bosse mit, Spawns wie `creatures.spawn_guids`), Abstand **√(dx² + dy² + (2·dz)²)**. Ohne das
+   `also`, Rare-Bosse mit, Spawns wie `creatures.spawn_guids`), Abstand **√(dx² + dy² + (2·dz)²)** (`common.weighted`,
+   derselbe wie für den Flügel des Trashs in `Instances.lua`). Ohne das
    Gewicht landen 30 Spawns von Blackrock Spire im falschen Flügel (die Scarshield-Gruppen vor dem UBRS-Tor liegen
    unter den UBRS-Bossen). Jeder Flügel wird für sich geclustert; ein Pack reicht nie über zwei Flügel (der
    Scarshield-Legionär 2290092 steht 12 Yards vom UBRS-Pack 2290030 und doch in LBRS).
@@ -511,7 +512,7 @@ Packs (Mitglieder) bzw. der 26 Routen sich ändern, wenn man die Regel weglässt
 | `MAX_PACK` | 8 | nur 8 | 7: 40 Packs; 9: 74; ohne Teilen: 521 |
 | `SPLITS` | 3 | nur 3 | 2: 110 Packs; 4: 9; unbegrenzt: 14 |
 | `ZGATE` | 6 | 5,9–6,8 (Shadowfang braucht 5,9; ein Paar in BRD trennt bei 6,83) | ohne Sperre: 413 Packs; die Ränder (5,8 bzw. 6,9) je **2** Packs |
-| `Z_WEIGHT` (Flügel, Route) | 2 | 2,0–2,0026 | 1 (3D): 10 Packs, 23 Routen; 1,9 bzw. 2,1: 2 Packs, 15 bzw. 13 Routen |
+| `common.Z_WEIGHT` (Flügel, Route; auch der Trash-Flügel von `Instances.lua`) | 2 | 2,0–2,0026 (`Instances.lua` allein: 1,29–2,003) | 1 (3D): 10 Packs, 23 Routen; 1,9 bzw. 2,1: 2 Packs, 15 bzw. 13 Routen |
 | `creature_linking` | ≤ 35 Yards | 33,7–36,1 (Zul'Farrak 2090281 braucht 33,65; BRD 2300534 darf bei 36,28 nicht) | ohne Verlinkung: 43 Packs; ohne Grenze: **4**; die Ränder **1** bzw. **2** |
 | Spawngruppen ohne Formation | – | – | **1** Pack (Sunken 1090162) |
 | Klausel Boss | – | – | 30 Packs |
@@ -856,12 +857,16 @@ lesen (BAUPLAN, Abhängigkeiten).
   Boss- oder Trash-Loot; bringt 14 Falsche und trifft die T0.5-Quests nicht), Ort von Geber/Ender, Nachbarn in der
   Kette (Flügel-Zuordnung: 76 bzw. 67 von 98 Gebietsquests). Keine trägt ohne Falsche. `generate.py` warnt, sobald die
   Zonenregel einen Hand-Eintrag schon selbst gibt oder die Quest fehlt.
-- **Flügelregel des Trashs** (Summe der Abstände, 3D): trifft 183 von 184 Kreaturen von `LD.mobs` auf den geteilten
-  Karten. Gemessen: Mittelpunkt zum nächsten Boss 181 (wie `creatures` für `instanceKey` außerhalb des Trashs),
-  Mehrheit der Spawns 182, Median 179, nächster Einzel-Spawn 181, Summe der Quadrate 180; jede in 2D schlechter (171
-  bis 180); ohne `also` dasselbe, ohne `rare`-Bosse 182. Benannte Ausnahme (`trashWing`, 0,5 %): Rage Talon Fire
-  Tongue (10372) hat 8 Spawns, je 4 näher an einem Flügel; die Summe (595 Yards zu LBRS, 630 zu UBRS) stellt ihn nach
-  LBRS, EldoUI nach UBRS.
+- **Flügelregel des Trashs** (Summe der Abstände, die Höhe doppelt wie bei den Routen): trifft alle 184 Kreaturen von
+  `LD.mobs` auf den geteilten Karten, ohne Ausnahme. Mit dem einfachen 3D-Abstand waren es 183: Rage Talon Fire
+  Tongue (10372) hat 8 Spawns, je 4 näher an einem Flügel; die Summe (595 Yards zu LBRS, 630 zu UBRS) stellte ihn nach
+  LBRS, EldoUI führt ihn in UBRS (bis P8 eine benannte Ausnahme, `trashWing`). Erst die Gewichtung, die die Routen
+  ohnehin brauchen, stellt ihn richtig. Spielraum des Gewichts für `Instances.lua` allein (bei `ec4f596` und 04bc476
+  gleich): **1,29 bis 2,003**; darunter (1,28) fällt 10372 wieder nach LBRS, darüber (2,004) wandert Blackhand
+  Assassin (10318) nach UBRS. Bindend ist der engere Spielraum der Routen (2,0–2,0026). Mit 3D gemessen: Mittelpunkt
+  zum nächsten Boss 181 (wie `creatures` für `instanceKey` außerhalb des Trashs), Mehrheit der Spawns 182, Median
+  179, nächster Einzel-Spawn 181, Summe der Quadrate 180; jede in 2D schlechter (171 bis 180); ohne `also` dasselbe,
+  ohne `rare`-Bosse 182.
 - **Benannte Ausnahmen der Klassenketten** (`attunements.json` `notClassChain`, 4 zu 81 Ketten, 5 %): Die Regel
   macht diese Gruppen zu Ketten, EldoUI führt sie nicht: Schurke 1998/1999 (Fenwick Thatros, nur Untote),
   6681/6701 (Ravenholdt, die zweite wiederholbar); Schamane 7667/8258 (Darkreaver); Magier 9362/9364 (Warlord Krellian).

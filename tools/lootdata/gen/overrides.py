@@ -16,8 +16,7 @@ file and the place in it; generate.py ends with exit code 2.
   INSTANCES  instances.json  instances {key: {name, map, kind, min, max, size,
                              status, aliases, area, bosses, quests, parent?,
                              phase?}}, instanceOrder [key], groups {key: {name,
-                             aliases, wings, quests}}, trashWing {npc:
-                             {instance, why}}
+                             aliases, wings, quests}}
   ATTUNEMENTS attunements.json  attunes {key: {kind, group, side, instance,
                              minLevel, maxLevel, goalQuests?, goalItems?,
                              reputation?, links?, flags?}}, attuneOrder [key],
@@ -88,8 +87,7 @@ INSTANCES = Fields({
                                    {"parent": str, "phase": int}), "an instance key"),
     "instanceOrder": ListOf(str),
     "groups": MapOf(KEY, Fields({"name": str, "aliases": ListOf(str), "wings": ListOf(str), "quests": ListOf(int)}),
-                    "a group key"),
-    "trashWing": MapOf(ID, Fields({"instance": str, "why": str}), "a creature id")})
+                    "a group key")})
 ATTUNEMENTS = Fields({
     "attunes": MapOf(KEY, Fields({"kind": str, "group": str, "side": str, "instance": str, "minLevel": int,
                                   "maxLevel": int},

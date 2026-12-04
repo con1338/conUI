@@ -291,15 +291,16 @@ Licensed GPL-3.0-or-later. …`. Wie in Stufe 2 darf nur diese Zeile abweichen; 
   - **`access`** aus `areatrigger_teleport`: je Karte höchste Stufe, alle Items und Quests (33 von 33).
   - **Boss-`loot`:** beste Chance aus den `LD.loot`-Einträgen von `npc`/`also` und dem `LD.objectLoot`-Eintrag von
     `object` (272 Bosse). **`trash`:** je Item die beste exakte Chance unter den Nicht-Bossen der Instanz (483
-    Einträge); auf geteilten Karten gehört eine Kreatur zum Flügel mit der kleinsten Summe der 3D-Abstände ihrer
-    Spawns zum nächsten Boss-Spawn (183 von 184; **eine benannte Ausnahme**, `trashWing` 10372).
+    Einträge); auf geteilten Karten gehört eine Kreatur zum Flügel mit der kleinsten Summe der Abstände ihrer
+    Spawns zum nächsten Boss-Spawn, die Höhe doppelt wie bei den Routen (`common.weighted`; 184 von 184, ohne
+    Ausnahme; die frühere Ausnahme `trashWing` 10372 ist damit weg).
   - **`quests`:** sortiert nach `QuestLevel`, dann ID (die „Hand-Reihenfolge“ der Planung ist diese Regel);
     `ZoneOrSort` = Gebiet der Instanz bzw. der Gruppe ihrer Flügel (476 von 705), dazu eine **Hand-Liste von 229
     Quests** in `overrides/instances.json` (keine Regel gefunden; README, „Bekannte Eigenheiten“, und Rückfrage an die
     Elternsitzung).
 - **Von Hand** (`overrides/instances.json`): Name, `map`, `kind`, Stufen, Größe, `status`, `aliases`, `parent`,
   `area`, `phase`, die Bosse in ihrer Reihenfolge mit `rare`/`also`/`object`, die Flügel (`groups`), `instanceOrder`,
-  die 229 Quests, `trashWing`.
+  die 229 Quests.
 - **Abhängigkeit:** liest nur `Attunements.lua` (für `quests.Selection`); rechnet, was es von `Quests.lua` und
   `World.lua` bräuchte (genannte Items, Weltdrops), aus der Momentaufnahme nach. Steht nach `attunements`, vor
   `quests`, `vendors`, `world`, `creatures`, `spawns` (die `Instances.lua` lesen). `creatures.LootRule` und
@@ -515,7 +516,8 @@ Licensed GPL-3.0-or-later. …`. Wie in Stufe 2 darf nur diese Zeile abweichen; 
   Kurzform:
   - **Welche Kreaturen:** Bosse von `LD.instances` (`npc`/`also`) und alles ohne `NpcFlags`, kein Kleintier, wählbar,
     nicht `Faction` 35; Eintrag = `creature.id`, sonst kleinster `creature_spawn_entry`. Dungeons = `kind` „dungeon“.
-  - **Flügel** je Spawn: nächster Boss-Spawn mit √(dx² + dy² + (2·dz)²); jeder Flügel für sich geclustert.
+  - **Flügel** je Spawn: nächster Boss-Spawn mit √(dx² + dy² + (2·dz)²) (`common.weighted`, dieselbe Metrik wie
+    der Trash-Flügel in `Instances.lua`); jeder Flügel für sich geclustert.
   - **Packs:** Single-Linkage 14 Yards in der Ebene mit |dz| ≤ 6; auf der obersten Stufe dazu `creature_linking`
     (≤ 35 Yards 3D) und Spawngruppen ohne Formation; Gruppen über 8 mit 0,7× Radius neu teilen, höchstens dreimal.
     Die offenen Punkte der Planung sind damit beantwortet: Nähe **und** Verlinkung, Formationen nicht (die
@@ -566,7 +568,7 @@ Licensed GPL-3.0-or-later. …`. Wie in Stufe 2 darf nur diese Zeile abweichen; 
 | Notizen `itemNotes`, `roleNotes` | Items.lua, Events.lua | 5 + 5 Texte | `overrides/notes.json` | Item existiert |
 | Benannte Ausnahmen zu Creatures (bisher spawnCount von Balnazzar) | Creatures.lua | 1 | `overrides/creatures.json` (von Hand, mit Begründung; `extract.HAND_KEPT`) | Kreatur steht in `LD.mobs`; Ausnahme noch nötig |
 | Benannte Ausnahmen der Weltdrops (Rezepte, die die Regel zu Weltdrops macht, EldoUI nicht) | World.lua | 11 | `overrides/world.json` (`notWorldDrop`, von Hand, mit Begründung; `extract.HAND_KEPT`) | Item existiert; die Regel braucht die Ausnahme noch |
-| Instanzen: Namen, Karte, Art, Stufen, Größe, Status, Aliase, Eltern, Gebiet, Phase, Boss-Reihenfolge mit `rare`/`also`/`object`, Flügel, die Quests, die die Zonenregel nicht stellt (229), `instanceOrder`, `groups`, `trashWing` (1) | Instances.lua | 33 Instanzen, 272 Bosse, 4 Gruppen | `overrides/instances.json` (P7 ✅) | Karte, Boss-NPCs, Objekte und Quests existieren; jeder Boss (Rang 3 oder Kredit von `instance_encounters`) mit Loot ist genannt; Hand-Quest und `trashWing` noch nötig (`WARNING`); Aliase eindeutig, Reihenfolge vollständig, Flügel und `parent` passen, keine Quest doppelt (Exit-Code 2) |
+| Instanzen: Namen, Karte, Art, Stufen, Größe, Status, Aliase, Eltern, Gebiet, Phase, Boss-Reihenfolge mit `rare`/`also`/`object`, Flügel, die Quests, die die Zonenregel nicht stellt (229), `instanceOrder`, `groups` | Instances.lua | 33 Instanzen, 272 Bosse, 4 Gruppen | `overrides/instances.json` (P7 ✅) | Karte, Boss-NPCs, Objekte und Quests existieren; jeder Boss (Rang 3 oder Kredit von `instance_encounters`) mit Loot ist genannt; Hand-Quest noch nötig (`WARNING`); Aliase eindeutig, Reihenfolge vollständig, Flügel und `parent` passen, keine Quest doppelt (Exit-Code 2) |
 | Event-Namen (Kürzungen); die Auswahl ist eine Regel | Events.lua | 2 Namen | `overrides/events.json` (P7 ✅) | Event steht in `LD.events`, die Regel gibt noch den Namen von `snapshotName` |
 | Benannte Ausnahmen zu Spawns und Services (P6: Waffenmeister kommen aus dem Untertitel, keine Liste) | Spawns.lua, Services.lua | 1 + 1 | `overrides/spawns.json` (`spawnsOf`), `overrides/services.json` (`name`), von Hand mit Begründung (`extract.HAND_KEPT`) | Kreatur steht in der Tabelle; die Ausnahme ist noch nötig |
 | Ausnahmen der Quest-Auswahl und von `questByItem` (P3: keine Liste ausgeschlossener Quests nötig, die Regel erklärt alle 111) | Quests/Journey | 3 | `overrides/quests.json` (von Hand, mit Begründung; `extract.HAND_KEPT`) | Quest/Item existiert; die Regel braucht die Ausnahme noch |
@@ -671,7 +673,7 @@ Unterschied außer der ersten Zeile, oder genau die im Paket benannten Ausnahmen
 | P4 ✅ | World + Vendors + Recipes | `world.py` (Perzentil-Band), `vendors.py`, `recipes.py` | P1, P2 | drei Dateien byte-genau; erreicht, World mit 11 benannten Ausnahmen (`world.json`) | M | mittel |
 | P5 ✅ | Sources | `sources.py` (Zusammenfassung, Kappung `+n`) | P2, P3, P4 | byte-genau; erreicht ohne Ausnahme | S | gering |
 | P6 ✅ | Spawns + Services | `camps.py`, `spawns.py`, `services.py` | P0 (P2 für die IDs) | byte-genau; erreicht mit je einer benannten Ausnahme (Balnazzar in `spawns.json`, Michaels Name in `services.json`); Clustering ohne Ausnahme | M–L | erledigt |
-| P7 ✅ | Instances + Attunements + Events | `instances.json`, `attunements.json`, `phases.json`, `events.json`; Generatoren dazu | P2, P3 | drei Dateien byte-genau; erreicht, mit Hand-Listen und Ausnahmen: 229 Instanz-Quests (keine Regel gefunden), `trashWing` 1, `notClassChain` 4, 2 Event-Namen | L | erledigt |
+| P7 ✅ | Instances + Attunements + Events | `instances.json`, `attunements.json`, `phases.json`, `events.json`; Generatoren dazu | P2, P3 | drei Dateien byte-genau; erreicht, mit Hand-Listen und Ausnahmen: 229 Instanz-Quests (keine Regel gefunden), `notClassChain` 4 (die Ausnahme `trashWing` fiel später weg: die gewichtete Metrik der Routen ordnet 10372 selbst ein), 2 Event-Namen | L | erledigt |
 | P8 ✅ | Routes | `routes.py` (Packs, Pfade, routeMobs, routeShipped) | P2, P7 | byte-genau; erreicht ohne Ausnahme, `routeShipped` nachgebaut (kein Einfrieren) | L | erledigt |
 | P9 ✅ | Locales | `locale.py` deDE, zhCN (Auswahl über die englischen Tabellen) | P1, P2, P3 | beide byte-genau; erreicht ohne Ausnahme (Mobs auch aus `LD.services`, P6 davor) | S | gering |
 | P10 | Abschluss | `README.md` (Ordner und Daten), `.toc`, Kopfzeilen, Lizenzhinweise, Workflow `lootdata.yml`, Wächter (Abschnitt 7), Eintrag im Forever-README unter „Grenzen“ | alle | vollständiges `--check` grün im Workflow; Doku | M | gering |

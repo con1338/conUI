@@ -80,8 +80,7 @@ def instances(data):
     """What gen/instances.py cannot derive: the hand fields, the bosses
     without their loot, and the quest lists as they are. The zone rule puts
     most of those quests there itself; generate.py names each such entry
-    ("no longer needed") and they were taken out after this ran.
-    trashWing starts empty: its entry came by hand, with why."""
+    ("no longer needed") and they were taken out after this ran."""
     text = data("Instances.lua")
     out = {}
     for key, inst in luaread.assignment(text, "instances").items():
@@ -93,8 +92,7 @@ def instances(data):
     groups = {k: {"name": g["name"], "aliases": g["aliases"], "wings": g["wings"],
                   "quests": [int(q) for q in g["quests"].split(",") if q]}
               for k, g in luaread.assignment(text, "groups").items()}
-    return {"instances": out, "instanceOrder": luaread.assignment(text, "instanceOrder"), "groups": groups,
-            "trashWing": {}}
+    return {"instances": out, "instanceOrder": luaread.assignment(text, "instanceOrder"), "groups": groups}
 
 
 # JSON file -> function(data) -> the object to write. data(path) reads a data file.

@@ -2706,7 +2706,7 @@ write(core.VERSION_FILE, '{"version": "1.8.0", "attuneVersion": "1.8.0-x", "comm
 ainst = os.path.join(atmp, "instances.json")
 write(ainst, '{"instances": {"inst1": {"name": "One", "map": 100, "kind": "raid", "min": 60, "max": 60, "size": 40, '
              '"status": "classic", "aliases": ["one"], "area": [], "bosses": [], "quests": []}}, '
-             '"instanceOrder": ["inst1"], "groups": {}, "trashWing": {}}\n')
+             '"instanceOrder": ["inst1"], "groups": {}}\n')
 aov = os.path.join(atmp, "attunements.json")
 A_GOALS = {
     "raidx": {"kind": "raid", "group": "raids", "side": "both", "instance": "inst1", "minLevel": 50, "maxLevel": 60,
@@ -2847,10 +2847,12 @@ I_SPAWNS = ([spawn(g, n, 100, g, 0, 0) for g, n in ((1, 1), (2, 2), (3, 3), (4, 
                spawn(42, 42, 200, 55, 0, 0), spawn(142, 42, 200, 55, 0, 0), spawn(242, 42, 200, -200, 0, 0),
                # the middle (53.3, 0, 0) is nearer to wb, the sum (160 against 260) says wa
                spawn(43, 43, 200, 0, 0, 0), spawn(143, 43, 200, 0, 0, 0), spawn(243, 43, 200, 160, 0, 0),
-               spawn(44, 44, 200, 40, 0, -100),   # 3D: wa (107.7 against 116.6); on the map wb's also would be at 0
-               spawn(45, 45, 200, 40, 0, 95),     # wb through its also (5 against 103)
+               spawn(44, 44, 200, 40, 0, -100),   # height counts: wa (204 against 209); on the map wb's also would be at 0
+               spawn(45, 45, 200, 40, 0, 95),     # wb through its also (10 against 194)
                spawn(46, 46, 200, 50, 0, 0),      # 50 to both: the first in instanceOrder (wa)
-               spawn(47, 47, 200, 90, 0, 0),      # wb by the rule, wa by trashWing
+               # height counts twice: wa (98.5 against 108.2 to wb's boss, 110 to its also); plain 3D says wb (55 to
+               # the also against 60.2)
+               spawn(47, 47, 200, 40, 0, 45),
                spawn(48, 48, 100, 5, 5, 5)])
 write_table(isnap_dir, "world.item_template", ITEM_COLUMNS, I_ITEMS)
 write_table(isnap_dir, "world.creature_template", MT_COLUMNS, I_MOBS)
@@ -2901,8 +2903,7 @@ I_JSON = {"instances": {
     "wa": inst(200, ["wa"], [600], [{"npc": 10}], [65], parent="grp"),
     "wb": inst(200, ["wb"], [600], [{"npc": 20, "also": [21]}], [64], parent="grp")},
     "instanceOrder": ["solo", "lone", "wa", "wb"],
-    "groups": {"grp": {"name": "Group", "aliases": ["grp", "s"], "wings": ["wa", "wb"], "quests": []}},
-    "trashWing": {"47": {"instance": "wa", "why": "test"}}}
+    "groups": {"grp": {"name": "Group", "aliases": ["grp", "s"], "wings": ["wa", "wb"], "quests": []}}}
 iov = os.path.join(itmp, "instances.json")
 
 
@@ -2933,10 +2934,16 @@ check("instances: solo: access (highest level, every item and quest), area, phas
 check("instances: lone: no trigger (no access), no area, no boss, no quest", irec["lone"], {
     "aliases": ["lone"], "bosses": [], "kind": "dungeon", "map": 300, "max": 20, "min": 10, "name": "Lone",
     "quests": "", "size": 5, "status": "classic", "trash": ""})
-check("instances: the wings: the sum of distances (not the majority, not the middle), 3D, the also counts, a tie "
-      "goes to the first wing, trashWing",
+check("instances: the wings: the sum of distances (not the majority, not the middle), height counted twice (not "
+      "3D), the also counts, a tie goes to the first wing",
       (irec["wa"]["trash"], irec["wb"]["trash"]),
       ("1140:10:40,1142:10:42,1143:10:43,1144:10:44,1146:10:46,1147:10:47", "1141:10:41,1145:10:45"))
+saved_zw = common.Z_WEIGHT
+common.Z_WEIGHT = 1
+check("instances: mutation: with plain 3D (Z_WEIGHT 1) creature 47 goes to wb",
+      instances_gen.instance_of(I_JSON, *creatures_gen.spawn_guids(isnap), creatures_gen.positions(isnap))[0][47],
+      "wb")
+common.Z_WEIGHT = saved_zw
 check("instances: wing quests: the hand list moves a zone quest", (irec["wa"]["quests"], irec["wb"]["quests"],
                                                                   irec["wa"]["parent"], irec["wa"]["access"]),
       ("65", "64", "grp", {"level": 45}))
@@ -2984,16 +2991,13 @@ check("instances: a creature on two instance maps counts for none",
       "1007:-50:33,1005:10:30,1010:10:50,1011:10:51,1006:3:31")
 write_instances(instances=dict(I_JSON["instances"], ghost=inst(999, ["ghost"], [], [{"npc": 9999},
                                                                                      {"npc": 4, "object": 9998}], [])),
-                instanceOrder=["solo", "lone", "wa", "wb", "ghost"],
-                trashWing={"47": {"instance": "wa", "why": "a"}, "41": {"instance": "wb", "why": "b"},
-                           "9997": {"instance": "wa", "why": "c"}})
+                instanceOrder=["solo", "lone", "wa", "wb", "ghost"])
 import json as _json  # noqa: E402
 _ijson = _json.loads(common.read(itmp, "instances.json"))
 _ijson["instances"]["solo"]["quests"] = [60, 66, 9999]
 write(iov, _json.dumps(_ijson) + "\n")
 check("instances: warnings: map, boss and object missing, a boss with loot (Rank 3, an encounter credit) that no "
-      "instance names, a listed quest the zone rule gives or that is missing, a trashWing the rule gives too or "
-      "whose creature has no spawn there, a creature with loot on two maps",
+      "instance names, a listed quest the zone rule gives or that is missing, a creature with loot on two maps",
       instances_gen.warnings(isnap2, IDATA.get, iov),
       ["overrides/instances.json: instances.ghost: map 999 is not in instance_template",
        "overrides/instances.json: instances.ghost: boss 9999 is not in creature_template",
@@ -3002,8 +3006,6 @@ check("instances: warnings: map, boss and object missing, a boss with loot (Rank
        "overrides/instances.json: creature 51 (Mob 51) on the map of solo is a boss with loot that no instance names",
        "overrides/instances.json: solo: quest 66 is there by the zone rule; the entry is no longer needed",
        "overrides/instances.json: solo: quest 9999 is not in quest_template",
-       "overrides/instances.json: trashWing.41: the rule gives wb too; the override is no longer needed",
-       "overrides/instances.json: trashWing.9997: the creature has no spawn on an instance map",
        "overrides/instances.json: creature 48 has spawns on two instance maps and loot; its trash counts for none"])
 for label, changes, want in [
         ("an instance missing in instanceOrder", {"instanceOrder": ["solo", "wa", "wb"]}, "instanceOrder must name"),
@@ -3015,7 +3017,7 @@ for label, changes, want in [
         ("a quest listed twice", {"i_lone": {"quests": [64]}}, "quest 64 is listed for"),
         ("an area of two instances that are no wings of one group", {"i_lone": {"area": [500]}},
          "area 500 belongs to lone, solo"),
-        ("trashWing naming no instance", {"trashWing": {"47": {"instance": "nope", "why": "x"}}}, "'nope'"),
+        ("the old trashWing", {"trashWing": {}}, "unknown key 'trashWing'"),
         ("a boss without npc", {"i_lone": {"bosses": [{"rare": True}]}}, "key 'npc' missing"),
         ("rare as a number", {"i_lone": {"bosses": [{"npc": 4, "rare": 1}]}}, "is not true or false"),
         ("an alias that is no text", {"i_lone": {"aliases": [7]}}, "is not a text")]:
@@ -3030,10 +3032,9 @@ raises("instances: a group with an instance's key is an OverrideError", common.O
        instances_gen.load_overrides, iov)
 repo_inst = instances_gen.load_overrides()
 check("instances: the repository's overrides", (len(repo_inst["instances"]), len(repo_inst["groups"]),
-                                                repo_inst["trashWing"],
                                                 sum(len(e["quests"]) for e in list(repo_inst["instances"].values())
                                                     + list(repo_inst["groups"].values()))),
-      (33, 4, {10372: "ubrs"}, 229))
+      (33, 4, 229))
 check("instances: the order in GENERATORS: after attunements (it reads Attunements.lua), before quests, vendors, "
       "world, creatures, spawns (they read Instances.lua)",
       [G.GENERATORS.index(attunements_gen) < G.GENERATORS.index(instances_gen)]
@@ -3051,10 +3052,12 @@ write_instances()
 iargv = ["--db", isnap_dir, "--data", idata_dir, "--only", "instances"]
 result, out_text = quiet(G.main, iargv)
 check("main: instances on the fixture", (result, common.read(idata_dir, "Instances.lua") == itext), (0, True))
-write_instances(trashWing={"41": {"instance": "wb", "why": "b"}})
+_ijson = _json.loads(common.read(itmp, "instances.json"))
+_ijson["instances"]["solo"]["quests"] = [60, 66]
+write(iov, _json.dumps(_ijson) + "\n")
 result, out_text = quiet(G.main, iargv + ["--check"])
-check("main: a trashWing the rule no longer needs is exit 1",
-      (result, "WARNING: overrides/instances.json: trashWing.41" in out_text), (1, True))
+check("main: a hand quest the zone rule gives too is exit 1",
+      (result, "WARNING: overrides/instances.json: solo: quest 66" in out_text), (1, True))
 write_instances(i_wb={"bosses": [{"npc": 4}]})
 result, out_text = quiet(G.main, iargv)
 check("main: a wing without a boss spawn on its map is exit 2, nothing written",
@@ -3063,7 +3066,7 @@ check("main: a wing without a boss spawn on its map is exit 2, nothing written",
 write(iov, '{"instances": {}}\n')
 result, out_text = quiet(G.main, iargv)
 check("main: instances.json without instanceOrder is exit 2",
-      (result, "key 'groups', 'instanceOrder', 'trashWing' missing" in out_text), (2, True))
+      (result, "key 'groups', 'instanceOrder' missing" in out_text), (2, True))
 instances_gen.OVERRIDES = saved_inst
 shutil.rmtree(itmp)
 
@@ -3242,7 +3245,8 @@ check("routes: shipped: a tie between bosses goes to the earlier one; a tie of n
        routes_gen.shipped([rpack(1, 0, boss=1), rpack(2, 200, boss=2), rpack(3, 160, 30), rpack(4, 160, -30)])],
       [[2, 1, 3], [1, 3, 4, 2]])
 raises("routes: shipped: no boss pack is an InputError", common.InputError, routes_gen.shipped, [rpack(1, 0)])
-check("routes: weighted: height twice", routes_gen.weighted((0, 0, 0), (3, 0, 2)), 5.0)
+check("common: weighted: height twice", common.weighted((0, 0, 0), (3, 0, 2)), 5.0)
+check("routes and instances: one distance (common.weighted)", routes_gen.weighted is common.weighted, True)
 
 # wings(): the nearest boss spawn with z twice
 saved_bp = routes_gen.boss_points
@@ -3273,11 +3277,12 @@ for name, value, case in [("RADIUS", 13.9, lambda: rpacks(rspawns(*EIGHT))),
                           ("PATH_POINTS", 9, lambda: routes_gen.thin(NINE_PTS)),
                           ("PATH_EPSILON", 4, lambda: routes_gen.thin(GROW)),
                           ("PATH_GROWTH", 2, lambda: routes_gen.thin(GROW))]:
+    module = common if name == "Z_WEIGHT" else routes_gen
     before = case()
-    saved = getattr(routes_gen, name)
-    setattr(routes_gen, name, value)
+    saved = getattr(module, name)
+    setattr(module, name, value)
     after = case()
-    setattr(routes_gen, name, saved)
+    setattr(module, name, saved)
     ok("routes: mutation: %s = %s changes a case" % (name, value), before != after)
 
 # generate(): a small snapshot

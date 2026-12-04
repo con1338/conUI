@@ -22,9 +22,10 @@ to all). Each creature id of a map is then either in every pack or in none.
 
 Wings (maps several dungeons share: SM, DM, Stratholme, Blackrock Spire): a
 spawn belongs to the dungeon with the nearest boss spawn (npc or also, rare
-bosses too; spawns as creatures.spawn_guids), distance
-sqrt(dx^2 + dy^2 + (2 dz)^2). The weight 2 is sharp: 1.9 and 2.1 each put
-spawns of Blackrock Spire in the other wing. Each wing is clustered alone
+bosses too; spawns as creatures.spawn_guids), distance common.weighted(),
+sqrt(dx^2 + dy^2 + (2 dz)^2), the measure instances uses for the wing of a
+creature. The weight 2 is sharp: 1.9 and 2.1 each put spawns of Blackrock
+Spire in the other wing. Each wing is clustered alone
 (a pack never spans two wings).
 
 Packs (per dungeon or wing): single linkage of spawns within RADIUS yards in
@@ -73,7 +74,7 @@ import collections
 import math
 
 from . import common, creatures, luaread
-from .common import int_
+from .common import int_, weighted  # weighted: height counts twice (common.Z_WEIGHT)
 
 NAME = "routes"
 OUTPUTS = ["Routes.lua"]
@@ -87,7 +88,6 @@ LINK_RANGE = 35.0    # creature_linking joins a spawn and its master up to this 
 MAX_PACK = 8         # a bigger group is split again ...
 FACTOR = 0.7         # ... with this times the radius ...
 SPLITS = 3           # ... at most this often
-Z_WEIGHT = 2.0       # height counts twice for wings and for the route
 PATH_POINTS = 8
 PATH_EPSILON = 2.0
 PATH_GROWTH = 1.5
@@ -101,11 +101,6 @@ PACKS_HEAD = ('-- key = {"id|x,y,z|npc*count,...|flags|x,y;...", ...} (id: lowes
               'b<n> boss n of the kill order, r rare boss, p patrol with its path)')
 SHIPPED_HEAD = '-- key = "pack,pack,..." (indices into routePacks[key]: one full clear in boss order)'
 MOBS_HEAD = '-- npcID = "name|minLevel|maxLevel|rank" for pack creatures LD.mobs leaves out'
-
-
-def weighted(a, b):
-    """sqrt(dx^2 + dy^2 + (2 dz)^2) of two (x, y, z)."""
-    return math.sqrt((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (Z_WEIGHT * (a[2] - b[2])) ** 2)
 
 
 # ----------------------------------------------------------------------
