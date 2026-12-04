@@ -3277,6 +3277,10 @@ check("routes: shipped: segments by the nearest boss of the skeleton (the first 
 check("routes: shipped: the first segment starts at its pack farthest from the first boss",
       routes_gen.shipped([rpack(1, 0, boss=1), rpack(2, 10), rpack(3, 0, 30), rpack(4, 100, boss=2)]),
       [3, 2, 1, 4])
+check("routes: shipped: a tie for the farthest pack of the first segment goes to the lower index (the higher "
+      "would give 3,2,1,4)",
+      routes_gen.shipped([rpack(1, 0, boss=1), rpack(2, 0, 10), rpack(3, 0, -10), rpack(4, 200, boss=2)]),
+      [2, 3, 1, 4])
 check("routes: shipped: kill order, not pack order, makes the skeleton",
       routes_gen.shipped([rpack(1, 0, boss=2), rpack(2, 100, boss=1)]), [2, 1])
 check("routes: shipped: the height counts twice (a pack 22 off the first boss, 19.7 off the second in 3D, but "

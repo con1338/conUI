@@ -59,7 +59,8 @@ positions, the same weighted distance as the wings; a tie goes to the
 earlier boss). The route walks the segments in kill order: nearest
 neighbour from where it stands over the segment's packs (a tie: the lower
 index), then the boss; the first segment starts at its pack farthest from
-the first boss. So the route ends with the last boss.
+the first boss (a tie: the lower index; the data do not decide it). So the
+route ends with the last boss.
 
 routeMobs: every creature of a pack that LD.mobs lacks, with Name,
 MinLevel, MaxLevel and Rank of creature_template.

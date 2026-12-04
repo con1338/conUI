@@ -37,8 +37,9 @@ From the snapshot:
            instanceOrder at a tie). The distance is common.weighted(), height
            counted twice, the one routes uses for its wings: that places all
            184 creatures of LD.mobs on those maps (plain 3D misses Rage Talon
-           Fire Tongue, 4 of its spawns nearer to each wing). A creature with spawns on two instance maps counts for none (the
-           critters); with an LD.loot entry that is a warning.
+           Fire Tongue, 4 of its spawns nearer to each wing). A creature
+           with spawns on two instance maps counts for none (the critters);
+           with an LD.loot entry that is a warning.
   quests   "questID,..." sorted by QuestLevel, then id. Which quests: a
            quest whose ZoneOrSort is an area of the instance (area), unless
            the area belongs to several wings of a group: then the group

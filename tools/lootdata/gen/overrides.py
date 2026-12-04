@@ -101,7 +101,9 @@ KEY = r"[a-z][a-z0-9_]*"
 BOSS = Fields({"npc": int}, {"also": ListOf(int), "object": int, "rare": bool})
 INSTANCES = Fields({
     "instances": MapOf(KEY, Fields({"name": str, "map": int, "kind": OneOf("dungeon", "raid"), "min": int,
-                                    "max": int, "size": int, "status": OneOf("classic", "seen", "none", "announced"), "aliases": ListOf(str), "area": ListOf(int),
+                                    "max": int, "size": int,
+                                    "status": OneOf("classic", "seen", "none", "announced"),
+                                    "aliases": ListOf(str), "area": ListOf(int),
                                     "bosses": ListOf(BOSS), "quests": ListOf(int)},
                                    {"parent": str, "phase": int}), "an instance key"),
     "instanceOrder": ListOf(str),

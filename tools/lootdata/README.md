@@ -494,7 +494,8 @@ Byte-genau, ohne Ausnahme: alle 2 545 Packs der 26 Dungeons, die 26 vorgeschlage
    Segmente in Kill-Reihenfolge durch: nächster Nachbar ab der aktuellen Position (Gleichstand: der kleinere Index;
    4 Gleichstände bei `ec4f596` und 04bc476, der größere Index änderte 4 der 26 Routen: brd, downs, scholomance,
    zulfarrak),
-   dann der Boss; nur das erste Segment beginnt bei seinem vom ersten Boss **fernsten** Pack. Die Route endet also
+   dann der Boss; nur das erste Segment beginnt bei seinem vom ersten Boss **fernsten** Pack (Gleichstand: der
+   kleinere Index). Die Route endet also
    beim letzten Boss (in allen 26). Mit 3D statt der Gewichtung stimmen 3 von 26, mit dem Segmentanfang „fernstes
    Pack“ in jedem Segment 3.
 8. **`LD.routeMobs`:** jede Kreatur eines Packs, die `LD.mobs` nicht führt, mit `Name`, `MinLevel`, `MaxLevel`,
@@ -901,6 +902,8 @@ lesen (BAUPLAN, Abhängigkeiten).
   - `routes`: `also` in den Boss-Punkten der Flügel (nur `npc`: dieselbe `Routes.lua`); ein Test hält es.
   - `routes`: der Ersatzpfad aus `creature_movement_template` nur mit `PathId` 0 (andere `PathId`s als Ersatz:
     dieselbe Datei); ein Test hält es.
+  - `routes`: beim Start der Route (fernstes Pack des ersten Segments) gewinnt bei Gleichstand der kleinere Index
+    (umgedreht dieselbe Datei; bei `ec4f596` und 04bc476 kein Gleichstand); ein Test hält es.
   - `routes`: die Boss-Punkte nur auf der Karte des Dungeons (nur General Rajaxx hat einen Spawn draußen, ohne
     Wirkung); ein Test hält es.
   - `attunements`: `abs(NextQuestId)` in der Kettenregel (2 Quests haben eine negative `NextQuestId`; ohne `abs`
