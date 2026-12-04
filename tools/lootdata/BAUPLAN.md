@@ -1,7 +1,7 @@
 # Bauplan Stufe 3: Loot-Daten selbst erzeugen
 
-Stand: 2026-12-04. Dies ist der Plan; umgesetzt ist P0 (Gerüst, siehe [`README.md`](README.md) und Abschnitt
-„Befunde aus P0“). Er beschreibt, wie `EldoUI_LootData/` (15 Dateien plus
+Stand: 2026-12-04. Dies ist der Plan; umgesetzt sind P0 (Gerüst, siehe [`README.md`](README.md) und Abschnitt
+„Befunde aus P0“) und P1 (Items, siehe Abschnitt 2). Er beschreibt, wie `EldoUI_LootData/` (15 Dateien plus
 `Locale/deDE.lua` und `Locale/zhCN.lua`, zusammen rund 4,6 MB) künftig aus cmangos/classic-db entsteht, ohne EldoUIs
 unveröffentlichten Generator `tools/lootdata/gen_lootdata.py` 1.8.0.
 
@@ -183,31 +183,33 @@ Licensed GPL-3.0-or-later. …`. Wie in Stufe 2 darf nur diese Zeile abweichen; 
   `journey`=1 177, `crafts`=1 257, `vendors`=312, `services`=640, `events`=32, `instances`=33,
   `worldDrops`=2 923). Alle stimmen mit den Tabellen überein.
 
-### Items.lua 🟨 → ✅ (Aufwand mittel)
+### Items.lua ✅ (umgesetzt in P1)
 
 - **Format:** `items` mit 20 Feldern (`name|quality|class|subclass|slot|itemLevel|reqLevel|classMask|raceMask|bind|skill:rank|stats|weapon|set|spells|flags|startsQuest|faction:rank|honorRank|teaches`)
   sowie `itemNotes`.
 - **Liest das Addon:** Feld 1–14 und 16–20. **Feld 15 (spells) liest niemand.**
   `tools/forever/gen/item_overlay.py` liest Name, Qualität, Slot, Itemlevel, Mindeststufe, Bindung, Stat-Schlüssel,
-  Waffentempo und Set.
-- **Eingaben:**
-  - `item_template`: `name`, `Quality`, `class`, `subclass`, `InventoryType`, `ItemLevel`, `RequiredLevel`,
-    `AllowableClass`, `AllowableRace`, `bonding`, `RequiredSkill`/`Rank`, `stat_type1..10`/`stat_value`, Rüstung,
-    Widerstände, Block, `dmg_*`, `delay`, `itemset`, `spellid_1..5`/`spelltrigger`, `Flags`, `ContainerSlots`,
-    `startquest`, `RequiredReputation*`, `requiredhonorrank`.
-  - `spell_template` für die Anlege-Effekte `heal`, `spd`, `crit`, `hit`, `ws<skill>` …
-- **Geprüft an allen 11 396 Einträgen** (Name, Qualität, Klasse, Unterklasse, Slot, Itemlevel, Mindeststufe,
-  Bindung, Skill, Fraktion, Ehrenrang, Set, startsQuest): 0 Abweichungen. Ausnahmen mit klarer Regel:
-  - Namen ohne Leerzeichen am Ende (1 Fall).
-  - Klassenmaske „alle“ wird leer, auch 2047 (589 Fälle). Rassenmaske „alle“ wird leer, auch 32767 (10 Fälle).
-  - Waffen mit zweiter Schadensart als `45-84+1-10:5@2500` (45 Fälle).
-- **Offen:**
-  - Die Auswahl der 11 396 aus 17 718 Items (vermutlich: kommt in Loot, Quest, Händler, Rezept, Token oder Event
-    vor).
-  - Die Schlüssel der Stat-Liste und ihre Reihenfolge (46 Schlüssel, darunter `spd_fire`, `ws173`).
-  - Die Flags `U`/`M`/`P`/`B<n>`.
-- **Nicht aus classic-db:** `itemNotes` (5 Notizen) → `overrides/notes.json` 🟥.
-- **Risiko:** gering. Die Stat-Abbildung ist Fleißarbeit.
+  Waffentempo und Set (nach P1 geprüft: `--check --only item_overlay` 0 Abweichungen).
+- **Stand nach P1:** `gen/items.py` erzeugt die Datei byte-genau (bis auf die erste Zeile), ohne Ausnahmeliste. Die
+  Regeln stehen im [README](README.md#itemslua) und im Kopf von `gen/items.py`; in Kurzform:
+  - **Auswahl:** Ausrüstung (Slot außer keinem, Hemd, Tasche, Wappenrock, Munition) ab grün; weiße Ausrüstung, die
+    eine Kreatur oder Truhe fallen lässt (Referenzen eingeschlossen); Rezepte, die ein Handwerk lehren; anderes ab
+    blau, das eine Kreatur fallen lässt; Namen wie `Deprecated …`, `Test …`, `ZZ…`, `Monster - …` nicht über diese
+    Regeln. Dazu alles, was `LD.sources`, `LD.quests` (`reqItems`, `providedItem`, `i<item>`-Starter) und
+    `LD.attunes` (Ziel-Items) nennen. Ohne diesen letzten Teil fehlen 2 110 Items, ohne `LD.sources` allein 375.
+  - **Stats:** eigene Werte, Rüstung, Widerstände, Block plus 18 Anlege-Auren (Tabelle im README), Schlüssel
+    alphabetisch. Nicht abgebildete Anlege-Zauber stehen als `e<id>` in Feld 15.
+  - **Flags:** `U` maxcount 1, `M` Aura 78, `P` Effekt 97, `B<n>` `ContainerSlots`. **teaches:** Effekt 36 eines
+    Benutzen-Zaubers, wenn der gelehrte Zauber Effekt 24 oder 53 hat.
+  - Waffenschaden gerundet „half to even“ (3 Fälle mit .5), alle weiteren Schadensbereiche mit Schule (1 Item hat drei).
+- **Abhängigkeit:** `items` liest `Sources.lua`, `Quests.lua` und `Attunements.lua` (aus dem Lauf oder dem
+  Datenordner). P3 (quests), P5 (sources) und P7 (attunements) stellen ihre Generatoren in `GENERATORS` vor `items`
+  und dürfen `Items.lua` nicht lesen (sonst Kreis). Danach immer `tools/forever/generate.py --only item_overlay`.
+- **Offen (ohne Wirkung bei `ec4f596`):** Regel „anderes ab blau“ zählt nur Kreaturen; das belegt ein einziges Item
+  (Heated Ancient Blade, nur aus einer Truhe). Nicht belegt: Waffenfertigkeiten 136/176/228/229/473, Aura 85 mit
+  anderer Energie als Mana, Angelplätze als Quelle. Unbekannter `stat_type` oder Auslöser → Exit-Code 2.
+- **Nicht aus classic-db:** `itemNotes` (5 Notizen) → `overrides/notes.json` (mit `roleNotes` für Events.lua);
+  eine Notiz zu einem fehlenden Item ist eine `WARNING`.
 
 ### Creatures.lua 🟨 (Aufwand groß, höchstes Risiko)
 
