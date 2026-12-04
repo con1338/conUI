@@ -25,7 +25,7 @@ sys.dont_write_bytecode = True
 import export  # noqa: E402
 import extract  # noqa: E402
 import generate as G  # noqa: E402
-from gen import common, core, items as items_gen, loot as loot_gen, luaread  # noqa: E402
+from gen import common, core, creatures as creatures_gen, items as items_gen, loot as loot_gen, luaread  # noqa: E402
 
 FIXTURE = os.path.join(HERE, "fixtures", "snapshot")
 COMMIT = "0123456789abcdef0123456789abcdef01234567"
@@ -630,6 +630,75 @@ check("loot: an empty table", lt.chances("creature", 999), {})
 check("loot: round_percent", [loot_gen.round_percent(loot_gen.Chance(direct=common_f)) for common_f in
                               (Fraction(1, 2), Fraction(1, 1000), Fraction(0), Fraction(1, 8))], [50.0, 0.1, 0.0, 12.5])
 shutil.rmtree(ltmp)
+
+# ----------------------------------------------------------------------
+# gen/creatures.py: which items LD.loot lists
+# ----------------------------------------------------------------------
+ctmp = tempfile.mkdtemp(prefix="lootdata-creatures-")
+CITEMS = [
+    item(1, "Grey Junk", Quality=0), item(2, "Quest Paw"), item(3, "Unnamed Quest Thing"),
+    item(4, "Named Quest Item", **{"class": 12}), item(5, "Unnamed Quest Item", **{"class": 12}),
+    item(6, "Named Key", **{"class": 13}), item(7, "White Vest", **dict(GEAR, Quality=1)),
+    item(8, "Linen", **{"class": 7}), item(9, "Green Blade", **dict(GEAR, InventoryType=13)),
+    item(10, "World Green", **GEAR), item(11, "Green Gem", Quality=2, **{"class": 7}),
+    item(12, "Named Green Gem", Quality=2, **{"class": 7}), item(13, "Blue Card", Quality=3, **{"class": 15}),
+    item(14, "Purple Card", Quality=4, **{"class": 15}), item(15, "Event Hat", **GEAR),
+    item(16, "Low White Item", **{"class": 12}), item(17, "Green Key", Quality=2, **{"class": 13}),
+    item(18, "Rare Gem", Quality=2, **{"class": 7}),
+]
+CTEMPLATES = [{"Entry": 1, "LootId": 1, "Rank": 0}, {"Entry": 2, "LootId": 1, "Rank": 4},
+              {"Entry": 3, "LootId": 1, "Rank": 1}] + [{"Entry": e, "LootId": 9, "Rank": 0} for e in (10, 11, 12)]
+CLROWS = ([lrow(1, i, c) for i, c in [(1, "50"), (2, "-80"), (3, "-50"), (4, "5"), (5, "5"), (6, "1"), (7, "5"),
+                                      (8, "30"), (9, "1"), (10, "1"), (11, "1"), (12, "1.5"), (12, "1.5"),
+                                      (13, "1"), (14, "0.5"), (16, "0.5"), (17, "1"), (18, "1")]]
+          + [lrow(1, 15, "100", condition=9), lrow(1, 10, "1"), lrow(1, 11, "5"), lrow(9, 13, "0.1"),
+             lrow(9, 12, "1"), lrow(9, 17, "1"), lrow(9, 14, "0.5"), lrow(1, 0, "100", ref=60001)])
+write_table(ctmp, "world.item_template", ITEM_COLUMNS, CITEMS)
+write_table(ctmp, "world.creature_template", ["Entry", "LootId", "Rank"], CTEMPLATES)
+write_table(ctmp, "world.creature_loot_template", LOOT_ROWS, CLROWS)
+write_table(ctmp, "world.reference_loot_template", LOOT_ROWS, [lrow(60001, 10, "100")])
+write_table(ctmp, "world.gameobject_loot_template", LOOT_ROWS, [])
+write_table(ctmp, "world.conditions", ["condition_entry", "type"], [{"condition_entry": 9, "type": 12}])
+# creature 1 has its spawn on map 0, 10-12 in the open world as well (3 droppers of 13, 12 and 17), 2 in a dungeon
+write_table(ctmp, "world.creature", ["guid", "id", "map"],
+            [{"guid": 1, "id": 1, "map": 0}, {"guid": 2, "id": 2, "map": 36}, {"guid": 3, "id": 3, "map": 36},
+             {"guid": 10, "id": 10, "map": 1}, {"guid": 11, "id": 11, "map": 1}, {"guid": 12, "id": 0, "map": 1},
+             {"guid": 13, "id": 12, "map": 1}])
+write_table(ctmp, "world.creature_spawn_entry", ["guid", "entry"], [{"guid": 12, "entry": 12}, {"guid": 99, "entry": 12}])
+write_table(ctmp, "world.spawn_group", ["Id", "Type"], [{"Id": 1, "Type": 0}, {"Id": 2, "Type": 1}])
+write_table(ctmp, "world.spawn_group_entry", ["Id", "Entry"], [{"Id": 1, "Entry": 3}, {"Id": 2, "Entry": 3}])
+write_table(ctmp, "world.spawn_group_spawn", ["Id", "Guid"], [{"Id": 1, "Guid": 2}, {"Id": 2, "Guid": 1}])
+with open(os.path.join(ctmp, "meta.json"), "w", encoding="utf-8") as fh:
+    fh.write('{"commit": "%s", "date": "2026-01-02", "source": "cmangos/classic-db"}\n' % COMMIT)
+CDATA = {
+    "World.lua": 'LD.worldDrops = {\n[10]="1-10:0.05",\n}\n',
+    "Quests.lua": 'LD.quests = {\n[1]="%s",\n}\n' % quest("i4", "1:1,2:5,12:1,16:1,18:1"),
+    "Attunements.lua": 'LD.attunes = {\nkey="key|keys|both|x|1-60|1|6",\n}\n',
+    "Instances.lua": 'LD.instances = {\nx={bosses={{npc=3}},name="X"},\n}\n',
+}
+csnap = common.Snapshot(ctmp)
+guids, gmaps = creatures_gen.spawn_guids(csnap)
+check("creatures: spawns are distinct guids from creature, spawn entries and creature groups",
+      {npc: sorted(g) for npc, g in guids.items()}, {1: [1], 2: [2], 3: [2, 3], 10: [10], 11: [11], 12: [12, 13]})
+crule = creatures_gen.LootRule(csnap, CDATA.get)
+centry = {npc: creatures_gen.loot_text(crule.entry(npc)) for npc in (1, 2, 3, 10)}
+check("creatures: a normal creature: quest drops and quest items named, gear, no world green, no junk",
+      centry[1], "2:-80,4:5,6:1,9:1,18:1,14:0.5")
+check("creatures: white gear from a rare and from an instance boss", (centry[2], centry[3]),
+      ("2:-80,4:5,7:5,6:1,9:1,18:1,14:0.5",) * 2)
+check("creatures: below 2 %, items 3 or more open-world creatures drop, unless epic", centry[10], "14:0.5")
+check("creatures: the open-world droppers", [crule.open_world.get(i) for i in (12, 13, 14, 17, 18)], [4, 4, 4, 4, 1])
+for label, npc, item, want in [("a grey item", 1, 1, False), ("an unnamed quest drop", 1, 3, False),
+                               ("an unnamed quest item", 1, 5, False), ("linen", 1, 8, False),
+                               ("a world drop below 2 %", 1, 10, False), ("a green gem nobody names", 1, 11, False),
+                               ("an event row", 1, 15, False), ("white below 1 %", 1, 16, False),
+                               ("white gear from a normal creature", 1, 7, False)]:
+    check("creatures: not %s" % label, crule.keep(npc, item, crule.loot.chances("creature", 1)[item]), want)
+csection = creatures_gen.loot_section(csnap, CDATA.get, [10, 3, 1])
+check("creatures: the LD.loot block", csection,
+      [creatures_gen.LOOT_HEAD, "LD.loot = {", '[1]="2:-80,4:5,6:1,9:1,18:1,14:0.5",',
+       '[3]="2:-80,4:5,7:5,6:1,9:1,18:1,14:0.5",', '[10]="14:0.5",', "}"])
+shutil.rmtree(ctmp)
 
 # ----------------------------------------------------------------------
 # The repository: Core.lua is what core makes of the other files

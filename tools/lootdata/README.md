@@ -2,8 +2,10 @@
 
 `EldoUI_LootData/` entsteht hier aus [cmangos/classic-db](https://github.com/cmangos/classic-db), ohne EldoUIs
 unveröffentlichten Generator. Der Plan mit allen Regeln und Arbeitspaketen steht in [`BAUPLAN.md`](BAUPLAN.md).
-Stand: Pakete P0 (Gerüst) und P1 (Items). Erzeugt werden `Core.lua` und `Items.lua`, beide byte-genau (bis auf die
-erste Zeile); die anderen Dateien bleiben, wie sie sind, bis ihr Generator kommt.
+Stand: Pakete P0 (Gerüst), P1 (Items) und P2 zum Teil (Dropchancen, `LD.loot`). Erzeugt werden `Core.lua` und
+`Items.lua`, beide byte-genau (bis auf die erste Zeile); die anderen Dateien bleiben, wie sie sind, bis ihr Generator
+kommt. `gen/loot.py` (Chance-Regel) und `gen/creatures.py` (`LD.loot`) stehen, `creatures` ist aber noch nicht in
+`generate.py` eingehängt, weil die übrigen Abschnitte von `Creatures.lua` fehlen (BAUPLAN, Abschnitt Creatures).
 
 ## Aufruf
 
@@ -45,6 +47,8 @@ dort legt es die Datenbanken `lootdata_world`, `lootdata_de` und `lootdata_zh` n
 | `generate.py` | `--db`, `--check`, `--only`, `--out`, `--lines`; ruft die Generatoren aus `gen/` auf, `core` zuletzt |
 | `gen/common.py` | Leser der Momentaufnahme, Kopfzeile, Lua-Ausgabe (Quoting, Zahlen, sortierte Schlüssel), Zählen der Einträge |
 | `gen/items.py` | `Items.lua`: `LD.items` (Regeln unten) und `LD.itemNotes` aus `overrides/notes.json` |
+| `gen/loot.py` | Dropchancen von Kreaturen, Objekten und Referenzen (Regel unten); geteilt von creatures und später instances, world, sources |
+| `gen/creatures.py` | `Creatures.lua`, bisher nur `LD.loot` (`loot_section`, `LootRule`) und die Spawns (`spawn_guids`); noch nicht in `GENERATORS` |
 | `gen/core.py` | `Core.lua`: Version, Format, Commit, Datum, Zählungen (aus den anderen Dateien) |
 | `gen/luaread.py` | liest Lua-Literale der Datendateien zurück (für `overrides/extract.py` und Tests) |
 | `overrides/` | handgepflegte Eingaben als JSON; `extract.py` zieht sie einmalig aus den heutigen Lua-Dateien. Bisher: `notes.json` (`itemNotes`, dazu `roleNotes` für Events.lua) |
@@ -95,6 +99,54 @@ herstellt (24) oder verzaubert (53).
 **`LD.itemNotes`** kommt aus `overrides/notes.json` (`itemNotes`). Eine Notiz zu einem Item, das `LD.items` nicht
 hat, ist eine `WARNING` (Exit-Code 1, die Datei wird trotzdem geschrieben).
 
+## Dropchancen (gen/loot.py)
+
+Trifft alle 9 197 Chancen in EldoUIs `LD.loot` (Wert und Vorzeichen):
+
+1. Referenzen auf die zufälligen Weltdrop-Tabellen 60000–60999 fallen weg, auch in Gruppen.
+2. Gruppe 0: jede Zeile mit ihrer `ChanceOrQuestChance`. Gruppe > 0: Zeilen mit eigener Chance behalten sie, die
+   Zeilen mit 0 teilen sich, was von 100 bleibt (nie unter 0).
+3. Referenz (`mincountOrRef < 0`) mit Chance p und `maxcount` n: ein Item, das die Tabelle mit v gibt, kommt mit
+   1 − (1 − p·v)^n mindestens einmal. Referenzen schachteln; eine Schleife bricht ab.
+4. Mehrere Wege: der beste direkte Weg d und die beste Referenz r, dann 1 − (1 − d)(1 − r).
+5. Negativ (Questdrop), wenn ein Weg eine Questchance hat.
+6. Exakt als Bruch gerechnet, in Prozent kaufmännisch auf eine Nachkommastelle, über 0 mindestens 0.05.
+   (Mit Float wird aus 13.5/18 = 0.75 eine 0.7.)
+
+`condition_id` ändert keine Chance; eine Zeile mit Bedingung „Event aktiv“ (Typ 12) oder „Feiertag aktiv“ (26)
+markiert ihre Items als Event-Drop (`Chance.event`).
+
+## LD.loot (gen/creatures.py)
+
+`npcID = "itemID:chance,..."`, beste Chance zuerst, bei Gleichstand nach Item-ID. Welche Items (trifft bei den
+2 066 Kreaturen von `LD.loot` jeden Eintrag, ohne Ausnahme):
+
+1. Event-Drops nie. Questdrops, wenn `LD.quests` (benötigte, gestellte, `i`-Starter-Items) oder `LD.attunes`
+   (Ziel-Items) das Item nennen.
+2. Qualität 0 nie. Qualität 1 erst ab 1 % und nur Quest-Items oder Schlüssel (Klasse 12, 13), die diese Dateien
+   nennen, oder Ausrüstung von einem Rare/Weltboss (Rang 2, 3, 4) oder einem Instanzboss (`LD.instances`, `npc`
+   und `also`).
+3. Waffen, Rüstung, Rezepte (Klasse 2, 4, 9) ab Qualität 2, außer unter 2 %, wenn `LD.worldDrops` das Item führt.
+4. Alles andere ab Qualität 2 nur ab Qualität 3, als Schlüssel oder wenn die Quest-/Zugangsdateien es nennen; unter
+   2 % zusätzlich nur ab Qualität 4 oder wenn weniger als 3 Kreaturen mit Spawn in der offenen Welt (Karte 0, 1) es
+   fallen lassen.
+
+`LD.loot` liest dafür `World.lua`, `Quests.lua`, `Attunements.lua` und `Instances.lua` über `data(path)`; ihre
+Generatoren müssen vor `creatures` laufen und dürfen `Creatures.lua` nicht lesen. Welche Kreaturen einen Eintrag
+bekommen, entscheidet die (noch offene) Auswahl von `LD.mobs`: 321 Kreaturen hätten nach der Regel Loot, stehen
+aber nicht in `mobs`. Prüfen gegen die Momentaufnahme, solange `creatures` nicht eingehängt ist:
+
+```sh
+python3 - /tmp/lootsnap <<'PY'
+import sys; sys.path.insert(0, "tools/lootdata")
+from gen import common, creatures, luaread
+d = lambda p: common.read("EldoUI_LootData", p)
+mobs = luaread.assignment(d("Creatures.lua"), "mobs")
+text = "\n".join(creatures.loot_section(common.Snapshot(sys.argv[1]), d, mobs))
+print("LD.loot byte-genau:", text in d("Creatures.lua"))
+PY
+```
+
 ## Bekannte Eigenheiten
 
 - `locales/Chinese/locales_quest.sql` scheitert (`Unknown column 'CompletedText_loc4'`), wie bei EldoUI; daher
@@ -102,6 +154,9 @@ hat, ist eine `WARNING` (Exit-Code 1, die Datei wird trotzdem geschrieben).
   (Seitentexte braucht niemand). `build_db.sh` nennt beide bei jedem Lauf.
 - `LD.build` ist das Datum des classic-db-Commits (`git log -1 --format=%cs`).
 - `LD.version` bleibt „1.8.0“, solange sich der Inhalt nicht ändert (BAUPLAN, Entscheidungen).
+- `LD.loot`: Zwei Schwellen sind durch die Daten nicht ganz festgelegt. Qualität 1 braucht mindestens 1 %; jeder
+  Wert über 0,06 % bis 1 % gibt dasselbe (`Q1_MIN`). „Weniger als 3 Kreaturen in der offenen Welt“: 3 oder 4 geben
+  dasselbe (`OPEN_WORLD`). Ein neuer classic-db-Stand kann das verschieben.
 - Items, Regel 4: Dass Truhen hier nicht zählen, belegt nur ein Item („Heated Ancient Blade“, Qualität 4, nur aus
   einer Truhe, nicht dabei). „Genau Qualität 3 von irgendwem“ erklärt die Daten ebenso; ein neuer classic-db-Stand
   kann zwischen beiden Lesarten unterscheiden.

@@ -1,7 +1,8 @@
 # Bauplan Stufe 3: Loot-Daten selbst erzeugen
 
 Stand: 2026-12-04. Dies ist der Plan; umgesetzt sind P0 (Gerüst, siehe [`README.md`](README.md) und Abschnitt
-„Befunde aus P0“) und P1 (Items, siehe Abschnitt 2). Er beschreibt, wie `EldoUI_LootData/` (15 Dateien plus
+„Befunde aus P0“), P1 (Items, siehe Abschnitt 2) und von P2 die Dropchancen und `LD.loot` (Abschnitt 2,
+Creatures.lua; der Rest von P2 ist offen). Er beschreibt, wie `EldoUI_LootData/` (15 Dateien plus
 `Locale/deDE.lua` und `Locale/zhCN.lua`, zusammen rund 4,6 MB) künftig aus cmangos/classic-db entsteht, ohne EldoUIs
 unveröffentlichten Generator `tools/lootdata/gen_lootdata.py` 1.8.0.
 
@@ -20,9 +21,9 @@ Dateien, damit die Untersitzungen sie nachbauen können.
   nötigen Tabellen in eine Momentaufnahme, und die Generatoren arbeiten in reinem Python auf dieser Momentaufnahme.
   Der Aufbau dauert im Container rund eine Minute.
 - **Der größte Teil ist ableitbar, viele Felder stimmen schon in der Probe byte-genau.** Unsicher sind nur drei
-  Regeln: die Dropchancen (93 % nachgebaut), die Zusammenfassung zu Camps (Spawns, Services) und die Routen. Rund
-  ein Dutzend Listen ist von Hand gepflegt. Sie gehören als Eingabedateien unter `tools/lootdata/overrides/`,
-  genau dort, wo EldoUIs Dateiköpfe sie schon verorten.
+  Regeln: die Dropchancen (nach P2: 100 % nachgebaut), die Zusammenfassung zu Camps (Spawns, Services) und die
+  Routen. Rund ein Dutzend Listen ist von Hand gepflegt. Sie gehören als Eingabedateien unter
+  `tools/lootdata/overrides/`, genau dort, wo EldoUIs Dateiköpfe sie schon verorten.
 - **11 Arbeitspakete**, nacheinander, je eine Sitzung (siehe Abschnitt 6).
 
 ## Entscheidungen
@@ -211,38 +212,45 @@ Licensed GPL-3.0-or-later. …`. Wie in Stufe 2 darf nur diese Zeile abweichen; 
 - **Nicht aus classic-db:** `itemNotes` (5 Notizen) → `overrides/notes.json` (mit `roleNotes` für Events.lua);
   eine Notiz zu einem fehlenden Item ist eine `WARNING`.
 
-### Creatures.lua 🟨 (Aufwand groß, höchstes Risiko)
+### Creatures.lua 🟨 (P2 zum Teil: Dropchancen und `loot` stehen, der Rest ist offen)
 
 - **Format:** `mobs` (9 Felder), `tameSpells`, `loot` (`item:chance,…`, `-` = nur mit Quest), `objects`
   (`name|type`), `objectLoot`.
 - **Liest das Addon:** Bei `mobs` Feld 1–6 und 9. **spawnCount (7) und creatureType (8) werden zwar
   entschlüsselt, aber nie benutzt.** `objects` nur den Namen. **`objectLoot` liest niemand.**
-- **Geprüft:**
-  - `mobs` an allen 4 864 Einträgen: Name, Stufen, Rang, Anzeige-ID und Typ ohne Abweichung aus
-    `creature_template`.
-  - spawnCount = Zeilen in `creature` (`id`) + `creature_spawn_entry` + Spawns aus Gruppen mit
-    `spawn_group_entry`. Stimmt bei 4 852 von 4 864; 12 offen (Pools oder Gewichte).
-  - `loot` an allen 9 197 Chancen der 2 066 Kreaturen. Diese Regel trifft **8 567 (93 %)**:
-    - Gruppe 0: Chance wie in der Tabelle.
-    - Gruppe > 0: Einträge mit eigener Chance behalten sie. Einträge mit Chance 0 teilen sich den Rest bis 100
-      zu gleichen Teilen.
-    - Referenzen (`mincountOrRef < 0`): rekursiv, mal Chance/100 mal `maxcount`.
-    - Mehrere Wege zum selben Item: das Maximum.
-    - Rundung: kaufmännisch auf eine Nachkommastelle, Werte unter 0,05 werden 0,05.
-    - Negativ = Questchance.
-    - Beispiele: Kurinnaxx (15348) `21500:20` aus Gruppe 2 (100−20)/4, `20727:2.9` aus Referenz 34024 (34 Items);
-      Hammerspine (1119) `763:75` aus Referenz 65028.
-  - Abweichungen, z. B.:
-    - Azuregos (6109): 19 statt 20.
-    - 5807: 100 statt 90.
-    - Vermutlich Bedingungen (`condition_id`) oder Zählung leerer Gruppen.
-- **Offen:**
-  - Welche Items `loot` auslässt („world drops excluded“: Leinenstoff, graue Items, Weltdrop-Referenzen).
-  - Welche 4 864 Kreaturen hineinkommen.
-  - Die Regel für `tameSpells` (`creature_template_spells`/Pet-Familien) und `objects`/`objectLoot`
-    (`gameobject_template`, `gameobject_loot_template`).
-- **Risiko:** hoch. Auf dieser Chance-Regel bauen Sources, World und Instances auf. Annahme realistisch: byte-genau
-  mit wenigen benannten Ausnahmen.
+- **Stand nach P2 (erste Sitzung):**
+  - **Chance-Regel** in `gen/loot.py`, trifft **9 197 von 9 197** Chancen (Regeln im
+    [README](README.md#dropchancen-genlootpy)). Die Abweichungen der Planung waren: `maxcount` heißt „mindestens
+    einmal in n Würfen“ (Azuregos 19 statt 20, 3.7 statt 3.8), direkter Weg und bester Referenzweg kombinieren
+    unabhängig (22890 8.6, Valthalak 44.7), zwei Referenzwege nehmen das Maximum (AQ20-Formeln 34023/34024),
+    Weltdrop-Referenzen 60000–60999 fallen auch aus Gruppen (5807, Kirtonos 10506), Float-Rundung (0.75 → 0.7)
+    statt Brüchen. `condition_id` und leere Gruppen spielen keine Rolle.
+  - **Auswahl der Items in `loot`** in `gen/creatures.py` (`LootRule`): bei den 2 066 Kreaturen jeder Eintrag
+    getroffen, kein Item zu viel (Regeln im [README](README.md#ldloot-gencreaturespy)). Liest `LD.worldDrops`,
+    `LD.quests`, `LD.attunes` und `LD.instances` (Bosse). Damit gilt für die Reihenfolge in `GENERATORS`:
+    world (P4), quests (P3), attunements und instances (P7) **vor** creatures, und keiner davon darf
+    `Creatures.lua` lesen. Für P4 heißt das: `worldDrops` und `worldMobs` aus der Momentaufnahme und `gen/loot.py`
+    ableiten, nicht aus `LD.loot`.
+  - **spawnCount:** eindeutige guids aus `creature` (`id`), `creature_spawn_entry` (nur guids, die `creature`
+    hat) und Spawn-Gruppen vom Typ 0 (`spawn_group_entry` × `spawn_group_spawn`): **4 863 von 4 864**. Ausnahme
+    Balnazzar (10813): EldoUI 1, die DB 0 (er entsteht im Kampf aus Dathrohan 10812). `spawn_guids()` steht in
+    `gen/creatures.py`.
+  - Name, Stufen, Rang, Anzeige-ID und Typ aus `creature_template` (wie in der Planung geprüft).
+- **Offen (Folgesitzung):**
+  - **Welche Kreaturen in `mobs` stehen** (und damit, wer einen `loot`-Eintrag bekommt). Nicht „alle mit Loot“:
+    321 Kreaturen hätten nach der Regel Loot und fehlen (z. B. Riverpaw Scout 500 mit dem Questdrop Gnoll Paw).
+    `mobs` sieht aus wie die Vereinigung aller NPCs, die andere Dateien nennen: `loot`, Questgeber/-ender von
+    `quests` und `journey`, `reqTargets` von `quests`, Ziele (`ReqCreatureOrGOId`) der Quests in
+    `quests`/`journey`, Bosse und Trash von `instances`, `rares`, `worldMobs`, `vendors`, Event-Mobs und -Händler,
+    zähmbare Tiere (`tameFamily`). Das erklärt 4 780 von 4 864; 84 bleiben (Wachen, Trainer „World … Trainer“,
+    Elementare in Azshara, Qiraji-Offiziere in Silithus). Noch zu klären: woher diese 84, und warum 85 Questziele
+    fehlen. Erst danach lässt sich `creatures` in `generate.py` einhängen.
+  - **instanceKey** (Feld 5): Karte → Instanz-Schlüssel aus `LD.instances`, aber SM, Dire Maul und Stratholme
+    teilen eine Karte; die Flügelregel für Trash ist offen.
+  - **tameFamily** (Feld 9), **`tameSpells`** (Pet-Fähigkeiten: Kreaturenzauber → Rang der Jägerpet-Fähigkeit,
+    z. B. 30 → 17253), **`objects`**, **`objectLoot`** (vermutlich dieselbe `LootRule` auf
+    `gameobject_loot_template`): noch nicht untersucht.
+- **Risiko:** Chance-Regel erledigt; die Auswahl von `mobs` hängt an fast allen anderen Dateien.
 
 ### Instances.lua 🟨/🟥 (Aufwand mittel)
 

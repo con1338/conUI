@@ -34,6 +34,10 @@ from gen import common, core, items  # noqa: E402
 
 # items reads LD.sources, LD.quests and LD.attunes (the items they name), so
 # their generators come before it; core counts every file, so it is last.
+# creatures (gen/creatures.py, not in the list until Creatures.lua is complete)
+# reads LD.worldDrops, LD.quests, LD.attunes and LD.instances: world, quests,
+# attunements and instances come before it and must not read Creatures.lua;
+# sources (it reads LD.loot) comes after it.
 GENERATORS = [items, core]
 
 
