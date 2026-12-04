@@ -147,8 +147,14 @@ check_tests() {
 	lua5.1 tools/brand/test_brand.lua || bad+=("$name")
 	name="German pack: Fork.lua rules"; step "$name"
 	python3 tools/locale/test_fork.py || bad+=("$name")
+	name="German pack: the key list from the code, without the Danish pack"; step "$name"
+	python3 tools/locale/test_keys.py || bad+=("$name")
 	name="Version watcher (offline)"; step "$name"
 	python3 tools/ci/test_watch_versions.py || bad+=("$name")
+	name="Forever watcher: client tables, API and interface code against conUI (offline)"; step "$name"
+	python3 tools/forever/test_watch_forever.py || bad+=("$name")
+	name="Journal data reports: the bot reads the addon's block (offline)"; step "$name"
+	python3 tools/journal/test_journal_intake.py || bad+=("$name")
 	if [ "${#bad[@]}" -gt 0 ]; then
 		printf '\nFailed tests:\n'
 		printf '  %s\n' "${bad[@]}"

@@ -16,7 +16,9 @@ Open a **Feature request**. Say what you want to see and why. Screenshots or a s
 
 ## Improve the Journal data
 
-Spotted a wrong drop, quest or boss in the Journal? Use EldoUI's [**Journal data** form](https://github.com/Eldodeldo/EldoUI/issues/new?template=journal-data.yml), as the Journal's own link in the game does: EldoUI maintains that data, not this fork. Each row is checked before it ships.
+Spotted a new or changed quest, dungeon, zone level or rare? In the game, press **Report new content** in the Journal (My Adventure) and paste the block into the [**Journal data** form](https://github.com/con1338/conUI/issues/new?template=journal-data.yml), as the Journal's own link in the game says. A bot answers with what the block holds and what conUI's data does not know yet. Each row is checked against the game before it ships.
+
+conUI's Journal data still builds on EldoUI's, so pasting the same block into [EldoUI's form](https://github.com/Eldodeldo/EldoUI/issues/new?template=journal-data.yml) helps both. A wrong drop or boss in the Loot Guide is a **Bug report** here.
 
 ## Pull requests
 

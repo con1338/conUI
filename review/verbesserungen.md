@@ -1655,6 +1655,9 @@ Inspect-Anfragen, automatische Loot-Verteilung.
     Version ohne Endung (`EldoUI/Core/Config.lua`, `CheckUpdateNote`). Fehlerbericht und Loot-Guide-Hilfe führen
     zu `con1338/WoW-UI-Addon`. Die Meldung von Journal-Daten (`LG.JOURNAL_DATA_ISSUE_URL`) geht bewusst weiter an
     Upstream: Die Daten pflegt EldoUI, nicht der Fork.
+  - **Geändert (04.12.2026, Stufe 1 „unabhängig von EldoUI“):** Die Journal-Meldung führt jetzt zu conUIs Formular;
+    ein Bot liest den Block (`tools/journal/`, `.github/workflows/journal.yml`). Weil conUIs Journal-Daten weiter auf
+    EldoUIs aufbauen, bittet seine Antwort, denselben Block auch bei EldoUI einzufügen.
   - Der Versionscheck sendet über das Präfix `EldoUIVer` an Gilde und Gruppe (`EldoUI/Core/Plugins.lua:76`).
     Eine Version wie `0.7.2001.1` würde anderen EldoUI-Nutzern „newer version“ melden. Besser eine Endung
     `0.7.2001-p1` (wird ignoriert) oder den Versionscheck abschalten (Plugins > Notices).

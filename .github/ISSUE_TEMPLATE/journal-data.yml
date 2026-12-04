@@ -12,7 +12,7 @@ body:
 
         **Do not copy from Wowhead** or from another addon's data. We can only use what you saw in the game yourself.
 
-        A bot reads this form, turns the block into data, and it is added to the Journal after a review. If something is missing, it comments and tells you what to add.
+        A bot reads the block and answers with what it holds and what conUI's data does not know yet. A maintainer checks it against the game, and it is added to the Journal in a later update. If something is missing, the bot comments and tells you what to add.
   - type: dropdown
     id: kind
     attributes:

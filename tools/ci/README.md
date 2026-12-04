@@ -1,12 +1,14 @@
 # Prüfungen, Release-ZIP und Versionswächter
 
-Drei GitHub-Workflows in `.github/workflows/`, die Skripte dazu liegen hier.
+Vier GitHub-Workflows in `.github/workflows/`, die Skripte dazu liegen hier (der Forever-Wächter in
+`tools/forever/`, der Journal-Bot in `tools/journal/`).
 
 | Workflow | Wann | Was |
 |---|---|---|
 | `ci.yml` (Prüfungen) | jeder Push, jeder Pull Request | alle Prüfungen, danach das Addon-ZIP als Download (Actions → Lauf → Artifacts, 14 Tage) |
 | `release.yml` (Release) | ein Tag `v*`, oder von Hand mit dem Tag als Eingabe | alle Prüfungen, ZIP bauen, GitHub-Release mit dem ZIP |
-| `watch.yml` (Versionswächter) | täglich 05:23 UTC, oder von Hand | neuer WoW: Forever-Patch oder neue EldoUI-Version → Issue |
+| `watch.yml` (Versionswächter) | täglich 05:23 UTC, oder von Hand | neuer WoW: Forever-Patch oder neue EldoUI-Version → Issue; jeder neue Forever-Build → Issue mit dem, was sich geändert hat (siehe Forever-Wächter) |
+| `journal.yml` (Journal-Meldungen) | ein Issue mit Label `journal-data` oder `!EUJD1!`-Block wird geöffnet oder bearbeitet | Block lesen, ein Kommentar mit dem Inhalt (siehe Journal-Meldungen) |
 
 ## Prüfungen
 
@@ -24,7 +26,7 @@ Braucht `lua5.1`, `luac5.1`, `luacheck` und `python3` (Ubuntu: `apt-get install 
 | `syntax` | `luac5.1 -p` über alle Lua-Dateien, Python-Syntax der Werkzeuge |
 | `toc` | `check_toc.py`: jede Datei aus den .toc-Dateien existiert (mit genauer Groß-/Kleinschreibung), keine doppelt, keine Lua-/XML-Datei ungeladen, überall dieselbe Interface-Nummer |
 | `luacheck` | Globals: kein vergessenes `local`, kein Tippfehler in API-Namen (`.luacheckrc`); die Pinnwand zusätzlich mit ihren strengeren Regeln |
-| `tests` | Offline-Tests der Pinnwand (`tools/groupboard/`), der Share-Strings anderer Versionen und der Größenprüfung vor dem Entpacken (`tools/share/`), von Click-Casting (`tools/clickcast/`), des Nameplate-Hooks (`tools/nameplates/`), der Info-Bar-Blöcke für andere Addons (`tools/infobar/`), von Masque außerhalb der Aktionsleisten (`tools/masque/`), der DKP-/EPGP-Stände (`tools/raidloot/`), der Zeitmessung `/eui perf` (`tools/perf/`), der Zauberleisten an Gruppenframes (`tools/groupframes/`), der Weltbuffs (`tools/worldbuffs/`), der Wowhead-Sprache, der Quest-EP im Questlog und des Signals nach dem Essen und des Hinweises bei fast vollen Taschen (`tools/qol/`), der Questgegenstandsleiste (`tools/questbar/`), des Setwechsels nach dem Kampf (`tools/character/`), der Zusatztasten auf der Verbrauchsgüterleiste (`tools/consumablebar/`), der Leistenschalter in den Leisten-Schnappschüssen (`tools/snapshots/`), des Richturteils als Fernkampfangriff in der Kampfsimulation (`tools/lootsim/`), des Tooltip-Verschiebefelds (`tools/tooltip/`), der Tooltip-Zeile „Reagenz für“ (`tools/lootguide/`), der Würfelleisten bei mehreren Würfen (`tools/loot/`), des Gruppenquests-Panels im Kampf und seines Minimap-Knopfs (`tools/partyquests/`), des Verschiebefelds der Taschen (`tools/bags/test_bags_mover.lua`), des Suchfelds der Taschen ohne Neuaufbau in jedem Bild (`tools/bags/test_search_redraw_loop.lua`), der Twinks im Adressbuch der Post und von „Alle öffnen“ bei langsamen Antworten des Servers (`tools/mail/`), der Namen der Gildenhandwerker (`tools/characters/`), des Öffnens von Weltkarte und Questlog (`tools/maps/`), des sichtbaren Namens conUI (`tools/brand/`), der Regeln für `Fork.lua` im deutschen Paket (`tools/locale/test_fork.py`) und des Versionswächters |
+| `tests` | Offline-Tests der Pinnwand (`tools/groupboard/`), der Share-Strings anderer Versionen und der Größenprüfung vor dem Entpacken (`tools/share/`), von Click-Casting (`tools/clickcast/`), des Nameplate-Hooks (`tools/nameplates/`), der Info-Bar-Blöcke für andere Addons (`tools/infobar/`), von Masque außerhalb der Aktionsleisten (`tools/masque/`), der DKP-/EPGP-Stände (`tools/raidloot/`), der Zeitmessung `/eui perf` (`tools/perf/`), der Zauberleisten an Gruppenframes (`tools/groupframes/`), der Weltbuffs (`tools/worldbuffs/`), der Wowhead-Sprache, der Quest-EP im Questlog und des Signals nach dem Essen und des Hinweises bei fast vollen Taschen (`tools/qol/`), der Questgegenstandsleiste (`tools/questbar/`), des Setwechsels nach dem Kampf (`tools/character/`), der Zusatztasten auf der Verbrauchsgüterleiste (`tools/consumablebar/`), der Leistenschalter in den Leisten-Schnappschüssen (`tools/snapshots/`), des Richturteils als Fernkampfangriff in der Kampfsimulation (`tools/lootsim/`), des Tooltip-Verschiebefelds (`tools/tooltip/`), der Tooltip-Zeile „Reagenz für“ (`tools/lootguide/`), der Würfelleisten bei mehreren Würfen (`tools/loot/`), des Gruppenquests-Panels im Kampf und seines Minimap-Knopfs (`tools/partyquests/`), des Verschiebefelds der Taschen (`tools/bags/test_bags_mover.lua`), des Suchfelds der Taschen ohne Neuaufbau in jedem Bild (`tools/bags/test_search_redraw_loop.lua`), der Twinks im Adressbuch der Post und von „Alle öffnen“ bei langsamen Antworten des Servers (`tools/mail/`), der Namen der Gildenhandwerker (`tools/characters/`), des Öffnens von Weltkarte und Questlog (`tools/maps/`), des sichtbaren Namens conUI (`tools/brand/`), der Regeln für `Fork.lua` im deutschen Paket (`tools/locale/test_fork.py`), der Schlüsselliste aus dem Code (`tools/locale/test_keys.py`), des Versionswächters, des Forever-Wächters (`tools/forever/`) und des Journal-Bots (`tools/journal/`) |
 | `load` | ganzes Addon offline starten (`tools/harness/`, siehe unten), mit englischem und deutschem Client; dazu der Gegentest, dass ein kaputtes Modul auffällt |
 | `locale` | deutsches Paket: Platzhalter und Textcodes, `Fork.lua` (siehe unten), jeder `L["…"]`-Text im Code hat eine Übersetzung, zitierte Beschriftungen, Pinnwand-Texte; der Übersetzungsstand wird nur angezeigt |
 
@@ -76,6 +78,21 @@ python3 tools/locale/deDE.py apply fixes.json   # landet in Fork.lua, wenn es ke
 
 Texte, die erst beim Anzeigen übersetzt werden (Beschriftungen und Beschreibungen in Optionstabellen, Zeilen mit
 `-- no-L (translated where shown)`), findet die Prüfung nicht: Die kommen von Hand per `apply` dazu.
+
+**Schlüsselliste ohne EldoUI:** `tools/locale/keys.py` liest die Texte nach EldoUIs Regeln (`EldoUI/Core/Locale.lua`)
+aus dem Code selbst, auch die Beschriftungen, Auswahlwerte und `no-L`-Zeilen. Heute findet es 21.944 der 21.965
+dänischen Schlüssel (99,9 %). Mit `--keys code` arbeitet `deDE.py` mit dieser Liste statt der dänischen:
+
+```sh
+python3 tools/locale/keys.py                      # wie viele, und wie nah an der dänischen Liste
+python3 tools/locale/deDE.py --keys code status   # deutscher Stand gegen die Liste aus dem Code
+python3 tools/locale/deDE.py --keys code prune    # Texte entfernen, deren Englisch nicht mehr im Code steht
+```
+
+Standard bleibt `daDK`, solange der Fork EldoUIs Releases übernimmt. `--keys code check` meldet heute 12 deutsche
+Texte ohne Schlüssel: Texte, die der Fork geändert hat, oder solche, die nur das dänische Paket kennt. Ohne dänisches
+Paket fliegen sie mit `prune` raus. `test_keys.py` schlägt an, wenn der Scan unter 99,5 % der dänischen Schlüssel
+fällt: Dann schreibt EldoUI Texte auf eine neue Art, und `keys.py` braucht eine neue Regel.
 
 **Neue WoW-API-Namen:** `tools/ci/globals.lua` listet die rund 1.100 Namen, die der Code heute liest. Benutzt
 neuer Code bewusst einen weiteren, schlägt luacheck an (W113). Dann die Liste neu erzeugen und mit committen:
@@ -189,3 +206,17 @@ Grenzen:
   nach 60 Tagen ohne Aktivität ab; ein Klick unter Actions schaltet sie wieder ein.
 
 Lokal, ohne Issues: `python3 tools/ci/watch_versions.py`
+
+## Forever-Wächter
+
+Im selben Lauf vergleicht `tools/forever/watch_forever.py` jeden neuen Forever-Build mit dem davor, auch wenn die
+Interface-Nummer gleich bleibt: Clienttabellen (Items, Quests, Zauber …), Blizzards API-Dokumentation und
+Interface-Code, jeweils gegen das, was conUIs Code und Daten benutzen. Ein Issue mit dem Label **Forever-Build** je
+Build. Quelle ist wago.tools. Einzelheiten, Legende und Grenzen: [tools/forever/README.md](../forever/README.md).
+
+## Journal-Meldungen
+
+„Report new content“ im Journal führt zu conUIs Formular **Journal data**. `journal.yml` liest den Block
+(`tools/journal/journal_intake.py`) und antwortet mit einem Kommentar: was drin steht und was conUIs Daten noch
+nicht kennen. Fehlt etwas, bekommt das Issue `needs-info`. Daten macht daraus noch niemand automatisch.
+Einzelheiten: [tools/journal/README.md](../journal/README.md).
