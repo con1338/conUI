@@ -102,7 +102,6 @@ SPECS = {
     "phases.json": lambda data: dict(tables(("Events.lua", "phases"), ("Events.lua", "phaseByFaction"),
                                             ("Events.lua", "phaseHonor"))(data), eventPhase=event_phases(data)),
     "instances.json": instances,
-    "routes.json": tables(("Routes.lua", "routeShipped")),
 }
 
 # JSON files in this folder that never were part of the Lua files: written by

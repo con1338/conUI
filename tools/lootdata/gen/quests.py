@@ -30,7 +30,8 @@ in neither; tools/lootdata/README.md):
   LD.quests   1. Seeds: a quest that rewards gear (a choice or a fixed reward
                  with a slot other than shirt, tabard, bag, ammo; any
                  quality), a quest with an instanceKey, the quests of
-                 LD.events (Events.lua), of LD.classChains and the goal
+                 LD.events (events.event_quests() on the snapshot: Events.lua
+                 is written later), of LD.classChains and the goal
                  quests of LD.attunes (field 6; Attunements.lua).
               2. Their chains: a quest that comes before one of LD.quests
                  (its PrevQuestId > 0, or a quest whose NextQuestId names
@@ -95,10 +96,11 @@ LD.questEligibilityUnknown: what the addon cannot check yet:
 requiredcondition, requiredskill, requiredminrepfaction,
 requiredmaxrepfaction, maxlevel (MaxLevel below 255), in this order.
 
-Inputs from other files (data(path)): LD.events (Events.lua),
-LD.classChains and LD.attunes (Attunements.lua), LD.instances and LD.groups
-(Instances.lua). Their generators have to come before this one and must not
-read Quests.lua or Journey.lua.
+Inputs from other files (data(path)): LD.classChains and LD.attunes
+(Attunements.lua), LD.instances and LD.groups (Instances.lua). Their
+generators have to come before this one and must not read Quests.lua or
+Journey.lua. The quests of LD.events come from events.event_quests() on the
+snapshot, not from Events.lua (events runs after this one).
 
 Licensed Apache-2.0 like the rest of conUI (tools/lootdata/README.md).
 """
@@ -367,7 +369,10 @@ def named_items(sel, data):
     """The items LD.quests names (required, provided and quest-starting
     items, as inputs.quest_items() reads them from Quests.lua) and the goal
     items of LD.attunes: creatures.LootRule's NAMED, for a generator that
-    runs before this one (gen/instances.py)."""
+    runs before this one (gen/instances.py). The same rule as
+    inputs.named_items(), which reads Quests.lua once it is written; that
+    file does not exist yet when instances runs, so both stay, and a test
+    holds them equal (1 983 items each at ec4f596 and 04bc476)."""
     out = set()
     for quest in sel.quests:
         row = sel.rows[quest]

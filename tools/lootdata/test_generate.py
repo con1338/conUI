@@ -33,7 +33,7 @@ from gen import loot as loot_gen, luaread  # noqa: E402
 from gen import quests as quests_gen, recipes as recipes_gen, sources as sources_gen, vendors as vendors_gen  # noqa: E402
 from gen import camps as camps_gen, services as services_gen, spawns as spawns_gen, world as world_gen  # noqa: E402
 from gen import attunements as attunements_gen, events as events_gen, instances as instances_gen  # noqa: E402
-from gen import routes as routes_gen  # noqa: E402
+from gen import inputs as inputs_gen, routes as routes_gen  # noqa: E402
 
 FIXTURE = os.path.join(HERE, "fixtures", "snapshot")
 COMMIT = "0123456789abcdef0123456789abcdef01234567"
@@ -1498,6 +1498,10 @@ check("quests: neither (no giver, or disabled)", sorted(set(r["entry"] for r in 
 qfiles = quests_gen.generate(qsnap, QDATA.get, qov)
 qtext, jtext = qfiles["Quests.lua"], qfiles["Journey.lua"]
 qrec = luaread.assignment(qtext, "quests")
+_named = quests_gen.named_items(qsel, QDATA.get)
+check("quests: named_items (from the selection, for instances) is inputs.named_items of the Quests.lua it writes "
+      "(two readings of one rule must stay the same)",
+      (_named == inputs_gen.named_items(dict(QDATA, **{"Quests.lua": qtext}).get), bool(_named)), (True, True))
 jrec = luaread.assignment(jtext, "journey")
 check("quests: a record: title without trailing blanks, race mask, anyOf of two, next in chain, givers by kind "
       "(i, n, o), enders, rewards", qrec[1], "Seed|10|5|77||12|||2,3|||7|i925,n100,o200|n100,n101|||900:1|923:1")
@@ -3465,6 +3469,9 @@ for module in G.GENERATORS:
         with open(os.path.join(data, path), encoding="utf-8") as fh:
             first = fh.readline().rstrip("\n")
         check("repository: %s names its generator" % path, first, common.header(commit))
+for name in sorted(extract.SPECS) + extract.HAND_KEPT:
+    ok("extract: %s is a file in overrides/ (a generator reads it)" % name,
+       os.path.exists(os.path.join(HERE, "overrides", name)))
 for name in sorted(os.listdir(os.path.join(HERE, "overrides"))):
     if name.endswith(".json"):
         ok("overrides/%s: named in extract.SPECS or HAND_KEPT" % name,

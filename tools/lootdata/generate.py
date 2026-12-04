@@ -46,9 +46,18 @@ from gen import (attunements, common, core, creatures, events, instances, items,
 
 # A generator reads other files through data(path): what this run made of
 # them, else the file in the data folder. So a generator whose file another
-# one reads comes first, and the two must not read each other:
-#   quests reads Events, Attunements and Instances (seeds, instanceKey): their
-#     generators come before it and do not read Quests.lua or Journey.lua;
+# one reads comes first, and the two must not read each other (checked with
+# a logging reader at ec4f596):
+#   attunements reads no other file (overrides/instances.json and the
+#     snapshot for the doors): it is first;
+#   instances reads Attunements (quests.Selection: class chains and goal
+#     quests; what it needs of Quests and World it works out from the
+#     snapshot): it comes after attunements, and attunements does not read
+#     Instances.lua;
+#   quests reads Attunements and Instances (seeds, instanceKey), not Events
+#     (the event quests come from events.event_quests() on the snapshot):
+#     attunements and instances come before it and do not read Quests.lua or
+#     Journey.lua;
 #   vendors reads Quests and Attunements (items a quest names), recipes reads
 #     no other file, world reads Quests, Attunements and Instances (through
 #     creatures.LootRule, with the world drops it makes itself); none of them
@@ -57,6 +66,8 @@ from gen import (attunements, common, core, creatures, events, instances, items,
 #   creatures reads Quests, Journey, Attunements, Instances, World, Vendors
 #     and Recipes (LD.mobs, LD.loot): quests, attunements, instances, world,
 #     vendors and recipes come before it and do not read Creatures.lua;
+#   events reads Vendors and Creatures (LD.vendors, LD.loot of the event's
+#     creatures): it comes after both; only core reads Events.lua;
 #   spawns reads Creatures (which ids: LD.mobs, LD.objects; instanceKey) and
 #     Instances (the map of an instance): it comes after creatures;
 #   services reads no other file (all from the snapshot);
