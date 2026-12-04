@@ -3,10 +3,11 @@
 `EldoUI_LootData/` entsteht hier aus [cmangos/classic-db](https://github.com/cmangos/classic-db), ohne EldoUIs
 unveröffentlichten Generator. Der Plan mit allen Regeln und Arbeitspaketen steht in [`BAUPLAN.md`](BAUPLAN.md).
 Stand: Pakete P0 (Gerüst), P1 (Items), P2 (Dropchancen, Creatures), P3 (Quests, Journey), P4 (World, Vendors,
-Recipes), P5 (Sources), P6 (Spawns, Services) und P9 (Locales). Erzeugt werden `Quests.lua`, `Journey.lua`,
-`Vendors.lua`, `Recipes.lua`, `World.lua`, `Creatures.lua`, `Spawns.lua`, `Services.lua`, `Sources.lua`, `Items.lua`,
-`Locale/deDE.lua`, `Locale/zhCN.lua` und `Core.lua`, alle byte-genau (bis auf die erste Zeile); die anderen Dateien
-bleiben, wie sie sind, bis ihr Generator kommt.
+Recipes), P5 (Sources), P6 (Spawns, Services), P7 (Instances, Attunements, Events) und P9 (Locales). Erzeugt werden
+`Attunements.lua`, `Instances.lua`, `Quests.lua`, `Journey.lua`, `Vendors.lua`, `Recipes.lua`, `World.lua`,
+`Creatures.lua`, `Events.lua`, `Spawns.lua`, `Services.lua`, `Sources.lua`, `Items.lua`, `Locale/deDE.lua`,
+`Locale/zhCN.lua` und `Core.lua`, alle byte-genau (bis auf die erste Zeile); nur `Routes.lua` bleibt, wie es ist,
+bis sein Generator kommt (P8).
 
 ## Aufruf
 
@@ -49,7 +50,11 @@ Exit-Codes von `generate.py` wie in Stufe 2:
   `.tsv.gz`), Tabelle, Spalte oder Datendatei fehlt, ein Override ist kein JSON oder passt nicht zu seinem Schema
   (Meldung mit Dateiname und Stelle), ein Generator liest die Ausgabe eines Generators, der im selben Lauf erst
   nach ihm läuft (falsche Reihenfolge in `GENERATORS`), eine Quest steht in den `quests` zweier Instanzen von
-  `Instances.lua`, unbekannter Generator, und **jede andere Ausnahme** (mit Traceback).
+  `Instances.lua`, ein Flügel einer geteilten Karte hat keinen Boss-Spawn dort (`instances`), unbekannter
+  Generator, und **jede andere Ausnahme** (mit Traceback). Zu „passt nicht zum Schema“ zählen auch Widersprüche in
+  einer Datei selbst (`instances.json`: `instanceOrder` nennt nicht jede Instanz genau einmal, ein Flügel ohne
+  passendes `parent`, ein Alias doppelt, eine Quest in zwei Listen; `attunements.json`: `attuneOrder` passt nicht zu
+  `attunes`, ein `links`-Ziel fehlt; `phases.json`: eine Phase, die `phases` nicht hat).
 
 `--check` sagt dazu, wenn nur die erste Zeile abweicht (EldoUIs Kopf statt unserem).
 
@@ -67,11 +72,14 @@ Hash der Client-Tabelle).
 |---|---|
 | `build_db.sh` | Client-Tabellen holen und prüfen (`export.py --fetch-client`, mit `LOOTDATA_CLIENT_CSV` aus einem Ordner); MariaDB: Dump, `Updates/[0-9]*.sql`, `Updates/Instances/[0-9]*.sql` in `lootdata_world` (der erste Fehler bricht ab, ein Ordner ohne Dateien auch); `locales/German/*.sql` und danach `locales/OtherLocales_cmangos_fixes.sql` in `lootdata_de`, `locales/Chinese/*.sql` in `lootdata_zh` (utf8mb4, `--force`; nur die bekannten Fehler gehen durch und werden genannt, erkannt an Datei **und** Fehlermeldung); dann `export.py` |
 | `export.py` | schreibt die Tabellen als `<db>.<tabelle>.tsv.gz` (db: `world`, `de`, `zh`), dazu die Client-Tabellen, die classic-db fehlen, als `client.<tabelle>.tsv.gz` (bisher nur `CreatureSpellData`, von wago.tools über `tools/forever/wago.py`, Produkt `wow_classic_era`, Build `CLIENT_BUILD` 1.15.9.70576; ohne Netz mit `--client-csv <ordner>`), und `meta.json` (Commit, Datum, Server, Client-Build und sha256 je Client-Tabelle, Spalten, Schlüssel, Zeilenzahlen). Erst in einen temporären Ordner, der bei Erfolg die alte Momentaufnahme ersetzt; jeder Fehler: Exit-Code 2 |
-| `generate.py` | `--db`, `--check`, `--only`, `--data`, `--out`, `--lines`; ruft die Generatoren aus `gen/` auf: `quests`, `vendors`, `recipes`, `world`, `creatures`, `spawns`, `services`, `sources`, `items`, `locale`, `core` |
+| `generate.py` | `--db`, `--check`, `--only`, `--data`, `--out`, `--lines`; ruft die Generatoren aus `gen/` auf: `attunements`, `instances`, `quests`, `vendors`, `recipes`, `world`, `creatures`, `events`, `spawns`, `services`, `sources`, `items`, `locale`, `core` |
 | `gen/common.py` | Leser der Momentaufnahme (eine fehlende Spalte ist ein Fehler mit Tabellenname), Fehlerklassen, Kopfzeile und ihr Commit, Lua-Ausgabe (Quoting, Zahlen, sortierte Schlüssel), Zählen der Einträge, Gemeinsames (`NOT_GEAR`, `CHEST`, `int_`) |
 | `gen/inputs.py` | liest die Felder von `LD.quests`, `LD.journey` und `LD.attunes`, die andere Generatoren brauchen (ein Leser für `items`, `creatures`, `vendors` und `sources`; `quests` nimmt daraus die Feldnummern von `LD.attunes`) |
-| `gen/overrides.py` | liest `overrides/*.json` und prüft jede Datei gegen ihr Schema (erlaubte Schlüssel, Typen) |
-| `gen/quests.py` | `Quests.lua` (`LD.quests`, `questText`, `questByItem`, `tokens`, `questClosedBy`, `questEligibilityUnknown`) und `Journey.lua` (`LD.journey`), Regeln unten |
+| `gen/overrides.py` | liest `overrides/*.json` und prüft jede Datei gegen ihr Schema (erlaubte Schlüssel, Typen, Listen, `true`/`false`) |
+| `gen/attunements.py` | `Attunements.lua`: `LD.attuneVersion` (aus `overrides/version.json`), `LD.attunes`, `attuneOrder`, `attuneForever` (aus `overrides/attunements.json`), `LD.attuneSteps`, `LD.classChains` (Regeln unten) |
+| `gen/instances.py` | `Instances.lua`: `LD.instances`, `instanceOrder`, `groups` (Regeln unten); `access()`, die Zugänge, nutzt auch `attunements` |
+| `gen/events.py` | `Events.lua`: `LD.events` (Regeln unten), `LD.phases`, `phaseByFaction`, `phaseHonor` (aus `overrides/phases.json`), `LD.roleNotes` (aus `overrides/notes.json`); `event_quests()`, die Event-Quests, nutzt auch `quests` |
+| `gen/quests.py` | `Quests.lua` (`LD.quests`, `questText`, `questByItem`, `tokens`, `questClosedBy`, `questEligibilityUnknown`) und `Journey.lua` (`LD.journey`), Regeln unten; `Selection` und `named_items()` nutzt auch `instances` |
 | `gen/vendors.py` | `Vendors.lua`: `LD.vendors`, `LD.vendorByItem`, `LD.price` (Regeln unten) |
 | `gen/recipes.py` | `Recipes.lua`: `LD.crafts`, `LD.trainer`, `LD.trainerSets` (Regeln unten) |
 | `gen/world.py` | `World.lua`: `LD.worldDrops`, `LD.rares`, `LD.rareFlags`, `LD.worldMobs` (Regeln unten) |
@@ -81,13 +89,13 @@ Hash der Client-Tabelle).
 | `gen/sources.py` | `Sources.lua`: `LD.sources`, eine Zusammenfassung der anderen Tabellen (Regeln unten) |
 | `gen/items.py` | `Items.lua`: `LD.items` (Regeln unten) und `LD.itemNotes` aus `overrides/notes.json`; `with_source()`, die Regel für Quest-Belohnungen und Crafts, die `quests` und `sources` teilen |
 | `gen/locale.py` | `Locale/deDE.lua` und `Locale/zhCN.lua`: `LD.L.items`, `.mobs`, `.objects`, `.quests`, `.questText` (Regeln unten) |
-| `gen/loot.py` | Dropchancen von Kreaturen, Objekten und Referenzen (Regel unten); geteilt von creatures, world und später instances |
+| `gen/loot.py` | Dropchancen von Kreaturen, Objekten und Referenzen (Regel unten); geteilt von creatures, world und instances |
 | `gen/creatures.py` | `Creatures.lua`: `LD.mobs`, `LD.tameSpells`, `LD.loot`, `LD.objects`, `LD.objectLoot` (Regeln unten) |
 | `gen/core.py` | `Core.lua`: Version (aus `overrides/version.json`), Format, Commit, Datum, Zählungen (aus den anderen Dateien) |
 | `gen/luaread.py` | liest Lua-Literale der Datendateien zurück (für `overrides/extract.py` und Tests) |
 | `overrides/` | handgepflegte Eingaben als JSON (GPL-3.0-or-later, [`overrides/README.md`](overrides/README.md)); `extract.py` zieht sie einmalig aus den heutigen Lua-Dateien. Bisher: `notes.json` (`itemNotes`, dazu `roleNotes` für Events.lua) und, von Hand und nicht aus den Lua-Dateien (`extract.HAND_KEPT`), `creatures.json` (benannte Ausnahmen mit Begründung und der Voraussetzung, unter der sie entstanden), `quests.json` (benannte Ausnahmen der Quest-Auswahl und von `questByItem`, je mit Begründung), `world.json`
 (benannte Ausnahmen von `LD.worldDrops`), `spawns.json` und `services.json` (benannte Ausnahmen von `Spawns.lua` und
-`Services.lua`) und `version.json` (`LD.version`, `attuneVersion` und der Commit, für den sie gelten) |
+`Services.lua`), `events.json` (zwei Event-Namen) und `version.json` (`LD.version`, `attuneVersion` und der Commit, für den sie gelten); aus den Lua-Dateien gezogen und danach von Hand eingegrenzt: `instances.json`, `attunements.json`, `phases.json` (Abschnitt unten) |
 | `fixtures/snapshot/` | kleine Momentaufnahme für `test_generate.py` |
 
 **Momentaufnahme:** je Tabelle eine Kopfzeile mit den Spaltennamen, dann eine Zeile je Datensatz, sortiert nach
@@ -99,6 +107,97 @@ tragen weder Namen noch Zeit. Sie gehört nicht ins Repo.
 `-- Generated by tools/lootdata/generate.py from cmangos/classic-db @ <commit>. Licensed GPL-3.0-or-later.
 Classic values; WoW: Forever may differ.`
 
+## Instances.lua, Attunements.lua und Events.lua (gen/instances.py, gen/attunements.py, gen/events.py)
+
+Alle drei byte-genau (bis auf die erste Zeile). Was classic-db nicht hergibt, steht als JSON in `overrides/`
+(einmalig mit `overrides/extract.py` aus den Lua-Dateien gezogen, danach eingegrenzt); alles andere kommt aus der
+Momentaufnahme.
+
+**Von Hand und warum** (classic-db kennt diese Begriffe nicht):
+
+| Datei | Hand-Felder | Grund |
+|---|---|---|
+| `instances.json` | je Instanz `name`, `map`, `kind`, `min`/`max`, `size`, `status`, `aliases`, `parent`, `area`, `phase`; die Bosse in ihrer Reihenfolge mit `also`, `object`, `rare`; `instanceOrder`; `groups` (`name`, `aliases`, `wings`) | Anzeige-Namen, Stufenempfehlung, Suchbegriffe, Phasen und die Aufteilung einer Karte in Flügel stehen nirgends in classic-db; die Boss-Reihenfolge weicht von der des Clients (`DungeonEncounter`) ab |
+| `instances.json` `quests` | 229 Quests, die die Zonenregel nicht dorthin stellt (unten) | keine Regel gefunden |
+| `instances.json` `trashWing` | 1 Kreatur (Rage Talon Fire Tongue 10372 → `ubrs`) | benannte Ausnahme der Flügelregel |
+| `attunements.json` | die 13 Ziele (`kind`, `group`, `side`, `instance`, Stufen, Zielquests und -items, Ruf, `links`, `flags`), `attuneOrder`, `attuneForever` (leer) | was als Zugang zählt, ist eine Auswahl |
+| `attunements.json` `notClassChain` | 6 Ketten | benannte Ausnahmen der Kettenregel (unten) |
+| `phases.json` | `phases`, `phaseByFaction`, `phaseHonor`, die Phase je Event | Inhaltsphasen sind unsere Notiz, classic-db kennt sie nicht |
+| `events.json` | 2 Namen (Events 4 und 5) | Kürzung, die keine Regel trägt |
+| `notes.json` | `roleNotes` | unsere Texte |
+| `version.json` | `attuneVersion` | Gildenabgleich mit EldoUI (BAUPLAN, Entscheidungen 6) |
+
+**`LD.instances`** (33 von 33):
+
+1. **`access`** aus `areatrigger_teleport`: alle Trigger in die Karte der Instanz; die höchste `required_level`,
+   alle `required_item`/`required_item2` und `required_quest_done` (Molten Core: die Quest 7848 kommt vom
+   Fenster-Eingang 3528, der normale Eingang 2886 verlangt keine). Ohne Trigger kein `access`.
+2. **Boss-`loot`:** die `LD.loot`-Einträge (`creatures.LootRule`) von `npc` und jedem `also` und der
+   `LD.objectLoot`-Eintrag von `object` (die Truhe nach dem Kampf); ein Item aus mehreren nimmt die beste Chance (beim
+   Gleichstand die erste Quelle). Sortiert wie `LD.loot` (gerundete Chance absteigend, dann Item). 272 Bosse, alle.
+3. **`trash`** `item:chance:npc`: je Item die Kreatur der Instanz, die kein Boss ist (`npc`/`also` irgendeiner
+   Instanz), mit der besten exakten Chance (`LootRule`; beim Gleichstand die kleinere ID); 483 Einträge, alle. Die
+   Kreaturen einer Instanz sind die mit einem Spawn auf ihrer Karte. Auf geteilten Karten (Scharlachrotes Kloster,
+   Düsterbruch, Stratholme, Schwarzfelsspitze) gehört eine Kreatur zu dem Flügel mit der **kleinsten Summe** über
+   ihre Spawns dort der Abstände (3D) zum nächsten Boss-Spawn (`npc` oder `also`) des Flügels; beim Gleichstand der
+   erste in `instanceOrder`. Eine Kreatur mit Spawns auf zwei Instanzkarten (Kleintiere) zählt für keine.
+4. **`quests`** sortiert nach `QuestLevel`, dann ID (das ist die Reihenfolge der Datei, keine Hand-Reihenfolge). Welche
+   Quests: `ZoneOrSort` = eine `area` der Instanz; gehört das Gebiet mehreren Flügeln einer Gruppe, bekommt die
+   Gruppe die Quest. Dazu die Hand-Liste je Instanz oder Gruppe; eine Quest dort steht nur dort.
+
+Die `LootRule` braucht, was `LD.quests` nennt, und die Weltdrops, bevor `quests` und `world` laufen: `instances` baut
+`quests.Selection` auf den eigenen Quest-Listen (mit den Event-Quests aus `gen/events.py` und `Attunements.lua`) und
+nimmt `world.world_drops()` aus der Momentaufnahme (`world` nutzt dasselbe Ergebnis wieder). Daher steht `instances`
+nach `attunements` und vor `quests`, `vendors`, `world`, `creatures` und `spawns`.
+
+**`LD.attunes`:** die Ziele aus `attunements.json`, als Text mit leeren Feldern am Ende weggelassen. **`doorQuest`**
+(Feld 11) wird abgeleitet: bei einem Raid-Ziel (`kind` „raid“) die Quests, die die Tür der Instanz verlangt
+(`access`), soweit sie keine Zielquests sind: Naxxramas 9378 (Molten Core und Blackwing Lair verlangen ihre Zielquest,
+Onyxias Hort ein Item; die Aqual-Essenz, `kind` „misc“, hat keine Tür).
+
+**`LD.attuneSteps`** (11 von 11; die zwei Ziele ohne Quest haben keinen Eintrag): die Zielquests, bei einem Ziel nur mit
+Items die Quests, die ein Zielitem als `RewItemId` geben und die die Seite annehmen kann (`RequiredRaces` 0 oder mit
+einer Rasse der Seite: Onyxia Allianz 6502, Horde 6602). Dann jede Quest, die davor erledigt sein muss
+(`PrevQuestId` > 0 und die Quests, deren `NextQuestId` hierher zeigt; wiederholt). Sortiert nach Stufe (längster Weg
+von einer Quest ohne Vorgänger), dann ID: Onyxia Allianz 16 Schritte, Zepter 22.
+
+**`LD.classChains`** (81 von 81 Ketten, Zeichen für Zeichen): Quests, die über `PrevQuestId` (beide Vorzeichen),
+`NextQuestId` oder `NextQuestInChain` verbunden sind, als zusammenhängende Gruppen über **alle** Quests; eine Gruppe aus
+mindestens zwei Quests, die alle dasselbe `RequiredClasses` einer einzigen Klasse haben, ist eine Kette dieser Klasse
+(eine Verbindung zu einer Quest für alle, etwa Vile Familiars 1499 → 794, nimmt die Gruppe heraus). In der Kette nach
+Stufe (wie oben, über `PrevQuestId` beider Vorzeichen und `NextQuestId`), dann ID; die Ketten einer Klasse nach dem
+`QuestLevel` der letzten Quest, dann der ersten Quest. Breadcrumbs verbinden nicht (sonst wüchsen drei Ketten um je
+eine Quest, die EldoUI nicht führt). Die Regel gibt 6 Ketten mehr als EldoUI; `notClassChain` nimmt sie heraus.
+
+**`LD.events`** (32 von 67, keine zu viel):
+
+- **Welche:** jedes Event mit Quests, Händlern oder Mobs (unten); die 35 anderen haben nichts davon (Noblegarden nur
+  Objekte, die Call-to-Arms-, Edge-of-Madness- und Ressourcen-Events nichts, was der Guide zeigt).
+- **`name`** = `description` ohne Leerzeichen am Ende und ohne einen datierten Teil „ - <Monat> <Jahr>“
+  („Darkmoon Faire (Mulgore) - June 2020 - Building Stage 1“ → „… - Building Stage 1“); `events.json` ersetzt zwei
+  Namen („… - Darkmoon Faire Open“ → nur der Ort) und hält fest, was die Regel gab (`snapshotName`).
+- **`every`, `length`, `holiday`** = `occurence`, `length`, `holiday` (0 bleibt weg).
+- **`quests`:** `game_event_quest` und jede Quest, die eine Kreatur des Events gibt (`game_event_creature` mit
+  positivem Event, die guid über `spawn_guids`: `creature.id`, `creature_spawn_entry`, Spawngruppen;
+  `creature_questrelation`). Quests von Event-Objekten zählen nicht.
+- **`vendors`**, **`mobs`:** die Kreaturen des Events, die `LD.vendors` (`Vendors.lua`) bzw. `LD.loot`
+  (`Creatures.lua`) führt. Eine einfachere Regel trifft nicht: 3 Event-Kreaturen haben Loot nach der `LootRule`,
+  stehen aber nicht in `LD.mobs` (Watery Invader 14458, Blazing Invader 14460, Supreme Silithid Flayer 15759).
+- **`phase`** aus `phases.json`.
+
+Deshalb steht `events` nach `vendors` und `creatures`; `quests` liest `Events.lua` nicht mehr, sondern nimmt die
+Event-Quests aus `events.event_quests()` (nur die Momentaufnahme).
+
+**Prüfungen** (`WARNING`, Exit-Code 1, die Dateien werden trotzdem geschrieben): Karte nicht in `instance_template`,
+Boss-NPC oder Objekt fehlt, eine Kreatur mit Loot auf einer Instanzkarte, die ein Boss ist (Rang 3 oder Kredit in
+`instance_encounters`), aber in keiner Instanz steht, eine Hand-Quest fehlt oder steht schon durch die Zonenregel
+dort, `trashWing` nicht mehr nötig oder ohne Spawn, eine Kreatur mit Loot auf zwei Instanzkarten; Zielquest, -item,
+Instanz oder Fraktion eines Ziels fehlt, `notClassChain` nicht mehr nötig; ein Event-Name, den die Regel anders gibt
+oder dessen Event fehlt, eine Event-Phase für ein Event, das `LD.events` nicht führt, eine Fraktion, die keine Quest-
+oder Kill-Ruf-Zeile von classic-db nennt (classic-db hat keine Fraktionstabelle). Laufzeit der drei zusammen rund
+11 s (davon `instances` 10 s: `Selection` und `LootRule` noch einmal); der volle `--check` braucht damit rund 47 s
+statt 37 s.
+
 ## Quests.lua und Journey.lua (gen/quests.py)
 
 Beide Dateien byte-genau, mit drei benannten Ausnahmen (`overrides/quests.json`, unten). Jede der 4 245 Quests von
@@ -107,8 +206,9 @@ classic-db steht nach Regel in genau einer Liste: 2 957 in `LD.quests`, 1 177 in
 **`LD.quests`** (die Quests, mit denen der Loot Guide arbeitet; 28 Felder):
 
 1. **Saaten:** die Quest gibt Ausrüstung (Wahl- oder feste Belohnung mit einem Slot außer keinem, Hemd, Tasche,
-   Wappenrock, Munition; jede Qualität), sie hat einen `instanceKey`, oder `Events.lua` (`LD.events[].quests`),
-   `LD.classChains` oder die Ziel-Quests von `LD.attunes` (Feld 6, beide `Attunements.lua`) nennen sie.
+   Wappenrock, Munition; jede Qualität), sie hat einen `instanceKey`, oder sie ist eine Event-Quest
+   (`events.event_quests()`, dieselbe Regel wie `LD.events[].quests`), oder `LD.classChains` oder die Ziel-Quests
+   von `LD.attunes` (Feld 6, beide `Attunements.lua`) nennen sie.
 2. **Ketten:** dazu, was vor einer Quest von `LD.quests` kommt (ihre `PrevQuestId` > 0 und jede Quest, deren
    `NextQuestId` sie nennt) und die nächste der Kette (`NextQuestInChain`), wiederholt. Danach kommen die
    **Breadcrumbs** (`BreadcrumbForQuestId`) dieser Quests dazu, ihre eigene Kette aber nicht (sonst 10 Quests zu
@@ -162,9 +262,10 @@ diese Ausrüstung mit der Klassenmaske der Quest (`RequiredClasses`), sortiert n
 **`LD.questEligibilityUnknown`** (für jede Quest der DB): `requiredcondition`, `requiredskill`,
 `requiredminrepfaction`, `requiredmaxrepfaction`, `maxlevel` (`MaxLevel` unter 255), in dieser Reihenfolge.
 
-`quests` liest dafür `Events.lua`, `Attunements.lua` und `Instances.lua` über `data(path)`; ihre Generatoren (P7)
-müssen vor `quests` laufen und dürfen `Quests.lua` und `Journey.lua` nicht lesen (BAUPLAN, Abhängigkeiten).
-`creatures` und `items` lesen `Quests.lua`/`Journey.lua` und kommen danach.
+`quests` liest dafür `Attunements.lua` und `Instances.lua` über `data(path)`; ihre Generatoren (P7) laufen vor
+`quests` und lesen `Quests.lua` und `Journey.lua` nicht (BAUPLAN, Abhängigkeiten). Die Event-Quests nimmt `quests` aus
+`gen/events.py` (die Momentaufnahme allein), weil `Events.lua` erst nach `creatures` entsteht. `creatures` und
+`items` lesen `Quests.lua`/`Journey.lua` und kommen danach.
 
 ## World.lua (gen/world.py)
 
@@ -578,8 +679,9 @@ lesen (BAUPLAN, Abhängigkeiten).
 - `LD.build` ist das Datum des classic-db-Commits (`git log -1 --format=%cs`).
 - `LD.version` bleibt „1.8.0“, solange sich der Inhalt nicht ändert (BAUPLAN, Entscheidungen).
   `overrides/version.json` hält Version, `attuneVersion` und den Commit fest, für den sie gelten; eine
-  Momentaufnahme eines anderen Commits gibt eine `WARNING` („LD.version und attuneVersion prüfen“), ebenso eine
-  andere `attuneVersion` in `Attunements.lua`.
+  Momentaufnahme eines anderen Commits gibt eine `WARNING` („LD.version und attuneVersion prüfen“). `attunements`
+  schreibt `attuneVersion` aus dieser Datei; läuft `core` ohne `attunements` (`--only core`), gibt eine andere
+  `attuneVersion` im vorhandenen `Attunements.lua` weiter eine `WARNING`.
 - **Benannte Ausnahme** (`overrides/creatures.json`, 1 von 4 864 Kreaturen): Balnazzar (10813) hat in classic-db
   keinen Spawn, er entsteht im Kampf aus Grand Crusader Dathrohan (10812); EldoUI zählt 1. Die Datei hält die
   Voraussetzung fest (`snapshotCount` 0: so viele Spawns hatte classic-db). Liefert die Momentaufnahme etwas
@@ -647,6 +749,37 @@ lesen (BAUPLAN, Abhängigkeiten).
   falsch, ab 4: 18), Handwerksgüter ausgenommen (sonst 9 zu viel), Ausrüstung selbst ausgenommen (13347, 18706).
 - `LD.questByItem`, „Ausrüstung ab Qualität 1“: belegt nur Ripped Prospector Belt (4982, Qualität 0, Belohnung von
   738), der fehlt; ebenso „jede Ausrüstung außer Qualität 0“. Steht in der Tabelle unten.
+- **Instanz-Quests, Hand-Liste** (`instances.json` `quests`, 229 von 705 Einträgen): Die Zonenregel (`ZoneOrSort` =
+  Gebiet der Instanz bzw. der Gruppe ihrer Flügel) stellt 476 Quests richtig und keine falsch. Für die übrigen fand
+  sich keine Regel: 147 kommen aus anderen Zonen (die T0.5-Ketten „An Earnest Proposition“, „Just Compensation“,
+  „Anthion's Parting Words“, „Saving the Best for Last“ verteilt auf LBRS/Strat/Scholo, Ruf-Abgaben wie
+  „Uniform Supplies“, Klassenquests wie „The Test of Righteousness“, Bücher von Düsterbruch), 82 sind Zonen-Quests, die
+  in einem Flügel oder einer anderen Instanz stehen (52 Gruppen-Gebietsquests in einem Flügel, 28 Quests mit dem
+  Gebiet von AQ40 in `aq20`, 6569 aus Schwarzfelsspitze in `bwl`, 8949 aus Düsterbruch in `lbrs`). Durchprobiert:
+  `reqTargets` mit Spawn in der Instanz (dazu 3 Quests richtig), Ziel-Items, die dort droppen (bester Dropper, im
+  Boss- oder Trash-Loot; bringt 14 Falsche und trifft die T0.5-Quests nicht), Ort von Geber/Ender, Nachbarn in der
+  Kette (Flügel-Zuordnung: 76 bzw. 67 von 98 Gebietsquests). Keine trägt ohne Falsche. `generate.py` warnt, sobald die
+  Zonenregel einen Hand-Eintrag schon selbst gibt oder die Quest fehlt.
+- **Flügelregel des Trashs** (Summe der Abstände, 3D): trifft 183 von 184 Kreaturen von `LD.mobs` auf den geteilten
+  Karten. Gemessen: Mittelpunkt zum nächsten Boss 181 (wie `creatures` für `instanceKey` außerhalb des Trashs),
+  Mehrheit der Spawns 182, Median 179, nächster Einzel-Spawn 181, Summe der Quadrate 180; jede in 2D schlechter (171
+  bis 180); ohne `also` dasselbe, ohne `rare`-Bosse 182. Benannte Ausnahme (`trashWing`, 0,5 %): Rage Talon Fire
+  Tongue (10372) hat 8 Spawns, je 4 näher an einem Flügel; die Summe (595 Yards zu LBRS, 630 zu UBRS) stellt ihn nach
+  LBRS, EldoUI nach UBRS.
+- **Benannte Ausnahmen der Klassenketten** (`attunements.json` `notClassChain`, 6 zu 81 Ketten): Die Regel macht
+  diese Gruppen zu Ketten, EldoUI führt sie nicht: Schurke 1998/1999 (Fenwick Thatros, nur Untote), 2259/2260 und
+  2298/2299 (Breadcrumbs, nur über `NextQuestInChain` verbunden; 2299 steht über `quests.json` in `LD.quests`),
+  6681/6701 (Ravenholdt, die zweite wiederholbar); Schamane 7667/8258 (Darkreaver); Magier 9362/9364 (Warlord Krellian).
+  Flags, Geber, Belohnungen, Rassen und Breadcrumbs trennen sie nicht von den 81 Ketten. Die Reihenfolge der Ketten
+  einer Klasse geben „`QuestLevel` der letzten Quest“ und „kleinstes `MinLevel`“ (je dann die erste Quest) gleich;
+  gewählt ist die erste.
+- `LD.attuneSteps`: `PrevQuestId` < 0 (die Vorquest muss nur aktiv sein) ändert bei `ec4f596` nichts (mit und ohne
+  dieselben 11 Einträge); die Regel folgt ihm nicht, wie `allOf`/`anyOf` in `LD.quests`. Kein Zielitem ist eine
+  Wahlbelohnung (nur `RewItemId` zählt).
+- `LD.events`, `quests`: Quests, die ein Event-Objekt gibt, zählen nicht (sonst 8 zu viel: 9029 in Love is in the
+  Air, 8409 in Hallow's End, sechs Geschenke in Winter Veil: Gifts); Kreaturen, die das Event nur entfernt (negatives
+  Event), auch nicht. Event-Namen: nur Event 28 belegt die Datumsregel allein (bei 4 und 5 ersetzt `events.json` den
+  ganzen Namen).
 - **Regeln mit nur einem Beleg** (bei `ec4f596`; der Code bleibt, wie er ist, aber ein neuer classic-db-Stand kann
   sie widerlegen):
 
@@ -671,6 +804,10 @@ lesen (BAUPLAN, Abhängigkeiten).
   | `LD.services` `i`: Gastwirt-Flag nur mit Untertitel „Innkeeper“ | die 9 Reittierhändler mit Gastwirt-Flag (alle mit anderem Untertitel) | Gastwirte mit anderem Untertitel |
   | `LD.services` `w`: Waffenmeister am Untertitel „Weapon Master“ | die 8 Waffenmeister (alle `TrainerType` 2) | Waffenmeister mit anderem Untertitel |
   | `LD.services`, `LD.serviceExtras`: nur Karte 0 und 1 | 2 Trainer (Henry Stern 8696, Annora 11073) und 11 Stallmeister/Reparierer in Instanzen und Schlachtfeldern | Dienste in Städten außerhalb von 0/1 |
+  | `LD.attunes` `doorQuest` nur bei Raid-Zielen | Naxxramas 9378 (einziger Eintrag); Gegenbeleg die Aqual-Essenz (`misc`, Molten Core) ohne 7848 | weitere Raids mit Tür-Quest, die nicht Zielquest ist |
+  | `LD.events` `name` ohne „ - <Monat> <Jahr>“ | Event 28 (Darkmoon Faire (Mulgore) - Building Stage 1) | weitere datierte Event-Namen |
+  | `LD.instances` Boss-`loot`: beim Gleichstand die erste Quelle (`npc`, dann `also`, dann `object`) | keiner (ein Gleichstand gibt dieselbe Zahl; anders würde es nur bei Quest- gegen Normaldrop) | ein Item, das Boss und Truhe gleich wahrscheinlich geben, eins davon als Questdrop |
+  | Flügel: beim Gleichstand der Summe der erste in `instanceOrder` | keiner | eine Kreatur genau zwischen zwei Flügeln |
   | `LD.sources`: bei gleicher Chance Kreaturen vor Objekten | 6 Items mit Gleichstand zwischen `n` und `o` (z. B. 12800 `n6146:0.5` vor `o153453:0.5`); in allen hat die Kreatur auch die kleinere ID, „nach ID über beide Arten“ gibt dasselbe, „Objekte zuerst“ nicht | ein Gleichstand, bei dem das Objekt die kleinere ID hat |
 
 - `Vendors.lua`, Regel 5 (Ruf und von einer Quest genannt) belegen nur zwei Items (Enriched Manna Biscuit 13724,
