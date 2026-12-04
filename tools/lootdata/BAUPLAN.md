@@ -1,0 +1,549 @@
+# Bauplan Stufe 3: Loot-Daten selbst erzeugen
+
+Stand: 2026-12-04. Dies ist ein Plan, noch keine Umsetzung. Er beschreibt, wie `EldoUI_LootData/` (15 Dateien plus
+`Locale/deDE.lua` und `Locale/zhCN.lua`, zusammen rund 4,6 MB) künftig aus cmangos/classic-db entsteht, ohne EldoUIs
+unveröffentlichten Generator `tools/lootdata/gen_lootdata.py` 1.8.0.
+
+Alle Zahlen unten stammen aus Probe-Läufen gegen classic-db @ `ec4f596` (dem Stand, den die Dateien nennen). Die
+Probe-Skripte lagen nur im Scratch-Ordner der Planungssitzung. Die wichtigsten Abfragen stehen in Kurzform bei den
+Dateien, damit die Untersitzungen sie nachbauen können.
+
+## Kurzfassung
+
+- **EldoUI hat die voll aufgebaute Datenbank gelesen, nicht nur den Dump.** Das Ergebnis passt zu Full-Dump +
+  `Updates/*.sql` + `Updates/Instances/*.sql` und nicht zum Dump allein. Belege: 230 Loot-Zeilen, die erst die
+  Updates anlegen, stehen in `LD.loot`. Mit den Instanz-Skripten stimmen 21 Spawn-Zählungen mehr als ohne sie.
+  Dazu kommen die Locales in der Reihenfolge Deutsch/Chinesisch, danach `locales/OtherLocales_cmangos_fixes.sql`.
+- **Die Updates sind echtes SQL.** Ein eigener Python-Interpreter dafür wäre zu riskant (32 443 UPDATE, 2 552
+  DELETE, 394 Variablen, 67 ALTER, JOINs). Vorschlag: MariaDB baut die Datenbank, ein Export-Schritt schreibt die
+  nötigen Tabellen in eine Momentaufnahme, und die Generatoren arbeiten in reinem Python auf dieser Momentaufnahme.
+  Der Aufbau dauert im Container rund eine Minute.
+- **Der größte Teil ist ableitbar, viele Felder stimmen schon in der Probe byte-genau.** Unsicher sind nur drei
+  Regeln: die Dropchancen (93 % nachgebaut), die Zusammenfassung zu Camps (Spawns, Services) und die Routen. Rund
+  ein Dutzend Listen ist von Hand gepflegt. Sie gehören als Eingabedateien unter `tools/lootdata/overrides/`,
+  genau dort, wo EldoUIs Dateiköpfe sie schon verorten.
+- **11 Arbeitspakete**, nacheinander, je eine Sitzung (siehe Abschnitt 6).
+
+## 1. Quelle: classic-db
+
+### Aufbau
+
+| Teil | Größe | Inhalt |
+|---|---|---|
+| `Full_DB/ClassicDB_1_12_1_z2815.sql.gz` | 13 MB gz, 73 MB entpackt | mysqldump: 189 `CREATE TABLE`, rund 880 000 Zeilen. Wichtige Tabellen: `item_template` (17 718), `creature_template` (10 384), `creature` (66 310), `creature_loot_template` (169 994), `reference_loot_template` (33 366), `quest_template` (4 245), `gameobject` (47 827), `spell_template` (22 374), `npc_vendor` (11 890), `npc_trainer` (27 309), `game_event` (67), `areatrigger_teleport` (103) |
+| `Updates/[0-9]*.sql` | 358 Dateien, ~8 MB | Änderungen seit dem Dump, in Dateinamen-Reihenfolge |
+| `Updates/Instances/[0-9]*.sql` | 31 Dateien, ~3 MB | Dungeons und Raids, laufen nach den Updates (`@CGUID+n`-Variablen) |
+| `locales/German/*.sql`, `locales/Chinese/*.sql` | 15 bzw. 17 MB | `locales_item`, `locales_creature`, `locales_gameobject`, `locales_quest`, `locales_page_text` |
+| `locales/OtherLocales_cmangos_fixes.sql`, `BroadcastTextLocales.sql` | | Korrekturen, die nach den Sprachdateien laufen |
+| `ACID/`, `utilities/`, `dev/` | | KI-Skripte und Extras. Für die Loot-Daten nicht nötig (Annahme, in P0 gegenprüfen) |
+
+`InstallFullDB.sh` baut in dieser Reihenfolge: Dump, Updates, Instanzen, danach Core-Updates aus mangos-classic,
+ACID und Locales. Die Core-Updates (`sql/updates/mangos` im Core-Repo) haben wir nicht angewandt. Die Probe stimmt
+trotzdem, sie scheinen also nichts zu ändern, was die Loot-Daten lesen.
+
+### Lesen: gemessen
+
+| Weg | Ergebnis |
+|---|---|
+| Reiner Python-Parser für den Dump (Regex-Tokenizer, Probe) | 14 s, 460 MB RAM. Liest alle 189 Tabellen korrekt, **wendet aber keine Updates an**. Damit stimmen Loot, Spawns und Quest-Ketten nicht. |
+| MariaDB 10.11 (`apt-get install mariadb-server`) | Dump 6 s, alle 389 Update- und Instanz-Skripte ohne einen Fehler in unter einer Minute. Das ist die Wahrheit, gegen die wir prüfen. |
+| Locales in MariaDB | Nur mit `--default-character-set=utf8mb4`, sonst entsteht Mojibake. `Chinese/locales_quest.sql` scheitert komplett (`Unknown column 'CompletedText_loc4'`). Daher sind die zhCN-Quests in EldoUIs Daten leer. Das README behauptet, die Quelle habe keine chinesischen Quests; das stimmt nicht. Die Daten sind da, nur nicht ladbar. |
+
+**Vorschlag:** zwei Schritte.
+
+1. `tools/lootdata/build_db.sh <classic-db-checkout>` baut mit MariaDB (lokal per apt oder Docker
+   `mariadb:10.11`, in CI als Service-Container). Danach exportiert es die rund 35 benötigten Tabellen als
+   gzip-TSV in einen Cache-Ordner, die *Momentaufnahme*, zusammen mit `meta.json` (Commit, Tabellenliste,
+   Zeilenzahlen).
+2. `tools/lootdata/generate.py --db <momentaufnahme>` ist reines Python, ohne Datenbankserver und ohne Netz.
+
+Die Momentaufnahme gehört nicht ins Repo. Tests laufen auf kleinen Fixture-TSVs.
+
+Alternative, falls MariaDB nicht gewollt ist: SQLite mit einem Übersetzer für MySQL-Dialekt. Das ist machbar,
+aber jede neue Update-Datei kann ihn brechen. Ich rate davon ab.
+
+### Abstand zum neuesten classic-db-Commit
+
+`ec4f596` (2026-09-22) bis `04bc476` (2026-11-27): 89 Dateien, +83 966/−1 401 Zeilen. Darin:
+
+- 57 neue oder umbenannte Update-Dateien: Spawn-Einträge für Ashenvale, Azshara, Darkshore, Teldrassil, Durotar
+  und Winterspring, 3 483 Zeilen Pfade, `wrong_level_drops`, Questkorrekturen, längere Feiertage.
+- Alle 31 Instanz-Dateien geändert, Zul'Gurub allein mit 1 637 Zeilen.
+- Russische Locales (für uns ohne Belang).
+
+Ein Update lohnt sich: Spawns, Dropchancen, Events und Routen ändern sich spürbar. Aber erst, wenn der Stand
+`ec4f596` byte-genau nachgebaut ist. Sonst lässt sich ein Fehler im Generator nicht von einer Änderung der Quelle
+unterscheiden.
+
+## 2. Je Ausgabedatei
+
+**Legende zur Einschätzung:**
+
+- ✅ byte-genau machbar
+- 🟨 mit kleinen benannten Ausnahmen oder offener Detailregel
+- 🟥 nicht ableitbar, wird Eingabedatei
+
+„Liest das Addon“ beruht auf einer Durchsicht aller Leser (`Modules/LootGuide/Data.lua` als Hauptlader, dazu
+Quests, Places, Catalogue, Tooltip, World, DungeonRoutes, Attunements, MapNotes, Training, TrainingPets,
+Gathering, ProfessionPlanner über die LG-API). Die Lua-Tabellen schreibt EldoUI mit alphabetisch sortierten
+Schlüsseln (`access={items=…,level=…}`).
+
+Erste Zeile jeder Datei: `-- Generated by tools/lootdata/gen_lootdata.py from cmangos/classic-db @ <commit>.
+Licensed GPL-3.0-or-later. …`. Wie in Stufe 2 darf nur diese Zeile abweichen; sie nennt dann unseren Generator.
+
+### Core.lua ✅ (Aufwand klein)
+
+- **Inhalt:** `version`, `format` (=1), `commit`, `build` (das Commit-Datum), `source`, `license`, `counts`.
+- **Liest das Addon:** `format` (Pflicht, nur 1 wird angenommen), `version`, `build`, `commit`, `source` und
+  `counts` außer `services` und `worldDrops`. `license` liest niemand.
+- **Ableitung:** Die Zählungen sind Längen der anderen Tabellen (`items`=11 396, `mobs`=4 864, `quests`=2 957,
+  `journey`=1 177, `crafts`=1 257, `vendors`=312, `services`=640, `events`=32, `instances`=33,
+  `worldDrops`=2 923). Alle stimmen mit den Tabellen überein.
+
+### Items.lua 🟨 → ✅ (Aufwand mittel)
+
+- **Format:** `items` mit 20 Feldern (`name|quality|class|subclass|slot|itemLevel|reqLevel|classMask|raceMask|bind|skill:rank|stats|weapon|set|spells|flags|startsQuest|faction:rank|honorRank|teaches`)
+  sowie `itemNotes`.
+- **Liest das Addon:** Feld 1–14 und 16–20. **Feld 15 (spells) liest niemand.**
+  `tools/forever/gen/item_overlay.py` liest Name, Qualität, Slot, Itemlevel, Mindeststufe, Bindung, Stat-Schlüssel,
+  Waffentempo und Set.
+- **Eingaben:**
+  - `item_template`: `name`, `Quality`, `class`, `subclass`, `InventoryType`, `ItemLevel`, `RequiredLevel`,
+    `AllowableClass`, `AllowableRace`, `bonding`, `RequiredSkill`/`Rank`, `stat_type1..10`/`stat_value`, Rüstung,
+    Widerstände, Block, `dmg_*`, `delay`, `itemset`, `spellid_1..5`/`spelltrigger`, `Flags`, `ContainerSlots`,
+    `startquest`, `RequiredReputation*`, `requiredhonorrank`.
+  - `spell_template` für die Anlege-Effekte `heal`, `spd`, `crit`, `hit`, `ws<skill>` …
+- **Geprüft an allen 11 396 Einträgen** (Name, Qualität, Klasse, Unterklasse, Slot, Itemlevel, Mindeststufe,
+  Bindung, Skill, Fraktion, Ehrenrang, Set, startsQuest): 0 Abweichungen. Ausnahmen mit klarer Regel:
+  - Namen ohne Leerzeichen am Ende (1 Fall).
+  - Klassenmaske „alle“ wird leer, auch 2047 (589 Fälle). Rassenmaske „alle“ wird leer, auch 32767 (10 Fälle).
+  - Waffen mit zweiter Schadensart als `45-84+1-10:5@2500` (45 Fälle).
+- **Offen:**
+  - Die Auswahl der 11 396 aus 17 718 Items (vermutlich: kommt in Loot, Quest, Händler, Rezept, Token oder Event
+    vor).
+  - Die Schlüssel der Stat-Liste und ihre Reihenfolge (46 Schlüssel, darunter `spd_fire`, `ws173`).
+  - Die Flags `U`/`M`/`P`/`B<n>`.
+- **Nicht aus classic-db:** `itemNotes` (5 Notizen) → `overrides/notes.json` 🟥.
+- **Risiko:** gering. Die Stat-Abbildung ist Fleißarbeit.
+
+### Creatures.lua 🟨 (Aufwand groß, höchstes Risiko)
+
+- **Format:** `mobs` (9 Felder), `tameSpells`, `loot` (`item:chance,…`, `-` = nur mit Quest), `objects`
+  (`name|type`), `objectLoot`.
+- **Liest das Addon:** Bei `mobs` Feld 1–6 und 9. **spawnCount (7) und creatureType (8) werden zwar
+  entschlüsselt, aber nie benutzt.** `objects` nur den Namen. **`objectLoot` liest niemand.**
+- **Geprüft:**
+  - `mobs` an allen 4 864 Einträgen: Name, Stufen, Rang, Anzeige-ID und Typ ohne Abweichung aus
+    `creature_template`.
+  - spawnCount = Zeilen in `creature` (`id`) + `creature_spawn_entry` + Spawns aus Gruppen mit
+    `spawn_group_entry`. Stimmt bei 4 852 von 4 864; 12 offen (Pools oder Gewichte).
+  - `loot` an allen 9 197 Chancen der 2 066 Kreaturen. Diese Regel trifft **8 567 (93 %)**:
+    - Gruppe 0: Chance wie in der Tabelle.
+    - Gruppe > 0: Einträge mit eigener Chance behalten sie. Einträge mit Chance 0 teilen sich den Rest bis 100
+      zu gleichen Teilen.
+    - Referenzen (`mincountOrRef < 0`): rekursiv, mal Chance/100 mal `maxcount`.
+    - Mehrere Wege zum selben Item: das Maximum.
+    - Rundung: kaufmännisch auf eine Nachkommastelle, Werte unter 0,05 werden 0,05.
+    - Negativ = Questchance.
+    - Beispiele: Kurinnaxx (15348) `21500:20` aus Gruppe 2 (100−20)/4, `20727:2.9` aus Referenz 34024 (34 Items);
+      Hammerspine (1119) `763:75` aus Referenz 65028.
+  - Abweichungen, z. B.:
+    - Azuregos (6109): 19 statt 20.
+    - 5807: 100 statt 90.
+    - Vermutlich Bedingungen (`condition_id`) oder Zählung leerer Gruppen.
+- **Offen:**
+  - Welche Items `loot` auslässt („world drops excluded“: Leinenstoff, graue Items, Weltdrop-Referenzen).
+  - Welche 4 864 Kreaturen hineinkommen.
+  - Die Regel für `tameSpells` (`creature_template_spells`/Pet-Familien) und `objects`/`objectLoot`
+    (`gameobject_template`, `gameobject_loot_template`).
+- **Risiko:** hoch. Auf dieser Chance-Regel bauen Sources, World und Instances auf. Annahme realistisch: byte-genau
+  mit wenigen benannten Ausnahmen.
+
+### Instances.lua 🟨/🟥 (Aufwand mittel)
+
+- **Format:** `instances` (Lua-Tabellen), `instanceOrder`, `groups`.
+- **Liest das Addon:** alles außer `area` und `phase` je Instanz.
+- **Aus der DB:**
+  - `access` aus `areatrigger_teleport`, geprüft: Deadmines level 10, MC `quests={7848}` aus Trigger 3528, BWL
+    7761, Naxx 9378 und level 51, Onyxia `items={16309}`. Je Instanz das Maximum über alle Eingänge.
+  - Boss-`loot` mit der Chance-Regel.
+  - `trash` = `item:chance:npc` der Nicht-Bosse der Karte.
+  - Instanz-Quests mit `ZoneOrSort` = Gebiet: Deadmines 166, 167, 168, 214, 2040.
+- **Von Hand** 🟥 → `overrides/instances.json`:
+  - Name, `kind`, Stufen, Größe, `status`, `aliases`, `parent`, `area`, `phase`.
+  - **Boss-Reihenfolge** und `rare`/`also`/`object`. Deadmines: Miner Johnson als `rare` an 2. Stelle, Cookie
+    zuletzt. Das weicht von `ClassicDungeonEncounters.lua` (DungeonEncounter) ab, kommt also nicht aus dem Client.
+  - Die Flügel von SM, Dire Maul und Stratholme (dieselbe Karte, Bosse von Hand zugeordnet).
+  - Zusätzliche Quests in Hand-Reihenfolge (Deadmines: 373 aus Zone 1519 und die Paladin-Quest 1654). Die
+    Reihenfolge `214,168,167,2040,166,373,1654` ist nicht sortiert.
+  - `instanceOrder` und `groups` (4 Gruppen).
+- **wago.tools:** `area` könnte aus `Map`/`AreaTable` (`wow_classic_era`) kommen. Lohnt nicht, das Addon liest es
+  nicht.
+- **Risiko:** mittel. Die Hand-JSON lässt sich einmalig aus der heutigen Datei ziehen.
+
+### World.lua 🟨 (Aufwand mittel)
+
+- **Format:** `worldDrops` (`min-max:chance`), `rares`, `rareFlags`, `worldMobs`.
+- **Liest das Addon:** `worldDrops`, `rares`, `worldMobs`. **`rareFlags` liest niemand.**
+- **Geprüft:** Band und Chance an 4 Items (647, 727, 789, 1121) gegen alle Kreaturen, die sie über
+  Weltdrop-Referenzen (60xxx) fallen lassen:
+  - Das Band entspricht dem 5. Perzentil der Mindeststufe bis zum 95. Perzentil der Höchststufe (647: 53–60 bei
+    Rohspanne 38–63).
+  - Der Median der Chance liegt bei allen unter 0,05 und wird damit 0,05.
+- **Offen:**
+  - Die genaue Perzentil-Definition.
+  - Die Abgrenzung „Weltdrop“: welche Referenzen.
+  - `rares` = Rang 2, 3 oder 4 in der offenen Welt.
+  - `worldMobs` = eigene Drops ab Qualität „ungewöhnlich“.
+- **Risiko:** mittel.
+
+### Quests.lua ✅/🟨 (Aufwand mittel bis groß)
+
+- **Format:** `quests` (28 Felder), `questText`, `questByItem`, `tokens`, `questClosedBy`,
+  `questEligibilityUnknown`, `questEligibilityVersion` (= 1, Pflicht).
+- **Liest das Addon:** alles bis auf Feld 27 (`maxRep`). Feld 11 (`exclusiveGroup`) und 25 (`providedItem`) werden
+  entschlüsselt, aber nicht benutzt.
+- **Geprüft an allen 2 957 Einträgen:** Titel, Stufe, Mindeststufe, Rassen, Klassen, Zone, Geld,
+  Geld-auf-Maximalstufe, nextInChain, Starter und Ender: 0 Abweichungen. Regeln:
+  - Starter = `creature_questrelation` (`n`) + `gameobject_questrelation` (`o`) + `item_template.startquest`
+    (`i`). Daher kamen die 90 „Abweichungen“ der ersten Probe.
+  - Titel ohne Leerzeichen am Ende (2 Fälle).
+- **Aufteilung:** `quests` und `journey` überschneiden sich nicht. 111 Quests der DB fehlen in beiden, vermutlich
+  ungenutzte oder deaktivierte (7361–7368 und andere). Die Regel ist offen.
+- **Offen:**
+  - `questClosedBy` (ExclusiveGroup, `BreadcrumbForQuestId`).
+  - `questEligibilityUnknown` (Bedingungen, die das Addon noch nicht auswertet).
+  - `tokens` (Belohnungen je Klasse aus `RequiredClasses` der Token-Quests).
+  - Die Reihenfolge der Ziele in `reqTargets`.
+- **Risiko:** mittel. Viele kleine Regeln.
+
+### Journey.lua ✅ (Aufwand klein, zusammen mit Quests)
+
+- **Format:** 18 Felder. Das Addon liest alle, Feld 18 roh.
+- **Geprüft an allen 1 177 Einträgen:** Titel, Stufe, Zone, Starter und Ender: 0 Abweichungen (dieselben Regeln
+  wie oben, 1 Titel mit Leerzeichen).
+- **Offen:** Flag `u` (Questgeber hat keinen Spawn) und die Auswahl „jede andere Quest, die man annehmen kann“.
+
+### Spawns.lua 🟨 (Aufwand mittel)
+
+- **Format:** `spawns` und `objectSpawns`, `map|x,y,z,count;…`, bis zu 3 Camps, größtes zuerst.
+- **Liest das Addon:** alles. Für Dungeons nur x und y.
+- **Geprüft:**
+  - Ein-Camp-Fall (Mine Spider 43): Mittelpunkt = Mittelwert der 8 Spawns, gerundet (−9038, −587).
+  - Bei 4 577 von 4 613 Kreaturen ergibt die Summe der Camps genau spawnCount. **Es fällt also kein Spawn weg:**
+    Alle Spawns werden auf höchstens 3 Camps verteilt.
+  - Verteilung: 2 984 Kreaturen mit 1 Camp, 290 mit 2, 1 339 mit 3.
+- **Offen:** das Clustering selbst. Forest Spider (30): 16 Spawns ergeben 9/4/3. Flesh Eater (3): 8+1, obwohl der
+  Einzelne nur 78 Yards vom nächsten steht. Einfaches Single-Linkage mit festem Radius scheidet damit aus.
+  Kandidaten: k-means mit k ≤ 3 und fester Startwahl, oder ein Raster mit anschließendem Zusammenlegen.
+- **Risiko:** hoch für byte-genau. Ausweg siehe Frage 8.
+
+### Sources.lua ✅ (Aufwand klein, nach Creatures, World, Vendors, Recipes, Quests)
+
+- **Format:** `n<npc>:<chance>,o<obj>:<chance>,+<mehr>,q,c,w,v,k<spell>,t<token>`. Das Addon liest jedes Token.
+- **Geprüft an allen 9 639 Einträgen:**
+  - Jede `n`-Chance ist genau die Chance aus `LD.loot`.
+  - `w` genau dann, wenn das Item in `worldDrops` steht.
+  - `v` genau dann, wenn es in `vendorByItem` steht.
+- **Ableitung:** reine Zusammenfassung der anderen Tabellen. Offen ist nur die Kappung: höchstens 8 Quellen, Rest
+  als `+n`, „beste zuerst“, bei Gleichstand nach ID.
+- **Risiko:** gering, sobald die Vorgänger stimmen.
+
+### Vendors.lua ✅/🟨 (Aufwand klein)
+
+- **Format:** `vendors` (`*` = begrenzter Vorrat), `vendorByItem` (`+<mehr>`), `price` (Kaufpreis in Kupfer).
+- **Liest das Addon:** alles.
+- **Geprüft:** Händler 66 und 340 gegen `npc_vendor`:
+  - `*` genau bei `maxcount > 0`.
+  - Gehalten werden Rezepte (Klasse 9) und vermutlich Ruf- und Ehrenware. Handwerksbedarf (Klasse 7) und Rüstung
+    der Qualität 1 fallen weg.
+  - `price` ist `BuyPrice` (728 → 200).
+- **Offen:**
+  - Die genaue Auswahl der „kept items“.
+  - `npc_vendor_template` (VendorTemplateId).
+- **Risiko:** gering.
+
+### Recipes.lua ✅ (Aufwand klein bis mittel)
+
+- **Format:** `crafts` (`result:count|reagents|skill:rank|recipeItems`), `trainer` (`skill:value|cost|reqLevel|set`),
+  `trainerSets`. Das Addon liest alles.
+- **Handwerkszauber stehen in classic-db** (`spell_template`, 22 374 Zauber). wago.tools ist dafür nicht nötig.
+- **Geprüft:**
+  - Alle 1 257 Craft-Zauber stehen in `spell_template`. Reagenzien `Reagent1..8`/`ReagentCount` stimmen bei allen.
+  - Ergebnis-Item `EffectItemType1` stimmt. Die Menge weicht bei 25 Zaubern mit Würfelbereich ab; die Regel
+    (Mindestwert) ist noch festzulegen.
+  - `trainer`: Der Trainer lehrt nicht den Craft-Zauber, sondern einen Lern-Zauber (`Effect1=36`,
+    `EffectTriggerSpell1` = Craft). Beispiel 2153 ← 2338: `npc_trainer` liefert Kosten 50, Skill 165:15 und
+    15 Trainer. Diese 15 sind genau `trainerSets[1]`.
+- **Offen:**
+  - Die Nummerierung der Sets (vermutlich in der Reihenfolge des ersten Auftretens).
+  - `recipeItems` (Items mit `spelltrigger` 6 auf den Lern-Zauber).
+  - Skill und Rang ohne Trainer (`skill_line_ability` fehlt in classic-db; der Rang kommt vermutlich aus
+    `npc_trainer.reqskillvalue` oder vom Rezept-Item).
+- **Risiko:** gering bis mittel.
+
+### Events.lua 🟨/🟥 (Aufwand mittel)
+
+- **Format:** `events`, `phases`, `phaseByFaction`, `phaseHonor`, `roleNotes`.
+- **Liest das Addon:** bei `events` Name, Holiday, Händler, Quests und Mobs; `every`, `length` und `phase` nicht.
+  **`phases` und `roleNotes` stecken hinter Zugriffsfunktionen, die niemand aufruft. `phaseByFaction` und
+  `phaseHonor` liest niemand.**
+- **Geprüft:**
+  - `every`, `length` und `holiday` = `game_event.occurence`, `length`, `holiday` (Events 1, 2, 4, 6, 17, 27,
+    89).
+  - 32 von 67 Events stehen drin.
+  - Quests nur zum Teil aus `game_event_quest` (14 Events). Die Darkmoon-Quests kommen über die Questgeber aus
+    `game_event_creature`.
+- **Von Hand** 🟥:
+  - Namen. Die DB hat `Darkmoon Faire (Elwynn Forest) - July 2020 - Darkmoon Faire Open`, die Datei
+    `Darkmoon Faire (Elwynn Forest)`.
+  - `phase` je Event, `phases`, `phaseByFaction` und `phaseHonor` → `overrides/phases.json` (so nennt es der
+    Dateikopf).
+  - `roleNotes` → `overrides/notes.json`.
+- **Risiko:** mittel. Unklar ist, nach welcher Regel die 32 Events ausgewählt werden.
+
+### Attunements.lua 🟥 + 🟨 (Aufwand mittel)
+
+- **Format:** `attunes` (11 Felder), `attuneOrder`, `attuneSteps`, `classChains`, `attuneForever` (leer),
+  `attuneVersion`.
+- **Liest das Addon:** alles. **`attuneVersion` ist die Versionskennung beim Abgleich in der Gilde** (Guild.lua).
+  Sie zu ändern trennt conUI- und EldoUI-Nutzer im Gildenabgleich (siehe Frage 6).
+- **Von Hand** 🟥:
+  - `attunes` (13 Ziele) und `attuneOrder` → `overrides/attunements.json` (so nennt es der Dateikopf).
+  - `attuneForever` (leer).
+- **Abgeleitet:**
+  - `attuneSteps`: der längste Pfad durch `PrevQuestId`/`NextQuestId`/`ExclusiveGroup` bis zur Zielquest.
+  - `classChains`: Ketten mit `RequiredClasses`.
+  - Geprüft wurden nur Stichproben der Quest-IDs. Die Pfadregel ist offen.
+- **Risiko:** mittel bei der Pfad-Reihenfolge (Onyxia hat 16 Schritte).
+
+### Services.lua 🟨 (Aufwand mittel, zusammen mit Spawns)
+
+- **Format:** `services` (`kinds|factionTemplate|map|x,y,z,count;…|name|subname`), `serviceExtras` (`r`, `s`).
+- **Liest das Addon:** alles. `count` wird übersprungen.
+- **Geprüft:**
+  - Trainer 198 und 223, Flugmeister 352, Wirt 295: Fraktion, Name, Untertitel und Koordinaten aus
+    `creature_template` und `creature`.
+  - Art aus `NpcFlags` und `TrainerType`: Klassen- oder Berufstrainer, 0x2000 Flugmeister, 0x10000 Wirt,
+    0x20000 Bank, 0x200000 Auktionator, dazu Waffenmeister.
+- **Offen:**
+  - Auswahl „city services“: 640 Einträge, 539 Kreaturen mit Trainer-Flag in der DB.
+  - Waffenmeister `w` (8 Einträge, vermutlich Hand-Liste oder Untertitel).
+  - Die Camps nach derselben Regel wie Spawns.
+- **Risiko:** mittel.
+
+### Routes.lua 🟥/🟨 (Aufwand groß)
+
+- **Format:** `routePacks` (`id|x,y,z|npc*count,…|flags|path`), `routeShipped` (Indizes, eine Route je Dungeon),
+  `routeMobs`.
+- **Liest das Addon:** alles, nur in DungeonRoutes.
+- **Geprüft:**
+  - `id` = niedrigste `creature.guid` der Gruppe.
+  - Koordinaten aus `creature`.
+  - `p` bei `MovementType` 2, Pfad aus `creature_movement`/`waypoint_path`. Für 4800207 stand in
+    `creature_movement` nichts; der Pfad kommt also aus `creature_movement_template` oder `waypoint_path`.
+  - Die Packs einer Karte sind nach x aufsteigend sortiert.
+  - `creature_linking` und `spawn_group_spawn` tragen nur zum Teil.
+- **Offen:**
+  - Wie Packs gebildet werden: Nähe, Verlinkung oder Formationen.
+  - **`routeShipped`** („one suggested route per dungeon“, Header von EldoUIs `routes.py`): eine Permutation aller
+    Pack-Indizes, wahrscheinlich eine Heuristik (nächster Nachbar entlang der Boss-Reihenfolge). Byte-genau nur,
+    wenn wir genau dieselbe Heuristik treffen.
+- **Vorschlag:** Packs und `routeMobs` ableiten. `routeShipped` als Eingabedatei einfrieren, sobald es nicht in
+  einer Sitzung nachzubauen ist; der Generator prüft dann, dass jede Route jeden Pack genau einmal nennt.
+- **Risiko:** hoch.
+
+### Locale/deDE.lua ✅ (Aufwand klein)
+
+- **Format:** `L.items`, `L.mobs`, `L.objects`, `L.quests`, `L.questText`.
+- **Liest das Addon:** alles, nur auf einem deutschen Client.
+- **Geprüft:** alle 10 878 Items, 5 118 Mobs und 651 Objekte, jeweils 0 Abweichungen. Von 4 134 Quest-Titeln
+  weichen 4 ab; alle vier kommen aus `OtherLocales_cmangos_fixes.sql` (z. B. 3301 „Mura Runentotem“). Sie stimmen
+  also, sobald die Korrekturen nach den Sprachdateien laufen.
+- **Offen:**
+  - `questText` (Ziele, vermutlich `Objectives_loc3`) prüfen.
+  - Die Auswahl: nur IDs, die in den englischen Tabellen stehen.
+  - Doppelte Einträge in `locales_page_text_german.sql` (Fehler 1062); `page_text` wird nicht gebraucht.
+- **Risiko:** gering.
+
+### Locale/zhCN.lua ✅ (Aufwand klein)
+
+- **Geprüft:** 10 994 Items, 5 118 Mobs und 646 Objekte, jeweils 0 Abweichungen. `quests` und `questText` sind
+  leer; die Datei scheitert beim Laden, siehe oben.
+- **Später möglich (nicht byte-genau):** die Spalte beim Import tolerieren und chinesische Quests liefern
+  (Frage 7).
+
+## 3. Handgepflegte Teile
+
+| Was | Heute in | Umfang | Vorschlag | Prüfung im Generator |
+|---|---|---|---|---|
+| Ziele der Zugänge `attunes`, `attuneOrder`, `attuneForever` | Attunements.lua | 13 Ziele | `overrides/attunements.json` | Quests, Items, Fraktion und Instanz existieren; jedes Ziel steht in der Reihenfolge |
+| Phasen `phases`, `phaseByFaction`, `phaseHonor`, Event-`phase` | Events.lua | 6 Phasen, 3 Fraktionen, ~12 Events | `overrides/phases.json` | Event- und Fraktions-IDs existieren |
+| Notizen `itemNotes`, `roleNotes` | Items.lua, Events.lua | 5 + 5 Texte | `overrides/notes.json` | Item existiert |
+| Instanzen: Namen, Art, Stufen, Größe, Status, Aliase, Eltern, Gebiet, Phase, Boss-Reihenfolge mit `rare`/`also`/`object`, Flügel, Zusatz-Quests, `instanceOrder`, `groups` | Instances.lua | 33 Instanzen, ~200 Bosse, 4 Gruppen | `overrides/instances.json` | Karte, Boss-NPCs und Quests existieren; jeder Boss mit Loot ist genannt; Aliase eindeutig |
+| Event-Namen (Kürzungen) und Auswahl | Events.lua | ~10 Umbenennungen | in `overrides/events.json` oder als Regel | Event existiert |
+| Vorgeschlagene Routen `routeShipped` (falls nicht nachbaubar) | Routes.lua | 33 Listen | `overrides/routes.json` | jeder Pack genau einmal; Index im Bereich |
+| Waffenmeister und andere Service-Ausnahmen (falls Liste) | Services.lua | ~8 | in `overrides/services.json` | NPC existiert |
+| Ausgeschlossene Quests (falls keine Regel greift) | Quests/Journey | ≤ 111 | in `overrides/quests.json` | Quest existiert |
+
+Die JSON-Dateien entstehen einmalig in P0/P7 aus den heutigen Lua-Dateien. Ein Skript schreibt sie, danach ist
+die JSON die Quelle. Wie in Stufe 2 gilt: Passt ein Eintrag nicht mehr zur DB, gibt es eine `WARNING` und Exit-Code
+1; die Dateien werden trotzdem geschrieben.
+
+## 4. Aufbau von `tools/lootdata/`
+
+```text
+tools/lootdata/
+  README.md            Aufruf, Regeln, bekannte Eigenheiten (wie tools/forever/README.md)
+  build_db.sh          MariaDB: Dump + Updates + Instanzen + Locales (utf8mb4, Fixes zuletzt) → Momentaufnahme
+  export.py            die benötigten Tabellen → <snap>/<tabelle>.tsv.gz + meta.json (Commit, Zeilenzahlen)
+  generate.py          --db <snap> [--check] [--only items,creatures,…] [--out EldoUI_LootData] [--lines N]
+  gen/
+    common.py          Snapshot-Leser (Tables wie in Stufe 2), Lua-Ausgabe (sortierte Schlüssel, Quoting, Zahlen-Format)
+    loot.py            Dropchancen (Gruppen, Referenzen, Rundung): geteilt von creatures, instances, world, sources
+    camps.py           Zusammenfassen von Spawns zu Camps: geteilt von spawns, services
+    core.py items.py creatures.py instances.py world.py quests.py   (quests schreibt Quests.lua + Journey.lua)
+    spawns.py services.py vendors.py recipes.py events.py attunements.py routes.py sources.py locale.py
+  overrides/*.json     handgepflegte Eingaben (Abschnitt 3)
+  fixtures/            kleine TSVs (einige Dutzend Zeilen je Tabelle) + erwartete Lua-Ausschnitte
+  test_generate.py     Offline-Tests, in tools/ci/check_all.sh eingehängt
+```
+
+- **Aufbau der Generatoren:** wie in Stufe 2: `NAME`, `OUTPUTS`, `TABLES`, `generate(tables, root) -> {path: text}`,
+  optional `warnings`. Reihenfolge: core zuletzt (Zählungen), sources nach creatures/world/vendors/recipes/quests.
+- **`--check` gegen echte Daten:**
+  - *Lokal:* `build_db.sh ~/src/classic-db /tmp/lootsnap && python3 tools/lootdata/generate.py --db /tmp/lootsnap
+    --check`.
+  - *Workflow* `.github/workflows/lootdata.yml` (von Hand und wöchentlich): conUI auschecken, classic-db am Commit
+    aus `Core.lua` (`LD.commit`) mit `--depth 1` holen, MariaDB als Service-Container, bauen, `--check`. Das
+    Ergebnis kommt als Job-Zusammenfassung; die Momentaufnahme als Artefakt (7 Tage), nichts davon ins Repo.
+    Geschätzt 3–4 Minuten.
+- **CI** (`check_all.sh tests`): nur `test_generate.py` mit Fixtures, ohne MariaDB und ohne Netz.
+
+## 5. Lizenz
+
+**Stand:**
+
+- `EldoUI_LootData/` ist GPL-3.0-or-later (`LICENSE`, `LICENSES/EldoUI_LootData-GPL-3.0.txt`), abgeleitet von
+  classic-db (GPL-3.0).
+- Der Rest des Repos ist Apache-2.0.
+- EldoUI nennt seinen Generator Apache-2.0 und „corresponding source“, veröffentlicht ihn aber nicht. Genau das ist
+  heute die Lücke: GPLv3 verlangt den Quelltext samt der Skripte, mit denen das Werk erzeugt wird
+  („scripts used to control … installation“), wenn wir die Daten weitergeben.
+
+**Was angepasst werden muss (in P10):**
+
+- `EldoUI_LootData/README.md`:
+  - Generator `tools/lootdata/generate.py` im conUI-Repo.
+  - Den Aufruf in zwei Schritten (`build_db.sh`, `generate.py`) nennen.
+  - Den Commit von classic-db nennen, die MariaDB-Version als Werkzeug und den Satz „this is the corresponding
+    source“.
+  - Den Satz über chinesische Quests korrigieren.
+- `.toc`:
+  - `X-Generator: tools/lootdata/generate.py`.
+  - `X-Data-Source` bleibt.
+  - `Author` um conUI ergänzen. Das ist eine Entscheidung; „Eldodeldo“ ist Urheber der bisherigen Fassung.
+- Kopfzeilen: `-- Generated by tools/lootdata/generate.py from cmangos/classic-db @ <commit>. Licensed
+  GPL-3.0-or-later. …`
+- `NOTICE`/`THIRD_PARTY_NOTICES.md`: Hinweis auf `tools/lootdata` und dessen Lizenz.
+
+**Optionen für den Generator-Code** (Frage 1):
+
+- **A. Apache-2.0** wie der Rest des Repos und wie EldoUI es angibt. Unser eigener Code ist kein Werk, das von
+  classic-db abgeleitet ist; die Ausgabe bleibt GPL. Einfach und einheitlich. Die `overrides/*.json` wären dann
+  auch Apache-2.0, landen aber in GPL-Daten. Das ist erlaubt, Apache-2.0 ist mit GPLv3 vereinbar.
+- **B. GPL-3.0-or-later für `tools/lootdata/`.** Alles, was die GPL-Daten erzeugt, steht unter derselben Lizenz;
+  das hat keine Grauzone. Eine eigene `LICENSE` im Ordner und ein Eintrag in `LICENSES/`.
+
+**Empfehlung: A.** Dazu eine Zeile im README des Ordners: „Die Ausgabe ist GPL-3.0-or-later; dieser Ordner ist
+ihre corresponding source“.
+
+## 6. Arbeitspakete
+
+Jede Sitzung bekommt: diesen Plan, den Branch-Namen und die Momentaufnahme oder den Weg dahin (`build_db.sh`
+braucht ~1 min plus apt). Annahme heißt: `generate.py --only <name> --check` meldet für die Datei keinen
+Unterschied außer der ersten Zeile, oder genau die im Paket benannten Ausnahmen; dazu laufen die Fixture-Tests.
+
+| # | Paket | Umfang | Hängt ab von | Annahme | Größe | Risiko |
+|---|---|---|---|---|---|---|
+| P0 | Gerüst | `build_db.sh`, `export.py`, `generate.py`-Rahmen (`--db`, `--check`, `--only`, `--out`), `gen/common.py` (Leser, Lua-Ausgabe), `core`, `test_generate.py`, Eintrag in `check_all.sh`. Prüfen, ob ACID oder Core-Updates etwas ändern. Overrides-Grundgerüst: Skript, das die Hand-Teile einmalig aus den Lua-Dateien zieht | — | `Core.lua` byte-genau (Zählungen vorerst aus den bestehenden Dateien gelesen); Build reproduzierbar | M | gering |
+| P1 | Items | `items.py` mit Stat- und Effekt-Abbildung, Flags, Auswahlregel; `notes.json` | P0 | `Items.lua` byte-genau | M | gering |
+| P2 | Dropchancen + Creatures | `loot.py`, `creatures.py` (mobs, tameSpells, loot, objects, objectLoot), Auswahlregeln | P0 | `Creatures.lua` byte-genau oder ≤ 1 % benannte Ausnahmen (als Liste im README) | L | **hoch** |
+| P3 | Quests + Journey | `quests.py`: beide Dateien, questText, questByItem, tokens, questClosedBy, eligibility | P0 (P1 für Token-Items) | beide Dateien byte-genau | L | mittel |
+| P4 | World + Vendors + Recipes | `world.py` (Perzentil-Band), `vendors.py`, `recipes.py` | P1, P2 | drei Dateien byte-genau | M | mittel |
+| P5 | Sources | `sources.py` (Zusammenfassung, Kappung `+n`) | P2, P3, P4 | byte-genau | S | gering |
+| P6 | Spawns + Services | `camps.py`, `spawns.py`, `services.py` | P0 | byte-genau; falls das Clustering nicht trifft, benannte Ausnahmen und Rückfrage (Frage 8) | M–L | **hoch** |
+| P7 | Instances + Attunements + Events | `instances.json`, `attunements.json`, `phases.json`, `events.json`; Generatoren dazu | P2, P3 | drei Dateien byte-genau | L | mittel |
+| P8 | Routes | `routes.py` (Packs, Pfade, routeMobs); routeShipped nachbauen oder einfrieren | P2, P6, P7 | byte-genau (mit `routes.json`, falls eingefroren) | L | **hoch** |
+| P9 | Locales | `locale.py` deDE, zhCN (Auswahl über die englischen Tabellen) | P1, P2, P3 | beide byte-genau | S | gering |
+| P10 | Abschluss | `README.md` (Ordner und Daten), `.toc`, Kopfzeilen, Lizenzhinweise, Workflow `lootdata.yml`, Wächter (Abschnitt 7), Eintrag im Forever-README unter „Grenzen“ | alle | vollständiges `--check` grün im Workflow; Doku | M | gering |
+
+**Reihenfolge:** P0 → P1 → P2 → P3 → P4 → P5 → P9 → P6 → P7 → P8 → P10. P6 hängt nur an P0 und kann vorgezogen
+werden, falls P2 hängt. Danach, als eigenes Paket: Wechsel auf den neuesten classic-db-Commit, Diff ansehen und
+im Spiel prüfen.
+
+Größen: S ≈ eine kurze Sitzung, M ≈ eine Sitzung, L ≈ eine volle Sitzung mit Risiko, dass ein Rest offen bleibt.
+Bleibt in einem Paket ein Rest offen, landet er als benannte Ausnahme im README und in der nächsten Sitzung, statt
+das Paket zu blockieren.
+
+## 7. Wächter
+
+- **classic-db:** wöchentlich `git ls-remote https://github.com/cmangos/classic-db HEAD` gegen `LD.commit`. Ist er
+  neuer, eröffnet oder aktualisiert der Wächter ein Issue:
+  - Commit-Bereich und Zahl der neuen `Updates/`- und `Instances/`-Dateien.
+  - Die Tabellen, die diese Dateien anfassen (per grep nach `UPDATE|INSERT|DELETE … \`tabelle\``), gefiltert auf
+    die, die wir lesen.
+  - Optional baut derselbe Workflow mit dem neuen Commit und hängt die Zahl der geänderten Zeilen je Ausgabedatei
+    an, wie der Forever-Wächter.
+
+  Kein automatischer PR: Ein neuer Stand braucht einen Blick ins Spiel. Umsetzung als eigener Job in
+  `lootdata.yml` oder als Erweiterung von `tools/forever/watch_forever.py` (dort gibt es schon Issues und Dedup).
+  Empfehlung: eigener kleiner `watch_lootdata.py`, der die Issue-Funktionen wiederverwendet.
+- **Neuer Forever-Build:** Für die Loot-Daten bedeutet er nichts, sie sind Classic-Werte. Aber
+  `EldoUI/Data/ItemOverlay.lua` (Stufe 2, `item_overlay`) ist der Unterschied *Forever − Items.lua*. Daraus folgt:
+  - Nach jedem neuen Stand von `Items.lua` muss `tools/forever/generate.py --only item_overlay` neu laufen. Die
+    Reihenfolge ist lootdata, dann forever.
+  - Der Lootdata-Workflow sollte nach einem Neubau `item_overlay --check` mitprüfen.
+  - Umgekehrt: Ändert Forever ein Item, aktualisiert nur das Overlay; die Loot-Daten bleiben.
+
+## 8. Fragen an den Nutzer
+
+1. **Lizenz des Generator-Codes:** Apache-2.0 (A) oder GPL-3.0-or-later (B)? *Empfehlung: A* (Abschnitt 5).
+2. **MariaDB als Werkzeug** für den Neubau (lokal per apt oder Docker, in CI als Service): einverstanden? Ein
+   reines Python ohne Datenbank trägt die Updates nicht. *Empfehlung: ja.*
+3. **Erst byte-genau gegen `ec4f596`, dann Update auf den neuesten classic-db-Commit** als eigenes Paket?
+   *Empfehlung: ja.*
+4. **Tabellen und Felder, die das Addon nicht liest** (`license`, `counts.services`/`worldDrops`, `objectLoot`,
+   `rareFlags`, `phases`, `phaseByFaction`, `phaseHonor`, `roleNotes`, Item-Feld 15, Quest-Feld 27, Objekt-Typ,
+   `area`/`phase` je Instanz, `spawnCount`, `creatureType`; rund 15 % der Dateigröße): vorerst weiter erzeugen?
+   *Empfehlung: ja, bis Stufe 3 steht, damit `--check` byte-genau bleibt. Danach mit `format = 2` aufräumen.*
+5. **Handgepflegte Teile als JSON unter `tools/lootdata/overrides/`**, wie EldoUIs Dateiköpfe es vorsehen?
+   *Empfehlung: ja.*
+6. **Versionen:**
+   - `LD.version` „1.8.0“ und `attuneVersion` „1.8.0-ec4f596“ bleiben, solange sich der Inhalt nicht ändert. Ab
+     dem ersten eigenen Inhalt gilt ein eigenes Schema, z. B. „con-1“ und „con-1-<commit>“.
+   - Achtung: `attuneVersion` steuert den Gildenabgleich. Eine andere Version trennt den Abgleich mit
+     EldoUI-Spielern.
+   - *Empfehlung: so verfahren und im CHANGELOG nennen.*
+7. **Chinesische Quests:** Die Quelle hat sie, nur der Import scheitert an einer Spalte. Nach Stufe 3 tolerant
+   importieren und liefern? *Empfehlung: ja, als kleines Folgepaket.*
+8. **Wenn das Camp-Clustering (Spawns, Services) oder die Routen nicht byte-genau nachzubauen sind:**
+   - Für die Routen: `routeShipped` als Eingabedatei einfrieren. *Empfehlung.*
+   - Für Spawns und Services: unser eigenes, dokumentiertes Verfahren nehmen und den einmaligen Diff hinnehmen.
+     *Empfehlung, nach einem Blick in die Karte im Spiel.*
+9. **`.toc`-`Author`:** „Eldodeldo“ behalten und conUI in `X-Credits` ergänzen, oder „Eldodeldo, conUI“?
+   *Empfehlung: Author behalten, `X-Credits` ergänzen.*
+
+## 9. Anhang: weitere Dateien mit fremdem Generator
+
+| Datei | Kopf nennt | Quelle | Aus Forevers Clienttabellen? | Aufwand |
+|---|---|---|---|---|
+| `EldoUI/Data/Forever.lua` (280 KB) | `tools/lootdata/gen_forever.py` „from the Forever overlays“ | EldoUIs eigene Fakten über Forever (Spielermeldungen, Journal): neue und geänderte Quests, Instanzen, Zonen, Rares, Items, Crafts, Flugpunkte. Die Eingaben liegen nicht im Repo | nein | groß: Die Overlay-Eingaben müssten aus der Lua-Datei zurückgewonnen und künftig als JSON gepflegt werden. Eigene Stufe, an das Journal gekoppelt |
+| `EldoUI/Data/ItemLimitGroups.lua` (1,5 KB) | `tools/item_limit_groups.py` | `ItemSparse.LimitCategory` (wowf 1.60.1.71139) | **ja**, Kandidat für Stufe 2 | klein |
+| `EldoUI/Data/QuestLines.lua` (0,7 KB) | `tools/quest_lines.py` | `QuestLine`, `QuestLineXQuest` (wowf) | **ja**, Kandidat für Stufe 2 | klein |
+| `EldoUI/Data/DungeonFloorEdges.lua` (8,7 KB) | `tools/dungeon_floors.py` | Stockwerke aus Classic 5.5.4.70631 (anderes Produkt bei wago.tools, vermutlich `UiMap`/`UiMapAssignment`/`DungeonMap`), Kartenbilder gegen wowf 1.60.1 geprüft. „Deren Kreaturen stehen darauf“ braucht Spawns, vermutlich aus den Loot-Daten | teilweise, zweites Produkt | mittel |
+| `EldoUI/Data/BlizzardElements.lua` (23 KB) | `tools/gen_blizzard_elements.py` aus `tools/data/blizzard-ui-catalog.json` | handgepflegter Katalog; **der fehlt im Repo** | nein | mittel: Katalog aus der Lua-Datei zurückgewinnen oder die Lua-Datei selbst zur Quelle erklären (empfohlen) |
+| `EldoUI_GuideData/` (Guides.lua 3,2 MB) | eigener Kopf: Polestar-Guides von fitzforge/polestar v0.3.7.2 (Commit 19bd636), GPL-3.0-only | Umwandlung des `.guide`-Formats; der Konverter fehlt | nein | mittel: Konverter schreiben und gegen die heutige Datei byte-genau prüfen; eigener Wächter auf Polestar-Releases |
+
+`ItemLimitGroups` und `QuestLines` passen ohne neue Technik in `tools/forever/gen/` (je eine kleine Sitzung, auch
+zusammen). Die anderen sind eigene Vorhaben.
