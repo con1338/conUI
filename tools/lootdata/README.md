@@ -2,10 +2,10 @@
 
 `EldoUI_LootData/` entsteht hier aus [cmangos/classic-db](https://github.com/cmangos/classic-db), ohne EldoUIs
 unveröffentlichten Generator. Der Plan mit allen Regeln und Arbeitspaketen steht in [`BAUPLAN.md`](BAUPLAN.md).
-Stand: Pakete P0 (Gerüst), P1 (Items), P2 (Dropchancen, Creatures), P3 (Quests, Journey) und aus P4 Vendors und
-Recipes. Erzeugt werden `Quests.lua`, `Journey.lua`, `Vendors.lua`, `Recipes.lua`, `Creatures.lua`, `Items.lua` und
-`Core.lua`, alle byte-genau (bis auf die erste Zeile); die anderen Dateien bleiben, wie sie sind, bis ihr Generator
-kommt (`World.lua`: offen, BAUPLAN Abschnitt 2).
+Stand: Pakete P0 (Gerüst), P1 (Items), P2 (Dropchancen, Creatures), P3 (Quests, Journey) und P4 (World, Vendors,
+Recipes). Erzeugt werden `Quests.lua`, `Journey.lua`, `Vendors.lua`, `Recipes.lua`, `World.lua`, `Creatures.lua`,
+`Items.lua` und `Core.lua`, alle byte-genau (bis auf die erste Zeile); die anderen Dateien bleiben, wie sie sind, bis
+ihr Generator kommt.
 
 ## Aufruf
 
@@ -65,19 +65,21 @@ Hash der Client-Tabelle).
 |---|---|
 | `build_db.sh` | Client-Tabellen holen und prüfen (`export.py --fetch-client`, mit `LOOTDATA_CLIENT_CSV` aus einem Ordner); MariaDB: Dump, `Updates/[0-9]*.sql`, `Updates/Instances/[0-9]*.sql` in `lootdata_world` (der erste Fehler bricht ab, ein Ordner ohne Dateien auch); `locales/German/*.sql` und danach `locales/OtherLocales_cmangos_fixes.sql` in `lootdata_de`, `locales/Chinese/*.sql` in `lootdata_zh` (utf8mb4, `--force`; nur die bekannten Fehler gehen durch und werden genannt, erkannt an Datei **und** Fehlermeldung); dann `export.py` |
 | `export.py` | schreibt die Tabellen als `<db>.<tabelle>.tsv.gz` (db: `world`, `de`, `zh`), dazu die Client-Tabellen, die classic-db fehlen, als `client.<tabelle>.tsv.gz` (bisher nur `CreatureSpellData`, von wago.tools über `tools/forever/wago.py`, Produkt `wow_classic_era`, Build `CLIENT_BUILD` 1.15.9.70576; ohne Netz mit `--client-csv <ordner>`), und `meta.json` (Commit, Datum, Server, Client-Build und sha256 je Client-Tabelle, Spalten, Schlüssel, Zeilenzahlen). Erst in einen temporären Ordner, der bei Erfolg die alte Momentaufnahme ersetzt; jeder Fehler: Exit-Code 2 |
-| `generate.py` | `--db`, `--check`, `--only`, `--data`, `--out`, `--lines`; ruft die Generatoren aus `gen/` auf: `quests`, `vendors`, `recipes`, `creatures`, `items`, `core` |
+| `generate.py` | `--db`, `--check`, `--only`, `--data`, `--out`, `--lines`; ruft die Generatoren aus `gen/` auf: `quests`, `vendors`, `recipes`, `world`, `creatures`, `items`, `core` |
 | `gen/common.py` | Leser der Momentaufnahme (eine fehlende Spalte ist ein Fehler mit Tabellenname), Fehlerklassen, Kopfzeile und ihr Commit, Lua-Ausgabe (Quoting, Zahlen, sortierte Schlüssel), Zählen der Einträge, Gemeinsames (`NOT_GEAR`, `CHEST`, `int_`) |
 | `gen/inputs.py` | liest die Felder von `LD.quests`, `LD.journey` und `LD.attunes`, die `items` und `creatures` brauchen (ein Leser für beide; `quests` nimmt daraus die Feldnummern von `LD.attunes`) |
 | `gen/overrides.py` | liest `overrides/*.json` und prüft jede Datei gegen ihr Schema (erlaubte Schlüssel, Typen) |
 | `gen/quests.py` | `Quests.lua` (`LD.quests`, `questText`, `questByItem`, `tokens`, `questClosedBy`, `questEligibilityUnknown`) und `Journey.lua` (`LD.journey`), Regeln unten |
 | `gen/vendors.py` | `Vendors.lua`: `LD.vendors`, `LD.vendorByItem`, `LD.price` (Regeln unten) |
 | `gen/recipes.py` | `Recipes.lua`: `LD.crafts`, `LD.trainer`, `LD.trainerSets` (Regeln unten) |
+| `gen/world.py` | `World.lua`: `LD.worldDrops`, `LD.rares`, `LD.rareFlags`, `LD.worldMobs` (Regeln unten) |
 | `gen/items.py` | `Items.lua`: `LD.items` (Regeln unten) und `LD.itemNotes` aus `overrides/notes.json` |
-| `gen/loot.py` | Dropchancen von Kreaturen, Objekten und Referenzen (Regel unten); geteilt von creatures und später instances, world, sources |
+| `gen/loot.py` | Dropchancen von Kreaturen, Objekten und Referenzen (Regel unten); geteilt von creatures, world und später instances, sources |
 | `gen/creatures.py` | `Creatures.lua`: `LD.mobs`, `LD.tameSpells`, `LD.loot`, `LD.objects`, `LD.objectLoot` (Regeln unten) |
 | `gen/core.py` | `Core.lua`: Version (aus `overrides/version.json`), Format, Commit, Datum, Zählungen (aus den anderen Dateien) |
 | `gen/luaread.py` | liest Lua-Literale der Datendateien zurück (für `overrides/extract.py` und Tests) |
-| `overrides/` | handgepflegte Eingaben als JSON (GPL-3.0-or-later, [`overrides/README.md`](overrides/README.md)); `extract.py` zieht sie einmalig aus den heutigen Lua-Dateien. Bisher: `notes.json` (`itemNotes`, dazu `roleNotes` für Events.lua) und, von Hand und nicht aus den Lua-Dateien (`extract.HAND_KEPT`), `creatures.json` (benannte Ausnahmen mit Begründung und der Voraussetzung, unter der sie entstanden), `quests.json` (benannte Ausnahmen der Quest-Auswahl und von `questByItem`, je mit Begründung) und `version.json` (`LD.version`, `attuneVersion` und der Commit, für den sie gelten) |
+| `overrides/` | handgepflegte Eingaben als JSON (GPL-3.0-or-later, [`overrides/README.md`](overrides/README.md)); `extract.py` zieht sie einmalig aus den heutigen Lua-Dateien. Bisher: `notes.json` (`itemNotes`, dazu `roleNotes` für Events.lua) und, von Hand und nicht aus den Lua-Dateien (`extract.HAND_KEPT`), `creatures.json` (benannte Ausnahmen mit Begründung und der Voraussetzung, unter der sie entstanden), `quests.json` (benannte Ausnahmen der Quest-Auswahl und von `questByItem`, je mit Begründung), `world.json`
+(benannte Ausnahmen von `LD.worldDrops`) und `version.json` (`LD.version`, `attuneVersion` und der Commit, für den sie gelten) |
 | `fixtures/snapshot/` | kleine Momentaufnahme für `test_generate.py` |
 
 **Momentaufnahme:** je Tabelle eine Kopfzeile mit den Spaltennamen, dann eine Zeile je Datensatz, sortiert nach
@@ -146,6 +148,49 @@ diese Ausrüstung mit der Klassenmaske der Quest (`RequiredClasses`), sortiert n
 `quests` liest dafür `Events.lua`, `Attunements.lua` und `Instances.lua` über `data(path)`; ihre Generatoren (P7)
 müssen vor `quests` laufen und dürfen `Quests.lua` und `Journey.lua` nicht lesen (BAUPLAN, Abhängigkeiten).
 `creatures` und `items` lesen `Quests.lua`/`Journey.lua` und kommen danach.
+
+## World.lua (gen/world.py)
+
+Alle vier Abschnitte byte-genau; `LD.worldDrops` mit 11 benannten Ausnahmen (`overrides/world.json`, unten).
+
+Die Chancen kommen aus `gen/loot.py`, hier **mit** den Weltdrop-Tabellen 60000–60999 (`Loot(snap, world_refs=True)`);
+ein Weg über eine Zeile, die nur mit einem Event gilt, zählt nicht. Gespawnt heißt: `spawn_guids` von Creatures gibt
+der Kreatur einen Spawn; in der offenen Welt: ein Spawn auf Karte 0 oder 1.
+
+**`LD.worldDrops`** `itemID = "minLevel-maxLevel:chance"` für Waffen, Rüstung und Rezepte (Klasse 2, 4, 9) ab
+Qualität 2. Die **Niedrig-Dropper** eines Items sind die gespawnten Kreaturen, die es mit weniger als 2 % geben (die
+Schwelle von `LD.loot`). Ein Item ist ein Weltdrop, wenn
+
+1. es einen Niedrig-Dropper hat;
+2. eine gespawnte Kreatur, die es gibt (gleich mit welcher Chance), in der offenen Welt steht;
+3. ein Niedrig-Dropper es über eine Referenztabelle bekommt oder es mindestens 8 Niedrig-Dropper hat;
+
+außer den Items von `overrides/world.json` (`notWorldDrop`). Jedes Item der Tabellen 60000–60999 erfüllt alle drei; eine
+eigene Regel für sie braucht es nicht. Regel 2 trennt die Zone-Drops der Dungeons: stehen deren Kreaturen auch draußen
+(Scarlet Monastery, Uldaman, Blackrock Depths, Gnomeregan, …), sind es Weltdrops, stehen sie nur drinnen (Zul'Farrak,
+Razorfen Kraul, Scholomance, Stratholme), nicht. Regel 3 lässt Ausrüstung weg, die wenige Kreaturen der offenen Welt
+direkt fallen lassen (höchstens 7), und nimmt die Items auf, die viele direkt geben (Recipe: Wildvine Potion 46,
+Recipe: Savory Deviate Delight 119, Pendant of Myzrael 310).
+
+- `minLevel-maxLevel`: das 5. und das 95. Perzentil der Stufen der Niedrig-Dropper, `MinLevel` und `MaxLevel` jeder
+  Kreatur in einer sortierten Liste `xs`: `xs[round(p · (len − 1))]`. Die Liste hat immer gerade Länge, `p · (len − 1)`
+  endet also nie auf ,5; die Rundungsart spielt keine Rolle (Beispiel 647: 53–60 bei Rohspanne 38–63).
+- `chance`: der Median der Chancen der Niedrig-Dropper (bei gerader Zahl das Mittel der beiden mittleren), geschrieben
+  wie jede Chance (Prozent, eine Nachkommastelle, mindestens 0.05).
+
+**`LD.rares`**: Kreaturen mit Rang 2, 3 oder 4, Loot-Tabelle und Spawns nur in der offenen Welt (General Rajaxx
+steht auch in Ahn'Qiraj und fehlt; die Fraktionsführer, Rang 3, haben keine Loot-Tabelle). **`LD.rareFlags`**: je
+Rare `e` (Rang 2), `r` (Rang 4) oder `b` (Rang 3), dazu `l` mit Loot-Tabelle (bei `ec4f596` also immer).
+
+**`LD.worldMobs`**: die anderen Kreaturen (nicht in `LD.rares`) mit Spawns nur in der offenen Welt, deren
+`LD.loot`-Eintrag (`creatures.LootRule`, mit den hier gemachten Weltdrops) eine Waffe, Rüstung oder ein Rezept ab
+Qualität 2 führt.
+
+`world` liest über `creatures.LootRule` `Quests.lua`, `Attunements.lua` und `Instances.lua`, aber weder
+`Creatures.lua` noch `Items.lua`; es steht vor `creatures` (die `LD.worldDrops`, `LD.rares`, `LD.worldMobs` liest).
+`LootRule` bekommt die Weltdrops dafür als Argument (`world_drops=`) statt aus `World.lua`. Die Regel kostet rund 20 s
+(exakte Brüche über alle Weltdrop-Tabellen; `Loot(…, only=…)` rechnet nur die Kandidaten) und läuft je Momentaufnahme
+einmal (`generate` und `warnings` teilen sie).
 
 ## Vendors.lua (gen/vendors.py)
 
@@ -262,6 +307,10 @@ Trifft alle 9 197 Chancen in EldoUIs `LD.loot` und alle 11 342 in `LD.objectLoot
 6. Exakt als Bruch gerechnet, in Prozent kaufmännisch auf eine Nachkommastelle, über 0 mindestens 0.05.
    (Mit Float wird aus 13.5/18 = 0.75 eine 0.7.)
 
+Für `LD.worldDrops` rechnet `gen/world.py` dieselben Chancen **mit** den Tabellen 60000–60999 (`Loot(snap,
+world_refs=True)`, Regel 1 aus) und nur für die Kandidaten (`only=`: die Tabellen geben nur diese Items, mit denselben
+Chancen; eine Gruppe teilt weiter, was alle ihre Zeilen übrig lassen).
+
 `condition_id` ändert keine Chance; eine Zeile, deren Bedingung nur mit einem aktiven Event erfüllt sein kann,
 markiert ihre Items als Event-Drop (`Chance.event`). Event-Bedingungen sind „Event aktiv“ (Typ 12) und „Feiertag
 aktiv“ (26); kombinierte Bedingungen (NOT −3, OR −2, AND −1, mit `value3`/`value4`) werden aufgelöst, das
@@ -330,6 +379,23 @@ und `Recipes.lua` über `data(path)`; ihre Generatoren müssen vor `creatures` l
 lesen (BAUPLAN, Abhängigkeiten).
 
 ## Bekannte Eigenheiten
+
+- **Benannte Ausnahmen** in `overrides/world.json` (11 von 2 923 Weltdrops, 0,38 %; `notWorldDrop`): Rezepte, die über
+  die Weltboss-Tabellen (34002/34003: Azuregos, Kazzak, Onyxia, die Grünen Drachen) und die Beruf-Weltdrop-Tabellen
+  50557/50563 (50499 für Bücher) kommen, dazu direkt von ein paar Raid- und Dungeon-Kreaturen: 12698, 12716, 12717,
+  14509, 14510, 14511, 16253, 22388, 22389, 22390, 22890. Die Regel macht sie zu Weltdrops, EldoUI nicht. Plans:
+  Stronghold Gauntlets (12720) und Plans: Invulnerable Mail (12728) kommen über dieselben Tabellen und stehen bei
+  EldoUI drin; nichts in der Momentaufnahme trennt die beiden Gruppen (geprüft: Dropperzahl, Karten, Anteil direkter
+  Wege, Ränge, Bindung, Instanz-Listen). `generate.py` gibt eine `WARNING`, sobald die Regel eine Ausnahme nicht mehr
+  braucht oder das Item fehlt.
+- `LD.worldDrops`, wie knapp die Regeln trennen: **2 %** ist die Schwelle von `LD.loot`; mit 1 % oder 5 % treffen
+  Band und Median nicht mehr alle (2 914 bzw. 2 908 von 2 923). **8** Niedrig-Dropper (Regel 3) hat Spielraum: von
+  den Items, bei denen kein Niedrig-Dropper über eine Referenz kommt, haben die nicht aufgenommenen höchstens 7, die
+  aufgenommenen mindestens 46; jede Grenze von 8 bis 46 gibt dasselbe (mit 47 fehlt Recipe: Wildvine Potion).
+  Regel 2 mit „gleich mit welcher Chance“ belegen nur die AQ-Formeln (20727, 20728, 20729, 20730, 20731, 20734,
+  20736): ihr einziger Dropper draußen ist General Rajaxx mit 5,8 %; verlangt man auch dort unter 2 %, fehlen diese 7.
+- `LD.rares`: Dass alle Spawns draußen sein müssen, belegt nur General Rajaxx (15341, auch auf Karte 509); dass eine
+  Loot-Tabelle nötig ist, belegen die Fraktionsführer (Rang 3: Thrall, Cairne, …).
 
 - `locales/Chinese/locales_quest.sql` scheitert (`Unknown column 'CompletedText_loc4'`), wie bei EldoUI; daher
   gibt es keine chinesischen Quests. `locales/German/locales_page_text_german.sql` hat doppelte Schlüssel
@@ -418,6 +484,8 @@ lesen (BAUPLAN, Abhängigkeiten).
   | `LD.trainer`: Werte vom Trainer mit der kleinsten ID | 13622 (1317: 2 255; 11072/11074: 2 250) | Crafts, die verschiedene Trainer verschieden teuer lehren |
   | `LD.trainer`: nur `Effect1` eines Lern-Zaubers | Goblin Mortar 12768 (13240 in Effekt 2 fehlt) | weitere Lern-Zauber mit zwei Crafts |
   | `LD.crafts`: höchster Rang mehrerer Rezepte | 7153 (Rezepte mit 125 und 185) | Crafts mit mehreren Rezepten verschiedenen Rangs |
+  | `LD.worldDrops` Regel 2: draußen mit beliebiger Chance | AQ-Formeln 20727 ff. über General Rajaxx (5,8 %) | weitere Items, deren einziger Dropper draußen über 2 % liegt |
+  | `LD.rares`: Spawns nur draußen | General Rajaxx 15341 (auch Karte 509) | Rares mit Spawns drinnen und draußen |
 
 - `Vendors.lua`, Regel 5 (Ruf und von einer Quest genannt) belegen nur zwei Items (Enriched Manna Biscuit 13724,
   Hallowed Brazier 22014, beide bei den drei Quartiermeistern der Argentumdämmerung); Ruf allein (Blessed Sunfruit,

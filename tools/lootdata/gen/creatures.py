@@ -231,11 +231,15 @@ def overrides(path=None):
 class LootRule:
     """The item rule of LD.loot and LD.objectLoot (module docstring)."""
 
-    def __init__(self, snap, data, tables=None):
+    def __init__(self, snap, data, tables=None, world_drops=None):
+        """world_drops: the items of LD.worldDrops; without it, read from
+        World.lua (gen/world.py passes the ones it is making)."""
         self.items = snap.by_key("item_template")
         self.templates = snap.by_key("creature_template", "Entry")
         self.loot = tables or loot.Loot(snap)
-        self.world_drops = set(luaread.assignment(data("World.lua"), "worldDrops"))
+        if world_drops is None:
+            world_drops = luaread.assignment(data("World.lua"), "worldDrops")
+        self.world_drops = set(world_drops)
         self.named = named_items(data)
         self.bosses = instance_bosses(data)
         guids, maps = spawn_guids(snap)

@@ -1,8 +1,8 @@
 # Bauplan Stufe 3: Loot-Daten selbst erzeugen
 
 Stand: 2026-12-04. Dies ist der Plan; umgesetzt sind P0 (Gerüst, siehe [`README.md`](README.md) und Abschnitt
-„Befunde aus P0“), P1 (Items), P2 (Dropchancen und Creatures), P3 (Quests und Journey, Abschnitt 2) und aus P4
-Vendors und Recipes (World offen, Abschnitt 2). Er beschreibt, wie `EldoUI_LootData/` (15 Dateien plus
+„Befunde aus P0“), P1 (Items), P2 (Dropchancen und Creatures), P3 (Quests und Journey) und P4 (World, Vendors und
+Recipes; Abschnitt 2). Er beschreibt, wie `EldoUI_LootData/` (15 Dateien plus
 `Locale/deDE.lua` und `Locale/zhCN.lua`, zusammen rund 4,6 MB) künftig aus cmangos/classic-db entsteht, ohne EldoUIs
 unveröffentlichten Generator `tools/lootdata/gen_lootdata.py` 1.8.0.
 
@@ -265,9 +265,9 @@ Licensed GPL-3.0-or-later. …`. Wie in Stufe 2 darf nur diese Zeile abweichen; 
 - **Abhängigkeit (für P3, P4, P7):** `creatures` liest `Quests.lua` (starts/ends/reqItems/reqTargets/i-Starter,
   `providedItem`), `Journey.lua` (starts/ends), `Attunements.lua` (Zielitems), `Instances.lua` (`instances` mit
   `map`, Bossen, `also`, `trash`; `instanceOrder`), `World.lua` (`worldDrops`, `rares`, `worldMobs`), `Vendors.lua`
-  (`vendors`) und `Recipes.lua` (`trainerSets`). Reihenfolge in `GENERATORS` heute (nach P4 Vendors/Recipes):
-  `quests`, `vendors`, `recipes`, `creatures`, `items`, `core`; `vendors` liest `Quests.lua`/`Attunements.lua`,
-  `recipes` nichts.
+  (`vendors`) und `Recipes.lua` (`trainerSets`). Reihenfolge in `GENERATORS` heute (nach P4):
+  `quests`, `vendors`, `recipes`, `world`, `creatures`, `items`, `core`; `vendors` liest `Quests.lua`/`Attunements.lua`,
+  `recipes` nichts, `world` `Quests.lua`/`Attunements.lua`/`Instances.lua` (über `LootRule`).
   Kommen deren Generatoren dazu, stehen sie **vor** `creatures` und dürfen `Creatures.lua` nicht lesen. Für **P4**
   heißt das: `worldDrops`, `rares` und `worldMobs` aus der Momentaufnahme und `gen/loot.py` ableiten (nicht aus
   `LD.mobs`/`LD.loot`), `vendors` und `trainerSets` aus `npc_vendor`/`npc_trainer`. Für **P7**: `instances` (Bosse,
@@ -299,21 +299,30 @@ Licensed GPL-3.0-or-later. …`. Wie in Stufe 2 darf nur diese Zeile abweichen; 
   nicht.
 - **Risiko:** mittel. Die Hand-JSON lässt sich einmalig aus der heutigen Datei ziehen.
 
-### World.lua 🟨 (Aufwand mittel)
+### World.lua ✅ (umgesetzt in P4, mit 11 benannten Ausnahmen)
 
 - **Format:** `worldDrops` (`min-max:chance`), `rares`, `rareFlags`, `worldMobs`.
 - **Liest das Addon:** `worldDrops`, `rares`, `worldMobs`. **`rareFlags` liest niemand.**
-- **Geprüft:** Band und Chance an 4 Items (647, 727, 789, 1121) gegen alle Kreaturen, die sie über
-  Weltdrop-Referenzen (60xxx) fallen lassen:
-  - Das Band entspricht dem 5. Perzentil der Mindeststufe bis zum 95. Perzentil der Höchststufe (647: 53–60 bei
-    Rohspanne 38–63).
-  - Der Median der Chance liegt bei allen unter 0,05 und wird damit 0,05.
-- **Offen:**
-  - Die genaue Perzentil-Definition.
-  - Die Abgrenzung „Weltdrop“: welche Referenzen.
-  - `rares` = Rang 2, 3 oder 4 in der offenen Welt.
-  - `worldMobs` = eigene Drops ab Qualität „ungewöhnlich“.
-- **Risiko:** mittel.
+- **Stand nach P4:** `gen/world.py` erzeugt die Datei byte-genau (bis auf die erste Zeile), mit **11 benannten
+  Ausnahmen** in `overrides/world.json` (`notWorldDrop`, 0,38 % von 2 923; Weltboss-/Raid-Rezepte, die keine Regel von
+  12720/12728 trennt). Regeln im [README](README.md#worldlua-genworldpy); in Kurzform (die offenen Fragen beantwortet):
+  - Chancen über `gen/loot.py` **mit** 60000–60999 (`Loot(…, world_refs=True, only=…)`), Event-Wege zählen nicht.
+  - **Welche Items** (Klasse 2/4/9 ab Qualität 2): Niedrig-Dropper = gespawnte Kreaturen unter 2 %. Weltdrop, wenn es
+    einen gibt, eine gespawnte Kreatur mit dem Item in der offenen Welt steht (beliebige Chance) und ein Niedrig-Dropper
+    es über eine Referenz bekommt oder es mindestens 8 Niedrig-Dropper gibt (Spielraum 8–46). Die Abgrenzung
+    „60000–60999“ ist damit keine eigene Regel: alle ihre Items erfüllen das; dazu kommen Zone-Drops (mit Kreaturen
+    auch draußen), die Beruf-Weltdrop-Tabellen 50xxx, Weltboss-Tabellen, AQ-Formeln und drei direkte Massendrops.
+  - **Perzentil:** Min- und Max-Stufe jedes Niedrig-Droppers in einer Liste, `xs[round(p·(len−1))]`, p = 0,05/0,95; die
+    Liste ist immer gerade lang, es gibt also keinen Halbfall. **Chance:** Median der Niedrig-Dropper.
+  - **`rares`:** Rang 2/3/4, Loot-Tabelle, alle Spawns auf Karte 0/1 (344 von 344). `rareFlags`: e/r/b + l.
+  - **`worldMobs`:** nicht Rare, alle Spawns draußen, `LD.loot`-Eintrag (`creatures.LootRule` mit den eigenen
+    Weltdrops) mit Waffe/Rüstung/Rezept ab Qualität 2 (267 von 267).
+- **Abhängigkeit:** `world` liest über `creatures.LootRule` `Quests.lua`, `Attunements.lua`, `Instances.lua`; steht vor
+  `creatures` und liest weder `Creatures.lua` noch `Items.lua`. `LootRule` bekam dafür das Argument `world_drops`.
+  **Für P5:** `Sources.lua` (`w`) liest `LD.worldDrops`; **für P7:** `instances` darf `World.lua` nicht lesen, wenn
+  `world` `Instances.lua` liest (nur `instance_bosses` für weiße Ausrüstung, die `worldMobs` nicht braucht) – sonst
+  Kreis; dann `instance_bosses` aus dem Instanz-Override nehmen.
+- **Laufzeit:** rund 20 s (exakte Brüche über alle Weltdrop-Tabellen), einmal je Momentaufnahme.
 
 ### Quests.lua ✅ (umgesetzt in P3)
 
@@ -514,6 +523,7 @@ Licensed GPL-3.0-or-later. …`. Wie in Stufe 2 darf nur diese Zeile abweichen; 
 | Phasen `phases`, `phaseByFaction`, `phaseHonor`, Event-`phase` | Events.lua | 6 Phasen, 3 Fraktionen, ~12 Events | `overrides/phases.json` | Event- und Fraktions-IDs existieren |
 | Notizen `itemNotes`, `roleNotes` | Items.lua, Events.lua | 5 + 5 Texte | `overrides/notes.json` | Item existiert |
 | Benannte Ausnahmen zu Creatures (bisher spawnCount von Balnazzar) | Creatures.lua | 1 | `overrides/creatures.json` (von Hand, mit Begründung; `extract.HAND_KEPT`) | Kreatur steht in `LD.mobs`; Ausnahme noch nötig |
+| Benannte Ausnahmen der Weltdrops (Rezepte, die die Regel zu Weltdrops macht, EldoUI nicht) | World.lua | 11 | `overrides/world.json` (`notWorldDrop`, von Hand, mit Begründung; `extract.HAND_KEPT`) | Item existiert; die Regel braucht die Ausnahme noch |
 | Instanzen: Namen, Art, Stufen, Größe, Status, Aliase, Eltern, Gebiet, Phase, Boss-Reihenfolge mit `rare`/`also`/`object`, Flügel, Zusatz-Quests, `instanceOrder`, `groups` | Instances.lua | 33 Instanzen, ~200 Bosse, 4 Gruppen | `overrides/instances.json` | Karte, Boss-NPCs und Quests existieren; jeder Boss mit Loot ist genannt; Aliase eindeutig |
 | Event-Namen (Kürzungen) und Auswahl | Events.lua | ~10 Umbenennungen | in `overrides/events.json` oder als Regel | Event existiert |
 | Vorgeschlagene Routen `routeShipped` (falls nicht nachbaubar) | Routes.lua | 33 Listen | `overrides/routes.json` | jeder Pack genau einmal; Index im Bereich |
@@ -617,7 +627,7 @@ Unterschied außer der ersten Zeile, oder genau die im Paket benannten Ausnahmen
 | P1 | Items | `items.py` mit Stat- und Effekt-Abbildung, Flags, Auswahlregel; `notes.json` | P0 | `Items.lua` byte-genau | M | gering |
 | P2 ✅ | Dropchancen + Creatures | `loot.py`, `creatures.py` (mobs, tameSpells, loot, objects, objectLoot), Auswahlregeln | P0 | `Creatures.lua` byte-genau oder ≤ 1 % benannte Ausnahmen (als Liste im README); erreicht mit 1 Ausnahme (Balnazzar) | L | **hoch** |
 | P3 ✅ | Quests + Journey | `quests.py`: beide Dateien, questText, questByItem, tokens, questClosedBy, eligibility | P0 (P1 für Token-Items) | beide Dateien byte-genau oder ≤ 1 % benannte Ausnahmen; erreicht mit 3 Ausnahmen (151, 2299, Item 2173) | L | mittel |
-| P4 | World + Vendors + Recipes | `world.py` (Perzentil-Band), `vendors.py`, `recipes.py` | P1, P2 | drei Dateien byte-genau | M | mittel |
+| P4 ✅ | World + Vendors + Recipes | `world.py` (Perzentil-Band), `vendors.py`, `recipes.py` | P1, P2 | drei Dateien byte-genau; erreicht, World mit 11 benannten Ausnahmen (`world.json`) | M | mittel |
 | P5 | Sources | `sources.py` (Zusammenfassung, Kappung `+n`) | P2, P3, P4 | byte-genau | S | gering |
 | P6 | Spawns + Services | `camps.py`, `spawns.py`, `services.py` | P0 | byte-genau; falls das Clustering nicht trifft, benannte Ausnahmen und Rückfrage (Frage 8) | M–L | **hoch** |
 | P7 | Instances + Attunements + Events | `instances.json`, `attunements.json`, `phases.json`, `events.json`; Generatoren dazu | P2, P3 | drei Dateien byte-genau | L | mittel |

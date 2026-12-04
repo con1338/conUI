@@ -28,7 +28,7 @@ import export  # noqa: E402
 import extract  # noqa: E402
 import generate as G  # noqa: E402
 from gen import common, core, creatures as creatures_gen, items as items_gen, loot as loot_gen, luaread  # noqa: E402
-from gen import quests as quests_gen, recipes as recipes_gen, vendors as vendors_gen  # noqa: E402
+from gen import quests as quests_gen, recipes as recipes_gen, vendors as vendors_gen, world as world_gen  # noqa: E402
 
 FIXTURE = os.path.join(HERE, "fixtures", "snapshot")
 COMMIT = "0123456789abcdef0123456789abcdef01234567"
@@ -223,7 +223,7 @@ check("generate: generator_for", (G.generator_for("Core.lua"), G.generator_for("
                                   G.generator_for("Journey.lua"), G.generator_for("Sources.lua")),
       ("core", "items", "quests", None))
 check("generate: the order of GENERATORS", [m.NAME for m in G.GENERATORS],
-      ["quests", "vendors", "recipes", "creatures", "items", "core"])
+      ["quests", "vendors", "recipes", "world", "creatures", "items", "core"])
 
 # The core fixture has only item_template; items has its own tests below.
 argv = ["--db", FIXTURE, "--data", out, "--only", "core"]
@@ -706,6 +706,14 @@ check("loot: a reference row rolls once, its table maxcount times",
       {i: loot_gen.format_chance(c) for i, c in lt.chances("creature", 104).items()}, {70: "37.5"})
 check("loot: round_percent", [loot_gen.round_percent(loot_gen.Chance(direct=common_f)) for common_f in
                               (Fraction(1, 2), Fraction(1, 1000), Fraction(0), Fraction(1, 8))], [50.0, 0.1, 0.0, 12.5])
+lw = {i: loot_gen.format_chance(c) for i, c in loot_gen.Loot(common.Snapshot(ltmp), world_refs=True)
+      .chances("creature", 100).items()}
+check("loot: world_refs follows the world drop table, also in its group", (lw[99], lw[3], lw[4], lw[5]),
+      ("10", "20", "35", "35"))
+lo = loot_gen.Loot(common.Snapshot(ltmp), only={4, 12, 34})
+check("loot: only gives just those items, with the same chances (a group still shares what all its rows leave)",
+      {i: loot_gen.format_chance(c) for i, c in lo.chances("creature", 100).items()},
+      {4: "40", 12: "30.7", 34: "25"})
 shutil.rmtree(ltmp)
 
 # ----------------------------------------------------------------------
@@ -1740,6 +1748,159 @@ result, out_text = quiet(G.main, rargv)
 check("main: recipes with a column missing is exit 2",
       (result, "world.npc_trainer has no column reqskill" in out_text, "Traceback" in out_text), (2, True, False))
 shutil.rmtree(rtmp)
+
+# ----------------------------------------------------------------------
+# world: World.lua from a small snapshot built here
+# ----------------------------------------------------------------------
+W_ITEMS = [
+    item_row(4001, "World Sword", **dict(GEAR, **{"class": 2}, InventoryType=13)),
+    item_row(4002, "Zone Axe", **dict(GEAR, **{"class": 2}, InventoryType=17)),
+    item_row(4003, "Inside Axe", **dict(GEAR, **{"class": 2}, InventoryType=17)),
+    item_row(4004, "Rare Blade", **dict(GEAR, **{"class": 2}, InventoryType=13)),
+    item_row(4005, "Recipe: Common", Quality=2, **{"class": 9}),
+    item_row(4006, "Recipe: Fewer", Quality=2, **{"class": 9}),
+    item_row(4007, "Formula: Boss", Quality=3, **{"class": 9}),
+    item_row(4008, "Formula: Boss Inside", Quality=3, **{"class": 9}),
+    item_row(4009, "Likely Sword", **dict(GEAR, **{"class": 2}, InventoryType=13)),
+    item_row(4010, "White World Vest", **dict(GEAR, Quality=1)),
+    item_row(4011, "World Gem", Quality=2, **{"class": 7}),
+    item_row(4012, "Winter Hat", **dict(GEAR, InventoryType=1)),
+    item_row(4013, "Green Helm", **dict(GEAR, InventoryType=1)),
+    item_row(4014, "Green Gem", Quality=2, **{"class": 7}),
+    item_row(4015, "Blue Card", Quality=3),
+]
+
+
+def wmob(entry, loot_id=0, lo=10, hi=11, rank=0):
+    return mob(entry, loot_id, MinLevel=lo, MaxLevel=hi, Rank=rank)
+
+
+# levels: 4001 has low droppers 1-5 (6 has no spawn; 7 is above 2 %); 4005 has 21-28
+W_MOBS = ([wmob(1, 1, 10, 11), wmob(2, 2, 11, 12), wmob(3, 3, 12, 13), wmob(4, 4, 13, 14), wmob(5, 5, 30, 31),
+           wmob(6, 6, 50, 51), wmob(7, 7, 60, 60)]
+          + [wmob(10, 10), wmob(11, 11), wmob(12, 12), wmob(13, 13), wmob(20, 20)]
+          + [wmob(21, 21, 5, 6)] + [wmob(e, e, 10, 12) for e in range(22, 28)] + [wmob(28, 28, 20, 40)]
+          + [wmob(e, e) for e in range(29, 36)]
+          + [wmob(40, 40, rank=3), wmob(41, 41, rank=3), wmob(42, 42, rank=3), wmob(43, 43, rank=3), wmob(44, 44)]
+          + [wmob(50, 50, rank=4), wmob(51, 51, rank=2), wmob(52, 52, rank=3), wmob(53, 0, rank=3),
+             wmob(54, 54, rank=4), wmob(55, 55, rank=4), wmob(56, 56, rank=1)]
+          + [wmob(60, 60), wmob(61, 61), wmob(63, 63), wmob(65, 65), wmob(66, 66), wmob(67, 67)])
+W_SPAWNS = ([spawn(2000 + e, e, 0) for e in (1, 2, 3, 4, 7, 11, 20, 50, 51, 52, 53, 54, 56, 60, 61, 65, 40, 44)]
+            + [spawn(2000 + e, e, 0) for e in list(range(21, 36)) + [66, 67]] + [spawn(2166, 66, 36)]
+            + [spawn(2005, 5, 36), spawn(2010, 10, 33), spawn(2012, 12, 209), spawn(2013, 13, 209),
+               spawn(2041, 41, 531), spawn(2042, 42, 509), spawn(2043, 43, 531), spawn(2154, 54, 509),
+               spawn(2063, 63, 36)])
+W_REF_LOOT = [lrow(60100, 4001, "1"), lrow(60100, 4010, "1"), lrow(60100, 4011, "1"),
+              lrow(30001, 4002, "1"), lrow(30008, 4003, "1"), lrow(34023, 4007, "1"), lrow(34024, 4008, "1"),
+              lrow(60101, 4012, "1")]
+W_LOOT = ([lrow(e, 0, "100", ref=60100) for e in (1, 2, 3, 4, 5, 6)] + [lrow(7, 4001, "2")]  # 2 %: not low
+          + [lrow(e, 0, "100", ref=30001) for e in (10, 11)] + [lrow(e, 0, "100", ref=30008) for e in (12, 13)]
+          + [lrow(20, 4004, "1")]
+          + [lrow(e, 4005, "0.4") for e in range(21, 25)] + [lrow(e, 4005, "0.6") for e in range(25, 29)]
+          + [lrow(e, 4006, "0.5") for e in range(29, 36)]
+          + [lrow(40, 0, "100", ref=34023), lrow(41, 0, "100", ref=34023), lrow(42, 0, "100", ref=34024),
+             lrow(43, 0, "100", ref=34024), lrow(44, 0, "100", ref=60101, condition=9)]
+          + [lrow(e, 0, "100", ref=r) for e, r in ((40, 34023), (42, 34024)) for _n in (1, 2)]  # 1 - 0.99^3
+          + [lrow(e, 4009, "2.5") for e in (1, 2)]
+          + [lrow(e, 4013, "30") for e in (50, 60, 63, 66)] + [lrow(61, 4014, "30"), lrow(65, 4013, "1"),
+                                                                 lrow(67, 4015, "30")]
+          + [lrow(e, 4014, "5") for e in (51, 52, 54, 55)])
+wtmp = tempfile.mkdtemp(prefix="lootdata-world-")
+wsnap_dir = os.path.join(wtmp, "snap")
+os.makedirs(wsnap_dir)
+write_table(wsnap_dir, "world.item_template", ITEM_COLUMNS, W_ITEMS)
+write_table(wsnap_dir, "world.creature_template", MT_COLUMNS, W_MOBS)
+write_table(wsnap_dir, "world.creature", ["guid", "id", "map", "position_x", "position_y", "position_z"], W_SPAWNS)
+write_table(wsnap_dir, "world.creature_spawn_entry", ["guid", "entry"], [{"guid": 2041, "entry": 41}])
+write_table(wsnap_dir, "world.spawn_group", ["Id", "Type"], [])
+write_table(wsnap_dir, "world.spawn_group_entry", ["Id", "Entry"], [])
+write_table(wsnap_dir, "world.spawn_group_spawn", ["Id", "Guid"], [])
+write_table(wsnap_dir, "world.creature_loot_template", LOOT_ROWS, W_LOOT)
+write_table(wsnap_dir, "world.reference_loot_template", LOOT_ROWS, W_REF_LOOT)
+write_table(wsnap_dir, "world.gameobject_loot_template", LOOT_ROWS, [])
+write_table(wsnap_dir, "world.conditions", COND_COLUMNS, [cond(9, 12, 2)])
+with open(os.path.join(wsnap_dir, "meta.json"), "w", encoding="utf-8") as fh:
+    fh.write('{"commit": "%s", "date": "2026-01-02", "source": "cmangos/classic-db"}\n' % COMMIT)
+WDATA = {"Quests.lua": 'LD.quests = {\n[1]="%s",\n}\n' % quest("n60"),
+         "Attunements.lua": 'LD.attunes = {\nk="raid|raids|both|x|1-60|24|9999",\n}\n',
+         "Instances.lua": 'LD.instances = {\nx={bosses={{npc=63}},map=36},\n}\n'}
+wov = os.path.join(wtmp, "world.json")
+write(wov, '{"notWorldDrop": {}}\n')
+wsnap = common.Snapshot(wsnap_dir)
+wruled = world_gen.ruled_world_drops(wsnap)
+wtext = world_gen.generate(wsnap, WDATA.get, wov)["World.lua"]
+check("world: LD.worldDrops: band of the low droppers (spawned, under 2 %), their median chance; a zone drop with a "
+      "creature outside; a recipe 8 creatures drop directly; a formula whose dropper outside drops it above 2 %",
+      luaread.assignment(wtext, "worldDrops"),
+      {4001: "10-31:1", 4002: "10-11:1", 4005: "6-20:0.5", 4007: "10-11:1"})
+check("world: not a world drop: a zone drop only inside, gear one creature drops directly, a recipe only 7 drop, a "
+      "formula with no dropper outside, above 2 % only, white, a gem, only through an event row, gear few drop, a card",
+      sorted(set(i["entry"] for i in W_ITEMS) - set(wruled)),
+      [4003, 4004, 4006, 4008, 4009, 4010, 4011, 4012, 4013, 4014, 4015])
+check("world: percentile: xs[round(p * (len - 1))]",
+      [world_gen.percentile(list(range(21)), p) for p in world_gen.BAND], [1, 19])
+check("world: LD.rares: rank 2, 3, 4 with a loot table and only open-world spawns",
+      luaread.assignment(wtext, "rares"), [40, 50, 51, 52])
+check("world: LD.rareFlags", luaread.assignment(wtext, "rareFlags"), {40: "bl", 50: "rl", 51: "el", 52: "bl"})
+W_MOBS_LISTED = [1, 2, 7, 20, 29, 30, 31, 32, 33, 34, 35, 60, 65]
+check("world: LD.worldMobs: only outside, not rare, its LD.loot lists green gear (also a world drop from 2 % (7); "
+      "not one under 2 % (21-28), not a gem (61) or a blue card (67), not a creature with a spawn inside (63, 66), "
+      "not an event drop (44))",
+      luaread.assignment(wtext, "worldMobs"), W_MOBS_LISTED)
+ok("world: the file layout", wtext == "\n".join(
+    [common.header(COMMIT), "", "local LD = EldoUI_LootData", "if not LD then return end", world_gen.DROPS_HEAD,
+     "LD.worldDrops = {", '[4001]="10-31:1",', '[4002]="10-11:1",', '[4005]="6-20:0.5",', '[4007]="10-11:1",', "}",
+     world_gen.RARES_HEAD, "LD.rares = {40,50,51,52}", world_gen.FLAGS_HEAD, "LD.rareFlags = {", '[40]="bl",',
+     '[50]="rl",', '[51]="el",', '[52]="bl",', "}", world_gen.MOBS_HEAD, "LD.worldMobs = {1,2,7,20,29,30,31,32,33,34,35,60,65}", ""]))
+check("world: no warnings without overrides", world_gen.warnings(wsnap, WDATA.get, wov), [])
+write(wov, '{"notWorldDrop": {"4005": {"why": "a"}}}\n')
+wlater = luaread.assignment(world_gen.generate(wsnap, WDATA.get, wov)["World.lua"], "worldDrops")
+check("world: notWorldDrop leaves an item out", sorted(wlater), [4001, 4002, 4007])
+check("world: ... and LD.loot lists it again (its droppers become world mobs)",
+      luaread.assignment(world_gen.generate(wsnap, WDATA.get, wov)["World.lua"], "worldMobs"),
+      sorted(W_MOBS_LISTED + list(range(21, 29))))
+check("world: a needed override gives no warning", world_gen.warnings(wsnap, WDATA.get, wov), [])
+write(wov, '{"notWorldDrop": {"4003": {"why": "a"}, "9999": {"why": "b"}}}\n')
+check("world: warnings for an override the rule no longer needs and for an unknown item",
+      world_gen.warnings(wsnap, WDATA.get, wov),
+      ["overrides/world.json: notWorldDrop: item 4003 is not a world drop by the rule; the override is no longer "
+       "needed", "overrides/world.json: notWorldDrop: item 9999 is not in item_template"])
+check("world: the repository's overrides", sorted(world_gen.load_overrides()),
+      [12698, 12716, 12717, 14509, 14510, 14511, 16253, 22388, 22389, 22390, 22890])
+
+# through main: written; a broken override, a missing input or table is exit 2 and writes nothing
+wdata_dir = os.path.join(wtmp, "data")
+os.makedirs(wdata_dir)
+for name, body in WDATA.items():
+    write(os.path.join(wdata_dir, name), body)
+world_gen.OVERRIDES = wov
+write(wov, '{"notWorldDrop": {}}\n')
+wargv = ["--db", wsnap_dir, "--data", wdata_dir, "--only", "world"]
+result, out_text = quiet(G.main, wargv)
+check("main: world on the fixture", (result, common.read(wdata_dir, "World.lua") == wtext), (0, True))
+write(wov, '{"notWorldDrop": {"4003": {"why": "a"}}}\n')
+result, out_text = quiet(G.main, wargv + ["--check"])
+check("main: an override the rule no longer needs is exit 1",
+      (result, "WARNING: overrides/world.json: notWorldDrop: item 4003" in out_text), (1, True))
+for label, ov, want in [("a typo", '{"notWorldDrops": {}}', "unknown key 'notWorldDrops'"),
+                        ("no why", '{"notWorldDrop": {"4005": {}}}', "key 'why' missing"),
+                        ("not JSON", '{"notWorldDrop": ', "not JSON")]:
+    write(wov, ov)
+    result, out_text = quiet(G.main, wargv)
+    check("main: overrides/world.json with %s is exit 2" % label, (result, want in out_text, "Traceback" in out_text),
+          (2, True, False))
+write(wov, '{"notWorldDrop": {}}\n')
+os.remove(os.path.join(wdata_dir, "Instances.lua"))
+result, out_text = quiet(G.main, wargv)
+check("main: world without Instances.lua is exit 2", (result, "Traceback" in out_text), (2, False))
+write(os.path.join(wdata_dir, "Instances.lua"), WDATA["Instances.lua"])
+os.remove(os.path.join(wsnap_dir, "world.spawn_group_spawn.tsv"))
+result, out_text = quiet(G.main, wargv)
+check("main: world without spawn_group_spawn is exit 2",
+      (result, "no table world.spawn_group_spawn" in out_text, common.read(wdata_dir, "World.lua") == wtext),
+      (2, True, True))
+world_gen.OVERRIDES = os.path.join(HERE, "overrides", "world.json")
+shutil.rmtree(wtmp)
 
 # ----------------------------------------------------------------------
 # The repository: Core.lua is what core makes of the other files
