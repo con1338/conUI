@@ -13,6 +13,7 @@ Licensed Apache-2.0 like the rest of conUI (tools/lootdata/README.md).
 import contextlib
 import gzip
 import io
+import math
 import os
 import shutil
 import sys
@@ -32,6 +33,7 @@ from gen import loot as loot_gen, luaread  # noqa: E402
 from gen import quests as quests_gen, recipes as recipes_gen, sources as sources_gen, vendors as vendors_gen  # noqa: E402
 from gen import camps as camps_gen, services as services_gen, spawns as spawns_gen, world as world_gen  # noqa: E402
 from gen import attunements as attunements_gen, events as events_gen, instances as instances_gen  # noqa: E402
+from gen import routes as routes_gen  # noqa: E402
 
 FIXTURE = os.path.join(HERE, "fixtures", "snapshot")
 COMMIT = "0123456789abcdef0123456789abcdef01234567"
@@ -224,11 +226,12 @@ check("generate: pick", [m.NAME for m in G.pick("core")], ["core"])
 raises("generate: unknown generator", ValueError, G.pick, "core,nope")
 check("generate: generator_for", (G.generator_for("Core.lua"), G.generator_for("Items.lua"),
                                   G.generator_for("Journey.lua"), G.generator_for("Sources.lua"),
-                                  G.generator_for("Spawns.lua"), G.generator_for("Locale/zhCN.lua")),
-      ("core", "items", "quests", "sources", "spawns", "locale"))
+                                  G.generator_for("Spawns.lua"), G.generator_for("Locale/zhCN.lua"),
+                                  G.generator_for("Routes.lua")),
+      ("core", "items", "quests", "sources", "spawns", "locale", "routes"))
 check("generate: the order of GENERATORS", [m.NAME for m in G.GENERATORS],
       ["attunements", "instances", "quests", "vendors", "recipes", "world", "creatures", "events", "spawns",
-       "services", "sources", "items", "locale", "core"])
+       "services", "sources", "items", "routes", "locale", "core"])
 
 # The core fixture has only item_template; items has its own tests below.
 argv = ["--db", FIXTURE, "--data", out, "--only", "core"]
@@ -3063,6 +3066,321 @@ check("main: instances.json without instanceOrder is exit 2",
       (result, "key 'groups', 'instanceOrder', 'trashWing' missing" in out_text), (2, True))
 instances_gen.OVERRIDES = saved_inst
 shutil.rmtree(itmp)
+
+# ----------------------------------------------------------------------
+# routes: Routes.lua (packs, paths, the shipped route, routeMobs)
+# ----------------------------------------------------------------------
+RS = routes_gen.Spawn
+
+
+def rspawns(*rows):
+    """{guid: Spawn} of (guid, npc, x, y, z[, movement])."""
+    return {r[0]: RS(r[0], r[1], tuple(float(v) for v in r[2:5]), r[5] if len(r) > 5 else 0) for r in rows}
+
+
+def rpacks(spawns, links=None):
+    return sorted(routes_gen.packs(spawns, links or {}))
+
+
+def tmpl(entry, flags=0, ctype=7, unit=0, faction=14):
+    return {"Entry": entry, "NpcFlags": flags, "CreatureType": ctype, "UnitFlags": unit, "Faction": faction}
+
+
+BOSSES = {50, 52}
+check("routes: counts: a hostile creature", routes_gen.counts(tmpl(10), BOSSES), True)
+check("routes: counts: NpcFlags, a critter, not selectable, faction 35 do not count",
+      [routes_gen.counts(t, BOSSES) for t in (tmpl(10, flags=1), tmpl(10, ctype=8), tmpl(10, unit=0x2000000),
+                                              tmpl(10, faction=35))], [False] * 4)
+check("routes: counts: other unit flags and factions count",
+      [routes_gen.counts(t, BOSSES) for t in (tmpl(10, unit=0x1000000 | 0x40), tmpl(10, faction=34),
+                                              tmpl(10, ctype=10))], [True] * 3)
+check("routes: counts: a boss (npc or also) counts whatever its flags",
+      [routes_gen.counts(tmpl(n, flags=3, faction=35, ctype=8), BOSSES) for n in (50, 52)], [True, True])
+check("routes: boss_npcs: npc and also of every instance",
+      routes_gen.boss_npcs({"a": {"bosses": [{"npc": 1, "also": [2, 3]}, {"object": 9}]}, "b": {"bosses": [{"npc": 4}]},
+                            "c": {}}), {1, 2, 3, 4})
+
+# near(): 14 yards in the plane, heights at most 6 apart, z not in the distance
+check("routes: near: 14 yards in the plane link, 14.01 not; the height does not lengthen the distance",
+      [sorted(routes_gen.near(rspawns((1, 1, 0, 0, 0), (2, 1, 14, 0, 6))).get(1, {})),
+       sorted(routes_gen.near(rspawns((1, 1, 0, 0, 0), (2, 1, 14.01, 0, 0))).get(1, {}))], [[2], []])
+check("routes: near: a height difference over 6 yards does not link, 6 does",
+      [sorted(routes_gen.near(rspawns((1, 1, 0, 0, 0), (2, 1, 1, 0, 6.01))).get(1, {})),
+       sorted(routes_gen.near(rspawns((1, 1, 0, 0, 0), (2, 1, 1, 0, -6))).get(1, {}))], [[], [2]])
+check("routes: near: diagonal in the plane (y counts too)",
+      sorted(routes_gen.near(rspawns((1, 1, 0, 0, 0), (2, 1, 9, 10.5, 0), (3, 1, 0, 14.5, 0))).get(1, {})), [2])
+
+# packs(): single linkage, split again with 0.7 times the radius when over 8
+check("routes: packs: a chain links (single linkage)",
+      rpacks(rspawns((1, 1, 0, 0, 0), (2, 1, 13, 0, 0), (3, 1, 26, 0, 0), (4, 1, 60, 0, 0))), [[1, 2, 3], [4]])
+EIGHT = [(g, 1, g * 13.9, 0, 0) for g in range(1, 9)]
+check("routes: packs: 8 spawns 13.9 yards apart stay one pack", rpacks(rspawns(*EIGHT)), [list(range(1, 9))])
+NINE = [(g, 1, (g - 1) * 9.5 + (0.5 if g > 4 else 0), 0, 0) for g in range(1, 10)]
+check("routes: packs: 9 chained spawns are split again with 9.8 yards (a 10 yard gap breaks, 9.5 holds)",
+      rpacks(rspawns(*NINE)), [[1, 2, 3, 4], [5, 6, 7, 8, 9]])
+NINE_TIGHT = [(g, 1, g * 4.8, 0, 0) for g in range(1, 10)]
+check("routes: packs: after three splits (4.802 yards) a group stays whole, even 9 strong",
+      rpacks(rspawns(*NINE_TIGHT)), [list(range(1, 10))])
+NINE_TIGHTER = [(g, 1, g * 4.81, 0, 0) for g in range(1, 10)]
+check("routes: packs: 4.81 yards apart breaks at the third split", rpacks(rspawns(*NINE_TIGHTER)),
+      [[g] for g in range(1, 10)])
+LINKED = rspawns((1, 1, 0, 0, 0), (2, 1, 30, 0, 0), (3, 1, 100, 0, 0))
+check("routes: packs: a top-level link joins at any distance", rpacks(LINKED, {1: {2}, 2: {1}}), [[1, 2], [3]])
+TEN = rspawns(*[(g, 1, (g - 1) * 2, 0, 0) for g in range(1, 6)] + [(g, 1, 100 + g * 2, 0, 0) for g in range(6, 11)])
+check("routes: packs: links count at the top level only (10 linked spawns split by distance at 9.8)",
+      rpacks(TEN, {1: {6}, 6: {1}}), [[1, 2, 3, 4, 5], [6, 7, 8, 9, 10]])
+check("routes: packs: 8 linked spawns stay one pack", rpacks(
+    rspawns(*[(g, 1, (g - 1) * 2, 0, 0) for g in range(1, 5)] + [(g, 1, 100 + g * 2, 0, 0) for g in range(5, 9)]),
+    {1: {5}, 5: {1}}), [list(range(1, 9))])
+
+# top_links(): creature_linking up to 35 yards (3D), plain spawn groups
+LS = rspawns((1, 1, 0, 0, 0), (2, 1, 35, 0, 0), (3, 1, 0, 30, 19), (4, 1, 500, 0, 0), (5, 1, 900, 0, 0),
+             (6, 1, 950, 0, 0), (7, 1, 0, 0, 900))
+links = routes_gen.top_links(([(2, 1), (3, 1), (7, 1), (9, 1)], {10: [5, 4], 11: [6, 99]}), LS)
+check("routes: top_links: a master up to 35 yards (3D: 35 in the plane, not 30 off and 19 up), a spawn group to its "
+      "lowest guid, guids outside the dungeon left out",
+      {k: sorted(v) for k, v in links.items()}, {1: [2], 2: [1], 4: [5], 5: [4]})
+LINK_ROWS = [{"guid": 2, "master_guid": 1}]
+SG_ROWS = [{"Id": 10, "Type": 0}, {"Id": 11, "Type": 0}, {"Id": 12, "Type": 1}]
+
+
+def link_rows_of(groups, formation):
+    tmp = tempfile.mkdtemp(prefix="lootdata-links-")
+    write_table(tmp, "world.creature_linking", ["guid", "master_guid"], LINK_ROWS)
+    write_table(tmp, "world.spawn_group", ["Id", "Type"], SG_ROWS)
+    write_table(tmp, "world.spawn_group_spawn", ["Id", "Guid"], [{"Id": i, "Guid": g} for i, g in groups])
+    write_table(tmp, "world.spawn_group_formation", ["Id"], [{"Id": f} for f in formation])
+    with open(os.path.join(tmp, "meta.json"), "w", encoding="utf-8") as fh:
+        fh.write('{"commit": "%s", "date": "2026-01-02", "source": "cmangos/classic-db"}\n' % COMMIT)
+    rows = routes_gen.link_rows(common.Snapshot(tmp))
+    shutil.rmtree(tmp)
+    return rows[0], {k: sorted(v) for k, v in rows[1].items()}
+
+
+check("routes: link_rows: creature_linking, spawn groups of type 0 without a formation",
+      link_rows_of([(10, 3), (10, 4), (11, 5), (12, 6)], [11]), ([(2, 1)], {10: [3, 4]}))
+
+# paths: at least two waypoints, rounded, repeats dropped, more than 8 thinned (RDP, epsilon 2 * 1.5^n)
+PATHS = ({1: [(0.4, 0.4)], 2: [(0, 0), (0.4, 0.2), (10, 0)], 3: [(5, 5), (5, 5)]},
+         {20: [(1, 1), (2, 2)], 21: [(3, 3), (4, 4)]})
+check("routes: path: one waypoint is none; rounded, repeats dropped; two that round alike are one point",
+      [routes_gen.path(RS(1, 9, (0, 0, 0), 2), PATHS), routes_gen.path(RS(2, 9, (0, 0, 0), 2), PATHS),
+       routes_gen.path(RS(3, 9, (0, 0, 0), 2), PATHS)], [None, [(0, 0), (10, 0)], [(5, 5)]])
+check("routes: path: without creature_movement the template of the creature (PathId 0)",
+      [routes_gen.path(RS(4, 20, (0, 0, 0), 2), PATHS), routes_gen.path(RS(4, 22, (0, 0, 0), 2), PATHS)],
+      [[(1, 1), (2, 2)], None])
+check("routes: path: creature_movement before the template", routes_gen.path(RS(2, 21, (0, 0, 0), 2), PATHS),
+      [(0, 0), (10, 0)])
+EIGHT_PTS = [(i * 10, (i % 2) * 1) for i in range(8)]
+check("routes: thin: 8 points stay as they are (even collinear ones)", routes_gen.thin(EIGHT_PTS), EIGHT_PTS)
+NINE_PTS = [(0, 0), (10, 2), (20, 0), (30, 5), (40, 0), (50, 9), (60, 0), (70, 14), (80, 0)]
+check("routes: thin: 9 points thinned with epsilon 2 (a point 2 off its line is dropped)",
+      routes_gen.thin(NINE_PTS), [(0, 0), (20, 0), (30, 5), (40, 0), (50, 9), (60, 0), (70, 14), (80, 0)])
+BACK = [(0, 0), (1, 10), (0, 20), (1, 30), (0, 40), (1, 30), (0, 20), (1, 10), (0, -3)]
+check("routes: thin: distance to the infinite line, not the segment (there and back collapses to its ends)",
+      routes_gen.thin(BACK), [(0, 0), (0, -3)])
+GROW = [(i * 10, [0, 3, 0, 4, 0, 6, 0, 3.2, 0, 2.5, 0][i]) for i in range(11)]
+check("routes: thin: epsilon grows by 1.5 until 8 points or fewer (2: 11 points, 3: 7, 4.5 would give 5)",
+      [len(routes_gen.rdp(GROW, 2)), len(routes_gen.rdp(GROW, 4.5)), routes_gen.thin(GROW)],
+      [11, 5, [(0, 0), (30, 4), (40, 0), (50, 6), (60, 0), (70, 3.2), (100, 0)]])
+check("routes: rdp: a point exactly epsilon off is dropped, a bit more is kept",
+      [routes_gen.rdp([(0, 0), (5, 2), (10, 0)], 2), routes_gen.rdp([(0, 0), (5, 2), (10, 0)], 1.99)],
+      [[(0, 0), (10, 0)], [(0, 0), (5, 2), (10, 0)]])
+check("routes: rdp: a tie takes the first point", routes_gen.rdp([(0, 0), (5, 5), (10, 0), (15, 5), (20, 0)], 6),
+      [(0, 0), (20, 0)])
+check("routes: rdp: on a tie the first far point splits (the last would give 0,0;15,5;20,0)",
+      routes_gen.rdp([(0, 0), (5, 5), (10, 0), (15, 5), (20, 0)], 4), [(0, 0), (5, 5), (20, 0)])
+check("routes: line_distance: both ends on one point: the distance to it",
+      routes_gen.line_distance((3, 4), (0, 0), (0, 0)), 5.0)
+
+# record(): centre, members, flags
+ORDER = routes_gen.kill_order({"bosses": [{"npc": 50}, {"npc": 51, "rare": True, "also": [52]}, {"object": 7},
+                                          {"npc": 50}]})
+check("routes: kill_order: npc only (not also), 1-based, the first place of a repeated npc",
+      ORDER, {50: (1, False), 51: (2, True)})
+RSP = rspawns((1, 10, 0.5, 1.5, 2.5), (2, 10, 0.5, 1.5, 2.5), (3, 9, 2.5, -0.5, 0), (4, 11, 0.5, 1.5, 2.5),
+              (5, 51, 0, 0, 0), (6, 52, 0, 0, 0), (7, 50, 0, 0, 0), (8, 9, 0, 0, 0, 2), (9, 9, 0, 0, 0, 2))
+rp = routes_gen.record([1, 2, 3], RSP, ORDER, ({}, {}))
+check("routes: record: the mean rounded half to even (0.5 -> 0, 1.5 -> 2, 2.5 -> 2, -0.5 -> 0 ... as Python)",
+      (rp.id, rp.pos, rp.text()), (1, (1, 1, 2), "1|1,1,2|10*2,9"))
+check("routes: record: members by count, then npc", routes_gen.record([1, 2, 3, 4], RSP, ORDER, ({}, {})).members,
+      [(10, 2), (9, 1), (11, 1)])
+check("routes: record: b<n> of the first boss in kill order, r for a rare one; also is no boss flag",
+      [routes_gen.record(g, RSP, ORDER, ({}, {})).flags for g in ([5, 6], [6], [5, 7])], ["b2r", "", "b1"])
+check("routes: record: p with the path of the first patrol (by guid) that has one",
+      routes_gen.record([1, 8, 9], RSP, ORDER, ({8: [(0, 0)], 9: [(1, 1), (5, 5)]}, {})).text(),
+      "1|0,0,1|9*2,10|p|1,1;5,5")
+check("routes: record: a patrol without waypoints gets no p", routes_gen.record([8], RSP, ORDER, ({}, {})).text(),
+      "8|0,0,0|9")
+check("routes: record: a boss with a path: b<n> before p",
+      routes_gen.record([5, 8], RSP, ORDER, ({8: [(0, 0), (9, 9)]}, {})).flags, "b2rp")
+
+
+def rpack(i, x, y=0, z=0, boss=None):
+    p = routes_gen.Pack()
+    p.id, p.pos, p.boss = i, (x, y, z), boss
+    return p
+
+
+# shipped(): skeleton, segments by the nearest skeleton boss (z twice), nearest neighbour
+PK = [rpack(1, 0, boss=1), rpack(2, 60), rpack(3, 105), rpack(4, 200, boss=2), rpack(5, 300), rpack(6, 400),
+      rpack(7, 150, boss=1)]
+check("routes: shipped: segments by the nearest boss of the skeleton (the first pack of each boss), nearest "
+      "neighbour from where the route stands, the last boss at the end",
+      routes_gen.shipped(PK), [2, 1, 3, 7, 5, 6, 4])
+check("routes: shipped: the first segment starts at its pack farthest from the first boss",
+      routes_gen.shipped([rpack(1, 0, boss=1), rpack(2, 10), rpack(3, 0, 30), rpack(4, 100, boss=2)]),
+      [3, 2, 1, 4])
+check("routes: shipped: kill order, not pack order, makes the skeleton",
+      routes_gen.shipped([rpack(1, 0, boss=2), rpack(2, 100, boss=1)]), [2, 1])
+check("routes: shipped: the height counts twice (a pack 22 off the first boss, 19.7 off the second in 3D, but "
+      "8 below it, goes to the first)",
+      routes_gen.shipped([rpack(1, 0, boss=1), rpack(2, 22), rpack(3, 40, 0, 8, boss=2)]), [2, 1, 3])
+check("routes: shipped: in 3D the second boss would be nearer", math.dist((22, 0, 0), (40, 0, 8)) < 22, True)
+check("routes: shipped: a tie between bosses goes to the earlier one; a tie of neighbours to the lower index",
+      [routes_gen.shipped([rpack(1, 0, boss=1), rpack(2, 50), rpack(3, 100, boss=2)]),
+       routes_gen.shipped([rpack(1, 0, boss=1), rpack(2, 200, boss=2), rpack(3, 160, 30), rpack(4, 160, -30)])],
+      [[2, 1, 3], [1, 3, 4, 2]])
+raises("routes: shipped: no boss pack is an InputError", common.InputError, routes_gen.shipped, [rpack(1, 0)])
+check("routes: weighted: height twice", routes_gen.weighted((0, 0, 0), (3, 0, 2)), 5.0)
+
+# wings(): the nearest boss spawn with z twice
+saved_bp = routes_gen.boss_points
+routes_gen.boss_points = lambda snap, inst: inst["points"]
+WSP = rspawns((1, 1, 0, 0, 0), (2, 1, 100, 0, 0), (3, 1, 50, 0, 0), (4, 1, 40, 0, 20))
+WINST = {"a": {"points": [(0, 0, 0)]}, "b": {"points": [(100, 0, 0), (60, 0, 40)]}}
+check("routes: wings: the nearest boss spawn, a tie to the first key, the height twice (4: 20 up, 40 off a, 45 off b "
+      "in 3D, yet b)", routes_gen.wings(None, ["a", "b"], WSP, WINST), {1: "a", 2: "b", 3: "a", 4: "b"})
+check("routes: wings: one dungeon on its map takes every spawn", routes_gen.wings(None, ["a"], WSP, WINST),
+      {1: "a", 2: "a", 3: "a", 4: "a"})
+raises("routes: wings: a wing without a boss spawn is an InputError", common.InputError, routes_gen.wings, None,
+       ["a", "b"], WSP, {"a": {"points": [(0, 0, 0)]}, "b": {"points": [], "map": 7}})
+routes_gen.boss_points = saved_bp
+
+# Mutations of the constants: each changes a case above
+for name, value, case in [("RADIUS", 13.9, lambda: rpacks(rspawns(*EIGHT))),
+                          ("RADIUS", 14.1, lambda: rpacks(rspawns((1, 1, 0, 0, 0), (2, 1, 14.05, 0, 0)))),
+                          ("ZGATE", 5.9, lambda: rpacks(rspawns((1, 1, 0, 0, 0), (2, 1, 1, 0, -6)))),
+                          ("FACTOR", 0.69, lambda: rpacks(rspawns(*NINE_TIGHT))),
+                          ("FACTOR", 0.75, lambda: rpacks(rspawns(*NINE))),
+                          ("MAX_PACK", 9, lambda: rpacks(rspawns(*NINE))),
+                          ("MAX_PACK", 7, lambda: rpacks(rspawns(*EIGHT))),
+                          ("SPLITS", 4, lambda: rpacks(rspawns(*NINE_TIGHT))),
+                          ("SPLITS", 2, lambda: rpacks(rspawns(*NINE_TIGHTER))),
+                          ("LINK_RANGE", 34, lambda: routes_gen.top_links(([(2, 1)], {}), LS)),
+                          ("Z_WEIGHT", 1, lambda: routes_gen.shipped([rpack(1, 0, boss=1), rpack(2, 22),
+                                                                      rpack(3, 40, 0, 8, boss=2)])),
+                          ("PATH_POINTS", 9, lambda: routes_gen.thin(NINE_PTS)),
+                          ("PATH_EPSILON", 4, lambda: routes_gen.thin(GROW)),
+                          ("PATH_GROWTH", 2, lambda: routes_gen.thin(GROW))]:
+    before = case()
+    saved = getattr(routes_gen, name)
+    setattr(routes_gen, name, value)
+    after = case()
+    setattr(routes_gen, name, saved)
+    ok("routes: mutation: %s = %s changes a case" % (name, value), before != after)
+
+# generate(): a small snapshot
+rtmp = tempfile.mkdtemp(prefix="lootdata-routes-")
+rsnap_dir = os.path.join(rtmp, "snap")
+os.makedirs(rsnap_dir)
+R_POS = ["guid", "id", "map", "position_x", "position_y", "position_z", "MovementType"]
+
+
+def rspawn(guid, npc, map_, x, y=0, z=0, mt=0):
+    return {"guid": guid, "id": npc, "map": map_, "position_x": x, "position_y": y, "position_z": z,
+            "MovementType": mt}
+
+
+R_CREATURES = [rspawn(1, 50, 100, 0), rspawn(2, 10, 100, 10),          # boss 1 with a guard
+               rspawn(3, 10, 100, 100), rspawn(4, 11, 100, 110),        # a pair at 105
+               rspawn(5, 51, 100, 200, mt=2),                           # the rare boss 2, a patrol
+               rspawn(6, 12, 100, 60),                                  # alone, nearer boss 1
+               rspawn(7, 13, 100, 11),                                  # faction 35: no pack
+               rspawn(8, 0, 100, 300),                                  # 14 by creature_spawn_entry (lowest)
+               rspawn(9, 0, 100, 350),                                  # no entry: no pack
+               rspawn(10, 52, 100, 400),                                # also of boss 2: counts, no flag
+               rspawn(11, 60, 300, 0),                                  # a raid: no route
+               rspawn(12, 70, 200, 0), rspawn(13, 71, 200, 100),        # two wings on map 200
+               rspawn(14, 10, 200, 10, 0, 0), rspawn(15, 10, 200, 90, 0, 4)]
+write_table(rsnap_dir, "world.creature", R_POS, R_CREATURES)
+write_table(rsnap_dir, "world.creature_spawn_entry", ["guid", "entry"],
+            [{"guid": 8, "entry": 15}, {"guid": 8, "entry": 14}])
+R_TEMPLATES = [dict(tmpl(n), Name="Npc %d" % n, MinLevel=n % 7, MaxLevel=n % 7 + 1, Rank=1)
+               for n in (10, 11, 12, 14, 15, 50, 51, 52, 60, 70, 71)] + [dict(tmpl(13, faction=35), Name="Friend")]
+write_table(rsnap_dir, "world.creature_template",
+            ["Entry", "Name", "MinLevel", "MaxLevel", "Rank", "NpcFlags", "CreatureType", "UnitFlags", "Faction"],
+            R_TEMPLATES)
+write_table(rsnap_dir, "world.creature_linking", ["guid", "master_guid"], [])
+write_table(rsnap_dir, "world.spawn_group", ["Id", "Type"], [])
+write_table(rsnap_dir, "world.spawn_group_entry", ["Id", "Entry"], [])
+write_table(rsnap_dir, "world.spawn_group_spawn", ["Id", "Guid"], [])
+write_table(rsnap_dir, "world.spawn_group_formation", ["Id"], [])
+write_table(rsnap_dir, "world.creature_movement", ["Id", "Point", "PositionX", "PositionY"],
+            [{"Id": 5, "Point": 2, "PositionX": 210, "PositionY": 5}, {"Id": 5, "Point": 1, "PositionX": 200,
+                                                                         "PositionY": 0}])
+write_table(rsnap_dir, "world.creature_movement_template", ["Entry", "PathId", "Point", "PositionX", "PositionY"], [])
+with open(os.path.join(rsnap_dir, "meta.json"), "w", encoding="utf-8") as fh:
+    fh.write('{"commit": "%s", "date": "2026-01-02", "source": "cmangos/classic-db"}\n' % COMMIT)
+RDATA = {"Instances.lua": ('LD.instances = {\nd1={bosses={{npc=50},{also={52},npc=51,rare=true}},kind="dungeon",'
+                           'map=100},\nr1={bosses={{npc=60}},kind="raid",map=300},\n'
+                           'w1={bosses={{npc=70}},kind="dungeon",map=200},\nw2={bosses={{npc=71}},kind="dungeon",'
+                           'map=200},\n}\n'),
+         "Creatures.lua": 'LD.mobs = {\n[10]="Ten|1|2|0||1|1|7",\n[50]="Boss|1|2|3||1|1|7",\n}\n'}
+rsnap = common.Snapshot(rsnap_dir)
+rtext = routes_gen.generate(rsnap, RDATA.get)["Routes.lua"]
+check("routes: routePacks: dungeons only, packs by x; boss flags, a path, also without a flag; the two wings of "
+      "map 200 each with their spawns",
+      luaread.assignment(rtext, "routePacks"),
+      {"d1": ["1|5,0,0|10,50|b1", "6|60,0,0|12", "3|105,0,0|10,11", "5|200,0,0|51|b2rp|200,0;210,5",
+              "8|300,0,0|14", "10|400,0,0|52"],
+       "w1": ["12|5,0,0|10,70|b1"], "w2": ["13|95,0,2|10,71|b1"]})
+check("routes: routeShipped: one route per dungeon, ending at its last boss",
+      luaread.assignment(rtext, "routeShipped"), {"d1": "2,1,3,5,6,4", "w1": "1", "w2": "1"})
+check("routes: routeMobs: pack creatures LD.mobs lacks (not 13, 15, 60)", luaread.assignment(rtext, "routeMobs"),
+      {11: "Npc 11|4|5|1", 12: "Npc 12|5|6|1", 14: "Npc 14|0|1|1", 51: "Npc 51|2|3|1", 52: "Npc 52|3|4|1",
+       70: "Npc 70|0|1|1", 71: "Npc 71|1|2|1"})
+ok("routes: the file layout", rtext.startswith("\n".join(
+    [common.header(COMMIT), "", "local LD = EldoUI_LootData", "if not LD then return end", routes_gen.PACKS_HEAD,
+     "LD.routePacks = {", 'd1={"1|5,0,0|10,50|b1","6|60,0,0|12",'])) and rtext.endswith(
+    '}\n%s\nLD.routeMobs = {\n[11]="Npc 11|4|5|1",\n' % routes_gen.MOBS_HEAD
+    + "".join('[%d]="Npc %d|%d|%d|1",\n' % (n, n, n % 7, n % 7 + 1) for n in (12, 14, 51, 52, 70, 71)) + "}\n"))
+check("routes: the order in GENERATORS: after instances and creatures (it reads Instances.lua, LD.mobs), before "
+      "locale and core",
+      [G.GENERATORS.index(m) < G.GENERATORS.index(routes_gen) for m in (instances_gen, creatures_gen)]
+      + [G.GENERATORS.index(routes_gen) < G.GENERATORS.index(m) for m in (locale_gen, core)], [True] * 4)
+
+# through main: written; a missing table, a missing input or a dungeon without a boss pack is exit 2
+rdata_dir = os.path.join(rtmp, "data")
+os.makedirs(rdata_dir)
+for name, body in RDATA.items():
+    write(os.path.join(rdata_dir, name), body)
+rargv = ["--db", rsnap_dir, "--data", rdata_dir, "--only", "routes"]
+result, out_text = quiet(G.main, rargv)
+check("main: routes on the fixture", (result, common.read(rdata_dir, "Routes.lua") == rtext), (0, True))
+result, out_text = quiet(G.main, rargv + ["--check"])
+check("main: routes --check on what it wrote", (result, "0 of 1 files differ" in out_text), (0, True))
+write(os.path.join(rdata_dir, "Instances.lua"), RDATA["Instances.lua"].replace("{npc=70}", "{npc=79}"))
+result, out_text = quiet(G.main, rargv)
+check("main: a wing without a boss spawn is exit 2, nothing written",
+      (result, "w1: no boss has a spawn on map 200" in out_text, "Traceback" in out_text,
+       common.read(rdata_dir, "Routes.lua") == rtext), (2, True, False, True))
+write(os.path.join(rdata_dir, "Instances.lua"), RDATA["Instances.lua"].replace(
+    "d1={bosses={{npc=50},{also={52},npc=51,rare=true}}", "d1={bosses={{npc=60}}"))
+result, out_text = quiet(G.main, rargv)
+check("main: a dungeon whose bosses stand in no pack of it is exit 2",
+      (result, "no pack holds a boss" in out_text, "Traceback" in out_text), (2, True, False))
+write(os.path.join(rdata_dir, "Instances.lua"), RDATA["Instances.lua"])
+os.remove(os.path.join(rdata_dir, "Creatures.lua"))
+result, out_text = quiet(G.main, rargv)
+check("main: routes without Creatures.lua is exit 2", (result, "Traceback" in out_text), (2, False))
+write(os.path.join(rdata_dir, "Creatures.lua"), RDATA["Creatures.lua"])
+os.remove(os.path.join(rsnap_dir, "world.creature_movement.tsv"))
+result, out_text = quiet(G.main, rargv)
+check("main: routes without creature_movement is exit 2, nothing written",
+      (result, "no table world.creature_movement" in out_text, common.read(rdata_dir, "Routes.lua") == rtext),
+      (2, True, True))
+shutil.rmtree(rtmp)
 
 # ----------------------------------------------------------------------
 # The repository: Core.lua is what core makes of the other files
