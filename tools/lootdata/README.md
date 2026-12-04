@@ -2,9 +2,9 @@
 
 `EldoUI_LootData/` entsteht hier aus [cmangos/classic-db](https://github.com/cmangos/classic-db), ohne EldoUIs
 unveröffentlichten Generator. Der Plan mit allen Regeln und Arbeitspaketen steht in [`BAUPLAN.md`](BAUPLAN.md).
-Stand: Pakete P0 (Gerüst), P1 (Items) und P2 (Dropchancen, Creatures). Erzeugt werden `Creatures.lua`, `Items.lua`
-und `Core.lua`, alle byte-genau (bis auf die erste Zeile); die anderen Dateien bleiben, wie sie sind, bis ihr
-Generator kommt.
+Stand: Pakete P0 (Gerüst), P1 (Items), P2 (Dropchancen, Creatures) und P3 (Quests, Journey). Erzeugt werden
+`Quests.lua`, `Journey.lua`, `Creatures.lua`, `Items.lua` und `Core.lua`, alle byte-genau (bis auf die erste Zeile);
+die anderen Dateien bleiben, wie sie sind, bis ihr Generator kommt.
 
 ## Aufruf
 
@@ -45,8 +45,8 @@ Exit-Codes von `generate.py` wie in Stufe 2:
 - **2** ein Fehler, dann wird nichts geschrieben: keine oder kaputte Momentaufnahme (auch eine abgeschnittene
   `.tsv.gz`), Tabelle, Spalte oder Datendatei fehlt, ein Override ist kein JSON oder passt nicht zu seinem Schema
   (Meldung mit Dateiname und Stelle), ein Generator liest die Ausgabe eines Generators, der im selben Lauf erst
-  nach ihm läuft (falsche Reihenfolge in `GENERATORS`), unbekannter Generator, und **jede andere Ausnahme** (mit
-  Traceback).
+  nach ihm läuft (falsche Reihenfolge in `GENERATORS`), eine Quest steht in den `quests` zweier Instanzen von
+  `Instances.lua`, unbekannter Generator, und **jede andere Ausnahme** (mit Traceback).
 
 `--check` sagt dazu, wenn nur die erste Zeile abweicht (EldoUIs Kopf statt unserem).
 
@@ -64,16 +64,17 @@ Hash der Client-Tabelle).
 |---|---|
 | `build_db.sh` | Client-Tabellen holen und prüfen (`export.py --fetch-client`, mit `LOOTDATA_CLIENT_CSV` aus einem Ordner); MariaDB: Dump, `Updates/[0-9]*.sql`, `Updates/Instances/[0-9]*.sql` in `lootdata_world` (der erste Fehler bricht ab, ein Ordner ohne Dateien auch); `locales/German/*.sql` und danach `locales/OtherLocales_cmangos_fixes.sql` in `lootdata_de`, `locales/Chinese/*.sql` in `lootdata_zh` (utf8mb4, `--force`; nur die bekannten Fehler gehen durch und werden genannt, erkannt an Datei **und** Fehlermeldung); dann `export.py` |
 | `export.py` | schreibt die Tabellen als `<db>.<tabelle>.tsv.gz` (db: `world`, `de`, `zh`), dazu die Client-Tabellen, die classic-db fehlen, als `client.<tabelle>.tsv.gz` (bisher nur `CreatureSpellData`, von wago.tools über `tools/forever/wago.py`, Produkt `wow_classic_era`, Build `CLIENT_BUILD` 1.15.9.70576; ohne Netz mit `--client-csv <ordner>`), und `meta.json` (Commit, Datum, Server, Client-Build und sha256 je Client-Tabelle, Spalten, Schlüssel, Zeilenzahlen). Erst in einen temporären Ordner, der bei Erfolg die alte Momentaufnahme ersetzt; jeder Fehler: Exit-Code 2 |
-| `generate.py` | `--db`, `--check`, `--only`, `--data`, `--out`, `--lines`; ruft die Generatoren aus `gen/` auf: `creatures`, `items`, `core` |
+| `generate.py` | `--db`, `--check`, `--only`, `--data`, `--out`, `--lines`; ruft die Generatoren aus `gen/` auf: `quests`, `creatures`, `items`, `core` |
 | `gen/common.py` | Leser der Momentaufnahme (eine fehlende Spalte ist ein Fehler mit Tabellenname), Fehlerklassen, Kopfzeile und ihr Commit, Lua-Ausgabe (Quoting, Zahlen, sortierte Schlüssel), Zählen der Einträge, Gemeinsames (`NOT_GEAR`, `CHEST`, `int_`) |
-| `gen/inputs.py` | liest die Felder von `LD.quests`, `LD.journey` und `LD.attunes`, die `items` und `creatures` brauchen (ein Leser für beide) |
+| `gen/inputs.py` | liest die Felder von `LD.quests`, `LD.journey` und `LD.attunes`, die `items` und `creatures` brauchen (ein Leser für beide; `quests` nimmt daraus die Feldnummern von `LD.attunes`) |
 | `gen/overrides.py` | liest `overrides/*.json` und prüft jede Datei gegen ihr Schema (erlaubte Schlüssel, Typen) |
+| `gen/quests.py` | `Quests.lua` (`LD.quests`, `questText`, `questByItem`, `tokens`, `questClosedBy`, `questEligibilityUnknown`) und `Journey.lua` (`LD.journey`), Regeln unten |
 | `gen/items.py` | `Items.lua`: `LD.items` (Regeln unten) und `LD.itemNotes` aus `overrides/notes.json` |
 | `gen/loot.py` | Dropchancen von Kreaturen, Objekten und Referenzen (Regel unten); geteilt von creatures und später instances, world, sources |
 | `gen/creatures.py` | `Creatures.lua`: `LD.mobs`, `LD.tameSpells`, `LD.loot`, `LD.objects`, `LD.objectLoot` (Regeln unten) |
 | `gen/core.py` | `Core.lua`: Version (aus `overrides/version.json`), Format, Commit, Datum, Zählungen (aus den anderen Dateien) |
 | `gen/luaread.py` | liest Lua-Literale der Datendateien zurück (für `overrides/extract.py` und Tests) |
-| `overrides/` | handgepflegte Eingaben als JSON (GPL-3.0-or-later, [`overrides/README.md`](overrides/README.md)); `extract.py` zieht sie einmalig aus den heutigen Lua-Dateien. Bisher: `notes.json` (`itemNotes`, dazu `roleNotes` für Events.lua) und, von Hand und nicht aus den Lua-Dateien (`extract.HAND_KEPT`), `creatures.json` (benannte Ausnahmen mit Begründung und der Voraussetzung, unter der sie entstanden) und `version.json` (`LD.version`, `attuneVersion` und der Commit, für den sie gelten) |
+| `overrides/` | handgepflegte Eingaben als JSON (GPL-3.0-or-later, [`overrides/README.md`](overrides/README.md)); `extract.py` zieht sie einmalig aus den heutigen Lua-Dateien. Bisher: `notes.json` (`itemNotes`, dazu `roleNotes` für Events.lua) und, von Hand und nicht aus den Lua-Dateien (`extract.HAND_KEPT`), `creatures.json` (benannte Ausnahmen mit Begründung und der Voraussetzung, unter der sie entstanden), `quests.json` (benannte Ausnahmen der Quest-Auswahl und von `questByItem`, je mit Begründung) und `version.json` (`LD.version`, `attuneVersion` und der Commit, für den sie gelten) |
 | `fixtures/snapshot/` | kleine Momentaufnahme für `test_generate.py` |
 
 **Momentaufnahme:** je Tabelle eine Kopfzeile mit den Spaltennamen, dann eine Zeile je Datensatz, sortiert nach
@@ -84,6 +85,64 @@ tragen weder Namen noch Zeit. Sie gehört nicht ins Repo.
 **Kopfzeile** jeder erzeugten Datei, die einzige Zeile, die von EldoUIs Fassung abweichen darf:
 `-- Generated by tools/lootdata/generate.py from cmangos/classic-db @ <commit>. Licensed GPL-3.0-or-later.
 Classic values; WoW: Forever may differ.`
+
+## Quests.lua und Journey.lua (gen/quests.py)
+
+Beide Dateien byte-genau, mit drei benannten Ausnahmen (`overrides/quests.json`, unten). Jede der 4 245 Quests von
+classic-db steht nach Regel in genau einer Liste: 2 957 in `LD.quests`, 1 177 in `LD.journey`, 111 in keiner.
+
+**`LD.quests`** (die Quests, mit denen der Loot Guide arbeitet; 28 Felder):
+
+1. **Saaten:** die Quest gibt Ausrüstung (Wahl- oder feste Belohnung mit einem Slot außer keinem, Hemd, Tasche,
+   Wappenrock, Munition; jede Qualität), sie hat einen `instanceKey`, oder `Events.lua` (`LD.events[].quests`),
+   `LD.classChains` oder die Ziel-Quests von `LD.attunes` (Feld 6, beide `Attunements.lua`) nennen sie.
+2. **Ketten:** dazu, was vor einer Quest von `LD.quests` kommt (ihre `PrevQuestId` > 0 und jede Quest, deren
+   `NextQuestId` sie nennt) und die nächste der Kette (`NextQuestInChain`), wiederholt. Ein **Breadcrumb**
+   (`BreadcrumbForQuestId`) einer Quest von `LD.quests` gehört dazu, seine eigene Kette aber nicht (sonst 10 Quests
+   zu viel, z. B. 62/76 vor dem Breadcrumb 239).
+3. Ob die Quest einen Geber hat und ihre `Method` zählen nicht: 8 Quests von `LD.quests` haben keinen Geber (614, 615,
+   618, 1318, 7181, 7202, 7221, 7222), 7181 und 7202 sind Method 1.
+
+**`LD.journey`**: jede andere Quest mit einem Geber (`creature_questrelation`, `gameobject_questrelation`,
+`item_template.startquest`), die nicht abgeschaltet ist (`Method` 1). **Keine Liste**: der Rest, 111 Quests ohne
+Geber oder mit Method 1 (die alten Schlachtfeld- und Alterac-Quests, 7361–7368 und andere).
+
+**Felder** wie `quest_template` (Titel ohne Leerzeichen am Ende; 0 ist leer, außer bei Stufen und `zoneOrSort`):
+
+- `instanceKey`: die Instanz (oder Flügelgruppe) aus `LD.instances`/`LD.groups` (`Instances.lua`), deren `quests` die
+  Quest nennt; 2 957 von 2 957 getroffen (Zone und Karte allein treffen 225 nicht).
+- `allOf`/`anyOf`: was vorher erledigt sein muss (`PrevQuestId` > 0 und jede Quest, deren `NextQuestId` hierher
+  zeigt): eine Quest einer Exklusivgruppe < 0 („alle der Gruppe“) kommt nach `allOf`, die anderen nach `anyOf`; eine
+  einzelne allein ist `allOf` (wie mangos-classic: aus der Liste genügt eine). `activeQuest` = −`PrevQuestId`, wenn < 0.
+  `exclusiveGroup` nur > 0.
+- `starts`/`ends`: `n<npc>`, `o<objekt>`, `i<item>`, sortiert nach Art (i, n, o) und Nummer. `reqTargets` in
+  Slot-Reihenfolge, `o` für eine negative `ReqCreatureOrGOId`. `providedItem` = `SrcItemId`.
+- `LD.journey` hat 18 dieser Felder; Flag `r` = wiederholbar (`SpecialFlags` Bit 1), `u` = kein Geber in der Welt: kein
+  Item gibt die Quest und kein gebender NPC oder Objekt hat einen Spawn (`creatures.spawn_guids`/`object_guids`; ohne
+  „Item zählt als Geber“ hätten 113 Quests ein `u` zu viel).
+
+**`LD.questText`**: `Objectives` ohne Leerzeichen am Ende, für die Quests von `LD.quests`, die einen Text haben
+(17 Texte enden in classic-db mit einem Leerzeichen).
+
+**`LD.questByItem`**: je Belohnungs-Item der Quests von `LD.quests` die Quests, wenn `LD.items` das Item führt. Da
+`Items.lua` erst nach dieser Datei entsteht, rechnet `quests` die Regel von `items` aus der Momentaufnahme nach:
+`items.kept()`, von `LD.quests` (verlangt, gestellt, Starter) oder `LD.attunes` (Ziel) genannt, Ausrüstung ab
+Qualität 1, oder Qualität ab 3. (Die beiden letzten Punkte sind, was `Sources.lua` zu `LD.items` beiträgt; P5 muss
+dazu passen.)
+
+**`LD.tokens`**: ein Item, das eine Quest von `LD.quests` verlangt, ist ein Token, wenn es selbst keine Ausrüstung
+ist, kein Handwerksgut (Klasse 7), Qualität ab 2 hat und die Quest Ausrüstung ab Qualität 3 gibt; der Token führt
+diese Ausrüstung mit der Klassenmaske der Quest (`RequiredClasses`), sortiert nach Maske und Item.
+
+**`LD.questClosedBy`** (für jede Quest der DB): was die Quest für immer schließt: die nächste der Kette
+(`NextQuestInChain`), die Quest, für die sie ein Breadcrumb ist, und die anderen Quests ihrer Exklusivgruppe > 0.
+
+**`LD.questEligibilityUnknown`** (für jede Quest der DB): `requiredcondition`, `requiredskill`,
+`requiredminrepfaction`, `requiredmaxrepfaction`, `maxlevel` (`MaxLevel` unter 255), in dieser Reihenfolge.
+
+`quests` liest dafür `Events.lua`, `Attunements.lua` und `Instances.lua` über `data(path)`; ihre Generatoren (P7)
+müssen vor `quests` laufen und dürfen `Quests.lua` und `Journey.lua` nicht lesen (BAUPLAN, Abhängigkeiten).
+`creatures` und `items` lesen `Quests.lua`/`Journey.lua` und kommen danach.
 
 ## Items.lua
 
@@ -262,6 +321,26 @@ lesen (BAUPLAN, Abhängigkeiten).
 - Items, Regel 4: Dass Truhen hier nicht zählen, belegt nur ein Item („Heated Ancient Blade“, Qualität 4, nur aus
   einer Truhe, nicht dabei). „Genau Qualität 3 von irgendwem“ erklärt die Daten ebenso; ein neuer classic-db-Stand
   kann zwischen beiden Lesarten unterscheiden.
+- **Benannte Ausnahmen** in `overrides/quests.json` (3; je Abschnitt unter 0,1 %). `generate.py` gibt eine `WARNING`,
+  sobald die Regel eine Ausnahme nicht mehr braucht (oder die Quest/das Item fehlt):
+  - `toJourney` 151 „Poor Old Blanchy“: gibt einen weißen Umhang (feste Belohnung) und käme damit nach `LD.quests`;
+    EldoUI führt sie in `LD.journey`. 35 Quests mit derselben Art Belohnung stehen über ihre Kette in `LD.quests`,
+    keine Regel trennt sie.
+  - `toQuests` 2299 „To Hulfdan!“: Breadcrumb des Breadcrumbs 2298; nach der Regel nicht dabei, und sein Zwilling 2259
+    (Breadcrumb des Breadcrumbs 2260) steht bei EldoUI in `LD.journey`. `quest_template` unterscheidet die beiden
+    nicht.
+  - `notQuestByItem` 2173 „Old Leather Belt“: weiße Wahlbelohnung von 376 wie 2172 und 6060 daneben, die EldoUI führt;
+    nichts in `item_template` unterscheidet sie (EldoUI führt das Item auch nicht in `LD.items`).
+- Quests, wie knapp die Regeln trennen (gegen EldoUIs Listen): ohne die Rückwärts-Kante über `NextQuestId` fehlen 105
+  Quests, ohne `NextQuestInChain` 20, ohne Breadcrumbs 46, ohne Event-Quests 281, ohne `LD.classChains` 172, ohne
+  Ziel-Quests 12, ohne `instanceKey` 147; ohne den Ausschluss von Method 1 stünden 34 Quests zu viel in `LD.journey`.
+  Ob eine Ausrüstung der Qualität 0 als Saat zählt, entscheidet bei `ec4f596` nichts (mit „ab Qualität 1“ dasselbe).
+- `LD.journey`, Flag `u`: Spawns zählen wie in `LD.mobs` (`spawn_guids`, auch `creature_spawn_entry` und
+  Spawngruppen); bei `ec4f596` gibt die Spalte `creature.id` allein dasselbe (23 Quests mit `u`).
+- `LD.tokens`: Qualität ab 2 für den Token (ab 1: 65 Tokens zu viel), Ausrüstung ab 3 als Belohnung (ab 2: 4
+  falsch, ab 4: 18), Handwerksgüter ausgenommen (sonst 9 zu viel), Ausrüstung selbst ausgenommen (13347, 18706).
+- `LD.questByItem`, „Ausrüstung ab Qualität 1“: belegt nur Ripped Prospector Belt (4982, Qualität 0, Belohnung von
+  738), der fehlt; ebenso „jede Ausrüstung außer Qualität 0“. Steht in der Tabelle unten.
 - **Regeln mit nur einem Beleg** (bei `ec4f596`; der Code bleibt, wie er ist, aber ein neuer classic-db-Stand kann
   sie widerlegen):
 
@@ -272,6 +351,7 @@ lesen (BAUPLAN, Abhängigkeiten).
   | `LD.loot`: Rang 2 in `RARE_RANKS` (weiße Ausrüstung) | Sister Hatelash 5785 (Item 4772; der andere Rang-2-Fall, 6228, ist zugleich Instanzboss) | weitere Rang-2-Kreaturen mit weißer Ausrüstung ab 1 % |
   | `LD.mobs` Regel 3: zähmbare Tiere ohne NPC-Flags | Crag Stalker 4126 (Questgeber-Flag) | neue zähmbare Tiere mit NPC-Flags (Händler, Questgeber) |
   | Items, Regel 4: nur von Kreaturen, nicht aus Truhen | Heated Ancient Blade (Qualität 4, nur aus einer Truhe) | blaue/lila Items, die nur Truhen geben; „genau Qualität 3 von irgendwem“ erklärt es ebenso |
+  | `LD.questByItem`: Ausrüstung erst ab Qualität 1 | Ripped Prospector Belt 4982 (Qualität 0, Quest 738) fehlt | graue Ausrüstung als Questbelohnung |
 
 - Items, nicht belegt bei `ec4f596` (kein ausgewähltes Item hat sie): die Waffenfertigkeiten 136, 176, 228, 229
   und 473 (aus der Liste der Classic-Waffenfertigkeiten übernommen), Aura 85 mit einer anderen Energie als Mana
