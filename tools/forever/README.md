@@ -34,7 +34,8 @@ Schlüssel (`wago.py`):
 | Einzelne Dateien (Lua, XML) | `/api/casc/<FileDataID>?version=…` |
 
 Ein Lauf über einen Build braucht 15 bis 250 Anfragen und 10 Sekunden bis 3 Minuten; ändert der Build eine Tabelle,
-aus der `generate.py` liest, kommen bis zu acht Tabellen (rund 9 MB) dazu. Zwischen zwei Anfragen
+aus der `generate.py` liest, kommen die Tabellen der betroffenen Generatoren dazu (alle elf zusammen rund 9 MB).
+Zwischen zwei Anfragen
 wartet er 0,3 Sekunden. Den Test-Client von Forever führt wago.tools nicht. Ihn meldet weiter nur der
 Versionswächter.
 
@@ -95,6 +96,8 @@ python3 tools/forever/test_generate.py                           # Tests, ohne N
 | `world_places` | `EldoUI/Data/WorldPlaceFactions.lua` | FactionTemplate | welche Seite eine Fraktionsvorlage hat |
 | `item_overlay` | `EldoUI/Data/ItemOverlay.lua` | ItemSparse, Item (gegen `EldoUI_LootData/Items.lua`) | Forevers Werte, wo sie von den Classic-Werten der Loot-Daten abweichen |
 | `quest_starters` | `EldoUI/Data/ForeverQuestStarters.lua` | ItemSparse, QuestV2 | Gegenstände, die eine Quest beginnen |
+| `item_limit_groups` | `EldoUI/Data/ItemLimitGroups.lua` | ItemSparse, ItemLimitCategory | Items, von denen man nur eins einer Gruppe tragen kann (zwei gleiche Ringe, ein Teil von „Artisan's Tier“) |
+| `quest_lines` | `EldoUI/Data/QuestLines.lua` | QuestLine, QuestLineXQuest | Forevers Questreihen mit Namen und Quests in ihrer Reihenfolge |
 
 Mit Build 1.60.1.71139 schreiben sie die Dateien byte-genau so, wie EldoUI sie geliefert hat; nur die erste Zeile
 nennt jetzt `tools/forever/generate.py`. Die Regeln stehen jeweils oben im Generator.
@@ -115,8 +118,20 @@ kommt aus den Rangbelohnungen mit demselben Wort (`Premier Plate …` wie `Marsh
 Seiten das Wort, bleibt die Seite leer, und ein einziges neues Item kann so eine ganze Gruppe für beide Seiten
 freigeben.
 
+Eine bewusste Abweichung von EldoUIs Datei: `ItemLimitGroups.lua` nimmt jedes Item auf, das man tragen kann
+(`InventoryType` nicht 0) und dessen Gruppe eins erlaubt (`ItemLimitCategory.Quantity` 1), gleich ob die Grenze
+angelegte (`Flags` 1) oder alle getragenen Items zählt (`Flags` 0). EldoUIs Datei kannte nur Finger, Schmuck und
+Einhänder. Jetzt steht auch „Artisan's Tier“ drin (Gruppe 708: Spiritcaller-Teile für Schultern, Beine, Hände und
+Füße, dazu ein Platzhalter für den Kopf). Das Spiel meldet die Gruppe ohnehin (`C_Item.GetItemUniquenessByID`), und der Loot Guide
+wählt als Best in Slot über alle Plätze höchstens ein Item je Gruppe (`Modules/LootGuide/Rank.lua`). Erlaubt eine
+Gruppe mit tragbaren Items mehr als eins, oder kennt `ItemLimitCategory` sie nicht, fehlt sie, und `generate.py`
+warnt: Die Datei kann nur „eins davon“ sagen.
+
 Weitere Eigenheiten, die EldoUIs Dateien schon hatten und die so bleiben:
 
+- `QuestLines.lua`: Eine Questreihe ohne Quests steht nicht drin; die Quests einer Reihe ordnet `OrderIndex`
+  (bei gleichem Index die Zeilen-ID). Nennt `QuestLineXQuest` eine Reihe, die `QuestLine` nicht kennt, oder eine
+  Quest zweimal in einer Reihe, warnt `generate.py`; die Reihe fehlt dann bzw. die Quest steht einmal drin.
 - `ItemOverlay.lua`: Die fünf Items mit einer Notiz in den Loot-Daten (`LD.itemNotes` in
   `EldoUI_LootData/Items.lua`) stehen mit vollständiger Zeile drin, auch mit Werten, die den Loot-Daten gleichen.
   EldoUIs Generator hat sie mit ihrer Notiz verglichen statt mit dem Classic-Eintrag. Harmlos, die Werte sind
@@ -146,7 +161,7 @@ noch in keiner Datei stehen. Scheitert ein Generator an dem Build oder warnt er,
   Spiel und die Meldungen der Spieler (Journal → „Report new content“).
 - Der Wächter sagt, *was* sich geändert hat, nicht *ob* conUI dadurch kaputtgeht. 🟡 heißt „ansehen“, nicht
   „Fehler“.
-- 🔵 lässt sich nur zum Teil beheben: Sieben Dateien schreibt `generate.py` neu (siehe „Daten neu erzeugen“). Die
+- 🔵 lässt sich nur zum Teil beheben: Neun Dateien schreibt `generate.py` neu (siehe „Daten neu erzeugen“). Die
   Loot-Daten (`EldoUI_LootData`, aus `gen_lootdata.py`), `EldoUI/Data/Forever.lua` (aus Spielermeldungen) und
   die übrigen Dateien, deren Kopf einen anderen Generator nennt, haben noch keinen eigenen: Deren Generatoren
   gehören zu EldoUI und sind nicht veröffentlicht. Die Loot-Daten sind Stufe 3.

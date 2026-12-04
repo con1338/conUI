@@ -9,7 +9,8 @@
 
 Exit code 1 also when a generator warns (the files are still written): a
 hand-kept list (pvp.EXCLUDE, item_overlay.TRADE_ITEMS) names an item the build
-no longer has or has renamed, or a rule can no longer tell an item's side.
+no longer has or has renamed, a rule can no longer tell an item's side, or
+an item's limit group is not in ItemLimitCategory.
 Exit code 2 on an error (a table or column missing, wago.tools failing, an
 unknown generator); then nothing is written.
 
@@ -32,9 +33,10 @@ sys.dont_write_bytecode = True
 
 import refs  # noqa: E402
 import wago  # noqa: E402
-from gen import common, dungeons, factions, item_overlay, pvp, quest_starters, world_places  # noqa: E402
+from gen import (common, dungeons, factions, item_limit_groups, item_overlay, pvp, quest_lines,  # noqa: E402
+                 quest_starters, world_places)
 
-GENERATORS = [factions, dungeons, pvp, world_places, item_overlay, quest_starters]
+GENERATORS = [factions, dungeons, pvp, world_places, item_overlay, quest_starters, item_limit_groups, quest_lines]
 
 
 def generator_for(path):
