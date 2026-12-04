@@ -2,10 +2,9 @@
 
 `EldoUI_LootData/` entsteht hier aus [cmangos/classic-db](https://github.com/cmangos/classic-db), ohne EldoUIs
 unveröffentlichten Generator. Der Plan mit allen Regeln und Arbeitspaketen steht in [`BAUPLAN.md`](BAUPLAN.md).
-Stand: Pakete P0 (Gerüst), P1 (Items) und P2 zum Teil (Dropchancen, `LD.loot`). Erzeugt werden `Core.lua` und
-`Items.lua`, beide byte-genau (bis auf die erste Zeile); die anderen Dateien bleiben, wie sie sind, bis ihr Generator
-kommt. `gen/loot.py` (Chance-Regel) und `gen/creatures.py` (`LD.loot`) stehen, `creatures` ist aber noch nicht in
-`generate.py` eingehängt, weil die übrigen Abschnitte von `Creatures.lua` fehlen (BAUPLAN, Abschnitt Creatures).
+Stand: Pakete P0 (Gerüst), P1 (Items) und P2 (Dropchancen, Creatures). Erzeugt werden `Creatures.lua`, `Items.lua`
+und `Core.lua`, alle byte-genau (bis auf die erste Zeile); die anderen Dateien bleiben, wie sie sind, bis ihr
+Generator kommt.
 
 ## Aufruf
 
@@ -14,7 +13,8 @@ kommt. `gen/loot.py` (Chance-Regel) und `gen/creatures.py` (`LD.loot`) stehen, `
 GIT_LFS_SKIP_SMUDGE=1 git clone --depth 1 https://github.com/cmangos/classic-db ~/src/classic-db
 git -C ~/src/classic-db fetch --depth 1 origin <commit> && git -C ~/src/classic-db checkout <commit>
 
-# 2. Datenbank bauen und die Momentaufnahme schreiben (braucht MariaDB: apt-get install mariadb-server)
+# 2. Datenbank bauen und die Momentaufnahme schreiben (braucht MariaDB: apt-get install mariadb-server,
+#    und Netz zu wago.tools für die Client-Tabelle CreatureSpellData)
 tools/lootdata/build_db.sh ~/src/classic-db /tmp/lootsnap
 
 # 3. Dateien erzeugen oder vergleichen (reines Python, ohne Server und ohne Netz)
@@ -43,15 +43,15 @@ dort legt es die Datenbanken `lootdata_world`, `lootdata_de` und `lootdata_zh` n
 | Datei | Was |
 |---|---|
 | `build_db.sh` | MariaDB: Dump, `Updates/[0-9]*.sql`, `Updates/Instances/[0-9]*.sql` in `lootdata_world` (der erste Fehler bricht ab); `locales/German/*.sql` und danach `locales/OtherLocales_cmangos_fixes.sql` in `lootdata_de`, `locales/Chinese/*.sql` in `lootdata_zh` (utf8mb4, `--force`; nur die bekannten Fehler gehen durch und werden genannt); dann `export.py` |
-| `export.py` | schreibt die Tabellen als `<db>.<tabelle>.tsv.gz` (db: `world`, `de`, `zh`) und `meta.json` (Commit, Datum, Server, Spalten, Schlüssel, Zeilenzahlen) |
-| `generate.py` | `--db`, `--check`, `--only`, `--out`, `--lines`; ruft die Generatoren aus `gen/` auf, `core` zuletzt |
+| `export.py` | schreibt die Tabellen als `<db>.<tabelle>.tsv.gz` (db: `world`, `de`, `zh`), dazu die Client-Tabellen, die classic-db fehlen, als `client.<tabelle>.tsv.gz` (bisher nur `CreatureSpellData`, von wago.tools, Produkt `wow_classic_era`, Build `CLIENT_BUILD` 1.15.9.70576; ohne Netz mit `--client-csv <ordner>`), und `meta.json` (Commit, Datum, Server, Client-Build, Spalten, Schlüssel, Zeilenzahlen) |
+| `generate.py` | `--db`, `--check`, `--only`, `--out`, `--lines`; ruft die Generatoren aus `gen/` auf: `creatures`, `items`, `core` |
 | `gen/common.py` | Leser der Momentaufnahme, Kopfzeile, Lua-Ausgabe (Quoting, Zahlen, sortierte Schlüssel), Zählen der Einträge |
 | `gen/items.py` | `Items.lua`: `LD.items` (Regeln unten) und `LD.itemNotes` aus `overrides/notes.json` |
 | `gen/loot.py` | Dropchancen von Kreaturen, Objekten und Referenzen (Regel unten); geteilt von creatures und später instances, world, sources |
-| `gen/creatures.py` | `Creatures.lua`, bisher nur `LD.loot` (`loot_section`, `LootRule`) und die Spawns (`spawn_guids`); noch nicht in `GENERATORS` |
+| `gen/creatures.py` | `Creatures.lua`: `LD.mobs`, `LD.tameSpells`, `LD.loot`, `LD.objects`, `LD.objectLoot` (Regeln unten) |
 | `gen/core.py` | `Core.lua`: Version, Format, Commit, Datum, Zählungen (aus den anderen Dateien) |
 | `gen/luaread.py` | liest Lua-Literale der Datendateien zurück (für `overrides/extract.py` und Tests) |
-| `overrides/` | handgepflegte Eingaben als JSON; `extract.py` zieht sie einmalig aus den heutigen Lua-Dateien. Bisher: `notes.json` (`itemNotes`, dazu `roleNotes` für Events.lua) |
+| `overrides/` | handgepflegte Eingaben als JSON; `extract.py` zieht sie einmalig aus den heutigen Lua-Dateien. Bisher: `notes.json` (`itemNotes`, dazu `roleNotes` für Events.lua) und, von Hand und nicht aus den Lua-Dateien (`extract.HAND_KEPT`), `creatures.json` (benannte Ausnahmen mit Begründung) |
 | `fixtures/snapshot/` | kleine Momentaufnahme für `test_generate.py` |
 
 **Momentaufnahme:** je Tabelle eine Kopfzeile mit den Spaltennamen, dann eine Zeile je Datensatz, sortiert nach
@@ -101,14 +101,16 @@ hat, ist eine `WARNING` (Exit-Code 1, die Datei wird trotzdem geschrieben).
 
 ## Dropchancen (gen/loot.py)
 
-Trifft alle 9 197 Chancen in EldoUIs `LD.loot` (Wert und Vorzeichen):
+Trifft alle 9 197 Chancen in EldoUIs `LD.loot` und alle 11 342 in `LD.objectLoot` (Wert und Vorzeichen):
 
 1. Referenzen auf die zufälligen Weltdrop-Tabellen 60000–60999 fallen weg, auch in Gruppen.
 2. Gruppe 0: jede Zeile mit ihrer `ChanceOrQuestChance`. Gruppe > 0: Zeilen mit eigener Chance behalten sie, die
    Zeilen mit 0 teilen sich, was von 100 bleibt (nie unter 0).
 3. Referenz (`mincountOrRef < 0`) mit Chance p und `maxcount` n: ein Item, das die Tabelle mit v gibt, kommt mit
-   1 − (1 − p·v)^n mindestens einmal. Referenzen schachteln; eine Schleife bricht ab.
-4. Mehrere Wege: der beste direkte Weg d und die beste Referenz r, dann 1 − (1 − d)(1 − r).
+   1 − (1 − p·v)^n mindestens einmal. Zeigen mehrere Zeilen einer Tabelle auf dieselbe Referenztabelle, würfelt jede
+   für sich, ihre Fehlwürfe multiplizieren sich (Scarab Coffer: drei Zeilen auf eine Götzen-Tabelle,
+   1 − (7/8)(31/32)(7/8) = 25.8, nicht 12.5). Referenzen schachteln; eine Schleife bricht ab.
+4. Mehrere Wege: der beste direkte Weg d und die beste Referenztabelle r (Regel 3), dann 1 − (1 − d)(1 − r).
 5. Negativ (Questdrop), wenn ein Weg eine Questchance hat.
 6. Exakt als Bruch gerechnet, in Prozent kaufmännisch auf eine Nachkommastelle, über 0 mindestens 0.05.
    (Mit Float wird aus 13.5/18 = 0.75 eine 0.7.)
@@ -116,10 +118,38 @@ Trifft alle 9 197 Chancen in EldoUIs `LD.loot` (Wert und Vorzeichen):
 `condition_id` ändert keine Chance; eine Zeile mit Bedingung „Event aktiv“ (Typ 12) oder „Feiertag aktiv“ (26)
 markiert ihre Items als Event-Drop (`Chance.event`).
 
-## LD.loot (gen/creatures.py)
+## Creatures.lua (gen/creatures.py)
 
-`npcID = "itemID:chance,..."`, beste Chance zuerst, bei Gleichstand nach Item-ID. Welche Items (trifft bei den
-2 066 Kreaturen von `LD.loot` jeden Eintrag, ohne Ausnahme):
+Alle fünf Abschnitte byte-genau, mit einer benannten Ausnahme (Balnazzar, unten).
+
+**`LD.mobs`** `npcID = "name|minLevel|maxLevel|rank|instanceKey|displayID|spawnCount|creatureType|tameFamily"`,
+leere Felder am Ende fallen weg. Welche Kreaturen (alle 4 864, keine zu viel):
+
+1. Questgeber und -ender (`n…`) von `LD.quests` und `LD.journey`, dazu die Ziele, die `LD.quests` töten lässt
+   (`reqTargets`). Ziele von Journey-Quests zählen nicht (85 fehlen deshalb).
+2. Die Bosse (`npc`, `also`) und der Trash von `LD.instances`, `LD.rares` und `LD.worldMobs` (World.lua), die Händler
+   von `LD.vendors`, die Trainer von `LD.trainerSets` (Recipes.lua).
+3. Zähmbare Tiere (`CreatureTypeFlags` Bit 1) mit Spawn und ohne NPC-Flags.
+4. **Farmquellen:** für jedes Item, das `LD.quests` verlangt (`reqItems`) oder mit dem eine Quest beginnt
+   (`i<item>`-Starter), die 6 Kreaturen mit der besten Chance (`gen/loot.py`, Questdrops eingeschlossen; Gleichstand:
+   kleinere ID zuerst). Chancen unter 2 % zählen nur, wenn weniger als 30 Kreaturen das Item fallen lassen.
+   Daher stehen Stoffhändler-Wachen (Leinenstoff 100 %), Elementare (Elementarluft), Qiraji-Offiziere (Tränke) und
+   Murlocs (Questkarten) drin, aber nicht jeder Kobold mit Questdrop.
+
+Eine Kreatur, die keine dieser Regeln nennt, hat auch keinen `LD.loot`-Eintrag (321 hätten Loot).
+
+**Felder:** Name, `MinLevel`, `MaxLevel`, `Rank`, `DisplayId1`, `CreatureType` aus `creature_template`; spawnCount
+wie im BAUPLAN (`spawn_guids`), für Balnazzar aus `overrides/creatures.json`; tameFamily = `Family` eines zähmbaren
+Tiers. **instanceKey:** (1) die Instanz, deren Bosse oder Trash die Kreatur nennen; sonst (2) die Instanz auf der
+Karte ihrer Spawns; teilen sich mehrere die Karte (SM, Dire Maul, Stratholme, Schwarzfelsspitze), die mit dem
+Boss-Spawn, der der Mitte der Spawns (3D) am nächsten liegt. Spawns auf zwei Instanzkarten: Exit-Code 2.
+
+**`LD.tameSpells`:** für zähmbare Tiere in `LD.mobs` die Zauber ihrer `PetSpellDataId` aus der Client-Tabelle
+`CreatureSpellData` (nicht in classic-db; `export.py` holt sie von wago.tools in die Momentaufnahme). 304 Einträge,
+alle getroffen; ein nicht zähmbarer Mob mit `PetSpellDataId` (13896) bekommt keinen.
+
+**`LD.loot`:** `npcID = "itemID:chance,..."`, beste Chance zuerst, bei Gleichstand nach Item-ID. Welche Items
+(trifft bei allen 2 066 Kreaturen jeden Eintrag, ohne Ausnahme):
 
 1. Event-Drops nie. Questdrops, wenn `LD.quests` (benötigte, gestellte, `i`-Starter-Items) oder `LD.attunes`
    (Ziel-Items) das Item nennen.
@@ -131,21 +161,18 @@ markiert ihre Items als Event-Drop (`Chance.event`).
    2 % zusätzlich nur ab Qualität 4 oder wenn weniger als 3 Kreaturen mit Spawn in der offenen Welt (Karte 0, 1) es
    fallen lassen.
 
-`LD.loot` liest dafür `World.lua`, `Quests.lua`, `Attunements.lua` und `Instances.lua` über `data(path)`; ihre
-Generatoren müssen vor `creatures` laufen und dürfen `Creatures.lua` nicht lesen. Welche Kreaturen einen Eintrag
-bekommen, entscheidet die (noch offene) Auswahl von `LD.mobs`: 321 Kreaturen hätten nach der Regel Loot, stehen
-aber nicht in `mobs`. Prüfen gegen die Momentaufnahme, solange `creatures` nicht eingehängt ist:
+**`LD.objects`** `objectID = "name|type"` (`gameobject_template`). Welche Objekte (alle 651, keins zu viel):
+Questgeber und -ender (`o…`) von `LD.quests` und `LD.journey`, die Objekte aus `reqTargets` von `LD.quests`, und
+für jedes Item, das `LD.quests` verlangt (`reqItems`, **nicht** die `i`-Starter), die 6 Truhen (Typ 3) mit Spawn,
+die es mit der besten Chance geben (Gleichstand: kleinere ID), ohne Untergrenze. Kräuter- und Erzvorkommen, Kisten.
 
-```sh
-python3 - /tmp/lootsnap <<'PY'
-import sys; sys.path.insert(0, "tools/lootdata")
-from gen import common, creatures, luaread
-d = lambda p: common.read("EldoUI_LootData", p)
-mobs = luaread.assignment(d("Creatures.lua"), "mobs")
-text = "\n".join(creatures.loot_section(common.Snapshot(sys.argv[1]), d, mobs))
-print("LD.loot byte-genau:", text in d("Creatures.lua"))
-PY
-```
+**`LD.objectLoot`:** dieselbe Regel wie `LD.loot` mit drei Unterschieden: weiße Ausrüstung nie (kein Objekt ist ein
+Rare oder Boss); die Weltdrop-Ausnahme in 3 nur für Items, die allein über eine Referenztabelle kommen; die zweite
+Bedingung unter 2 % in 4 entfällt. Ein Objekt ohne Eintrag fällt weg (315 von 651 haben einen).
+
+`creatures` liest dafür `Quests.lua`, `Journey.lua`, `Attunements.lua`, `Instances.lua`, `World.lua`, `Vendors.lua`
+und `Recipes.lua` über `data(path)`; ihre Generatoren müssen vor `creatures` laufen und dürfen `Creatures.lua` nicht
+lesen (BAUPLAN, Abhängigkeiten).
 
 ## Bekannte Eigenheiten
 
@@ -154,6 +181,29 @@ PY
   (Seitentexte braucht niemand). `build_db.sh` nennt beide bei jedem Lauf.
 - `LD.build` ist das Datum des classic-db-Commits (`git log -1 --format=%cs`).
 - `LD.version` bleibt „1.8.0“, solange sich der Inhalt nicht ändert (BAUPLAN, Entscheidungen).
+- **Benannte Ausnahme** (`overrides/creatures.json`, 1 von 4 864 Kreaturen): Balnazzar (10813) hat in classic-db
+  keinen Spawn, er entsteht im Kampf aus Grand Crusader Dathrohan (10812); EldoUI zählt 1. Wird die Ausnahme
+  überflüssig (die Spawns stimmen) oder fehlt die Kreatur, gibt `generate.py` eine `WARNING` (Exit-Code 1).
+- `LD.mobs`, Farmquellen: **6** ist exakt (5 oder 7: 59 bzw. 41 Kreaturen falsch); die Gleichstandsregel ebenso
+  (größere ID zuerst: 114 fehlen, 109 zu viel). **2 %** ist die Schwelle von `LD.loot`; die Daten erlauben 1,6 %
+  bis 2,1 %. **Weniger als 30 Droppern** ist eine Schwelle mit Spielraum: das größte Item, dessen Chancen unter 2 %
+  zählen müssen, hat 24 Dropper (Narain's Scrying Goggles, Flamewaker Priest/Healer mit 1 %), das kleinste, bei dem
+  sie nicht zählen dürfen, 45 (Purple Lotus, Firebloom); jede Grenze von 25 bis 45 gibt dasselbe.
+- `LD.mobs`, Regel 3: dass Tiere mit NPC-Flags nicht zählen, belegt nur Crag Stalker (4126, Questgeber-Flag). Ziele
+  von `LD.quests` (Regel 1) braucht `LD.mobs` (212 Kreaturen kämen sonst nirgends her), für `LD.objects` ändern sie
+  nichts. Event-Mobs und -Händler (Events.lua) tragen nichts Eigenes bei und werden nicht gelesen.
+- Farmquellen, welche Items: für Kreaturen zählen die `i`-Starter (sonst fehlen 126, 458 Murloc mit Captain
+  Sander's Treasure Map und 10617 Galak Messenger), für Truhen nicht (sonst stünden 4 Objekte zu viel drin, die einen
+  Questbrief geben: 2560, 2656, 3076, 19861). Gestellte Items und Zielitems von `LD.attunes` ändern bei `ec4f596`
+  an keiner Stelle etwas und bleiben draußen.
+- instanceKey: Der knappste Fall der Flügelregel ist Awbee (10740, Schwarzfelsspitze): der nächste Boss ist 1,16-mal
+  näher als der des anderen Flügels. Nur Bosse zählen; mit Bossen und Trash als Bezugspunkten kommt dasselbe heraus.
+- `LD.objectLoot`: Die Weltdrop-Ausnahme „nur über eine Referenz“ belegt nur eine Truhe (Battered Chest 106318, deren
+  Rezepte über die Referenztabelle 50502 kommen); „Referenztabellen mit World Drop im Namen fallen weg“ erklärt es
+  ebenso.
+- `LD.tameSpells` hängt an wago.tools: `CreatureSpellData` ist Client-Datei, keine classic-db-Tabelle. Die Zeilen für
+  die Tiere von classic-db sind in jedem Classic-Era-Build seit 1.13 gleich (1.15.9 hat eine Zeile mehr, die kein Tier
+  nutzt); `CLIENT_BUILD` steht fest, damit die Momentaufnahme reproduzierbar bleibt.
 - `LD.loot`, wie knapp die Schwellen trennen (gemessen an den 2 066 Kreaturen von `LD.loot`):
   - **2 %** ist eine echte Regel: Sie trennt in zwei unabhängigen Zweigen genau an derselben Stelle. Waffen,
     Rüstung und Rezepte aus `LD.worldDrops`: 935 Zeilen bleiben, die kleinste mit 2,0 % (9294 bei 2605); 64 575

@@ -2,7 +2,7 @@
  "spawnCount": {
   "10813": {
    "count": 1,
-   "why": "Balnazzar has no spawn of his own: in Stratholme, Magistrate Barthilas' master Baron Dathrohan (10812) turns into him during the fight. EldoUI counts the one spawn he has in the game."
+   "why": "Balnazzar has no spawn of his own in classic-db: in Stratholme, Grand Crusader Dathrohan (10812, one spawn) turns into him during the fight. EldoUI counts that one spawn."
   }
  }
 }
