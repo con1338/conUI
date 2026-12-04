@@ -154,9 +154,20 @@ PY
   (Seitentexte braucht niemand). `build_db.sh` nennt beide bei jedem Lauf.
 - `LD.build` ist das Datum des classic-db-Commits (`git log -1 --format=%cs`).
 - `LD.version` bleibt „1.8.0“, solange sich der Inhalt nicht ändert (BAUPLAN, Entscheidungen).
-- `LD.loot`: Zwei Schwellen sind durch die Daten nicht ganz festgelegt. Qualität 1 braucht mindestens 1 %; jeder
-  Wert über 0,06 % bis 1 % gibt dasselbe (`Q1_MIN`). „Weniger als 3 Kreaturen in der offenen Welt“: 3 oder 4 geben
-  dasselbe (`OPEN_WORLD`). Ein neuer classic-db-Stand kann das verschieben.
+- `LD.loot`, wie knapp die Schwellen trennen (gemessen an den 2 066 Kreaturen von `LD.loot`):
+  - **2 %** ist eine echte Regel: Sie trennt in zwei unabhängigen Zweigen genau an derselben Stelle. Waffen,
+    Rüstung und Rezepte aus `LD.worldDrops`: 935 Zeilen bleiben, die kleinste mit 2,0 % (9294 bei 2605); 64 575
+    fallen weg, die größte mit 1,9 % (8390 bei 8200; davor 1,84, 1,74). Sonstige Items ab Qualität 2 mit 3 oder
+    mehr Kreaturen in der offenen Welt: 136 bleiben ab 2,0 % (1206 bei 5932), 6 674 fallen weg, die größte mit
+    1,9608 % (7910 bei 5320).
+  - **1 % für Qualität 1** (`Q1_MIN`) ist schwach belegt: Nur eine Zeile fällt damit weg (Burning Key 4483 bei
+    2760, 0,06 %); die kleinste, die bleibt, hat 1,0 % (Captain Sander's Treasure Map 1357). Jeder Wert über 0,06
+    bis 1 % gibt dasselbe; es könnte ebenso eine Einzelausnahme sein.
+  - **Weniger als 3 Kreaturen in der offenen Welt** (`OPEN_WORLD`): Items unter 2 %, die bleiben, haben 0 bis 2
+    solche Kreaturen; die, die wegfallen, 4 und mehr (die kleinsten: 4, 6, 7). 3 oder 4 geben dasselbe. Gemeint
+    ist vermutlich „Weltdrop, weil weit verbreitet“; eine Bedeutung wie bei den 60000er-Referenzen hat die Zahl
+    nicht.
+  - Ein neuer classic-db-Stand kann die beiden schwachen Schwellen verschieben.
 - Items, Regel 4: Dass Truhen hier nicht zählen, belegt nur ein Item („Heated Ancient Blade“, Qualität 4, nur aus
   einer Truhe, nicht dabei). „Genau Qualität 3 von irgendwem“ erklärt die Daten ebenso; ein neuer classic-db-Stand
   kann zwischen beiden Lesarten unterscheiden.

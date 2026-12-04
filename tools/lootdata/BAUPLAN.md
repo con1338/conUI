@@ -227,7 +227,9 @@ Licensed GPL-3.0-or-later. …`. Wie in Stufe 2 darf nur diese Zeile abweichen; 
     statt Brüchen. `condition_id` und leere Gruppen spielen keine Rolle.
   - **Auswahl der Items in `loot`** in `gen/creatures.py` (`LootRule`): bei den 2 066 Kreaturen jeder Eintrag
     getroffen, kein Item zu viel (Regeln im [README](README.md#ldloot-gencreaturespy)). Liest `LD.worldDrops`,
-    `LD.quests`, `LD.attunes` und `LD.instances` (Bosse). Damit gilt für die Reihenfolge in `GENERATORS`:
+    `LD.quests`, `LD.attunes` und `LD.instances` (Bosse). Wie knapp die Schwellen trennen (2 % klar; 1 % für
+    Qualität 1 und „3 Kreaturen in der offenen Welt“ nur schwach belegt), steht im README unter „Bekannte
+    Eigenheiten“. Damit gilt für die Reihenfolge in `GENERATORS`:
     world (P4), quests (P3), attunements und instances (P7) **vor** creatures, und keiner davon darf
     `Creatures.lua` lesen. Für P4 heißt das: `worldDrops` und `worldMobs` aus der Momentaufnahme und `gen/loot.py`
     ableiten, nicht aus `LD.loot`.
