@@ -149,6 +149,8 @@ check_tests() {
 	python3 tools/locale/test_fork.py || bad+=("$name")
 	name="Version watcher (offline)"; step "$name"
 	python3 tools/ci/test_watch_versions.py || bad+=("$name")
+	name="Forever watcher: client tables, API and interface code against conUI (offline)"; step "$name"
+	python3 tools/forever/test_watch_forever.py || bad+=("$name")
 	if [ "${#bad[@]}" -gt 0 ]; then
 		printf '\nFailed tests:\n'
 		printf '  %s\n' "${bad[@]}"
