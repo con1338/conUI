@@ -32,9 +32,10 @@ sys.dont_write_bytecode = True
 
 import refs  # noqa: E402
 import wago  # noqa: E402
-from gen import common, dungeons, factions, item_overlay, pvp, quest_starters, world_places  # noqa: E402
+from gen import (common, dungeons, factions, item_limit_groups, item_overlay, pvp, quest_lines,  # noqa: E402
+                 quest_starters, world_places)
 
-GENERATORS = [factions, dungeons, pvp, world_places, item_overlay, quest_starters]
+GENERATORS = [factions, dungeons, pvp, world_places, item_overlay, quest_starters, item_limit_groups, quest_lines]
 
 
 def generator_for(path):
