@@ -95,6 +95,8 @@ python3 tools/forever/test_generate.py                           # Tests, ohne N
 | `world_places` | `EldoUI/Data/WorldPlaceFactions.lua` | FactionTemplate | welche Seite eine Fraktionsvorlage hat |
 | `item_overlay` | `EldoUI/Data/ItemOverlay.lua` | ItemSparse, Item (gegen `EldoUI_LootData/Items.lua`) | Forevers Werte, wo sie von den Classic-Werten der Loot-Daten abweichen |
 | `quest_starters` | `EldoUI/Data/ForeverQuestStarters.lua` | ItemSparse, QuestV2 | Gegenstände, die eine Quest beginnen |
+| `item_limit_groups` | `EldoUI/Data/ItemLimitGroups.lua` | ItemSparse, ItemLimitCategory | Ringe, Schmuckstücke und Einhänder, von denen man nur eins einer Gruppe anlegen darf |
+| `quest_lines` | `EldoUI/Data/QuestLines.lua` | QuestLine, QuestLineXQuest | Forevers Questreihen mit Namen und Quests in ihrer Reihenfolge |
 
 Mit Build 1.60.1.71139 schreiben sie die Dateien byte-genau so, wie EldoUI sie geliefert hat; nur die erste Zeile
 nennt jetzt `tools/forever/generate.py`. Die Regeln stehen jeweils oben im Generator.
@@ -117,6 +119,13 @@ freigeben.
 
 Weitere Eigenheiten, die EldoUIs Dateien schon hatten und die so bleiben:
 
+- `ItemLimitGroups.lua` nennt im Kopf nur ItemSparse. Welche Gruppen hineingehören, entscheidet aber
+  `ItemLimitCategory`: nur Gruppen, deren Grenze angelegte Items zählt (`Flags` 1) und die eins erlauben
+  (`Quantity` 1), und davon nur Items für Plätze, die es doppelt gibt (Finger, Schmuck, Einhand). So fallen
+  „Artisan's Tier“ (Kopf, Beine …, nur ein Platz) und die Lieferkisten („Waylaid Shipment“, Grenze im Gepäck)
+  heraus. Die Tabelle steht deshalb in `TABLES`. Ein Item, dessen Gruppe `ItemLimitCategory` nicht kennt, meldet
+  `generate.py` als `WARNING`.
+- `QuestLines.lua`: Eine Questreihe ohne Quests steht nicht drin; die Quests einer Reihe ordnet `OrderIndex`.
 - `ItemOverlay.lua`: Die fünf Items mit einer Notiz in den Loot-Daten (`LD.itemNotes` in
   `EldoUI_LootData/Items.lua`) stehen mit vollständiger Zeile drin, auch mit Werten, die den Loot-Daten gleichen.
   EldoUIs Generator hat sie mit ihrer Notiz verglichen statt mit dem Classic-Eintrag. Harmlos, die Werte sind
@@ -146,7 +155,7 @@ noch in keiner Datei stehen. Scheitert ein Generator an dem Build oder warnt er,
   Spiel und die Meldungen der Spieler (Journal → „Report new content“).
 - Der Wächter sagt, *was* sich geändert hat, nicht *ob* conUI dadurch kaputtgeht. 🟡 heißt „ansehen“, nicht
   „Fehler“.
-- 🔵 lässt sich nur zum Teil beheben: Sieben Dateien schreibt `generate.py` neu (siehe „Daten neu erzeugen“). Die
+- 🔵 lässt sich nur zum Teil beheben: Neun Dateien schreibt `generate.py` neu (siehe „Daten neu erzeugen“). Die
   Loot-Daten (`EldoUI_LootData`, aus `gen_lootdata.py`), `EldoUI/Data/Forever.lua` (aus Spielermeldungen) und
   die übrigen Dateien, deren Kopf einen anderen Generator nennt, haben noch keinen eigenen: Deren Generatoren
   gehören zu EldoUI und sind nicht veröffentlicht. Die Loot-Daten sind Stufe 3.

@@ -9,7 +9,8 @@
 
 Exit code 1 also when a generator warns (the files are still written): a
 hand-kept list (pvp.EXCLUDE, item_overlay.TRADE_ITEMS) names an item the build
-no longer has or has renamed, or a rule can no longer tell an item's side.
+no longer has or has renamed, a rule can no longer tell an item's side, or
+an item's limit group is not in ItemLimitCategory.
 Exit code 2 on an error (a table or column missing, wago.tools failing, an
 unknown generator); then nothing is written.
 
