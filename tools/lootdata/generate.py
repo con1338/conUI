@@ -42,7 +42,7 @@ sys.path.insert(0, HERE)
 sys.dont_write_bytecode = True
 
 from gen import (attunements, common, core, creatures, events, instances, items, locale, quests, recipes,  # noqa: E402
-                 services, sources, spawns, vendors, world)
+                 routes, services, sources, spawns, vendors, world)
 
 # A generator reads other files through data(path): what this run made of
 # them, else the file in the data folder. So a generator whose file another
@@ -58,8 +58,7 @@ from gen import (attunements, common, core, creatures, events, instances, items,
 #     and Recipes (LD.mobs, LD.loot): quests, attunements, instances, world,
 #     vendors and recipes come before it and do not read Creatures.lua;
 #   spawns reads Creatures (which ids: LD.mobs, LD.objects; instanceKey) and
-#     Instances (the map of an instance): it comes after creatures; Routes
-#     (P8) will read Spawns.lua and come after it;
+#     Instances (the map of an instance): it comes after creatures;
 #   services reads no other file (all from the snapshot);
 #   sources reads Creatures (LD.loot, LD.objectLoot), World, Vendors,
 #     Recipes, Quests (LD.questByItem, LD.tokens) and Attunements: it comes
@@ -67,12 +66,16 @@ from gen import (attunements, common, core, creatures, events, instances, items,
 #     Items.lua (the rule for k is items.with_source() on the snapshot);
 #   items reads Sources, Quests and Attunements: their generators come before
 #     it and do not read Items.lua;
+#   routes reads Instances (dungeons, maps, bosses) and Creatures (LD.mobs,
+#     for routeMobs), not Spawns.lua (it clusters the snapshot's spawns
+#     itself): it comes after instances and creatures; no file reads
+#     Routes.lua (core counts nothing in it);
 #   locale reads Items, Creatures, Services, Quests and Journey (which ids to
 #     name): their generators come before it and do not read Locale/deDE.lua
 #     or Locale/zhCN.lua (no file does);
 #   core counts every file, so it is last.
 GENERATORS = [attunements, instances, quests, vendors, recipes, world, creatures, events, spawns, services, sources,
-              items, locale, core]
+              items, routes, locale, core]
 
 
 def generator_for(path):
