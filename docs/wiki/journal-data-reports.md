@@ -17,13 +17,13 @@ Players share what they saw with a **Journal data** issue, and it becomes part o
    - **Report new content** on the Data tab of My Adventure's settings
    - Ctrl-click the Journal button in the addon compartment (it says when there is something new)
 4. A copy box opens with one `!EUJD1!` block. Select it all and copy it (Ctrl+A, Ctrl+C).
-5. Open a new [Journal data issue](https://github.com/Eldodeldo/EldoUI/issues/new?template=journal-data.yml) and fill in the form:
+5. Open a new [Journal data issue](https://github.com/con1338/conUI/issues/new?template=journal-data.yml) and fill in the form:
    - **What kind of data**: the closest kind, or "Several of these" for a block from a long session.
    - **Export block**: paste the whole block.
    - **Where, and at which level**: for example "Goldshire, level 6".
    - **What did the game show?**: in your own words.
    - Tick **I saw this in the game myself**.
-6. Submit. The form is read automatically and turned into a data update for review. If something is missing, a comment says what, and the issue gets the `needs-info` label; edit the issue and it is read again.
+6. Submit. A bot reads the block and answers with what it holds and what conUI's data does not know yet. If something is missing, the comment says what, and the issue gets the `needs-info` label; edit the issue and it is read again.
 
 **A quest that is gone.** Pick "Quest gone" and list the quest IDs in "Quest, NPC, or map IDs". No block is needed.
 

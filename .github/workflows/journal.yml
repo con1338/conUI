@@ -1,0 +1,37 @@
+# Journal data reports: an issue from the "Journal data" form (or any issue
+# with a !EUJD1! block) gets one comment with what the block holds and which
+# of it conUI's data doesn't know yet (tools/journal/journal_intake.py).
+# Editing the issue reads it again and updates that comment.
+#
+# The issue text is read from the event file by the script, never put into
+# a command line here: a report is text from anyone and is never run.
+name: Journal-Meldungen
+
+on:
+  issues:
+    types: [opened, edited, labeled]
+
+permissions:
+  contents: read
+  issues: write
+
+# Opening an issue from the form sends "opened" and "labeled" at once: one
+# run after the other, so the second updates the first one's comment.
+concurrency:
+  group: journal-${{ github.event.issue.number }}
+
+jobs:
+  read:
+    name: Meldung lesen
+    if: >-
+      (github.event.action != 'labeled' || github.event.label.name == 'journal-data') &&
+      (contains(github.event.issue.labels.*.name, 'journal-data') || contains(github.event.issue.body, '!EUJD1!'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Block lesen und antworten
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 tools/journal/journal_intake.py --event "$GITHUB_EVENT_PATH" --post

@@ -1208,7 +1208,7 @@ end
 -- adds the new content to the guide's data in a later version.
 ---------------------------------------------------------------------------
 LG.JOURNAL_DATA_PREFIX = "!EUJD1!"
-LG.JOURNAL_DATA_ISSUE_URL = "https://github.com/Eldodeldo/EldoUI/issues/new?template=journal-data.yml"
+LG.JOURNAL_DATA_ISSUE_URL = "https://github.com/con1338/conUI/issues/new?template=journal-data.yml"
 
 local function Copy(row, fields)
 	local out, any = {}, false
