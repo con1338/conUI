@@ -11,9 +11,12 @@ The rule (it gives every one of the 9 197 chances in EldoUI's LD.loot):
      Group n > 0: one roll picks one row; a row with a chance of its own
      keeps it, the rows with chance 0 share what is left of 100 equally
      ((100 - sum of the own chances) / their number, at least 0).
-  3. A row with mincountOrRef < 0 rolls reference table -mincountOrRef
-     maxcount times, each roll with its own chance p (rule 2); an item the
-     table drops with chance v comes out at least once with 1 - (1 - p*v)^n.
+  3. A row with mincountOrRef < 0 and chance p (rule 2) is rolled once;
+     when it hits, reference table -mincountOrRef is processed maxcount (n)
+     times. An item the table drops with chance v comes out at least once
+     with p * (1 - (1 - v)^n) (the server's LootTemplate::Process in
+     mangos-classic src/game/Loot/LootMgr.cpp: `if (!Entrie.Roll(rate))
+     continue;`, then `for (loop < Entrie.maxcount) Referenced->Process`).
      Several rows of one table that point to the same reference table roll
      it each on their own: their misses multiply (the Scarab Coffers, three
      rows on one idol table: 1 - (7/8)(31/32)(7/8) = 25.8). References nest;
@@ -27,16 +30,34 @@ The rule (it gives every one of the 9 197 chances in EldoUI's LD.loot):
      written 0.05 (format_chance).
 
 The chances do not depend on condition_id. It only marks event drops: a row
-whose condition is "game event active" or "holiday active" (EVENT_CONDITIONS)
+whose condition can only be met while a game event or holiday is active
 makes every item through it an event drop (Chance.event), which the file
 generators leave out like EldoUI does (the winter hats, the rose bouquets).
+Conditions (Conditions): "game event active" (12) and "holiday active" (26)
+are the event conditions; NOT (-3), OR (-2) and AND (-1, -2 with the
+optional value3 and value4) combine others; flag 1 reverses any result
+(as in mangos-classic src/game/Globals/Conditions.cpp). A condition is an
+event drop when, whatever the other conditions in it say, it can be met
+with some event active and never without one; it is a normal drop when it
+can be met without any event ("event NOT active" is one). Anything else (it
+depends on another condition whether an event is needed, it can never be
+met, it names a condition that does not exist) is unclear: the row counts
+by its own type as before (12 or 26: event) and condition_warnings() names
+it.
+
+Licensed Apache-2.0 like the rest of conUI (tools/lootdata/README.md).
 """
+import itertools
 from fractions import Fraction
 
 TABLES = ["conditions", "creature_loot_template", "gameobject_loot_template", "reference_loot_template"]
 WORLD_REFS = range(60000, 61000)
 MIN_PERCENT = Fraction(5, 100)
 EVENT_CONDITIONS = {12, 26}  # CONDITION_ACTIVE_GAME_EVENT, CONDITION_ACTIVE_HOLIDAY
+NOT, OR, AND = -3, -2, -1     # CONDITION_NOT, CONDITION_OR, CONDITION_AND
+REVERSE = 1                   # CONDITION_FLAG_REVERSE_RESULT
+MAX_ATOMS = 12                # more plain conditions in one tree: unclear (2^12 cases)
+LOOT_TABLES = ["creature_loot_template", "gameobject_loot_template", "reference_loot_template"]
 
 
 class Chance:
@@ -71,6 +92,117 @@ def _int(value):
     return int(float(value)) if value not in (None, "") else 0
 
 
+class Unclear(Exception):
+    pass
+
+
+class Conditions:
+    """The conditions table: event(entry) -> (is it an event drop, why it is
+    unclear or None). Entry 0 is no condition."""
+
+    def __init__(self, snap):
+        self.rows = {int(r["condition_entry"]): r for r in snap.rows("conditions")}
+        self._cache = {}
+
+    def _tree(self, entry, atoms, depth=0):
+        """A function {atom: bool} -> bool for the condition; atoms gets
+        {atom: (is an event condition, entry)} of its plain conditions. An
+        atom is a plain condition's type and values: two entries that ask
+        the same (event 8 active, event 8 NOT active) are one atom."""
+        row = self.rows.get(entry)
+        if row is None:
+            raise Unclear("names condition %d, which does not exist" % entry)
+        if depth > 50:
+            raise Unclear("nests too deep (a loop?)")
+        kind = _int(row["type"])
+        reverse = _int(row["flags"]) & REVERSE
+        if kind in (NOT, OR, AND):
+            values = [_int(row["value%d" % i]) for i in (1, 2, 3, 4)]
+            if kind == NOT:
+                parts = [self._tree(values[0], atoms, depth + 1)]
+            else:
+                parts = [self._tree(v, atoms, depth + 1) for v in values[:2]]
+                parts += [self._tree(v, atoms, depth + 1) for v in values[2:] if v]
+            if kind == NOT:
+                def test(a, part=parts[0]):
+                    return not part(a)
+            elif kind == OR:
+                def test(a, parts=parts):
+                    return any(part(a) for part in parts)
+            else:
+                def test(a, parts=parts):
+                    return all(part(a) for part in parts)
+        else:
+            atom = (kind,) + tuple(_int(row["value%d" % i]) for i in (1, 2, 3, 4))
+            atoms.setdefault(atom, (kind in EVENT_CONDITIONS, entry))
+
+            def test(a, atom=atom):
+                return a[atom]
+        if reverse:
+            return lambda a, test=test: not test(a)
+        return test
+
+    def classify(self, entry):
+        """("event" | "normal", None) or (fallback, why it is unclear)."""
+        if not entry:
+            return "normal", None
+        if entry in self._cache:
+            return self._cache[entry]
+        row = self.rows.get(entry)
+        fallback = "event" if row is not None and _int(row["type"]) in EVENT_CONDITIONS else "normal"
+        try:
+            atoms = {}
+            test = self._tree(entry, atoms)
+            events = sorted(a for a, (is_event, _e) in atoms.items() if is_event)
+            others = sorted(a for a, (is_event, _e) in atoms.items() if not is_event)
+            if not events:
+                result = ("normal", None)
+            elif len(atoms) > MAX_ATOMS:
+                raise Unclear("combines %d conditions" % len(atoms))
+            else:
+                kinds = set()
+                for values in itertools.product((False, True), repeat=len(others)):
+                    base = dict(zip(others, values))
+                    if test({**base, **{e: False for e in events}}):
+                        kinds.add("normal")
+                    elif any(test({**base, **dict(zip(events, on))})
+                             for on in itertools.product((False, True), repeat=len(events))):
+                        kinds.add("event")
+                if len(kinds) == 1:
+                    result = (kinds.pop(), None)
+                elif not kinds:
+                    raise Unclear("can never be met")
+                else:
+                    raise Unclear("needs an event active only in some cases (conditions %s decide)"
+                                  % ", ".join(str(n) for n in sorted(atoms[a][1] for a in others)))
+        except Unclear as exc:
+            result = (fallback, "condition %d %s" % (entry, exc))
+        self._cache[entry] = result
+        return result
+
+    def is_event(self, entry):
+        return self.classify(entry)[0] == "event"
+
+
+def condition_warnings(snap):
+    """A line for every loot row whose condition is unclear (Conditions)."""
+    conditions = Conditions(snap)
+    out = []
+    for table in LOOT_TABLES:
+        for row in snap.rows(table):
+            entry = _int(row["condition_id"])
+            if not entry:
+                continue
+            kind, why = conditions.classify(entry)
+            if why:
+                ref = -_int(row["mincountOrRef"])
+                what = "reference %d" % ref if ref > 0 else "item %d" % _int(row["item"])
+                out.append("%s entry %d, %s: %s; counted as %s by its own type"
+                           % (table, _int(row["entry"]), what, why,
+                              "an event drop" if kind == "event" else "a normal drop"))
+    return out
+
+
 class Loot:
     """The loot tables of a snapshot. chances(kind, entry) -> {item: Chance}
     for kind "creature" (creature_loot_template), "object"
@@ -81,8 +213,7 @@ class Loot:
 
     def __init__(self, snap):
         self._tables = {kind: _rows_by_entry(snap, table) for kind, table in self.KINDS.items()}
-        self._event_conditions = {int(r["condition_entry"]) for r in snap.rows("conditions")
-                                  if _int(r["type"]) in EVENT_CONDITIONS}
+        self.conditions = Conditions(snap)
         self._cache = {}
         self._busy = set()
 
@@ -131,7 +262,7 @@ class Loot:
                 miss = Fraction(1)
                 quest, event = c.quest, c.event
                 for chance, rolls, row_quest, row_event in refs[ref]:
-                    miss *= (1 - chance * c.p) ** rolls
+                    miss *= 1 - chance * (1 - (1 - c.p) ** rolls)
                     quest, event = quest or row_quest, event or row_event
                 _merge(out, item, ref=1 - miss, quest=quest, event=event)
         return out
@@ -139,7 +270,7 @@ class Loot:
     def _add(self, out, refs, row, chance):
         quest = chance < 0
         chance = abs(chance)
-        event = _int(row.get("condition_id")) in self._event_conditions
+        event = self.conditions.is_event(_int(row["condition_id"]))
         ref = -_int(row["mincountOrRef"])
         if ref <= 0:
             _merge(out, _int(row["item"]), direct=chance, quest=quest, event=event)
