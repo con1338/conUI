@@ -388,6 +388,9 @@ lesen (BAUPLAN, Abhängigkeiten).
   EldoUI drin; nichts in der Momentaufnahme trennt die beiden Gruppen (geprüft: Dropperzahl, Karten, Anteil direkter
   Wege, Ränge, Bindung, Instanz-Listen). `generate.py` gibt eine `WARNING`, sobald die Regel eine Ausnahme nicht mehr
   braucht oder das Item fehlt.
+- `LD.worldDrops`, **Regeln 2 und 3 sind schwächer belegt** als Band und Chance: sie sind aus den Daten gesucht
+  (keine Spalte von classic-db sagt „Weltdrop“), lassen 11 benannte Ausnahmen übrig und hängen zum Teil an einem
+  Beleg (AQ-Formeln, Tabelle unten). Ein neuer classic-db-Stand kann sie widerlegen.
 - `LD.worldDrops`, wie knapp die Regeln trennen: **2 %** ist die Schwelle von `LD.loot`; mit 1 % oder 5 % treffen
   Band und Median nicht mehr alle (2 914 bzw. 2 908 von 2 923). **8** Niedrig-Dropper (Regel 3) hat Spielraum: von
   den Items, bei denen kein Niedrig-Dropper über eine Referenz kommt, haben die nicht aufgenommenen höchstens 7, die
