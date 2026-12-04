@@ -28,6 +28,7 @@ import export  # noqa: E402
 import extract  # noqa: E402
 import generate as G  # noqa: E402
 from gen import common, core, creatures as creatures_gen, items as items_gen, loot as loot_gen, luaread  # noqa: E402
+from gen import quests as quests_gen  # noqa: E402
 
 FIXTURE = os.path.join(HERE, "fixtures", "snapshot")
 COMMIT = "0123456789abcdef0123456789abcdef01234567"
@@ -218,9 +219,11 @@ check("core: the file", made, {"Core.lua": expected_core(COUNTS)})
 check("generate: core last", G.GENERATORS[-1], core)
 check("generate: pick", [m.NAME for m in G.pick("core")], ["core"])
 raises("generate: unknown generator", ValueError, G.pick, "core,nope")
-check("generate: generator_for", (G.generator_for("Core.lua"), G.generator_for("Items.lua"), G.generator_for("Quests.lua")),
-      ("core", "items", None))
-check("generate: creatures, items, core", [m.NAME for m in G.GENERATORS], ["creatures", "items", "core"])
+check("generate: generator_for", (G.generator_for("Core.lua"), G.generator_for("Items.lua"),
+                                  G.generator_for("Journey.lua"), G.generator_for("Sources.lua")),
+      ("core", "items", "quests", None))
+check("generate: quests, creatures, items, core", [m.NAME for m in G.GENERATORS],
+      ["quests", "creatures", "items", "core"])
 
 # The core fixture has only item_template; items has its own tests below.
 argv = ["--db", FIXTURE, "--data", out, "--only", "core"]
@@ -1315,6 +1318,242 @@ for table in export.CLIENT_TABLES:
     ok("export: %s has its header and a hash for CLIENT_BUILD" % table,
        table in export.CLIENT_HEADERS and (table, export.CLIENT_BUILD) in export.CLIENT_SHA256)
 shutil.rmtree(etmp)
+
+# ----------------------------------------------------------------------
+# gen/quests.py: Quests.lua and Journey.lua from a small snapshot
+# ----------------------------------------------------------------------
+QT_COLUMNS = (["entry", "Method", "ZoneOrSort", "MinLevel", "MaxLevel", "QuestLevel", "Type", "RequiredClasses",
+               "RequiredRaces", "RequiredSkill", "RequiredSkillValue", "RequiredCondition", "RequiredMinRepFaction",
+               "RequiredMinRepValue", "RequiredMaxRepFaction", "RequiredMaxRepValue", "SuggestedPlayers",
+               "SpecialFlags", "PrevQuestId", "NextQuestId", "ExclusiveGroup", "BreadcrumbForQuestId",
+               "NextQuestInChain", "SrcItemId", "Title", "Objectives", "RewOrReqMoney", "RewMoneyMaxLevel"]
+              + ["%s%d" % (k, i) for i in range(1, 5) for k in ("ReqItemId", "ReqItemCount", "ReqCreatureOrGOId",
+                                                                 "ReqCreatureOrGOCount", "RewItemId", "RewItemCount")]
+              + ["%s%d" % (k, i) for i in range(1, 7) for k in ("RewChoiceItemId", "RewChoiceItemCount")]
+              + ["%s%d" % (k, i) for i in range(1, 6) for k in ("RewRepFaction", "RewRepValue")])
+
+
+def qrow(entry, title=None, **kw):
+    """A quest_template row: Method 2, level 10, nothing else unless given."""
+    row = {"entry": entry, "Title": title or "Quest %d" % entry, "Objectives": "", "Method": 2, "QuestLevel": 10,
+           "MinLevel": 5, "MaxLevel": 255, "ZoneOrSort": 12}
+    row.update(kw)
+    return row
+
+
+def rewards(*choice, **kw):
+    """Choice rewards (count 1) and fixed rewards (fixed=[...])."""
+    out = {}
+    for i, entry in enumerate(choice, 1):
+        out.update({"RewChoiceItemId%d" % i: entry, "RewChoiceItemCount%d" % i: 1})
+    for i, entry in enumerate(kw.get("fixed", ()), 1):
+        out.update({"RewItemId%d" % i: entry, "RewItemCount%d" % i: 1})
+    return out
+
+
+def needs(*req):
+    return {k: v for i, (entry, n) in enumerate(req, 1) for k, v in (("ReqItemId%d" % i, entry),
+                                                                      ("ReqItemCount%d" % i, n))}
+
+
+Q_ITEMS = [
+    item_row(900, "Choice Cloak", **dict(GEAR, InventoryType=16, Quality=1)),
+    item_row(901, "Rusty Belt", **dict(GEAR, InventoryType=6, Quality=0)),
+    item_row(902, "Small Bag", **dict(GEAR, InventoryType=18)),
+    item_row(903, "Epic Helm", **dict(GEAR, InventoryType=1, Quality=4)),
+    item_row(904, "Blue Ring", **dict(GEAR, InventoryType=11, Quality=3)),
+    item_row(905, "Green Boots", **dict(GEAR, InventoryType=8)),
+    item_row(910, "Insignia", Quality=2), item_row(911, "Thorium Bar", Quality=2, **{"class": 7}),
+    item_row(912, "Quest Letter", **{"class": 12}), item_row(913, "Shiny Trinket", **dict(GEAR, InventoryType=12)),
+    item_row(914, "Head", Quality=2, **{"class": 12}), item_row(920, "Starter Note", startquest=60, **{"class": 12}),
+    item_row(921, "Big Gem", Quality=3, **{"class": 7}), item_row(922, "Potion", **{"class": 0}),
+    item_row(923, "Named Potion", **{"class": 0}), item_row(924, "Odd Belt", **dict(GEAR, InventoryType=6, Quality=1)),
+    item_row(925, "Seed Note", startquest=1, **{"class": 12}), item_row(926, "Green Gem", Quality=2, **{"class": 7}),
+]
+GIVE = {1: "n100,o200", 2: "n100", 3: "n100", 4: "n100", 5: "n100", 6: "n100", 7: "n100", 8: "n100", 12: "n100",
+        13: "n100", 25: "n100", 26: "n100", 28: "n100", 30: "n100", 31: "n100", 32: "n100", 33: "n100",
+        34: "n100", 40: "n100", 41: "n100", 42: "n100", 43: "n100", 50: "n100", 61: "n101", 62: "n102",
+        63: "o200", 64: "n100"}
+Q_ROWS = [
+    # 1, a seed (gear as a choice reward), with its chain: 2 before (PrevQuestId), 3 before (NextQuestId), 7 next
+    # in the chain, 4 a breadcrumb; 5 comes before the breadcrumb and 6 is its breadcrumb: both stay out, like 8,
+    # which follows 1 (PrevQuestId 1) without a chain link
+    qrow(1, "Seed  ", Objectives="Do it.  ", PrevQuestId=2, NextQuestInChain=7, RequiredRaces=77,
+         **rewards(900, fixed=[923])),
+    qrow(2), qrow(3, NextQuestId=1), qrow(4, BreadcrumbForQuestId=1, PrevQuestId=5), qrow(5),
+    qrow(6, BreadcrumbForQuestId=4), qrow(7), qrow(8, PrevQuestId=1),
+    # 12: gear as a fixed reward of quality 0; 13 must be active (PrevQuestId < 0) and stays out; targets
+    qrow(12, PrevQuestId=-13, ReqCreatureOrGOId1=-200, ReqCreatureOrGOCount1=1, ReqCreatureOrGOId2=101,
+         ReqCreatureOrGOCount2=5, **rewards(fixed=[901, 922])),
+    qrow(13),
+    # 20, 21 through Instances.lua (no giver: still in LD.quests), 22 Events.lua, 23 LD.classChains, 24 a goal
+    qrow(20), qrow(21), qrow(22), qrow(23), qrow(24),
+    # 25 gives a bag only (journey), 26 disabled with a giver (neither), 27 no giver (neither), 28 disabled seed
+    qrow(25, **rewards(902)), qrow(26, Method=1), qrow(27), qrow(28, Method=1, **rewards(905)),
+    # 30 and 31 in an exclusive group < 0 before 32: all of them
+    qrow(30, ExclusiveGroup=-30, NextQuestId=32), qrow(31, ExclusiveGroup=-30, NextQuestId=32),
+    qrow(32, **rewards(905)),
+    # 33 and 34: an exclusive group > 0
+    qrow(33, ExclusiveGroup=33, **rewards(904)), qrow(34, ExclusiveGroup=33, **rewards(904)),
+    # tokens: 910 for 903 (quality 4, class mask 8) and 904 (any class); 911 a trade good, 912 quality 1, 913
+    # gear, 914 only for green gear
+    qrow(40, RequiredClasses=8, **dict(needs((910, 1), (911, 2), (912, 1), (913, 1)), **rewards(903, 905))),
+    qrow(41, **dict(needs((910, 2), (923, 1)), **rewards(904, fixed=[921, 924]))),
+    # 42 gives 905 twice (choice and fixed: listed once) and a green gem (not in LD.items, so not listed)
+    qrow(42, **dict(needs((914, 1)), **rewards(905, fixed=[905, 926]))),
+    qrow(43, SrcItemId=912, **rewards(905)),
+    # what the addon cannot check yet, in its order; MaxLevel 255 is no limit
+    qrow(50, RequiredCondition=3, RequiredSkill=164, RequiredSkillValue=50, RequiredMinRepFaction=72,
+         RequiredMinRepValue=3000, RequiredMaxRepFaction=76, RequiredMaxRepValue=100, MaxLevel=29),
+    # journey flags: 60 an item gives it, 61 a giver without spawn (u), 62 one with a spawn through
+    # creature_spawn_entry, 63 an object with a spawn, 64 repeatable
+    qrow(60), qrow(61), qrow(62), qrow(63), qrow(64, SpecialFlags=1),
+]
+QDATA = {
+    "Instances.lua": 'LD.instances = {\nx={quests="20"},\n}\nLD.groups = {\ng={quests="21"},\n}\n',
+    "Events.lua": 'LD.events = {\n[1]={name="E",quests="22"},\n}\n',
+    "Attunements.lua": 'LD.attunes = {\nk="raid|raids|both|x|1-60|24",\n}\nLD.classChains = {\nMAGE={"23"},\n}\n',
+}
+qtmp = tempfile.mkdtemp(prefix="lootdata-quests-")
+qsnap_dir = os.path.join(qtmp, "snap")
+item_snapshot(qsnap_dir, Q_ITEMS, [])
+write_table(qsnap_dir, "world.quest_template", QT_COLUMNS, Q_ROWS)
+relations = [(code, q) for q, codes in GIVE.items() for code in codes.split(",")]
+write_table(qsnap_dir, "world.creature_questrelation", ["id", "quest"],
+            [{"id": c[1:], "quest": q} for c, q in relations if c[0] == "n"])
+write_table(qsnap_dir, "world.gameobject_questrelation", ["id", "quest"],
+            [{"id": c[1:], "quest": q} for c, q in relations if c[0] == "o"])
+write_table(qsnap_dir, "world.creature_involvedrelation", ["id", "quest"], [{"id": 101, "quest": 1}, {"id": 100, "quest": 1}])
+write_table(qsnap_dir, "world.gameobject_involvedrelation", ["id", "quest"], [{"id": 200, "quest": 2}])
+write_table(qsnap_dir, "world.creature", ["guid", "id", "map"], [{"guid": 1, "id": 100, "map": 0},
+                                                                 {"guid": 2, "id": 0, "map": 0}])
+write_table(qsnap_dir, "world.creature_spawn_entry", ["guid", "entry"], [{"guid": 2, "entry": 102}])
+write_table(qsnap_dir, "world.gameobject", ["guid", "id", "map"], [{"guid": 1, "id": 200, "map": 0}])
+write_table(qsnap_dir, "world.gameobject_spawn_entry", ["guid", "entry"], [])
+write_table(qsnap_dir, "world.spawn_group", ["Id", "Type"], [])
+write_table(qsnap_dir, "world.spawn_group_entry", ["Id", "Entry"], [])
+write_table(qsnap_dir, "world.spawn_group_spawn", ["Id", "Guid"], [])
+qov = os.path.join(qtmp, "quests.json")
+write(qov, '{"toQuests": {}, "toJourney": {}, "notQuestByItem": {}}\n')
+qsnap = common.Snapshot(qsnap_dir)
+qsel = quests_gen.Selection(qsnap, QDATA.get, qov)
+check("quests: LD.quests (seeds and their chains)", sorted(qsel.quests),
+      [1, 2, 3, 4, 7, 12, 20, 21, 22, 23, 24, 28, 30, 31, 32, 33, 34, 40, 41, 42, 43])
+check("quests: LD.journey (a giver, not disabled)", sorted(qsel.journey), [5, 6, 8, 13, 25, 50, 60, 61, 62, 63, 64])
+check("quests: neither (no giver, or disabled)", sorted(set(r["entry"] for r in Q_ROWS) - qsel.quests - qsel.journey),
+      [26, 27])
+qfiles = quests_gen.generate(qsnap, QDATA.get, qov)
+qtext, jtext = qfiles["Quests.lua"], qfiles["Journey.lua"]
+qrec = luaread.assignment(qtext, "quests")
+jrec = luaread.assignment(jtext, "journey")
+check("quests: a record: title without trailing blanks, race mask, anyOf of two, next in chain, givers by kind "
+      "(i, n, o), enders, rewards", qrec[1], "Seed|10|5|77||12|||2,3|||7|i925,n100,o200|n100,n101|||900:1|923:1")
+check("quests: activeQuest and targets in slot order (o for a negative id)", qrec[12],
+      "Quest 12|10|5|||12||||13|||n100|||o200:1,n101:5||901:1,922:1")
+check("quests: instanceKey from LD.instances and LD.groups", (qrec[20], qrec[21]),
+      ("Quest 20|10|5|||12|x", "Quest 21|10|5|||12|g"))
+check("quests: a single quest before is allOf; an exclusive group < 0 is allOf",
+      (quests_gen.record(quests_gen.quest_fields(7, qsel.rows[7], qsel))[:30],
+       luaread.assignment(qtext, "quests")[32].split("|")[7:9]), ("Quest 7|10|5|||12|||||||n100", ["30,31", ""]))
+check("quests: exclusiveGroup > 0 only", (qrec[33].split("|")[10], qrec[30].split("|")[10]), ("33", ""))
+check("quests: providedItem", qrec[43].split("|")[24], "912")
+ok("quests: the file layout", qtext.startswith("\n".join([common.header(COMMIT), "", "local LD = EldoUI_LootData",
+                                                           "if not LD then return end", quests_gen.QUESTS_HEAD,
+                                                           "LD.quests = {"])))
+check("quests: the sections in order", [line for line in qtext.split("\n") if line.startswith("LD.")],
+      ["LD.quests = {", "LD.questText = {", "LD.questByItem = {", "LD.tokens = {", "LD.questClosedBy = {",
+       "LD.questEligibilityUnknown = {", "LD.questEligibilityVersion = 1"])
+ok("quests: ends with the version and a line end", qtext.endswith("}\nLD.questEligibilityVersion = 1\n"))
+check("quests: LD.questText (without trailing blanks; quests without objectives have none)",
+      luaread.assignment(qtext, "questText"), {1: "Do it."})
+check("quests: LD.questByItem: gear of quality 1 and up, quality 3 and up, named items; not quality 0 gear, a bag or "
+      "an unnamed potion or green gem", luaread.assignment(qtext, "questByItem"),
+      {900: "1", 903: "40", 904: "33,34,41", 905: "28,32,40,42,43", 921: "41", 923: "1", 924: "41"})
+check("quests: LD.tokens: by class mask and item, only gear of quality 3 and up",
+      luaread.assignment(qtext, "tokens"), {910: "0:904,8:903"})
+check("quests: LD.questClosedBy: next in chain, breadcrumb target, exclusive group > 0 (every quest)",
+      luaread.assignment(qtext, "questClosedBy"), {1: "7", 4: "1", 6: "4", 33: "34", 34: "33"})
+check("quests: LD.questEligibilityUnknown in its order (every quest)",
+      luaread.assignment(qtext, "questEligibilityUnknown"),
+      {50: "requiredcondition,requiredskill,requiredminrepfaction,requiredmaxrepfaction,maxlevel"})
+check("quests: journey records and flags (u: no item and no spawned giver; r: repeatable)",
+      {q: jrec[q] for q in (5, 50, 60, 61, 62, 63, 64)},
+      {5: "Quest 5|10|5|||12|n100", 50: "Quest 50|10|5|||12|n100|||||||||164:50",
+       60: "Quest 60|10|5|||12|i920", 61: "Quest 61|10|5|||12|n101||||||||||u",
+       62: "Quest 62|10|5|||12|n102", 63: "Quest 63|10|5|||12|o200", 64: "Quest 64|10|5|||12|n100||||||||||r"})
+check("quests: journey: the allOf, nextInChain and breadcrumb fields", (jrec[8], jrec[6]),
+      ("Quest 8|10|5|||12|n100||1", "Quest 6|10|5|||12|n100||||||4"))
+ok("quests: Journey.lua layout", jtext == "\n".join([common.header(COMMIT), "", "local LD = EldoUI_LootData",
+                                                      "if not LD then return end", quests_gen.JOURNEY_HEAD,
+                                                      "LD.journey = {"] + ["[%d]=%s," % (q, common.lua_string(jrec[q]))
+                                                                           for q in sorted(jrec)] + ["}", ""]))
+check("quests: no warnings without overrides", quests_gen.warnings(qsnap, QDATA.get, qov), [])
+
+# the overrides: moves and an item left out; a move the rule no longer needs is a warning
+write(qov, '{"toQuests": {"6": {"why": "a"}}, "toJourney": {"7": {"why": "b"}}, '
+      '"notQuestByItem": {"924": {"why": "c"}}}\n')
+qsel = quests_gen.Selection(qsnap, QDATA.get, qov)
+check("quests: overrides move quests", (6 in qsel.quests, 7 in qsel.journey, 7 in qsel.quests), (True, True, False))
+check("quests: overrides leave out an item of LD.questByItem",
+      924 in luaread.assignment(quests_gen.generate(qsnap, QDATA.get, qov)["Quests.lua"], "questByItem"), False)
+check("quests: needed overrides give no warning", quests_gen.warnings(qsnap, QDATA.get, qov), [])
+write(qov, '{"toQuests": {"1": {"why": "a"}, "999": {"why": "a"}}, "toJourney": {"27": {"why": "b"}, '
+      '"20": {"why": "b"}}, "notQuestByItem": {"922": {"why": "c"}}}\n')
+check("quests: warnings for overrides that are not needed or cannot work",
+      quests_gen.warnings(qsnap, QDATA.get, qov),
+      ["overrides/quests.json: toQuests: quest 1 is in LD.quests by the rule; the override is no longer needed",
+       "overrides/quests.json: toQuests: quest 999 is not in quest_template",
+       "overrides/quests.json: toJourney: quest 20 has no giver or is disabled; LD.journey cannot list it",
+       "overrides/quests.json: toJourney: quest 27 is not in LD.quests by the rule; the override is no longer needed",
+       "overrides/quests.json: notQuestByItem: item 922 would not be in LD.questByItem anyway; the override is no "
+       "longer needed"])
+write(qov, '{"toQuests": {"6": {"why": "a"}}, "toJourney": {"6": {"why": "b"}}, "notQuestByItem": {}}\n')
+raises("quests: a quest in both toQuests and toJourney is an error", common.OverrideError, quests_gen.load_overrides,
+       qov)
+two = dict(QDATA, **{"Instances.lua": QDATA["Instances.lua"].replace('quests="21"', 'quests="20,21"')})
+raises("quests: a quest two instances list is an error", common.InputError, quests_gen.Selection, qsnap, two.get, None)
+check("quests: the repository's overrides", quests_gen.load_overrides(),
+      {"toQuests": {2299}, "toJourney": {151}, "notQuestByItem": {2173}})
+
+# through main: a warning is exit 1, a broken override or input exit 2 (nothing written)
+qdata_dir = os.path.join(qtmp, "data")
+os.makedirs(qdata_dir)
+for name, body in QDATA.items():
+    write(os.path.join(qdata_dir, name), body)
+quests_gen.OVERRIDES = qov
+qargv = ["--db", qsnap_dir, "--data", qdata_dir, "--only", "quests"]
+write(qov, '{"toQuests": {}, "toJourney": {}, "notQuestByItem": {}}\n')
+result, out_text = quiet(G.main, qargv)
+check("main: quests on the fixture", (result, sorted(f for f in os.listdir(qdata_dir) if f.endswith(".lua"))),
+      (0, ["Attunements.lua", "Events.lua", "Instances.lua", "Journey.lua", "Quests.lua"]))
+qwritten = common.read(qdata_dir, "Quests.lua")
+write(qov, '{"toQuests": {"1": {"why": "a"}}, "toJourney": {}, "notQuestByItem": {}}\n')
+result, out_text = quiet(G.main, qargv + ["--check"])
+check("main: an override the rule no longer needs is exit 1",
+      (result, "WARNING: overrides/quests.json: toQuests: quest 1" in out_text), (1, True))
+for label, ov, want in [
+        ("a typo in a key", '{"toQuest": {}, "toJourney": {}, "notQuestByItem": {}}', "unknown key 'toQuest'"),
+        ("no why", '{"toQuests": {"1": {}}, "toJourney": {}, "notQuestByItem": {}}',
+         "overrides/quests.json.toQuests.1: key 'why' missing"),
+        ("an id that is no number", '{"toQuests": {"q1": {"why": "a"}}, "toJourney": {}, "notQuestByItem": {}}',
+         "key 'q1' is not a quest id"),
+        ("a quest moved both ways", '{"toQuests": {"6": {"why": "a"}}, "toJourney": {"6": {"why": "b"}}, '
+         '"notQuestByItem": {}}', "quest 6 is in both toQuests and toJourney")]:
+    write(qov, ov)
+    result, out_text = quiet(G.main, qargv)
+    check("main: overrides/quests.json with %s is exit 2" % label, (result, want in out_text, "Traceback" in out_text),
+          (2, True, False))
+write(qov, '{"toQuests": {}, "toJourney": {}, "notQuestByItem": {}}\n')
+write(os.path.join(qdata_dir, "Instances.lua"), two["Instances.lua"])
+result, out_text = quiet(G.main, qargv)
+check("main: a quest two instances list is exit 2",
+      (result, "Instances.lua: quest 20 is in the quests of both x and g" in out_text), (2, True))
+os.remove(os.path.join(qdata_dir, "Events.lua"))
+result, out_text = quiet(G.main, qargv)
+check("main: Events.lua missing is exit 2", (result, "Traceback" in out_text), (2, False))
+check("main: ... nothing written", common.read(qdata_dir, "Quests.lua"), qwritten)
+quests_gen.OVERRIDES = os.path.join(HERE, "overrides", "quests.json")
+shutil.rmtree(qtmp)
 
 # ----------------------------------------------------------------------
 # The repository: Core.lua is what core makes of the other files

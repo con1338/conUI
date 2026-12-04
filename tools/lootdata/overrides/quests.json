@@ -1,0 +1,17 @@
+{
+ "notQuestByItem": {
+  "2173": {
+   "why": "Old Leather Belt, a choice reward of The Damned (376): white gear like Rustic Belt (2172) and Flax Bracers (6060) beside it, which EldoUI lists, but EldoUI lists neither it in LD.questByItem nor in LD.items. Nothing in item_template sets it apart."
+  }
+ },
+ "toJourney": {
+  "151": {
+   "why": "Poor Old Blanchy rewards white gear (Old Blanchy's Blanket 2165, a cloak), which puts it in LD.quests by the rule; EldoUI has it in LD.journey. The only quest whose sole gear reward is a fixed (not chosen) white item and that no chain or other file pulls in, but 35 quests like it are in LD.quests through chains, so no rule tells it apart."
+  }
+ },
+ "toQuests": {
+  "2299": {
+   "why": "To Hulfdan! is a breadcrumb of the breadcrumb Kingly Shakedown (2298) of Redridge Rendezvous (2281); by the rule a breadcrumb's own breadcrumbs stay out, and EldoUI keeps its twin Erion Shadewhisper (2259, breadcrumb of 2260, breadcrumb of 2281) out, but has this one in LD.quests. quest_template has nothing to tell the two apart."
+  }
+ }
+}
