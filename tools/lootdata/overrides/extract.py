@@ -42,22 +42,75 @@ def tables(*specs):
     return pick
 
 
+def attune_goal(text):
+    """An LD.attunes record as the object overrides/attunements.json keeps;
+    doorQuest (field 11) is left out, gen/attunements.py derives it."""
+    f = (text.split("|") + [""] * 11)[:11]
+    low, high = f[4].split("-")
+    goal = {"kind": f[0], "group": f[1], "side": f[2], "instance": f[3], "minLevel": int(low), "maxLevel": int(high)}
+    if f[5]:
+        goal["goalQuests"] = [int(q) for q in f[5].split(",")]
+    if f[6]:
+        goal["goalItems"] = [int(i) for i in f[6].split(",")]
+    if f[7]:
+        faction, standing = f[7].split(":")
+        goal["reputation"] = {"faction": int(faction), "standing": int(standing)}
+    if f[8]:
+        goal["links"] = f[8].split(",")
+    if f[9]:
+        goal["flags"] = f[9]
+    return goal
+
+
+def attunements(data):
+    """The goals, their order and attuneForever; attuneSteps and classChains
+    are derived (gen/attunements.py). notClassChain starts empty: its
+    entries came by hand, each with why."""
+    text = data("Attunements.lua")
+    return {"attunes": {k: attune_goal(v) for k, v in luaread.assignment(text, "attunes").items()},
+            "attuneOrder": luaread.assignment(text, "attuneOrder"),
+            "attuneForever": luaread.assignment(text, "attuneForever") or {},
+            "notClassChain": {}}
+
+
+INSTANCE_KEPT = ["name", "map", "kind", "min", "max", "size", "status", "aliases", "area", "parent", "phase"]
+
+
+def instances(data):
+    """What gen/instances.py cannot derive: the hand fields, the bosses
+    without their loot, and the quest lists as they are. The zone rule puts
+    most of those quests there itself; generate.py names each such entry
+    ("no longer needed") and they were taken out after this ran.
+    trashWing starts empty: its entry came by hand, with why."""
+    text = data("Instances.lua")
+    out = {}
+    for key, inst in luaread.assignment(text, "instances").items():
+        entry = {k: inst[k] for k in INSTANCE_KEPT if k in inst}
+        entry["area"] = inst.get("area", [])
+        entry["bosses"] = [{k: v for k, v in boss.items() if k != "loot"} for boss in inst["bosses"]]
+        entry["quests"] = [int(q) for q in inst["quests"].split(",") if q]
+        out[key] = entry
+    groups = {k: {"name": g["name"], "aliases": g["aliases"], "wings": g["wings"],
+                  "quests": [int(q) for q in g["quests"].split(",") if q]}
+              for k, g in luaread.assignment(text, "groups").items()}
+    return {"instances": out, "instanceOrder": luaread.assignment(text, "instanceOrder"), "groups": groups,
+            "trashWing": {}}
+
+
 # JSON file -> function(data) -> the object to write. data(path) reads a data file.
 SPECS = {
-    "attunements.json": tables(("Attunements.lua", "attunes"), ("Attunements.lua", "attuneOrder"),
-                               ("Attunements.lua", "attuneForever")),
+    "attunements.json": attunements,
     "notes.json": tables(("Items.lua", "itemNotes"), ("Events.lua", "roleNotes")),
     "phases.json": lambda data: dict(tables(("Events.lua", "phases"), ("Events.lua", "phaseByFaction"),
                                             ("Events.lua", "phaseHonor"))(data), eventPhase=event_phases(data)),
-    "instances.json": tables(("Instances.lua", "instances"), ("Instances.lua", "instanceOrder"),
-                             ("Instances.lua", "groups")),
+    "instances.json": instances,
     "routes.json": tables(("Routes.lua", "routeShipped")),
 }
 
 # JSON files in this folder that never were part of the Lua files: written by
 # hand from the start (a named exception to a rule with its reason, the
 # version and the commit it is for).
-HAND_KEPT = ["creatures.json", "quests.json", "services.json", "spawns.json", "version.json", "world.json"]
+HAND_KEPT = ["creatures.json", "events.json", "quests.json", "services.json", "spawns.json", "version.json", "world.json"]
 
 
 def jsonable(value):

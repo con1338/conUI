@@ -13,6 +13,19 @@ file and the place in it; generate.py ends with exit code 2.
   WORLD      world.json      notWorldDrop {item: {why}}
   SPAWNS     spawns.json     spawnsOf {npc: {npc, why}}
   SERVICES   services.json   name {npc: {name, snapshotName, why}}
+  INSTANCES  instances.json  instances {key: {name, map, kind, min, max, size,
+                             status, aliases, area, bosses, quests, parent?,
+                             phase?}}, instanceOrder [key], groups {key: {name,
+                             aliases, wings, quests}}, trashWing {npc:
+                             {instance, why}}
+  ATTUNEMENTS attunements.json  attunes {key: {kind, group, side, instance,
+                             minLevel, maxLevel, goalQuests?, goalItems?,
+                             reputation?, links?, flags?}}, attuneOrder [key],
+                             attuneForever {key: text}, notClassChain
+                             {quest: {why}}
+  EVENTS     events.json     name {event: {name, snapshotName, why}}
+  PHASES     phases.json     phases {n: {name, note}}, phaseByFaction
+                             {faction: n}, phaseHonor n, eventPhase {event: n}
 
 An override that replaces what the snapshot says also records what the
 snapshot said when it was made (creatures.json: snapshotCount,
@@ -39,6 +52,13 @@ class Fields:
         self.optional = optional or {}
 
 
+class ListOf:
+    """A JSON list, every value the same spec."""
+
+    def __init__(self, value):
+        self.value = value
+
+
 class MapOf:
     """A JSON object whose keys match a pattern, every value the same spec."""
 
@@ -59,6 +79,30 @@ QUESTS = Fields({"toQuests": MapOf(ID, WHY, "a quest id"), "toJourney": MapOf(ID
 WORLD = Fields({"notWorldDrop": MapOf(ID, WHY, "an item id")})
 SPAWNS = Fields({"spawnsOf": MapOf(ID, Fields({"npc": int, "why": str}), "a creature id")})
 SERVICES = Fields({"name": MapOf(ID, Fields({"name": str, "snapshotName": str, "why": str}), "a creature id")})
+KEY = r"[a-z][a-z0-9_]*"
+BOSS = Fields({"npc": int}, {"also": ListOf(int), "object": int, "rare": bool})
+INSTANCES = Fields({
+    "instances": MapOf(KEY, Fields({"name": str, "map": int, "kind": str, "min": int, "max": int, "size": int,
+                                    "status": str, "aliases": ListOf(str), "area": ListOf(int),
+                                    "bosses": ListOf(BOSS), "quests": ListOf(int)},
+                                   {"parent": str, "phase": int}), "an instance key"),
+    "instanceOrder": ListOf(str),
+    "groups": MapOf(KEY, Fields({"name": str, "aliases": ListOf(str), "wings": ListOf(str), "quests": ListOf(int)}),
+                    "a group key"),
+    "trashWing": MapOf(ID, Fields({"instance": str, "why": str}), "a creature id")})
+ATTUNEMENTS = Fields({
+    "attunes": MapOf(KEY, Fields({"kind": str, "group": str, "side": str, "instance": str, "minLevel": int,
+                                  "maxLevel": int},
+                                 {"goalQuests": ListOf(int), "goalItems": ListOf(int),
+                                  "reputation": Fields({"faction": int, "standing": int}), "links": ListOf(str),
+                                  "flags": str}), "an attunement key"),
+    "attuneOrder": ListOf(str),
+    "attuneForever": MapOf(KEY, str, "an instance key"),
+    "notClassChain": MapOf(ID, WHY, "a quest id")})
+EVENTS = Fields({"name": MapOf(ID, Fields({"name": str, "snapshotName": str, "why": str}), "an event id")})
+PHASES = Fields({"phases": MapOf(ID, Fields({"name": str, "note": str}), "a phase number"),
+                 "phaseByFaction": MapOf(ID, int, "a faction id"), "phaseHonor": int,
+                 "eventPhase": MapOf(ID, int, "an event id")})
 
 
 def _type_name(spec):
@@ -66,6 +110,10 @@ def _type_name(spec):
         return "a whole number"
     if spec is str:
         return "a text"
+    if spec is bool:
+        return "true or false"
+    if isinstance(spec, ListOf):
+        return "a list"
     return "an object"
 
 
@@ -78,6 +126,16 @@ def check(value, spec, where):
     if spec is str:
         if not isinstance(value, str):
             raise common.OverrideError("%s: %r is not a text" % (where, value))
+        return
+    if spec is bool:
+        if not isinstance(value, bool):
+            raise common.OverrideError("%s: %r is not true or false" % (where, value))
+        return
+    if isinstance(spec, ListOf):
+        if not isinstance(value, list):
+            raise common.OverrideError("%s: %r is not a list" % (where, value))
+        for i, item in enumerate(value):
+            check(item, spec.value, "%s[%d]" % (where, i))
         return
     if not isinstance(value, dict):
         raise common.OverrideError("%s: %r is not %s" % (where, value, _type_name(spec)))

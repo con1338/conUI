@@ -1,0 +1,14 @@
+{
+ "name": {
+  "4": {
+   "name": "Darkmoon Faire (Elwynn Forest)",
+   "snapshotName": "Darkmoon Faire (Elwynn Forest) - Darkmoon Faire Open",
+   "why": "EldoUI names the open fair by its place alone; the rule keeps the last part of the description (\"Darkmoon Faire Open\"), as it must for event 28 (\"Darkmoon Faire (Mulgore) - Building Stage 1\"). Only the two fairs repeat their own name in that part."
+  },
+  "5": {
+   "name": "Darkmoon Faire (Mulgore)",
+   "snapshotName": "Darkmoon Faire (Mulgore) - Darkmoon Faire Open",
+   "why": "As event 4: EldoUI names the open fair by its place alone."
+  }
+ }
+}

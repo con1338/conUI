@@ -226,8 +226,8 @@ check("generate: generator_for", (G.generator_for("Core.lua"), G.generator_for("
                                   G.generator_for("Spawns.lua"), G.generator_for("Locale/zhCN.lua")),
       ("core", "items", "quests", "sources", "spawns", "locale"))
 check("generate: the order of GENERATORS", [m.NAME for m in G.GENERATORS],
-      ["quests", "vendors", "recipes", "world", "creatures", "spawns", "services", "sources", "items", "locale",
-       "core"])
+      ["attunements", "instances", "quests", "vendors", "recipes", "world", "creatures", "events", "spawns",
+       "services", "sources", "items", "locale", "core"])
 
 # The core fixture has only item_template; items has its own tests below.
 argv = ["--db", FIXTURE, "--data", out, "--only", "core"]
@@ -1420,7 +1420,8 @@ Q_ROWS = [
     qrow(12, PrevQuestId=-13, ReqCreatureOrGOId1=-200, ReqCreatureOrGOCount1=1, ReqCreatureOrGOId2=101,
          ReqCreatureOrGOCount2=5, **rewards(fixed=[901, 922])),
     qrow(13),
-    # 20, 21 through Instances.lua (no giver: still in LD.quests), 22 Events.lua, 23 LD.classChains, 24 a goal
+    # 20, 21 through Instances.lua (no giver: still in LD.quests), 22 an event quest (game_event_quest, not
+    # Events.lua), 23 LD.classChains, 24 a goal
     qrow(20), qrow(21), qrow(22), qrow(23), qrow(24),
     # 25 gives a bag only (journey), 26 disabled with a giver (neither), 27 no giver (neither), 28 disabled seed
     qrow(25, **rewards(902)), qrow(26, Method=1), qrow(27), qrow(28, Method=1, **rewards(905)),
@@ -1456,7 +1457,6 @@ Q_ROWS = [
 ]
 QDATA = {
     "Instances.lua": 'LD.instances = {\nx={quests="20,45"},\n}\nLD.groups = {\ng={quests="21"},\n}\n',
-    "Events.lua": 'LD.events = {\n[1]={name="E",quests="22"},\n}\n',
     "Attunements.lua": 'LD.attunes = {\nk="raid|raids|both|x|1-60|24",\n}\nLD.classChains = {\nMAGE={"23"},\n}\n',
 }
 qtmp = tempfile.mkdtemp(prefix="lootdata-quests-")
@@ -1479,6 +1479,8 @@ write_table(qsnap_dir, "world.gameobject_spawn_entry", ["guid", "entry"], [])
 write_table(qsnap_dir, "world.spawn_group", ["Id", "Type"], [])
 write_table(qsnap_dir, "world.spawn_group_entry", ["Id", "Entry"], [])
 write_table(qsnap_dir, "world.spawn_group_spawn", ["Id", "Guid"], [])
+write_table(qsnap_dir, "world.game_event_quest", ["quest", "event"], [{"quest": 22, "event": 1}])
+write_table(qsnap_dir, "world.game_event_creature", ["guid", "event"], [])
 qov = os.path.join(qtmp, "quests.json")
 write(qov, '{"toQuests": {}, "toJourney": {}, "notQuestByItem": {}}\n')
 qsnap = common.Snapshot(qsnap_dir)
@@ -1613,7 +1615,7 @@ qargv = ["--db", qsnap_dir, "--data", qdata_dir, "--only", "quests"]
 write(qov, '{"toQuests": {}, "toJourney": {}, "notQuestByItem": {}}\n')
 result, out_text = quiet(G.main, qargv)
 check("main: quests on the fixture", (result, sorted(f for f in os.listdir(qdata_dir) if f.endswith(".lua"))),
-      (0, ["Attunements.lua", "Events.lua", "Instances.lua", "Journey.lua", "Quests.lua"]))
+      (0, ["Attunements.lua", "Instances.lua", "Journey.lua", "Quests.lua"]))
 qwritten = common.read(qdata_dir, "Quests.lua")
 write(qov, '{"toQuests": {"1": {"why": "a"}}, "toJourney": {}, "notQuestByItem": {}}\n')
 result, out_text = quiet(G.main, qargv + ["--check"])
@@ -1636,9 +1638,9 @@ write(os.path.join(qdata_dir, "Instances.lua"), two["Instances.lua"])
 result, out_text = quiet(G.main, qargv)
 check("main: a quest two instances list is exit 2",
       (result, "Instances.lua: quest 20 is in the quests of both x and g" in out_text), (2, True))
-os.remove(os.path.join(qdata_dir, "Events.lua"))
+os.remove(os.path.join(qdata_dir, "Attunements.lua"))
 result, out_text = quiet(G.main, qargv)
-check("main: Events.lua missing is exit 2", (result, "Traceback" in out_text), (2, False))
+check("main: Attunements.lua missing is exit 2", (result, "Traceback" in out_text), (2, False))
 check("main: ... nothing written", common.read(qdata_dir, "Quests.lua"), qwritten)
 quests_gen.OVERRIDES = os.path.join(HERE, "overrides", "quests.json")
 shutil.rmtree(qtmp)
