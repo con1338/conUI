@@ -1,8 +1,8 @@
 # Bauplan Stufe 3: Loot-Daten selbst erzeugen
 
 Stand: 2026-12-04. Dies ist der Plan; umgesetzt sind P0 (Gerüst, siehe [`README.md`](README.md) und Abschnitt
-„Befunde aus P0“), P1 (Items), P2 (Dropchancen und Creatures), P3 (Quests und Journey) und P4 (World, Vendors und
-Recipes; Abschnitt 2). Er beschreibt, wie `EldoUI_LootData/` (15 Dateien plus
+„Befunde aus P0“), P1 (Items), P2 (Dropchancen und Creatures), P3 (Quests und Journey), P4 (World, Vendors und
+Recipes) und P5 (Sources; Abschnitt 2). Er beschreibt, wie `EldoUI_LootData/` (15 Dateien plus
 `Locale/deDE.lua` und `Locale/zhCN.lua`, zusammen rund 4,6 MB) künftig aus cmangos/classic-db entsteht, ohne EldoUIs
 unveröffentlichten Generator `tools/lootdata/gen_lootdata.py` 1.8.0.
 
@@ -217,7 +217,7 @@ Licensed GPL-3.0-or-later. …`. Wie in Stufe 2 darf nur diese Zeile abweichen; 
     Benutzen-Zaubers, wenn der gelehrte Zauber Effekt 24 oder 53 hat.
   - Waffenschaden gerundet „half to even“ (3 Fälle mit .5), alle weiteren Schadensbereiche mit Schule (1 Item hat drei).
 - **Abhängigkeit:** `items` liest `Sources.lua`, `Quests.lua` und `Attunements.lua` (aus dem Lauf oder dem
-  Datenordner). P3 (quests, erledigt), P5 (sources) und P7 (attunements) stellen ihre Generatoren in `GENERATORS` vor
+  Datenordner). P3 (quests, erledigt), P5 (sources, erledigt) und P7 (attunements) stellen ihre Generatoren in `GENERATORS` vor
   `items` und dürfen `Items.lua` nicht lesen (sonst Kreis); `quests` rechnet, was es aus `LD.items` braucht, aus der
   Momentaufnahme nach. Danach immer `tools/forever/generate.py --only item_overlay`.
 - **Offen (ohne Wirkung bei `ec4f596`):** Regel „anderes ab blau“ zählt nur Kreaturen; das belegt ein einziges Item
@@ -265,14 +265,14 @@ Licensed GPL-3.0-or-later. …`. Wie in Stufe 2 darf nur diese Zeile abweichen; 
 - **Abhängigkeit (für P3, P4, P7):** `creatures` liest `Quests.lua` (starts/ends/reqItems/reqTargets/i-Starter,
   `providedItem`), `Journey.lua` (starts/ends), `Attunements.lua` (Zielitems), `Instances.lua` (`instances` mit
   `map`, Bossen, `also`, `trash`; `instanceOrder`), `World.lua` (`worldDrops`, `rares`, `worldMobs`), `Vendors.lua`
-  (`vendors`) und `Recipes.lua` (`trainerSets`). Reihenfolge in `GENERATORS` heute (nach P4):
-  `quests`, `vendors`, `recipes`, `world`, `creatures`, `items`, `core`; `vendors` liest `Quests.lua`/`Attunements.lua`,
+  (`vendors`) und `Recipes.lua` (`trainerSets`). Reihenfolge in `GENERATORS` heute (nach P5):
+  `quests`, `vendors`, `recipes`, `world`, `creatures`, `sources`, `items`, `core`; `vendors` liest `Quests.lua`/`Attunements.lua`,
   `recipes` nichts, `world` `Quests.lua`/`Attunements.lua`/`Instances.lua` (über `LootRule`).
   Kommen deren Generatoren dazu, stehen sie **vor** `creatures` und dürfen `Creatures.lua` nicht lesen. Für **P4**
   heißt das: `worldDrops`, `rares` und `worldMobs` aus der Momentaufnahme und `gen/loot.py` ableiten (nicht aus
   `LD.mobs`/`LD.loot`), `vendors` und `trainerSets` aus `npc_vendor`/`npc_trainer`. Für **P7**: `instances` (Bosse,
-  Trash) ohne `Creatures.lua`. **P5** (`sources`) liest `LD.loot` und `LD.objectLoot` und kommt nach `creatures`, aber
-  vor `items`. Bleibt ein Kreis, der sich nicht auflösen lässt, ist das zu melden.
+  Trash) ohne `Creatures.lua`. **P5** (`sources`, erledigt) liest `LD.loot` und `LD.objectLoot` und steht nach
+  `creatures`, vor `items`; kein Kreis.
 - **Offen (ohne Wirkung bei `ec4f596`):** Spawns einer Kreatur auf zwei Instanzkarten (Exit-Code 2 statt raten);
   ob gestellte Items und Zielitems von `attunes` als Farm-Items zählen (ändert heute nichts, bleibt draußen).
 - **Risiko:** erledigt; die Schwelle „weniger als 30 Dropper“ hat Spielraum 25–45 (README).
@@ -355,8 +355,8 @@ Licensed GPL-3.0-or-later. …`. Wie in Stufe 2 darf nur diese Zeile abweichen; 
   `classChains`, Event-Quests) müssen sie also aus der Momentaufnahme ableiten (oder aus ihren Overrides). Die
   Instanz-Quests treffen mit Zone/Karte allein 225 von 2 957 `instanceKey` nicht; dort steckt Handarbeit
   (Gruppen-Schlüssel `sm`, `brs`, `diremaul`, `strat` und Zusatz-Quests aus anderen Zonen).
-  **Für P5:** `Sources.lua` muss die Quest-Belohnungen so führen, dass `LD.items` zur Regel von `questByItem` passt
-  (Ausrüstung ab Qualität 1, alles ab Qualität 3; 2173 nicht).
+  **P5 (erledigt):** `Sources.lua` führt als `q`/`c` genau die Items von `LD.questByItem`; `quests` und `sources`
+  teilen die Regel `items.with_source()`.
 - **Offen:** nichts für `ec4f596`. Regeln mit nur einem Beleg und wie knapp die anderen trennen: README,
   „Bekannte Eigenheiten“.
 
@@ -381,16 +381,23 @@ Licensed GPL-3.0-or-later. …`. Wie in Stufe 2 darf nur diese Zeile abweichen; 
   Kandidaten: k-means mit k ≤ 3 und fester Startwahl, oder ein Raster mit anschließendem Zusammenlegen.
 - **Risiko:** hoch für byte-genau. Ausweg siehe Frage 8.
 
-### Sources.lua ✅ (Aufwand klein, nach Creatures, World, Vendors, Recipes, Quests)
+### Sources.lua ✅ (umgesetzt in P5)
 
-- **Format:** `n<npc>:<chance>,o<obj>:<chance>,+<mehr>,q,c,w,v,k<spell>,t<token>`. Das Addon liest jedes Token.
-- **Geprüft an allen 9 639 Einträgen:**
-  - Jede `n`-Chance ist genau die Chance aus `LD.loot`.
-  - `w` genau dann, wenn das Item in `worldDrops` steht.
-  - `v` genau dann, wenn es in `vendorByItem` steht.
-- **Ableitung:** reine Zusammenfassung der anderen Tabellen. Offen ist nur die Kappung: höchstens 8 Quellen, Rest
-  als `+n`, „beste zuerst“, bei Gleichstand nach ID.
-- **Risiko:** gering, sobald die Vorgänger stimmen.
+- **Format:** `n<npc>:<chance>,o<obj>:<chance>,+<mehr>,c<quest>,q<quest>,w,v,k<spell>,t<token>` (in den Daten steht
+  `c` vor `q`, anders als in der Kopfzeile). Das Addon liest jedes Token.
+- **Stand nach P5:** `gen/sources.py` erzeugt die Datei byte-genau (bis auf die erste Zeile), ohne Ausnahme (9 639
+  Items). Regeln im [README](README.md#sourceslua-gensourcespy); in Kurzform (die offenen Fragen beantwortet):
+  - **Drops:** alle Einträge von `LD.loot` (`n`) und `LD.objectLoot` (`o`) mit dem Item, Chance wie dort geschrieben;
+    nach Betrag absteigend (Questdrops −80 zählen als 80), bei Gleichstand Kreaturen vor Objekten, dann nach ID; die
+    ersten 8, Rest als `+n`.
+  - **`c`/`q`:** genau die Quests von `LD.questByItem`, `c` (Wahlbelohnung) vor `q` (feste Belohnung), je nach Quest-ID.
+    Damit passt `LD.items` zur `questByItem`-Regel (die Notiz aus P3 ist erfüllt).
+  - **`w`/`v`/`t`:** `LD.worldDrops`, `LD.vendorByItem`, `LD.tokens`.
+  - **`k`:** die Crafts von `LD.crafts` mit dem Item als Ergebnis, nur für Items, die `items.with_source()` hält
+    (dieselbe Regel wie `questByItem`: `kept()`, genannt, Ausrüstung ab Qualität 1, alles ab 3); 388 Crafts ohne `k`.
+  - **Welche Items:** jedes, für das einer dieser Teile etwas hat.
+- **Abhängigkeit:** liest `Creatures.lua`, `World.lua`, `Vendors.lua`, `Recipes.lua`, `Quests.lua`, `Attunements.lua`,
+  nicht `Items.lua`; steht in `GENERATORS` nach `creatures` und vor `items`. Kein Kreis.
 
 ### Vendors.lua ✅ (umgesetzt in P4)
 
@@ -628,7 +635,7 @@ Unterschied außer der ersten Zeile, oder genau die im Paket benannten Ausnahmen
 | P2 ✅ | Dropchancen + Creatures | `loot.py`, `creatures.py` (mobs, tameSpells, loot, objects, objectLoot), Auswahlregeln | P0 | `Creatures.lua` byte-genau oder ≤ 1 % benannte Ausnahmen (als Liste im README); erreicht mit 1 Ausnahme (Balnazzar) | L | **hoch** |
 | P3 ✅ | Quests + Journey | `quests.py`: beide Dateien, questText, questByItem, tokens, questClosedBy, eligibility | P0 (P1 für Token-Items) | beide Dateien byte-genau oder ≤ 1 % benannte Ausnahmen; erreicht mit 3 Ausnahmen (151, 2299, Item 2173) | L | mittel |
 | P4 ✅ | World + Vendors + Recipes | `world.py` (Perzentil-Band), `vendors.py`, `recipes.py` | P1, P2 | drei Dateien byte-genau; erreicht, World mit 11 benannten Ausnahmen (`world.json`) | M | mittel |
-| P5 | Sources | `sources.py` (Zusammenfassung, Kappung `+n`) | P2, P3, P4 | byte-genau | S | gering |
+| P5 ✅ | Sources | `sources.py` (Zusammenfassung, Kappung `+n`) | P2, P3, P4 | byte-genau; erreicht ohne Ausnahme | S | gering |
 | P6 | Spawns + Services | `camps.py`, `spawns.py`, `services.py` | P0 | byte-genau; falls das Clustering nicht trifft, benannte Ausnahmen und Rückfrage (Frage 8) | M–L | **hoch** |
 | P7 | Instances + Attunements + Events | `instances.json`, `attunements.json`, `phases.json`, `events.json`; Generatoren dazu | P2, P3 | drei Dateien byte-genau | L | mittel |
 | P8 | Routes | `routes.py` (Packs, Pfade, routeMobs); routeShipped nachbauen oder einfrieren | P2, P6, P7 | byte-genau (mit `routes.json`, falls eingefroren) | L | **hoch** |

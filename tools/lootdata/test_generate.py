@@ -28,7 +28,8 @@ import export  # noqa: E402
 import extract  # noqa: E402
 import generate as G  # noqa: E402
 from gen import common, core, creatures as creatures_gen, items as items_gen, loot as loot_gen, luaread  # noqa: E402
-from gen import quests as quests_gen, recipes as recipes_gen, vendors as vendors_gen, world as world_gen  # noqa: E402
+from gen import quests as quests_gen, recipes as recipes_gen, sources as sources_gen, vendors as vendors_gen  # noqa: E402
+from gen import world as world_gen  # noqa: E402
 
 FIXTURE = os.path.join(HERE, "fixtures", "snapshot")
 COMMIT = "0123456789abcdef0123456789abcdef01234567"
@@ -220,10 +221,11 @@ check("generate: core last", G.GENERATORS[-1], core)
 check("generate: pick", [m.NAME for m in G.pick("core")], ["core"])
 raises("generate: unknown generator", ValueError, G.pick, "core,nope")
 check("generate: generator_for", (G.generator_for("Core.lua"), G.generator_for("Items.lua"),
-                                  G.generator_for("Journey.lua"), G.generator_for("Sources.lua")),
-      ("core", "items", "quests", None))
+                                  G.generator_for("Journey.lua"), G.generator_for("Sources.lua"),
+                                  G.generator_for("Spawns.lua")),
+      ("core", "items", "quests", "sources", None))
 check("generate: the order of GENERATORS", [m.NAME for m in G.GENERATORS],
-      ["quests", "vendors", "recipes", "world", "creatures", "items", "core"])
+      ["quests", "vendors", "recipes", "world", "creatures", "sources", "items", "core"])
 
 # The core fixture has only item_template; items has its own tests below.
 argv = ["--db", FIXTURE, "--data", out, "--only", "core"]
@@ -1901,6 +1903,116 @@ check("main: world without spawn_group_spawn is exit 2",
       (2, True, True))
 world_gen.OVERRIDES = os.path.join(HERE, "overrides", "world.json")
 shutil.rmtree(wtmp)
+
+# ----------------------------------------------------------------------
+# sources: Sources.lua from the other files and a small snapshot built here
+# ----------------------------------------------------------------------
+S_ITEMS = [
+    item_row(5001, "White Vest", InventoryType=5),          # gear of quality 1: k
+    item_row(5002, "Bread", **{"class": 0}),                # white food nothing names: no k
+    item_row(5003, "Blue Gem", Quality=3, **{"class": 7}),  # quality 3: k
+    item_row(5004, "Thread", **{"class": 7}),               # a quest asks for it: k
+    item_row(5005, "Green Bag", Quality=2, InventoryType=18),  # a bag is no gear: no k
+    item_row(5006, "Attuned Shirt", InventoryType=4),       # a shirt, but an attunement goal: k
+    item_row(5008, "Recipe: Bread", **{"class": 9}, spellid_1=801),  # teaches a craft (items.kept): k
+    item_row(5011, "Linen Shirt", InventoryType=4),         # a shirt nothing names: no k
+    item_row(5012, "Green Thread", Quality=2, **{"class": 7}),  # quality 2, not gear: no k
+    item_row(7004, "Epic Vest", Quality=4, InventoryType=5),  # a token gives it and a craft makes it
+]
+S_SPELLS = [{"Id": 801, "Effect1": 36, "EffectTriggerSpell1": 802}, {"Id": 802, "Effect1": 24}]
+
+
+def srecord(choice="", fixed="", req=""):
+    fields = ["Q", "1", "1"] + [""] * 25
+    fields[14], fields[16], fields[17] = req, choice, fixed
+    return "|".join(fields)
+
+
+SDATA = {
+    "Creatures.lua": ('LD.loot = {\n[1]="6001:50",\n[2]="6001:-60,6003:2",\n[3]="6001:50",\n'
+                      + "".join('[%d]="6001:1",\n' % n for n in range(4, 10)) + "}\n"
+                      'LD.objectLoot = {\n[1]="6001:50",\n[2]="6001:0.05",\n[7]="6003:2",\n}\n'),
+    "Quests.lua": ('LD.quests = {\n[10]="%s",\n[11]="%s",\n[12]="%s",\n[13]="%s",\n}\n'
+                   % (srecord("7001:1", "7002:1,7003:1"), srecord("", "7001:1"), srecord("7001:1,7002:1", "7002:2"),
+                      srecord(req="5004:2"))
+                   + 'LD.questByItem = {\n[7001]="10,11,12",\n[7002]="12,10",\n}\n'
+                   + 'LD.tokens = {\n[8001]="0:7002,8:7004",\n[8000]="0:7004",\n}\n'),
+    "Attunements.lua": 'LD.attunes = {\nk="raid|raids|both|x|1-60|24|5006",\n}\n',
+    "World.lua": 'LD.worldDrops = {\n[6001]="10-20:1",\n[7005]="1-2:1",\n}\n',
+    "Vendors.lua": 'LD.vendorByItem = {\n[7005]="5",\n[5001]="7,8",\n}\n',
+    "Recipes.lua": ('LD.crafts = {\n' + "".join('[%d]="%s",\n' % c for c in (
+        (910, "5001:2|5004:1|165:1"), (901, "5001:1"), (902, "5002:1"), (903, "5003:1"), (904, "5004:1"),
+        (905, "5005:1"), (906, "5006:1"), (907, "5008:1"), (908, "5099:1"), (909, "0:0||333:1"), (911, "5011:1"),
+        (912, "5012:1"), (913, "7004:1"))) + "}\n"),
+}
+SOURCES = {
+    5001: "v,k901,k910", 5003: "k903", 5004: "k904", 5006: "k906", 5008: "k907",
+    6001: "n2:-60,n1:50,n3:50,o1:50,n4:1,n5:1,n6:1,n7:1,+3,w", 6003: "n2:2,o7:2",
+    7001: "c10,c12,q11", 7002: "c12,q10,q12,t8001", 7004: "k913,t8000,t8001", 7005: "w,v",
+}
+stmp = tempfile.mkdtemp(prefix="lootdata-sources-")
+ssnap_dir = os.path.join(stmp, "snap")
+os.makedirs(ssnap_dir)
+write_table(ssnap_dir, "world.item_template", ITEM_COLUMNS, S_ITEMS)
+write_table(ssnap_dir, "world.spell_template", SPELL_COLUMNS, S_SPELLS)
+write_table(ssnap_dir, "world.creature_template", ["Entry", "LootId"], [])
+write_table(ssnap_dir, "world.gameobject_template", ["entry", "type", "data1"], [])
+for table in ("creature_loot_template", "gameobject_loot_template", "reference_loot_template"):
+    write_table(ssnap_dir, "world." + table, LOOT_COLUMNS, [])
+with open(os.path.join(ssnap_dir, "meta.json"), "w", encoding="utf-8") as fh:
+    fh.write('{"commit": "%s", "date": "2026-01-02", "source": "cmangos/classic-db"}\n' % COMMIT)
+ssnap = common.Snapshot(ssnap_dir)
+stext = sources_gen.generate(ssnap, SDATA.get)["Sources.lua"]
+sgot = luaread.assignment(stext, "sources")
+check("sources: LD.sources (drops best |chance| first, creatures before objects on a tie, then by id, 8 and +<n>; "
+      "c then q from LD.questByItem; w; v; k by spell for the items with_source() keeps; t by token)", sgot, SOURCES)
+check("sources: no k for white food, a bag, a shirt or a green trade good nothing names, an item item_template lacks, "
+      "an enchant; no q for a reward LD.questByItem leaves out (7003)",
+      [i for i in (5002, 5005, 5011, 5012, 5099, 0, 7003) if i in sgot], [])
+check("sources: drop_parts at the edge of the cap", (
+    sources_gen.drop_parts([("n", n, "1") for n in range(1, 9)]),
+    sources_gen.drop_parts([("n", n, "1") for n in range(1, 10)])),
+    (["n%d:1" % n for n in range(1, 9)], ["n%d:1" % n for n in range(1, 9)] + ["+1"]))
+check("sources: drop_parts: a tie between a creature and an object of a lower id",
+      sources_gen.drop_parts([("o", 1, "5"), ("n", 9, "5"), ("o", 2, "-5.5")]), ["o2:-5.5", "n9:5", "o1:5"])
+ok("sources: the file layout", stext == "\n".join(
+    [common.header(COMMIT), "", "local LD = EldoUI_LootData", "if not LD then return end", sources_gen.HEAD,
+     "LD.sources = {"] + ["[%d]=%s," % (i, common.lua_string(SOURCES[i])) for i in sorted(SOURCES)] + ["}", ""]))
+srows = ssnap.by_key("item_template")
+sspells = ssnap.by_key("spell_template", "Id")
+check("sources: items.with_source(): named, gear from quality 1, quality 3, kept",
+      [e for e in sorted(srows) if items_gen.with_source(e, srows[e], sspells, set(), {5004, 5006})],
+      [5001, 5003, 5004, 5006, 5008, 7004])
+check("sources: the order in GENERATORS: after creatures, world, vendors, recipes and quests, before items",
+      [G.GENERATORS.index(m) < G.GENERATORS.index(sources_gen) for m in (creatures_gen, world_gen, vendors_gen,
+                                                                          recipes_gen, quests_gen)]
+      + [G.GENERATORS.index(sources_gen) < G.GENERATORS.index(items_gen)], [True] * 6)
+
+# through main: written; an inconsistent or missing input, a missing table is exit 2, nothing written
+sdata_dir = os.path.join(stmp, "data")
+os.makedirs(sdata_dir)
+for name, body in SDATA.items():
+    write(os.path.join(sdata_dir, name), body)
+sargv = ["--db", ssnap_dir, "--data", sdata_dir, "--only", "sources"]
+result, out_text = quiet(G.main, sargv)
+check("main: sources on the fixture", (result, common.read(sdata_dir, "Sources.lua") == stext), (0, True))
+result, out_text = quiet(G.main, sargv + ["--check"])
+check("main: sources --check after writing", (result, "0 of 1 files differ" in out_text), (0, True))
+write(os.path.join(sdata_dir, "Quests.lua"), SDATA["Quests.lua"].replace('[7002]="12,10"', '[7002]="12,11"'))
+result, out_text = quiet(G.main, sargv)
+check("main: LD.questByItem names a quest that does not reward the item: exit 2",
+      (result, "lists quest 11 for item 7002" in out_text, "Traceback" in out_text), (2, True, False))
+write(os.path.join(sdata_dir, "Quests.lua"), SDATA["Quests.lua"])
+os.remove(os.path.join(sdata_dir, "Recipes.lua"))
+result, out_text = quiet(G.main, sargv)
+check("main: sources without Recipes.lua is exit 2", (result, "Traceback" in out_text), (2, False))
+write(os.path.join(sdata_dir, "Recipes.lua"), SDATA["Recipes.lua"])
+os.remove(os.path.join(ssnap_dir, "world.reference_loot_template.tsv"))
+result, out_text = quiet(G.main, sargv)
+check("main: sources without reference_loot_template is exit 2",
+      (result, "no table world.reference_loot_template" in out_text, common.read(sdata_dir, "Sources.lua") == stext),
+      (2, True, True))
+shutil.rmtree(stmp)
 
 # ----------------------------------------------------------------------
 # The repository: Core.lua is what core makes of the other files

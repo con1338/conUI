@@ -41,7 +41,7 @@ DATA = os.path.join(ROOT, "EldoUI_LootData")
 sys.path.insert(0, HERE)
 sys.dont_write_bytecode = True
 
-from gen import common, core, creatures, items, quests, recipes, vendors, world  # noqa: E402
+from gen import common, core, creatures, items, quests, recipes, sources, vendors, world  # noqa: E402
 
 # A generator reads other files through data(path): what this run made of
 # them, else the file in the data folder. So a generator whose file another
@@ -56,11 +56,14 @@ from gen import common, core, creatures, items, quests, recipes, vendors, world 
 #   creatures reads Quests, Journey, Attunements, Instances, World, Vendors
 #     and Recipes (LD.mobs, LD.loot): quests, attunements, instances, world,
 #     vendors and recipes come before it and do not read Creatures.lua;
-#     sources (it reads LD.loot and LD.objectLoot) comes after it;
+#   sources reads Creatures (LD.loot, LD.objectLoot), World, Vendors,
+#     Recipes, Quests (LD.questByItem, LD.tokens) and Attunements: it comes
+#     after all of them, and none of them reads Sources.lua; it does not read
+#     Items.lua (the rule for k is items.with_source() on the snapshot);
 #   items reads Sources, Quests and Attunements: their generators come before
 #     it and do not read Items.lua;
 #   core counts every file, so it is last.
-GENERATORS = [quests, vendors, recipes, world, creatures, items, core]
+GENERATORS = [quests, vendors, recipes, world, creatures, sources, items, core]
 
 
 def generator_for(path):

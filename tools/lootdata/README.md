@@ -2,10 +2,10 @@
 
 `EldoUI_LootData/` entsteht hier aus [cmangos/classic-db](https://github.com/cmangos/classic-db), ohne EldoUIs
 unveröffentlichten Generator. Der Plan mit allen Regeln und Arbeitspaketen steht in [`BAUPLAN.md`](BAUPLAN.md).
-Stand: Pakete P0 (Gerüst), P1 (Items), P2 (Dropchancen, Creatures), P3 (Quests, Journey) und P4 (World, Vendors,
-Recipes). Erzeugt werden `Quests.lua`, `Journey.lua`, `Vendors.lua`, `Recipes.lua`, `World.lua`, `Creatures.lua`,
-`Items.lua` und `Core.lua`, alle byte-genau (bis auf die erste Zeile); die anderen Dateien bleiben, wie sie sind, bis
-ihr Generator kommt.
+Stand: Pakete P0 (Gerüst), P1 (Items), P2 (Dropchancen, Creatures), P3 (Quests, Journey), P4 (World, Vendors,
+Recipes) und P5 (Sources). Erzeugt werden `Quests.lua`, `Journey.lua`, `Vendors.lua`, `Recipes.lua`, `World.lua`,
+`Creatures.lua`, `Sources.lua`, `Items.lua` und `Core.lua`, alle byte-genau (bis auf die erste Zeile); die anderen
+Dateien bleiben, wie sie sind, bis ihr Generator kommt.
 
 ## Aufruf
 
@@ -65,7 +65,7 @@ Hash der Client-Tabelle).
 |---|---|
 | `build_db.sh` | Client-Tabellen holen und prüfen (`export.py --fetch-client`, mit `LOOTDATA_CLIENT_CSV` aus einem Ordner); MariaDB: Dump, `Updates/[0-9]*.sql`, `Updates/Instances/[0-9]*.sql` in `lootdata_world` (der erste Fehler bricht ab, ein Ordner ohne Dateien auch); `locales/German/*.sql` und danach `locales/OtherLocales_cmangos_fixes.sql` in `lootdata_de`, `locales/Chinese/*.sql` in `lootdata_zh` (utf8mb4, `--force`; nur die bekannten Fehler gehen durch und werden genannt, erkannt an Datei **und** Fehlermeldung); dann `export.py` |
 | `export.py` | schreibt die Tabellen als `<db>.<tabelle>.tsv.gz` (db: `world`, `de`, `zh`), dazu die Client-Tabellen, die classic-db fehlen, als `client.<tabelle>.tsv.gz` (bisher nur `CreatureSpellData`, von wago.tools über `tools/forever/wago.py`, Produkt `wow_classic_era`, Build `CLIENT_BUILD` 1.15.9.70576; ohne Netz mit `--client-csv <ordner>`), und `meta.json` (Commit, Datum, Server, Client-Build und sha256 je Client-Tabelle, Spalten, Schlüssel, Zeilenzahlen). Erst in einen temporären Ordner, der bei Erfolg die alte Momentaufnahme ersetzt; jeder Fehler: Exit-Code 2 |
-| `generate.py` | `--db`, `--check`, `--only`, `--data`, `--out`, `--lines`; ruft die Generatoren aus `gen/` auf: `quests`, `vendors`, `recipes`, `world`, `creatures`, `items`, `core` |
+| `generate.py` | `--db`, `--check`, `--only`, `--data`, `--out`, `--lines`; ruft die Generatoren aus `gen/` auf: `quests`, `vendors`, `recipes`, `world`, `creatures`, `sources`, `items`, `core` |
 | `gen/common.py` | Leser der Momentaufnahme (eine fehlende Spalte ist ein Fehler mit Tabellenname), Fehlerklassen, Kopfzeile und ihr Commit, Lua-Ausgabe (Quoting, Zahlen, sortierte Schlüssel), Zählen der Einträge, Gemeinsames (`NOT_GEAR`, `CHEST`, `int_`) |
 | `gen/inputs.py` | liest die Felder von `LD.quests`, `LD.journey` und `LD.attunes`, die `items` und `creatures` brauchen (ein Leser für beide; `quests` nimmt daraus die Feldnummern von `LD.attunes`) |
 | `gen/overrides.py` | liest `overrides/*.json` und prüft jede Datei gegen ihr Schema (erlaubte Schlüssel, Typen) |
@@ -73,8 +73,9 @@ Hash der Client-Tabelle).
 | `gen/vendors.py` | `Vendors.lua`: `LD.vendors`, `LD.vendorByItem`, `LD.price` (Regeln unten) |
 | `gen/recipes.py` | `Recipes.lua`: `LD.crafts`, `LD.trainer`, `LD.trainerSets` (Regeln unten) |
 | `gen/world.py` | `World.lua`: `LD.worldDrops`, `LD.rares`, `LD.rareFlags`, `LD.worldMobs` (Regeln unten) |
-| `gen/items.py` | `Items.lua`: `LD.items` (Regeln unten) und `LD.itemNotes` aus `overrides/notes.json` |
-| `gen/loot.py` | Dropchancen von Kreaturen, Objekten und Referenzen (Regel unten); geteilt von creatures, world und später instances, sources |
+| `gen/sources.py` | `Sources.lua`: `LD.sources`, eine Zusammenfassung der anderen Tabellen (Regeln unten) |
+| `gen/items.py` | `Items.lua`: `LD.items` (Regeln unten) und `LD.itemNotes` aus `overrides/notes.json`; `with_source()`, die Regel für Quest-Belohnungen und Crafts, die `quests` und `sources` teilen |
+| `gen/loot.py` | Dropchancen von Kreaturen, Objekten und Referenzen (Regel unten); geteilt von creatures, world und später instances |
 | `gen/creatures.py` | `Creatures.lua`: `LD.mobs`, `LD.tameSpells`, `LD.loot`, `LD.objects`, `LD.objectLoot` (Regeln unten) |
 | `gen/core.py` | `Core.lua`: Version (aus `overrides/version.json`), Format, Commit, Datum, Zählungen (aus den anderen Dateien) |
 | `gen/luaread.py` | liest Lua-Literale der Datendateien zurück (für `overrides/extract.py` und Tests) |
@@ -132,8 +133,9 @@ Geber oder mit Method 1 (die alten Schlachtfeld- und Alterac-Quests, 7361–7368
 **`LD.questByItem`**: je Belohnungs-Item der Quests von `LD.quests` die Quests, wenn `LD.items` das Item führt. Da
 `Items.lua` erst nach dieser Datei entsteht, rechnet `quests` die Regel von `items` aus der Momentaufnahme nach:
 `items.kept()`, von `LD.quests` (verlangt, gestellt, Starter) oder `LD.attunes` (Ziel) genannt, Ausrüstung ab
-Qualität 1, oder Qualität ab 3. (Die beiden letzten Punkte sind, was `Sources.lua` zu `LD.items` beiträgt; P5 muss
-dazu passen.)
+Qualität 1, oder Qualität ab 3 (`items.with_source()`). Die beiden letzten Punkte sind, was `Sources.lua` zu
+`LD.items` beiträgt: `sources` nennt genau die Items von `LD.questByItem` (`q`/`c`) und für die Crafts dieselbe Regel
+(`k`).
 
 **`LD.tokens`**: ein Item, das eine Quest von `LD.quests` verlangt, ist ein Token, wenn es selbst keine Ausrüstung
 ist, kein Handwerksgut (Klasse 7), Qualität ab 2 hat und die Quest Ausrüstung ab Qualität 3 gibt; der Token führt
@@ -249,6 +251,34 @@ ID.
 nummeriert ab 1 in der Reihenfolge ihrer sortierten ID-Listen (lexikographisch: `223,…,7866,…` vor `223,…,5811,11083`).
 
 `recipes` liest keine andere Datei.
+
+## Sources.lua (gen/sources.py)
+
+Byte-genau, ohne Ausnahme (9 639 Items). `LD.sources` fasst die anderen Tabellen zusammen; jedes Item, das eine von
+ihnen nennt, bekommt einen Eintrag `itemID = "n<npc>:<chance>,o<objekt>:<chance>,+<mehr>,c<quest>,q<quest>,w,v,k<zauber>,t<token>"`,
+mit den Teilen in dieser Reihenfolge (die Kopfzeile der Datei nennt `q` vor `c`; die Daten haben `c` zuerst):
+
+- **`n`, `o`:** jeder Eintrag von `LD.loot` (Kreatur) und `LD.objectLoot` (Objekt) mit dem Item, die Chance so, wie sie
+  dort steht (negativ: Questdrop). Sortiert nach dem Betrag der geschriebenen Chance, absteigend (ein Questdrop mit
+  −60 steht vor 50); bei Gleichstand Kreaturen vor Objekten, dann nach ID. Die ersten **8**, der Rest als `+<n>` (751
+  Items haben genau an der Grenze einen Gleichstand; die Regel trifft alle).
+- **`c`, `q`:** die Quests von `LD.questByItem` (`Quests.lua`) für das Item: `c` je Quest mit dem Item unter den
+  Wahlbelohnungen, dann `q` je Quest mit dem Item unter den festen Belohnungen, jeweils nach Quest-ID. Damit nennt
+  `Sources.lua` genau die Belohnungen, die `LD.questByItem` führt, und `LD.items` passt zu `LD.questByItem` (auch die
+  Ausnahme 2173 aus `overrides/quests.json` wirkt so an beiden Stellen). Nennt `LD.questByItem` eine Quest, die das
+  Item nicht gibt: Exit-Code 2.
+- **`w`:** `LD.worldDrops` führt das Item. **`v`:** `LD.vendorByItem` führt es.
+- **`k`:** die Crafts von `LD.crafts`, die das Item herstellen, nach Zauber-ID, aber nur für Items, die
+  `items.with_source()` hält (dieselbe Regel wie bei `LD.questByItem`: `items.kept()`, von `LD.quests` oder
+  `LD.attunes` genannt, Ausrüstung ab Qualität 1, alles ab Qualität 3). 388 Crafts bekommen deshalb kein `k`: Essen,
+  Tränke, Handwerksgut, Taschen, Hemden und Munition der Qualität 1 und 2, die nichts anderes nennt (z. B. 724
+  Goretusk Liver Pie, 2313 Medium Armor Kit); Verzauberungen (`0:0`) haben kein Item.
+- **`t`:** die Tokens von `LD.tokens`, die das Item geben, nach ID.
+
+`sources` liest `Creatures.lua`, `World.lua`, `Vendors.lua`, `Recipes.lua`, `Quests.lua` (`LD.quests`,
+`LD.questByItem`, `LD.tokens`) und `Attunements.lua` über `data(path)`, aber nicht `Items.lua`; es steht nach
+`creatures` und vor `items` (das die Schlüssel von `LD.sources` liest). Die Regel für `k` rechnet `with_source()` aus der
+Momentaufnahme. Laufzeit rund 3 s.
 
 ## Items.lua
 
@@ -489,6 +519,7 @@ lesen (BAUPLAN, Abhängigkeiten).
   | `LD.crafts`: höchster Rang mehrerer Rezepte | 7153 (Rezepte mit 125 und 185) | Crafts mit mehreren Rezepten verschiedenen Rangs |
   | `LD.worldDrops` Regel 2: draußen mit beliebiger Chance | AQ-Formeln 20727 ff. über General Rajaxx (5,8 %) | weitere Items, deren einziger Dropper draußen über 2 % liegt |
   | `LD.rares`: Spawns nur draußen | General Rajaxx 15341 (auch Karte 509) | Rares mit Spawns drinnen und draußen |
+  | `LD.sources`: bei gleicher Chance Kreaturen vor Objekten | 6 Items mit Gleichstand zwischen `n` und `o` (z. B. 12800 `n6146:0.5` vor `o153453:0.5`); in allen hat die Kreatur auch die kleinere ID, „nach ID über beide Arten“ gibt dasselbe, „Objekte zuerst“ nicht | ein Gleichstand, bei dem das Objekt die kleinere ID hat |
 
 - `Vendors.lua`, Regel 5 (Ruf und von einer Quest genannt) belegen nur zwei Items (Enriched Manna Biscuit 13724,
   Hallowed Brazier 22014, beide bei den drei Quartiermeistern der Argentumdämmerung); Ruf allein (Blessed Sunfruit,

@@ -429,11 +429,7 @@ def listed_items(snap, sel, data):
 
     def listed(item):
         row = sel.items.get(item)
-        if row is None:
-            return False
-        quality = int_(row, "Quality")
-        return (item in named or (is_gear(row) and quality >= 1) or quality >= 3
-                or items.kept(row, spells, dropped.get(item, set())))
+        return row is not None and items.with_source(item, row, spells, dropped.get(item, set()), named)
     return listed
 
 
