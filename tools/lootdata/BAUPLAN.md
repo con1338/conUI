@@ -1,7 +1,8 @@
 # Bauplan Stufe 3: Loot-Daten selbst erzeugen
 
 Stand: 2026-12-04. Dies ist der Plan; umgesetzt sind P0 (Gerüst, siehe [`README.md`](README.md) und Abschnitt
-„Befunde aus P0“), P1 (Items), P2 (Dropchancen und Creatures) und P3 (Quests und Journey, Abschnitt 2). Er beschreibt, wie `EldoUI_LootData/` (15 Dateien plus
+„Befunde aus P0“), P1 (Items), P2 (Dropchancen und Creatures), P3 (Quests und Journey, Abschnitt 2) und aus P4
+Vendors und Recipes (World offen, Abschnitt 2). Er beschreibt, wie `EldoUI_LootData/` (15 Dateien plus
 `Locale/deDE.lua` und `Locale/zhCN.lua`, zusammen rund 4,6 MB) künftig aus cmangos/classic-db entsteht, ohne EldoUIs
 unveröffentlichten Generator `tools/lootdata/gen_lootdata.py` 1.8.0.
 
@@ -264,8 +265,9 @@ Licensed GPL-3.0-or-later. …`. Wie in Stufe 2 darf nur diese Zeile abweichen; 
 - **Abhängigkeit (für P3, P4, P7):** `creatures` liest `Quests.lua` (starts/ends/reqItems/reqTargets/i-Starter,
   `providedItem`), `Journey.lua` (starts/ends), `Attunements.lua` (Zielitems), `Instances.lua` (`instances` mit
   `map`, Bossen, `also`, `trash`; `instanceOrder`), `World.lua` (`worldDrops`, `rares`, `worldMobs`), `Vendors.lua`
-  (`vendors`) und `Recipes.lua` (`trainerSets`). Reihenfolge in `GENERATORS` heute: `quests`, `creatures`, `items`,
-  `core`.
+  (`vendors`) und `Recipes.lua` (`trainerSets`). Reihenfolge in `GENERATORS` heute (nach P4 Vendors/Recipes):
+  `quests`, `vendors`, `recipes`, `creatures`, `items`, `core`; `vendors` liest `Quests.lua`/`Attunements.lua`,
+  `recipes` nichts.
   Kommen deren Generatoren dazu, stehen sie **vor** `creatures` und dürfen `Creatures.lua` nicht lesen. Für **P4**
   heißt das: `worldDrops`, `rares` und `worldMobs` aus der Momentaufnahme und `gen/loot.py` ableiten (nicht aus
   `LD.mobs`/`LD.loot`), `vendors` und `trainerSets` aus `npc_vendor`/`npc_trainer`. Für **P7**: `instances` (Bosse,
@@ -381,38 +383,37 @@ Licensed GPL-3.0-or-later. …`. Wie in Stufe 2 darf nur diese Zeile abweichen; 
   als `+n`, „beste zuerst“, bei Gleichstand nach ID.
 - **Risiko:** gering, sobald die Vorgänger stimmen.
 
-### Vendors.lua ✅/🟨 (Aufwand klein)
+### Vendors.lua ✅ (umgesetzt in P4)
 
 - **Format:** `vendors` (`*` = begrenzter Vorrat), `vendorByItem` (`+<mehr>`), `price` (Kaufpreis in Kupfer).
 - **Liest das Addon:** alles.
-- **Geprüft:** Händler 66 und 340 gegen `npc_vendor`:
-  - `*` genau bei `maxcount > 0`.
-  - Gehalten werden Rezepte (Klasse 9) und vermutlich Ruf- und Ehrenware. Handwerksbedarf (Klasse 7) und Rüstung
-    der Qualität 1 fallen weg.
-  - `price` ist `BuyPrice` (728 → 200).
-- **Offen:**
-  - Die genaue Auswahl der „kept items“.
-  - `npc_vendor_template` (VendorTemplateId).
-- **Risiko:** gering.
+- **Stand nach P4:** `gen/vendors.py` erzeugt die Datei byte-genau (bis auf die erste Zeile), ohne Ausnahme. Regeln im
+  [README](README.md#vendorslua-genvendorspy); in Kurzform:
+  - Verkauft: `npc_vendor` plus die Zeilen der `VendorTemplateId` (`npc_vendor_template`); `*` bei `maxcount` > 0 in
+    irgendeiner Zeile; `+<n>` nach 8 Händlern; `price` = `BuyPrice`, wenn > 0.
+  - **Gehalten:** Ausrüstung ab Qualität 2, Rezepte mit Handwerk, alles ab Qualität 3, Rezepte (Klasse 9) ab Qualität 2,
+    Ruf-Items, die eine Quest von `LD.quests` oder ein Ziel von `LD.attunes` nennt; nicht `JUNK_NAME`.
+  - Die Auswahl ist **nicht** „steht in `LD.items`“: 93 Händler-Items kommen nur über `Sources.lua` (`v`) in
+    `LD.items`, umgekehrt führt `LD.items` weiße Ausrüstung und Quest-Handwerksgut, die Händler nicht zeigen.
+- **Abhängigkeit:** liest `Quests.lua` und `Attunements.lua`; steht in `GENERATORS` vor `creatures` (die Händler kommen
+  nach `LD.mobs`) und vor `sources` (P5: `v`).
 
-### Recipes.lua ✅ (Aufwand klein bis mittel)
+### Recipes.lua ✅ (umgesetzt in P4)
 
 - **Format:** `crafts` (`result:count|reagents|skill:rank|recipeItems`), `trainer` (`skill:value|cost|reqLevel|set`),
   `trainerSets`. Das Addon liest alles.
-- **Handwerkszauber stehen in classic-db** (`spell_template`, 22 374 Zauber). wago.tools ist dafür nicht nötig.
-- **Geprüft:**
-  - Alle 1 257 Craft-Zauber stehen in `spell_template`. Reagenzien `Reagent1..8`/`ReagentCount` stimmen bei allen.
-  - Ergebnis-Item `EffectItemType1` stimmt. Die Menge weicht bei 25 Zaubern mit Würfelbereich ab; die Regel
-    (Mindestwert) ist noch festzulegen.
-  - `trainer`: Der Trainer lehrt nicht den Craft-Zauber, sondern einen Lern-Zauber (`Effect1=36`,
-    `EffectTriggerSpell1` = Craft). Beispiel 2153 ← 2338: `npc_trainer` liefert Kosten 50, Skill 165:15 und
-    15 Trainer. Diese 15 sind genau `trainerSets[1]`.
-- **Offen:**
-  - Die Nummerierung der Sets (vermutlich in der Reihenfolge des ersten Auftretens).
-  - `recipeItems` (Items mit `spelltrigger` 6 auf den Lern-Zauber).
-  - Skill und Rang ohne Trainer (`skill_line_ability` fehlt in classic-db; der Rang kommt vermutlich aus
-    `npc_trainer.reqskillvalue` oder vom Rezept-Item).
-- **Risiko:** gering bis mittel.
+- **Handwerkszauber stehen in classic-db** (`spell_template`). wago.tools ist dafür nicht nötig.
+- **Stand nach P4:** `gen/recipes.py` erzeugt die Datei byte-genau (bis auf die erste Zeile), ohne Ausnahme. Regeln im
+  [README](README.md#recipeslua-genrecipespy); in Kurzform (die offenen Fragen der Planung beantwortet):
+  - Crafts = was ein Rezept lehrt (`items.teaches`, ohne `JUNK_NAME`) ∪ `LD.trainer`.
+  - **Menge bei Würfelbereich:** Mindestwert `BasePoints + BaseDice`, mindestens 1; Verzauberung `0:0`.
+  - **`recipeItems`:** die Items, deren Benutzen-Zauber (Auslöser 0, nicht 6) den Craft über Effekt 36 lehrt.
+  - **Skill/Rang:** zuerst die Rezepte (höchster Rang), sonst der Trainer; leer ohne Fertigkeit.
+  - **`trainer`:** Lern-Zauber nur über `Effect1`/`EffectTriggerSpell1`, nur Zeilen mit `reqskill` > 0, eigene Zeilen
+    und `npc_trainer_template`; Werte vom Trainer mit der kleinsten ID (3 Crafts kosten bei Trainern verschieden).
+  - **Nummerierung der Sets:** nach den sortierten NPC-Listen, lexikographisch (nicht nach erstem Auftreten).
+- **Abhängigkeit:** liest keine andere Datei; steht in `GENERATORS` vor `creatures` (die Trainer kommen nach
+  `LD.mobs`).
 
 ### Events.lua 🟨/🟥 (Aufwand mittel)
 

@@ -28,7 +28,7 @@ import export  # noqa: E402
 import extract  # noqa: E402
 import generate as G  # noqa: E402
 from gen import common, core, creatures as creatures_gen, items as items_gen, loot as loot_gen, luaread  # noqa: E402
-from gen import quests as quests_gen  # noqa: E402
+from gen import quests as quests_gen, recipes as recipes_gen, vendors as vendors_gen  # noqa: E402
 
 FIXTURE = os.path.join(HERE, "fixtures", "snapshot")
 COMMIT = "0123456789abcdef0123456789abcdef01234567"
@@ -222,8 +222,8 @@ raises("generate: unknown generator", ValueError, G.pick, "core,nope")
 check("generate: generator_for", (G.generator_for("Core.lua"), G.generator_for("Items.lua"),
                                   G.generator_for("Journey.lua"), G.generator_for("Sources.lua")),
       ("core", "items", "quests", None))
-check("generate: quests, creatures, items, core", [m.NAME for m in G.GENERATORS],
-      ["quests", "creatures", "items", "core"])
+check("generate: the order of GENERATORS", [m.NAME for m in G.GENERATORS],
+      ["quests", "vendors", "recipes", "creatures", "items", "core"])
 
 # The core fixture has only item_template; items has its own tests below.
 argv = ["--db", FIXTURE, "--data", out, "--only", "core"]
@@ -1554,6 +1554,192 @@ check("main: Events.lua missing is exit 2", (result, "Traceback" in out_text), (
 check("main: ... nothing written", common.read(qdata_dir, "Quests.lua"), qwritten)
 quests_gen.OVERRIDES = os.path.join(HERE, "overrides", "quests.json")
 shutil.rmtree(qtmp)
+
+# ----------------------------------------------------------------------
+# vendors: Vendors.lua from a small snapshot built here
+# ----------------------------------------------------------------------
+VR_ITEM_COLUMNS = (["entry", "name", "Quality", "class", "InventoryType", "RequiredSkill", "RequiredSkillRank",
+                    "RequiredReputationFaction", "BuyPrice"]
+                   + ["spell%s_%d" % (k, i) for i in range(1, 6) for k in ("id", "trigger")])
+VR_SPELL_COLUMNS = (["Id"] + ["%s%d" % (k, e) for e in (1, 2, 3) for k in (
+    "Effect", "EffectTriggerSpell", "EffectItemType", "EffectBasePoints", "EffectBaseDice", "EffectApplyAuraName")]
+    + ["Reagent%d" % k for k in range(1, 9)] + ["ReagentCount%d" % k for k in range(1, 9)])
+
+
+def vitem(entry, name, quality=1, cls=15, slot=0, price=100, **kw):
+    row = {"entry": entry, "name": name, "Quality": quality, "class": cls, "InventoryType": slot, "BuyPrice": price}
+    row.update(kw)
+    return row
+
+
+def learns(spell_id, *taught, **kw):
+    """A learn spell: effect 36 with the taught spells in effects 1, 2, ..."""
+    row = {"Id": spell_id}
+    for e, t in enumerate(taught, 1):
+        row.update({"Effect%d" % e: 36, "EffectTriggerSpell%d" % e: t})
+    row.update(kw)
+    return row
+
+
+def makes(spell_id, item_id=0, base=0, dice=1, effect=24, reagents=()):
+    row = {"Id": spell_id, "Effect1": effect, "EffectItemType1": item_id, "EffectBasePoints1": base,
+           "EffectBaseDice1": dice}
+    for k, (reagent, n) in enumerate(reagents, 1):
+        row.update({"Reagent%d" % k: reagent, "ReagentCount%d" % k: n})
+    return row
+
+
+V_ITEMS = [
+    vitem(2001, "Green Sword", 2, 2, 13), vitem(2002, "White Sword", 1, 2, 13),
+    vitem(2003, "Blue Bridle", 3, 15), vitem(2004, "Recipe: Stew", 1, 9, spellid_1=701),
+    vitem(2005, "Expert Cookbook", 1, 9), vitem(2006, "Tome of Shot", 2, 9, price=0),
+    vitem(2007, "Lesser Essence", 2, 7), vitem(2008, "Manna Biscuit", 1, 0, RequiredReputationFaction=529),
+    vitem(2009, "Sunfruit", 1, 0, RequiredReputationFaction=529), vitem(2010, "Coarse Thread", 1, 7),
+    vitem(2011, "Deprecated Green Sword", 2, 2, 13), vitem(2012, "Green Pouch", 2, 1, 18),
+    vitem(2014, "Mantle of the Dawn", 2, 12, RequiredReputationFaction=529),
+    vitem(2015, "Test Bridle", 3, 15),
+]
+V_SPELLS = [learns(701, 601), makes(601, 3001)]
+V_VENDOR = ([{"entry": 10, "item": i} for i in (2001, 2002, 2005, 2010, 2099)]
+            + [{"entry": 12, "item": i} for i in (2002, 2007, 2009, 2010, 2011, 2012, 2014, 2015)]
+            + [{"entry": n, "item": 2003} for n in range(20, 30)]
+            + [{"entry": 14, "item": i} for i in (2004, 2006, 2008)]
+            + [{"entry": 11, "item": 2004, "maxcount": 2}])  # limited here, not in the template
+V_TEMPLATE = [{"entry": 100, "item": 2001, "maxcount": 1}, {"entry": 100, "item": 2004}]
+V_MOBS = [{"Entry": 10, "VendorTemplateId": 100}, {"Entry": 11, "VendorTemplateId": 100},
+          {"Entry": 13, "VendorTemplateId": 101}]
+vtmp = tempfile.mkdtemp(prefix="lootdata-vendors-")
+vsnap_dir = os.path.join(vtmp, "snap")
+os.makedirs(vsnap_dir)
+write_table(vsnap_dir, "world.item_template", VR_ITEM_COLUMNS, V_ITEMS)
+write_table(vsnap_dir, "world.spell_template", VR_SPELL_COLUMNS, V_SPELLS)
+write_table(vsnap_dir, "world.npc_vendor", ["entry", "item", "maxcount"], V_VENDOR)
+write_table(vsnap_dir, "world.npc_vendor_template", ["entry", "item", "maxcount"], V_TEMPLATE)
+write_table(vsnap_dir, "world.creature_template", ["Entry", "VendorTemplateId", "TrainerTemplateId"], V_MOBS)
+with open(os.path.join(vsnap_dir, "meta.json"), "w", encoding="utf-8") as fh:
+    fh.write('{"commit": "%s", "date": "2026-01-02", "source": "cmangos/classic-db"}\n' % COMMIT)
+VDATA = {"Quests.lua": 'LD.quests = {\n[1]="%s",\n}\n' % quest("", "2008:1,2010:5"),
+         "Attunements.lua": 'LD.attunes = {\nk="raid|raids|both|x|1-60|24|9999",\n}\n'}
+vsnap = common.Snapshot(vsnap_dir)
+vtext = vendors_gen.generate(vsnap, VDATA.get)["Vendors.lua"]
+check("vendors: LD.vendors: kept items by id, * when a row has a limited supply (own rows and the template's); "
+      "vendors without a kept item and an empty template left out", luaread.assignment(vtext, "vendors"),
+      {**{10: "2001*,2004", 11: "2001*,2004*", 14: "2004,2006,2008"}, **{n: "2003" for n in range(20, 30)}})
+vkeep = {e: vendors_gen.keep(r, vsnap.by_key("spell_template", "Id"), {2008, 2010})
+         for e, r in vsnap.by_key("item_template").items()}
+check("vendors: keep(): green gear, quality 3, a recipe that teaches a craft, a recipe of quality 2, a reputation "
+      "item a quest names", sorted(e for e, k in vkeep.items() if k), [2001, 2003, 2004, 2006, 2008])
+check("vendors: keep() leaves out white gear, a book without a craft, a green trade good, a reputation item no quest "
+      "names, a quest item without reputation, leftovers, a green bag, a green reputation item no quest names",
+      sorted(e for e, k in vkeep.items() if not k), [2002, 2005, 2007, 2009, 2010, 2011, 2012, 2014, 2015])
+check("vendors: LD.vendorByItem: by npc, the first 8, then +<more>", luaread.assignment(vtext, "vendorByItem"),
+      {2001: "10,11", 2003: "20,21,22,23,24,25,26,27,+2", 2004: "10,11,14", 2006: "14", 2008: "14"})
+check("vendors: LD.price: BuyPrice, none without one", luaread.assignment(vtext, "price"),
+      {2001: 100, 2003: 100, 2004: 100, 2008: 100})
+check("vendors: by_item_text at the edge", (vendors_gen.by_item_text(list(range(1, 9))),
+                                            vendors_gen.by_item_text(list(range(1, 10)))),
+      ("1,2,3,4,5,6,7,8", "1,2,3,4,5,6,7,8,+1"))
+ok("vendors: the file layout", vtext.startswith("\n".join([
+    common.header(COMMIT), "", "local LD = EldoUI_LootData", "if not LD then return end", vendors_gen.VENDORS_HEAD,
+    "LD.vendors = {", '[10]="2001*,2004",'])) and vtext.endswith('[2008]=100,\n}\n'))
+check("vendors: the sections in order", [line for line in vtext.split("\n") if line.startswith(("LD.", "--"))][1:],
+      [vendors_gen.VENDORS_HEAD, "LD.vendors = {", vendors_gen.BY_ITEM_HEAD, "LD.vendorByItem = {",
+       vendors_gen.PRICE_HEAD, "LD.price = {"])
+
+# through main: written; a missing input file or table is exit 2, nothing written
+vdata_dir = os.path.join(vtmp, "data")
+os.makedirs(vdata_dir)
+for name, body in VDATA.items():
+    write(os.path.join(vdata_dir, name), body)
+vargv = ["--db", vsnap_dir, "--data", vdata_dir, "--only", "vendors"]
+result, out_text = quiet(G.main, vargv)
+check("main: vendors on the fixture", (result, common.read(vdata_dir, "Vendors.lua") == vtext), (0, True))
+os.remove(os.path.join(vdata_dir, "Quests.lua"))
+result, out_text = quiet(G.main, vargv)
+check("main: vendors without Quests.lua is exit 2", (result, "Traceback" in out_text), (2, False))
+write(os.path.join(vdata_dir, "Quests.lua"), VDATA["Quests.lua"])
+os.remove(os.path.join(vsnap_dir, "world.npc_vendor_template.tsv"))
+result, out_text = quiet(G.main, vargv)
+check("main: vendors without npc_vendor_template is exit 2",
+      (result, "no table world.npc_vendor_template" in out_text, common.read(vdata_dir, "Vendors.lua") == vtext),
+      (2, True, True))
+shutil.rmtree(vtmp)
+
+# ----------------------------------------------------------------------
+# recipes: Recipes.lua from a small snapshot built here
+# ----------------------------------------------------------------------
+R_SPELLS = [
+    makes(601, 3001, reagents=[(3101, 2), (3102, 1), (3103, 4)]),  # count 0 + 1
+    makes(602, 3002, base=1, dice=2),                    # rolls 3-..: the least, 3
+    makes(603, 3003, dice=0),                            # 0: makes 1
+    makes(604, 99, effect=53),                           # an enchant: 0:0
+    {"Id": 605, "Effect1": 2},                           # no craft
+    makes(606, 3006), makes(607, 3007, base=1), makes(608, 3008), makes(609, 3009),
+    learns(701, 601), learns(702, 602), learns(703, 603), learns(704, 604), learns(705, 605),
+    learns(706, 612, 606),                               # 606 only in effect 2: not a trainer craft
+    learns(707, 607), learns(708, 608), learns(709, 609),
+    {"Id": 710, "Effect1": 6, "EffectTriggerSpell1": 601},  # not a learn spell
+]
+R_ITEMS = [
+    vitem(3201, "Recipe: One", 1, 9, RequiredSkill=165, RequiredSkillRank=50, spellid_1=701),
+    vitem(3202, "Recipe: One Again", 1, 9, RequiredSkill=165, RequiredSkillRank=75, spellid_1=701),
+    vitem(3203, "Deprecated Recipe: Nine", 1, 9, RequiredSkill=165, RequiredSkillRank=1, spellid_1=709),
+    vitem(3204, "Book: Conjure", 1, 9, spellid_1=707),
+    vitem(3205, "Formula: Shine", 1, 9, RequiredSkill=333, RequiredSkillRank=10, spellid_1=704),
+]
+
+
+def trow(entry, spell, skill=165, value=40, cost=100, level=0):
+    return {"entry": entry, "spell": spell, "reqskill": skill, "reqskillvalue": value, "spellcost": cost,
+            "reqlevel": level}
+
+
+R_TRAINER = [trow(40, 701, level=5), trow(40, 708, value=90, cost=200), trow(60, 702, 164, 10, 50),
+             trow(60, 705, 164), trow(60, 706, 164), trow(70, 707, 0, 0), trow(41, 710),
+             trow(42, 703, 186, 1, 10), trow(42, 704, 333, 1, 10)]
+R_TEMPLATE = [trow(900, 701, level=5), trow(900, 702, 164, 10, 50), trow(900, 708, value=90, cost=100)]
+rtmp = tempfile.mkdtemp(prefix="lootdata-recipes-")
+rsnap_dir = os.path.join(rtmp, "snap")
+os.makedirs(rsnap_dir)
+write_table(rsnap_dir, "world.item_template", VR_ITEM_COLUMNS, R_ITEMS)
+write_table(rsnap_dir, "world.spell_template", VR_SPELL_COLUMNS, R_SPELLS)
+T_COLUMNS = ["entry", "spell", "reqskill", "reqskillvalue", "spellcost", "reqlevel"]
+write_table(rsnap_dir, "world.npc_trainer", T_COLUMNS, R_TRAINER)
+write_table(rsnap_dir, "world.npc_trainer_template", T_COLUMNS, R_TEMPLATE)
+write_table(rsnap_dir, "world.creature_template", ["Entry", "VendorTemplateId", "TrainerTemplateId"],
+            [{"Entry": 50, "TrainerTemplateId": 900}, {"Entry": 51, "TrainerTemplateId": 901}])
+with open(os.path.join(rsnap_dir, "meta.json"), "w", encoding="utf-8") as fh:
+    fh.write('{"commit": "%s", "date": "2026-01-02", "source": "cmangos/classic-db"}\n' % COMMIT)
+rsnap = common.Snapshot(rsnap_dir)
+rtext = recipes_gen.generate(rsnap, {}.get)["Recipes.lua"]
+check("recipes: LD.crafts: result and least count (at least 1), reagents in slot order, the highest skill rank of "
+      "the recipes before the trainer's, recipe items by id, an enchant 0:0, no skill for a class conjure, no "
+      "leftover recipes, nothing that is no craft or only taught in effect 2",
+      luaread.assignment(rtext, "crafts"),
+      {601: "3001:1|3101:2,3102:1,3103:4|165:75|3201,3202", 602: "3002:3||164:10", 603: "3003:1||186:1",
+       604: "0:0||333:10|3205", 607: "3007:2|||3204", 608: "3008:1||165:90"})
+check("recipes: LD.trainer: only rows with a profession, the values of the trainer with the lowest id (40 asks 200, "
+      "the template of 50 asks 100), the set", luaread.assignment(rtext, "trainer"),
+      {601: "165:40|100|5|1", 602: "164:10|50|0|3", 603: "186:1|10|0|2", 604: "333:1|10|0|2",
+       608: "165:90|200|0|1"})
+check("recipes: LD.trainerSets numbered by their sorted id lists (own rows and TrainerTemplateId)",
+      luaread.assignment(rtext, "trainerSets"), {1: "40,50", 2: "42", 3: "50,60"})
+ok("recipes: the file layout", rtext.startswith("\n".join([
+    common.header(COMMIT), "", "local LD = EldoUI_LootData", "if not LD then return end", recipes_gen.CRAFTS_HEAD,
+    "LD.crafts = {", '[601]="3001:1|3101:2,3102:1,3103:4|165:75|3201,3202",'])) and rtext.endswith('[3]="50,60",\n}\n'))
+check("recipes: the sections in order", [line for line in rtext.split("\n") if line.startswith(("LD.", "--"))][1:],
+      [recipes_gen.CRAFTS_HEAD, "LD.crafts = {", recipes_gen.TRAINER_HEAD, "LD.trainer = {", recipes_gen.SETS_HEAD,
+       "LD.trainerSets = {"])
+raises("recipes: result() of a spell that is no craft", ValueError, recipes_gen.result, {"Id": "605", "Effect1": "2",
+                                                                                        "Effect2": "0", "Effect3": "0"})
+rargv = ["--db", rsnap_dir, "--data", rtmp, "--only", "recipes"]
+result, out_text = quiet(G.main, rargv)
+check("main: recipes on the fixture", (result, common.read(rtmp, "Recipes.lua") == rtext), (0, True))
+write_table(rsnap_dir, "world.npc_trainer", ["entry", "spell"], R_TRAINER)
+result, out_text = quiet(G.main, rargv)
+check("main: recipes with a column missing is exit 2",
+      (result, "world.npc_trainer has no column reqskill" in out_text, "Traceback" in out_text), (2, True, False))
+shutil.rmtree(rtmp)
 
 # ----------------------------------------------------------------------
 # The repository: Core.lua is what core makes of the other files

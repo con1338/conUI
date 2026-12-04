@@ -2,9 +2,10 @@
 
 `EldoUI_LootData/` entsteht hier aus [cmangos/classic-db](https://github.com/cmangos/classic-db), ohne EldoUIs
 unveröffentlichten Generator. Der Plan mit allen Regeln und Arbeitspaketen steht in [`BAUPLAN.md`](BAUPLAN.md).
-Stand: Pakete P0 (Gerüst), P1 (Items), P2 (Dropchancen, Creatures) und P3 (Quests, Journey). Erzeugt werden
-`Quests.lua`, `Journey.lua`, `Creatures.lua`, `Items.lua` und `Core.lua`, alle byte-genau (bis auf die erste Zeile);
-die anderen Dateien bleiben, wie sie sind, bis ihr Generator kommt.
+Stand: Pakete P0 (Gerüst), P1 (Items), P2 (Dropchancen, Creatures), P3 (Quests, Journey) und aus P4 Vendors und
+Recipes. Erzeugt werden `Quests.lua`, `Journey.lua`, `Vendors.lua`, `Recipes.lua`, `Creatures.lua`, `Items.lua` und
+`Core.lua`, alle byte-genau (bis auf die erste Zeile); die anderen Dateien bleiben, wie sie sind, bis ihr Generator
+kommt (`World.lua`: offen, BAUPLAN Abschnitt 2).
 
 ## Aufruf
 
@@ -64,11 +65,13 @@ Hash der Client-Tabelle).
 |---|---|
 | `build_db.sh` | Client-Tabellen holen und prüfen (`export.py --fetch-client`, mit `LOOTDATA_CLIENT_CSV` aus einem Ordner); MariaDB: Dump, `Updates/[0-9]*.sql`, `Updates/Instances/[0-9]*.sql` in `lootdata_world` (der erste Fehler bricht ab, ein Ordner ohne Dateien auch); `locales/German/*.sql` und danach `locales/OtherLocales_cmangos_fixes.sql` in `lootdata_de`, `locales/Chinese/*.sql` in `lootdata_zh` (utf8mb4, `--force`; nur die bekannten Fehler gehen durch und werden genannt, erkannt an Datei **und** Fehlermeldung); dann `export.py` |
 | `export.py` | schreibt die Tabellen als `<db>.<tabelle>.tsv.gz` (db: `world`, `de`, `zh`), dazu die Client-Tabellen, die classic-db fehlen, als `client.<tabelle>.tsv.gz` (bisher nur `CreatureSpellData`, von wago.tools über `tools/forever/wago.py`, Produkt `wow_classic_era`, Build `CLIENT_BUILD` 1.15.9.70576; ohne Netz mit `--client-csv <ordner>`), und `meta.json` (Commit, Datum, Server, Client-Build und sha256 je Client-Tabelle, Spalten, Schlüssel, Zeilenzahlen). Erst in einen temporären Ordner, der bei Erfolg die alte Momentaufnahme ersetzt; jeder Fehler: Exit-Code 2 |
-| `generate.py` | `--db`, `--check`, `--only`, `--data`, `--out`, `--lines`; ruft die Generatoren aus `gen/` auf: `quests`, `creatures`, `items`, `core` |
+| `generate.py` | `--db`, `--check`, `--only`, `--data`, `--out`, `--lines`; ruft die Generatoren aus `gen/` auf: `quests`, `vendors`, `recipes`, `creatures`, `items`, `core` |
 | `gen/common.py` | Leser der Momentaufnahme (eine fehlende Spalte ist ein Fehler mit Tabellenname), Fehlerklassen, Kopfzeile und ihr Commit, Lua-Ausgabe (Quoting, Zahlen, sortierte Schlüssel), Zählen der Einträge, Gemeinsames (`NOT_GEAR`, `CHEST`, `int_`) |
 | `gen/inputs.py` | liest die Felder von `LD.quests`, `LD.journey` und `LD.attunes`, die `items` und `creatures` brauchen (ein Leser für beide; `quests` nimmt daraus die Feldnummern von `LD.attunes`) |
 | `gen/overrides.py` | liest `overrides/*.json` und prüft jede Datei gegen ihr Schema (erlaubte Schlüssel, Typen) |
 | `gen/quests.py` | `Quests.lua` (`LD.quests`, `questText`, `questByItem`, `tokens`, `questClosedBy`, `questEligibilityUnknown`) und `Journey.lua` (`LD.journey`), Regeln unten |
+| `gen/vendors.py` | `Vendors.lua`: `LD.vendors`, `LD.vendorByItem`, `LD.price` (Regeln unten) |
+| `gen/recipes.py` | `Recipes.lua`: `LD.crafts`, `LD.trainer`, `LD.trainerSets` (Regeln unten) |
 | `gen/items.py` | `Items.lua`: `LD.items` (Regeln unten) und `LD.itemNotes` aus `overrides/notes.json` |
 | `gen/loot.py` | Dropchancen von Kreaturen, Objekten und Referenzen (Regel unten); geteilt von creatures und später instances, world, sources |
 | `gen/creatures.py` | `Creatures.lua`: `LD.mobs`, `LD.tameSpells`, `LD.loot`, `LD.objects`, `LD.objectLoot` (Regeln unten) |
@@ -143,6 +146,64 @@ diese Ausrüstung mit der Klassenmaske der Quest (`RequiredClasses`), sortiert n
 `quests` liest dafür `Events.lua`, `Attunements.lua` und `Instances.lua` über `data(path)`; ihre Generatoren (P7)
 müssen vor `quests` laufen und dürfen `Quests.lua` und `Journey.lua` nicht lesen (BAUPLAN, Abhängigkeiten).
 `creatures` und `items` lesen `Quests.lua`/`Journey.lua` und kommen danach.
+
+## Vendors.lua (gen/vendors.py)
+
+Alle drei Abschnitte byte-genau, ohne Ausnahme (312 Händler, 984 Items, 974 Preise).
+
+**Was ein Händler verkauft:** seine Zeilen in `npc_vendor` und die Zeilen seiner `VendorTemplateId`
+(`npc_vendor_template`). **Welche Items** (`keep()`; nicht bei Namen wie `Deprecated …`, `Test …`, siehe Items):
+
+1. Ausrüstung ab Qualität 2 (wie bei Items: ein Slot außer keinem, Hemd, Tasche, Wappenrock, Munition);
+2. ein Rezept, das ein Handwerk lehrt (`teaches` von Items);
+3. alles ab Qualität 3 (Reittiere, Köcher und Standarten der Ruf-Händler);
+4. ein Rezept (Klasse 9) ab Qualität 2 (Tome of Tranquilizing Shot);
+5. ein Item, das Ruf verlangt (`RequiredReputationFaction`) und das eine Quest von `LD.quests` oder ein Ziel von
+   `LD.attunes` nennt (Enriched Manna Biscuit und Hallowed Brazier der Argentumdämmerung; Blessed Sunfruit nennt keine
+   Quest und fehlt).
+
+Weiße Ausrüstung, Handwerksgut, Essen, Taschen, Munition und Reagenzien fallen also weg, auch wenn `LD.items` sie
+führt. Ein Händler ohne gehaltenes Item fehlt.
+
+- `LD.vendors`: `npcID = "itemID,..."` nach Item-ID; `*`, wenn eine seiner Zeilen begrenzten Vorrat hat (`maxcount` > 0,
+  eigene oder Vorlage).
+- `LD.vendorByItem`: die Händler von `LD.vendors` nach NPC-ID, die ersten 8, der Rest als `+<n>`.
+- `LD.price`: `BuyPrice` jedes Items von `LD.vendorByItem`, wenn es einen hat (10 haben keinen).
+
+`vendors` liest `Quests.lua` und `Attunements.lua` (Regel 5, über `gen/inputs.py`), aber nicht `Items.lua`: `Sources.lua`
+führt die Händler-Items (`v`), und `Items.lua` führt, was `Sources.lua` nennt (93 Items stehen nur deshalb in `LD.items`).
+Die Regel steht daher allein auf der Momentaufnahme.
+
+## Recipes.lua (gen/recipes.py)
+
+Alle drei Abschnitte byte-genau, ohne Ausnahme (1 257 Crafts, 441 Trainer-Crafts, 53 Sets).
+
+**Welche Crafts:** jeder Zauber, den ein Rezept lehrt (`teaches` von Items: Effekt 36 eines Benutzen-Zaubers, dessen
+Zauber ein Item herstellt (24) oder verzaubert (53); Rezepte mit Namen wie `Deprecated …` zählen nicht), und jeder
+Craft von `LD.trainer`.
+
+**`LD.crafts`** `craftSpellID = "resultItem:count|reagent:count,...|skill:rank|recipeItem,..."` (leere Felder am Ende
+fallen weg):
+
+- `resultItem:count`: das Item des ersten Effekts 24 und die kleinste Menge `EffectBasePoints + EffectBaseDice`,
+  mindestens 1 (25 Crafts würfeln einen Bereich, z. B. 1–3: der Mindestwert; 18 haben 0 und machen 1). Eine
+  Verzauberung (53) ist `0:0`.
+- Reagenzien `Reagent1..8`/`ReagentCount1..8` in Slot-Reihenfolge.
+- `skill:rank`: `RequiredSkill:RequiredSkillRank` der Rezepte (der höchste Rang, wenn mehrere lehren: 7153 hat 125 und
+  185), sonst `reqskill:reqskillvalue` des Trainers wie in `LD.trainer`; leer ohne Fertigkeit (die Beschwörungen der
+  Magier und Hexenmeister, die ein Buch lehrt). Das Rezept geht vor: 7771 lehrt der Trainer ab 70, das Rezept ab 90.
+- `recipeItems`: die Items, die den Craft lehren, nach ID.
+
+**`LD.trainer`** `craftSpellID = "skill:value|cost|reqLevel|trainerSet"`: was ein Trainer lehrt (`npc_trainer`, dazu
+`npc_trainer_template` über `TrainerTemplateId`), ist ein Lern-Zauber: `Effect1` = 36, `EffectTriggerSpell1` = der Craft.
+Nur Zeilen mit Beruf (`reqskill` > 0) zählen; Klassenzauber (Conjure Food, Create Soulstone) sind keine
+Trainer-Crafts. Die Werte (`reqskill`, `reqskillvalue`, `spellcost`, `reqlevel`) kommen vom Trainer mit der kleinsten
+ID.
+
+**`LD.trainerSets`** `set = "npcID,..."`: jede Menge von Trainern (nach ID), die einen Craft von `LD.trainer` lehren,
+nummeriert ab 1 in der Reihenfolge ihrer sortierten ID-Listen (lexikographisch: `223,…,7866,…` vor `223,…,5811,11083`).
+
+`recipes` liest keine andere Datei.
 
 ## Items.lua
 
@@ -352,7 +413,21 @@ lesen (BAUPLAN, Abhängigkeiten).
   | `LD.mobs` Regel 3: zähmbare Tiere ohne NPC-Flags | Crag Stalker 4126 (Questgeber-Flag) | neue zähmbare Tiere mit NPC-Flags (Händler, Questgeber) |
   | Items, Regel 4: nur von Kreaturen, nicht aus Truhen | Heated Ancient Blade (Qualität 4, nur aus einer Truhe) | blaue/lila Items, die nur Truhen geben; „genau Qualität 3 von irgendwem“ erklärt es ebenso |
   | `LD.questByItem`: Ausrüstung erst ab Qualität 1 | Ripped Prospector Belt 4982 (Qualität 0, Quest 738) fehlt | graue Ausrüstung als Questbelohnung |
+  | `LD.vendors` Regel 5: Ruf-Item, das eine Quest nennt | 13724, 22014 (Argentumdämmerung) | Ruf-Items mit und ohne Quest bei Händlern |
+  | `LD.vendors` Regel 4: Rezept ab Qualität 2 ohne Handwerk | Tome of Tranquilizing Shot 16665 | grüne Klassenbücher oder Bücher ohne Handwerk bei Händlern |
+  | `LD.trainer`: Werte vom Trainer mit der kleinsten ID | 13622 (1317: 2 255; 11072/11074: 2 250) | Crafts, die verschiedene Trainer verschieden teuer lehren |
+  | `LD.trainer`: nur `Effect1` eines Lern-Zaubers | Goblin Mortar 12768 (13240 in Effekt 2 fehlt) | weitere Lern-Zauber mit zwei Crafts |
+  | `LD.crafts`: höchster Rang mehrerer Rezepte | 7153 (Rezepte mit 125 und 185) | Crafts mit mehreren Rezepten verschiedenen Rangs |
 
+- `Vendors.lua`, Regel 5 (Ruf und von einer Quest genannt) belegen nur zwei Items (Enriched Manna Biscuit 13724,
+  Hallowed Brazier 22014, beide bei den drei Quartiermeistern der Argentumdämmerung); Ruf allein (Blessed Sunfruit,
+  Mantle of the Dawn) oder Quest allein (Coarse Thread, andere Handwerksgüter, Getränke) reicht nicht.
+  Regel 4 (Rezept ab Qualität 2 ohne Handwerk) belegt nur Tome of Tranquilizing Shot (16665). Steht in der Tabelle.
+- `Recipes.lua`: Dass die Kosten vom Trainer mit der kleinsten ID kommen, belegen 3 Crafts, bei denen Trainer
+  verschieden viel verlangen (10621: 4 000 bei 7870, 9 000 bei 7871; 10647; 13622: 2 255 bei 1317, 2 250 bei 11072 und
+  11074, also nicht das Minimum und nicht der häufigste Wert). Dass nur `Effect1` eines Lern-Zaubers zählt, belegt nur
+  Goblin Mortar (12768: lehrt 12716 und in Effekt 2 13240 „The Mortar: Reloaded“, das fehlt); 28 Trainer-Zeilen haben
+  einen zweiten Lern-Effekt. Der höchste Rang bei mehreren Rezepten belegt nur 7153.
 - Items, nicht belegt bei `ec4f596` (kein ausgewähltes Item hat sie): die Waffenfertigkeiten 136, 176, 228, 229
   und 473 (aus der Liste der Classic-Waffenfertigkeiten übernommen), Aura 85 mit einer anderen Energie als Mana
   (wird als `e<id>` gelistet), Angelplätze (Typ 25) als Quelle für Regel 2. Ein unbekannter `stat_type` oder ein
