@@ -61,7 +61,7 @@ Licensed Apache-2.0 like the rest of conUI (tools/lootdata/README.md).
 import os
 import weakref
 
-from . import common, creatures, loot, overrides as overrides_, quests, world
+from . import common, creatures, events, loot, overrides as overrides_, quests, world
 
 NAME = "instances"
 OUTPUTS = ["Instances.lua"]
@@ -84,12 +84,14 @@ int_ = common.int_
 # ----------------------------------------------------------------------
 # overrides/instances.json
 # ----------------------------------------------------------------------
-def load_overrides(path=None):
+def load_overrides(path=None, phases_path=None):
     """overrides/instances.json, checked (OverrideError): instanceOrder names
     every instance once; a group's wings are instances whose parent is the
     group, a parent is a group; aliases are unique among the instances and
     among the groups; a quest is listed once; an area belongs to one
-    instance or to wings of one group."""
+    instance or to wings of one group; a phase is one of
+    overrides/phases.json (like the phases of events and factions there:
+    two hand-kept files that contradict each other, not data that aged)."""
     path = path or OVERRIDES
     name = "overrides/" + os.path.basename(path)
     raw = overrides_.load(path, overrides_.INSTANCES)
@@ -121,6 +123,10 @@ def load_overrides(path=None):
             if quest in listed:
                 fail("quest %d is listed for %s and %s" % (quest, listed[quest], key))
             listed[quest] = key
+    phases = events.load_phases(phases_path)["phases"]
+    for key, inst in sorted(insts.items()):
+        if "phase" in inst and inst["phase"] not in phases:
+            fail("instances.%s.phase: phase %d is not in overrides/phases.json" % (key, inst["phase"]))
     for area, keys in sorted(area_keys(raw).items()):
         if len(keys) > 1 and len({insts[k].get("parent") for k in keys} - {None}) != 1:
             fail("area %d belongs to %s, which are not wings of one group" % (area, ", ".join(sorted(keys))))

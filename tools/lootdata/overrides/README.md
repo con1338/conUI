@@ -1,14 +1,16 @@
 # overrides/
 
 Die handgepflegten Eingaben der Loot-Daten-Generatoren (`tools/lootdata/gen/`), als JSON. Jede Datei wird gegen
-ein kleines Schema geprüft (`gen/overrides.py`: erlaubte Schlüssel, Typen, Listen, `true`/`false`); ein Tippfehler,
+ein kleines Schema geprüft (`gen/overrides.py`: erlaubte Schlüssel, Typen, Listen, `true`/`false`, bei Feldern mit
+festem Wertebereich die erlaubten Werte: `instances.json` `kind` und `status`, `attunements.json` `kind`, `group`,
+`side`, `flags`); ein Tippfehler,
 ein falscher Typ oder ein Widerspruch in der Datei selbst bricht `generate.py` mit Exit-Code 2 ab und nennt die Datei
 und die Stelle. Passt ein Eintrag nicht mehr zur Momentaufnahme, gibt es eine `WARNING` (Exit-Code 1).
 
 | Datei | Inhalt |
 |---|---|
 | `notes.json` | `itemNotes` (→ `LD.itemNotes`) und `roleNotes` (→ `LD.roleNotes` in `Events.lua`), wörtlich aus EldoUIs `Items.lua`/`Events.lua` (`extract.py`) |
-| `instances.json` | was `gen/instances.py` nicht ableiten kann (`extract.py`, danach eingegrenzt): je Instanz `name`, `map`, `kind`, `min`, `max`, `size`, `status`, `aliases`, `area`, `parent`, `phase`, die Bosse in ihrer Reihenfolge (`npc`, `also`, `object`, `rare`; ohne Loot) und `quests` (nur die Quests, die die Zonenregel nicht dorthin stellt: 229); `instanceOrder`; `groups` (`name`, `aliases`, `wings`, `quests`). Widersprüche (Reihenfolge, Flügel und `parent`, doppelte Aliase oder Quests, ein Gebiet zweier Instanzen ohne gemeinsame Gruppe) sind Exit-Code 2; eine Karte, ein Boss, ein Objekt, eine Quest, die fehlt, ein Hand-Eintrag, den die Regel schon gibt, ein Boss mit Loot, den keine Instanz nennt, eine `WARNING` |
+| `instances.json` | was `gen/instances.py` nicht ableiten kann (`extract.py`, danach eingegrenzt): je Instanz `name`, `map`, `kind`, `min`, `max`, `size`, `status`, `aliases`, `area`, `parent`, `phase`, die Bosse in ihrer Reihenfolge (`npc`, `also`, `object`, `rare`; ohne Loot) und `quests` (nur die Quests, die die Zonenregel nicht dorthin stellt: 229); `instanceOrder`; `groups` (`name`, `aliases`, `wings`, `quests`). Widersprüche (Reihenfolge, Flügel und `parent`, doppelte Aliase oder Quests, ein Gebiet zweier Instanzen ohne gemeinsame Gruppe, eine `phase`, die `phases.json` nicht hat) sind Exit-Code 2; eine Karte, ein Boss, ein Objekt, eine Quest, die fehlt, ein Hand-Eintrag, den die Regel schon gibt, ein Boss mit Loot, den keine Instanz nennt, eine `WARNING` |
 | `attunements.json` | die Zugangsziele `attunes` (je `kind`, `group`, `side`, `instance`, `minLevel`, `maxLevel`, optional `goalQuests`, `goalItems`, `reputation` {`faction`, `standing`}, `links`, `flags`; `doorQuest` leitet `gen/attunements.py` ab), `attuneOrder`, `attuneForever` (aus `Attunements.lua` gezogen) und `notClassChain` (benannte Ausnahmen der Kettenregel, je erste Quest mit `why`, von Hand). `attuneOrder` passt nicht zu `attunes` oder ein `links`-Ziel fehlt: Exit-Code 2; Zielquest, -item, Instanz oder Fraktion fehlt, `notClassChain` nicht mehr nötig: `WARNING` |
 | `phases.json` | `phases` (Nummer → `name`, `note`), `phaseByFaction`, `phaseHonor`, `eventPhase` (Event → Phase), aus `Events.lua` gezogen. Eine Phase, die `phases` nicht hat: Exit-Code 2; ein Event, das `LD.events` nicht führt, eine Fraktion, die classic-db nicht nennt: `WARNING` |
 | `creatures.json` | benannte Ausnahmen: `spawnCount` je Kreatur mit `count` (was geschrieben wird), `snapshotCount` (was classic-db sagte, als die Ausnahme entstand) und `why` |

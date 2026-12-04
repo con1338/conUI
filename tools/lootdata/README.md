@@ -53,8 +53,12 @@ Exit-Codes von `generate.py` wie in Stufe 2:
   eines Dungeons enthält einen Boss (`routes`: die Route braucht ihr Gerüst), unbekannter
   Generator, und **jede andere Ausnahme** (mit Traceback). Zu „passt nicht zum Schema“ zählen auch Widersprüche in
   einer Datei selbst (`instances.json`: `instanceOrder` nennt nicht jede Instanz genau einmal, ein Flügel ohne
-  passendes `parent`, ein Alias doppelt, eine Quest in zwei Listen; `attunements.json`: `attuneOrder` passt nicht zu
-  `attunes`, ein `links`-Ziel fehlt; `phases.json`: eine Phase, die `phases` nicht hat).
+  passendes `parent`, ein Alias doppelt, eine Quest in zwei Listen, eine `phase`, die `phases.json` nicht hat;
+  `attunements.json`: `attuneOrder` passt nicht zu `attunes`, ein `links`-Ziel fehlt; `phases.json`: eine Phase, die
+  `phases` nicht hat) und ein Wert außerhalb der erlaubten Werte eines Feldes (`instances.json`: `kind` „dungeon“/
+  „raid“, `status` „classic“/„seen“/„none“/„announced“; `attunements.json`: `kind` „raid“/„key“/„misc“, `group`
+  „raids“/„keys“/„misc“, `side` „Alliance“/„Horde“/„both“, `flags` „a“/„d“/„ad“; `gen/overrides.py`, `OneOf`). Ein
+  Tippfehler wie `kind` „Dungeon“ ließe sonst Deadmines still aus `Routes.lua` fallen.
 
 `--check` sagt dazu, wenn nur die erste Zeile abweicht (EldoUIs Kopf statt unserem).
 

@@ -2776,6 +2776,12 @@ for label, changes, want in [
         ("a goal twice in attuneOrder", {"attuneOrder": ["raidx", "keyx", "dropx", "miscx", "keyx"]},
          "twice: keyx"),
         ("an unknown side", {"attunes": dict(A_GOALS, keyx=dict(A_GOALS["keyx"], side="Neutral"))}, "'Neutral'"),
+        ("a kind with a capital", {"attunes": dict(A_GOALS, keyx=dict(A_GOALS["keyx"], kind="Key"))},
+         "attunes.keyx.kind: 'Key' is not one of 'raid', 'key', 'misc'"),
+        ("an unknown group", {"attunes": dict(A_GOALS, keyx=dict(A_GOALS["keyx"], group="key"))},
+         "attunes.keyx.group: 'key' is not one of"),
+        ("unknown flags", {"attunes": dict(A_GOALS, keyx=dict(A_GOALS["keyx"], flags="x"))},
+         "attunes.keyx.flags: 'x' is not one of"),
         ("a link to no goal", {"attunes": dict(A_GOALS, raidx=dict(A_GOALS["raidx"], links=["nope"]))}, "'nope'"),
         ("a level as text", {"attunes": dict(A_GOALS, keyx=dict(A_GOALS["keyx"], minLevel="45"))},
          "is not a whole number"),
@@ -2807,6 +2813,11 @@ write_attunes(notClassChain={"999": {"why": "c"}})
 result, out_text = quiet(G.main, aargv + ["--check"])
 check("main: a notClassChain the rule no longer gives is exit 1",
       (result, "WARNING: overrides/attunements.json: notClassChain: no chain" in out_text), (1, True))
+write_attunes(attunes=dict(A_GOALS, raidx=dict(A_GOALS["raidx"], kind="Raid")))
+result, out_text = quiet(G.main, aargv)
+check("main: an attunement kind with a typo (Raid) is exit 2, nothing written",
+      (result, "attunes.raidx.kind: 'Raid' is not one of" in out_text, "Traceback" in out_text,
+       common.read(adata_dir, "Attunements.lua") == atext), (2, True, False, True))
 write_attunes(attuneOrder=["raidx"])
 result, out_text = quiet(G.main, aargv)
 check("main: attunements.json whose attuneOrder lacks goals is exit 2, nothing written",
@@ -3017,7 +3028,13 @@ for label, changes, want in [
         ("the old trashWing", {"trashWing": {}}, "unknown key 'trashWing'"),
         ("a boss without npc", {"i_lone": {"bosses": [{"rare": True}]}}, "key 'npc' missing"),
         ("rare as a number", {"i_lone": {"bosses": [{"npc": 4, "rare": 1}]}}, "is not true or false"),
-        ("an alias that is no text", {"i_lone": {"aliases": [7]}}, "is not a text")]:
+        ("an alias that is no text", {"i_lone": {"aliases": [7]}}, "is not a text"),
+        ("a kind with a capital", {"i_lone": {"kind": "Dungeon"}},
+         "instances.lone.kind: 'Dungeon' is not one of 'dungeon', 'raid'"),
+        ("an unknown status", {"i_lone": {"status": "clasic"}}, "instances.lone.status: 'clasic' is not one of"),
+        ("a kind that is no text", {"i_lone": {"kind": 1}}, "instances.lone.kind: 1 is not one of"),
+        ("a phase phases.json lacks", {"i_lone": {"phase": 99}},
+         "instances.lone.phase: phase 99 is not in overrides/phases.json")]:
     write_instances(**changes)
     try:
         instances_gen.load_overrides(iov)
@@ -3055,6 +3072,11 @@ write(iov, _json.dumps(_ijson) + "\n")
 result, out_text = quiet(G.main, iargv + ["--check"])
 check("main: a hand quest the zone rule gives too is exit 1",
       (result, "WARNING: overrides/instances.json: solo: quest 66" in out_text), (1, True))
+write_instances(i_solo={"kind": "Dungeon"})
+result, out_text = quiet(G.main, iargv)
+check("main: a kind with a typo (Dungeon) is exit 2, nothing written",
+      (result, "instances.solo.kind: 'Dungeon' is not one of 'dungeon', 'raid'" in out_text, "Traceback" in out_text,
+       common.read(idata_dir, "Instances.lua") == itext), (2, True, False, True))
 write_instances(i_wb={"bosses": [{"npc": 4}]})
 result, out_text = quiet(G.main, iargv)
 check("main: a wing without a boss spawn on its map is exit 2, nothing written",

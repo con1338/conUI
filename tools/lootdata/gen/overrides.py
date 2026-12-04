@@ -2,8 +2,21 @@
 load(): each file is checked against a small schema (the keys it may have
 and the type of every value) before a generator uses it. A file that is
 missing, not JSON or off the schema (an unknown key such as a typo, a key
-that is missing, a value of the wrong type) is an OverrideError naming the
-file and the place in it; generate.py ends with exit code 2.
+that is missing, a value of the wrong type, a text outside the values a
+field allows, OneOf) is an OverrideError naming the file and the place in
+it; generate.py ends with exit code 2.
+
+Fields with a fixed set of values (OneOf; what the generators and the
+addon tell apart):
+  instances.*.kind     dungeon, raid (routes: "dungeon" has a route;
+                       EldoUI/Modules/LootGuide/Places.lua)
+  instances.*.status   classic, seen, none, announced (LG:Confidence in
+                       Places.lua; "notforever" it works out itself)
+  attunes.*.kind       raid, key, misc (attunements: doorQuest of a raid)
+  attunes.*.group      raids, keys, misc (the tabs of
+                       EldoUI/Modules/LootGuide/Attunements/Page.lua)
+  attunes.*.side       Alliance, Horde, both
+  attunes.*.flags      a, d, ad (a any goal quest, d boss drop)
 
   NOTES      notes.json      itemNotes {item: text}, roleNotes {role: text}
   CREATURES  creatures.json  spawnCount {npc: {count, snapshotCount, why}}
@@ -50,6 +63,13 @@ class Fields:
         self.optional = optional or {}
 
 
+class OneOf:
+    """A JSON text, one of these values."""
+
+    def __init__(self, *values):
+        self.values = values
+
+
 class ListOf:
     """A JSON list, every value the same spec."""
 
@@ -80,19 +100,20 @@ SERVICES = Fields({"name": MapOf(ID, Fields({"name": str, "snapshotName": str, "
 KEY = r"[a-z][a-z0-9_]*"
 BOSS = Fields({"npc": int}, {"also": ListOf(int), "object": int, "rare": bool})
 INSTANCES = Fields({
-    "instances": MapOf(KEY, Fields({"name": str, "map": int, "kind": str, "min": int, "max": int, "size": int,
-                                    "status": str, "aliases": ListOf(str), "area": ListOf(int),
+    "instances": MapOf(KEY, Fields({"name": str, "map": int, "kind": OneOf("dungeon", "raid"), "min": int,
+                                    "max": int, "size": int, "status": OneOf("classic", "seen", "none", "announced"), "aliases": ListOf(str), "area": ListOf(int),
                                     "bosses": ListOf(BOSS), "quests": ListOf(int)},
                                    {"parent": str, "phase": int}), "an instance key"),
     "instanceOrder": ListOf(str),
     "groups": MapOf(KEY, Fields({"name": str, "aliases": ListOf(str), "wings": ListOf(str), "quests": ListOf(int)}),
                     "a group key")})
 ATTUNEMENTS = Fields({
-    "attunes": MapOf(KEY, Fields({"kind": str, "group": str, "side": str, "instance": str, "minLevel": int,
+    "attunes": MapOf(KEY, Fields({"kind": OneOf("raid", "key", "misc"), "group": OneOf("raids", "keys", "misc"),
+                                  "side": OneOf("Alliance", "Horde", "both"), "instance": str, "minLevel": int,
                                   "maxLevel": int},
                                  {"goalQuests": ListOf(int), "goalItems": ListOf(int),
                                   "reputation": Fields({"faction": int, "standing": int}), "links": ListOf(str),
-                                  "flags": str}), "an attunement key"),
+                                  "flags": OneOf("a", "d", "ad")}), "an attunement key"),
     "attuneOrder": ListOf(str),
     "attuneForever": MapOf(KEY, str, "an instance key"),
     "notClassChain": MapOf(ID, WHY, "a quest id")})
@@ -108,6 +129,8 @@ def _type_name(spec):
         return "a text"
     if spec is bool:
         return "true or false"
+    if isinstance(spec, OneOf):
+        return "one of " + ", ".join(map(repr, spec.values))
     if isinstance(spec, ListOf):
         return "a list"
     return "an object"
@@ -126,6 +149,10 @@ def check(value, spec, where):
     if spec is bool:
         if not isinstance(value, bool):
             raise common.OverrideError("%s: %r is not true or false" % (where, value))
+        return
+    if isinstance(spec, OneOf):
+        if not isinstance(value, str) or value not in spec.values:
+            raise common.OverrideError("%s: %r is not %s" % (where, value, _type_name(spec)))
         return
     if isinstance(spec, ListOf):
         if not isinstance(value, list):
