@@ -15,6 +15,7 @@ import os
 import shutil
 import sys
 import tempfile
+from fractions import Fraction
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
@@ -24,7 +25,7 @@ sys.dont_write_bytecode = True
 import export  # noqa: E402
 import extract  # noqa: E402
 import generate as G  # noqa: E402
-from gen import common, core, items as items_gen, luaread  # noqa: E402
+from gen import common, core, items as items_gen, loot as loot_gen, luaread  # noqa: E402
 
 FIXTURE = os.path.join(HERE, "fixtures", "snapshot")
 COMMIT = "0123456789abcdef0123456789abcdef01234567"
@@ -564,6 +565,71 @@ result, out_text = quiet(G.main, iargv)
 check("items: Sources.lua missing is an error", result, 2)
 items_gen.NOTES = os.path.join(HERE, "overrides", "notes.json")
 shutil.rmtree(itmp)
+
+# ----------------------------------------------------------------------
+# gen/loot.py: drop chances
+# ----------------------------------------------------------------------
+LOOT_ROWS = ["entry", "item", "ChanceOrQuestChance", "groupid", "mincountOrRef", "maxcount", "condition_id"]
+
+
+def lrow(entry, item, chance, group=0, ref=0, maxcount=1, condition=0):
+    return {"entry": entry, "item": 0 if ref else item, "ChanceOrQuestChance": chance, "groupid": group,
+            "mincountOrRef": -ref if ref else 1, "maxcount": maxcount, "condition_id": condition}
+
+
+CLOOT = [
+    lrow(100, 1, "25"), lrow(100, 2, "-80"),
+    # group 1: an own chance, two rows share the rest; the world drop reference does not count
+    lrow(100, 3, "20", 1), lrow(100, 4, "0", 1), lrow(100, 5, "0", 1), lrow(100, 0, "10", 1, ref=60001),
+    lrow(100, 6, "0", 2), lrow(100, 7, "0", 2),                      # group 2: two rows share 100
+    lrow(100, 0, "100", ref=200, maxcount=2),                          # 4 items, 2 rolls
+    lrow(100, 12, "5"), lrow(100, 0, "100", ref=201, maxcount=3),     # direct and reference
+    lrow(100, 0, "5", ref=202), lrow(100, 0, "100", ref=203, maxcount=3),  # two references: the best
+    lrow(100, 0, "13.5", ref=204),                                     # 13.5 / 18 = 0.75 exactly
+    lrow(100, 32, "0.04"), lrow(100, 33, "0.06"), lrow(100, 38, "0.25"),
+    lrow(100, 0, "50", ref=205), lrow(100, 0, "100", ref=207),
+    lrow(100, 36, "100", condition=9), lrow(100, 0, "100", ref=209),
+    lrow(101, 50, "0", 1), lrow(101, 51, "60", 1), lrow(101, 52, "50", 1),  # own chances over 100: nothing left
+]
+RLOOT = ([lrow(200, i, "0", 1) for i in (8, 9, 10, 11)] + [lrow(201, 12, "10"), lrow(202, 13, "0", 1),
+         lrow(203, 13, "2.5")] + [lrow(204, i, "0", 1) for i in range(14, 32)]
+         + [lrow(205, 0, "50", ref=206), lrow(206, 34, "100"), lrow(207, 0, "100", ref=208),
+            lrow(208, 35, "100"), lrow(208, 0, "100", ref=207), lrow(209, 37, "-50", condition=10),
+            lrow(60001, 99, "100")])
+OLOOT = [lrow(300, 40, "-100")]
+ltmp = tempfile.mkdtemp(prefix="lootdata-loot-")
+write_table(ltmp, "world.creature_loot_template", LOOT_ROWS, CLOOT)
+write_table(ltmp, "world.reference_loot_template", LOOT_ROWS, RLOOT)
+write_table(ltmp, "world.gameobject_loot_template", LOOT_ROWS, OLOOT)
+write_table(ltmp, "world.conditions", ["condition_entry", "type", "value1"],
+            [{"condition_entry": 9, "type": 12, "value1": 8}, {"condition_entry": 10, "type": 26, "value1": 141},
+             {"condition_entry": 11, "type": 7, "value1": 333}])
+with open(os.path.join(ltmp, "meta.json"), "w", encoding="utf-8") as fh:
+    fh.write('{"commit": "%s", "date": "2026-01-02", "source": "cmangos/classic-db"}\n' % COMMIT)
+lt = loot_gen.Loot(common.Snapshot(ltmp))
+lc = lt.chances("creature", 100)
+lf = {item: loot_gen.format_chance(c) for item, c in lc.items()}
+check("loot: group 0 as it is, quest negative", (lf[1], lf[2]), ("25", "-80"))
+check("loot: group with an own chance; the rest shared; world reference left out",
+      (lf[3], lf[4], lf[5]), ("20", "40", "40"))
+check("loot: group without own chances", (lf[6], lf[7]), ("50", "50"))
+check("loot: maxcount 2 is at least once in two rolls", [lf[i] for i in (8, 9, 10, 11)], ["43.8"] * 4)
+check("loot: a direct row and a reference combine", lf[12], "30.7")
+check("loot: two references, the better one", lf[13], "7.3")
+check("loot: 0.75 rounds half up (exact fractions)", (lf[14], lf[31]), ("0.8", "0.8"))
+check("loot: the least is 0.05, else one decimal, half up", (lf[32], lf[33], lf[38]), ("0.05", "0.1", "0.3"))
+check("loot: nested references multiply", lf[34], "25")
+check("loot: a reference loop ends", lf[35], "100")
+check("loot: the world drop table is not followed", 99 in lc, False)
+check("loot: event rows", (lc[36].event, lc[37].event, lc[37].quest, lc[1].event), (True, True, True, False))
+check("loot: own chances over 100 leave the shared rows nothing",
+      {i: loot_gen.format_chance(c) for i, c in lt.chances("creature", 101).items()},
+      {50: "0", 51: "60", 52: "50"})
+check("loot: objects", {i: loot_gen.format_chance(c) for i, c in lt.chances("object", 300).items()}, {40: "-100"})
+check("loot: an empty table", lt.chances("creature", 999), {})
+check("loot: round_percent", [loot_gen.round_percent(loot_gen.Chance(direct=common_f)) for common_f in
+                              (Fraction(1, 2), Fraction(1, 1000), Fraction(0), Fraction(1, 8))], [50.0, 0.1, 0.0, 12.5])
+shutil.rmtree(ltmp)
 
 # ----------------------------------------------------------------------
 # The repository: Core.lua is what core makes of the other files
