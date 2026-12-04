@@ -27,8 +27,8 @@ and every camp of Services.lua:
   4. Merge: the first pair of groups (in the order of their starts) whose
      centres are less than MERGE (80) yards apart becomes one group, the
      later joining the earlier; again until no pair is that close. No new
-     k-means after a merge (so 44 of the 290 two-camp entries are no
-     Voronoi split of their own centres).
+     k-means after a merge (so 43 of the 290 two-camp entries and one
+     three-camp entry are no Voronoi split of their own centres).
   5. Camp: the mean x, y, z of a group, each rounded half to even, and its
      number of spawns. Largest first, on a tie by x, then y, then z (the
      rounded values).
@@ -37,8 +37,9 @@ How sure each step is: 80 yards is sharp (79.5 or 80.5 each loses about 10
 entries), the start at the smallest x is the only start that gives the
 3-camp entries (1 337 of 1 339 against 863 for the first spawn in guid
 order; the other two are the rounding of 2.), the merge in start order
-against "closest pair first" decides 27 entries. README, "Bekannte
-Eigenheiten".
+against "closest pair first" decides 27 entries, x before y on a tie of
+size 312 lines. Not told apart by the data: the guid order of the spawns
+(reversed gives the same file). README, "Bekannte Eigenheiten".
 
 Licensed Apache-2.0 like the rest of conUI (tools/lootdata/README.md).
 """

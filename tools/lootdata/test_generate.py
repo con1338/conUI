@@ -30,7 +30,7 @@ import generate as G  # noqa: E402
 from gen import common, core, creatures as creatures_gen, items as items_gen, locale as locale_gen  # noqa: E402
 from gen import loot as loot_gen, luaread  # noqa: E402
 from gen import quests as quests_gen, recipes as recipes_gen, sources as sources_gen, vendors as vendors_gen  # noqa: E402
-from gen import world as world_gen  # noqa: E402
+from gen import camps as camps_gen, services as services_gen, spawns as spawns_gen, world as world_gen  # noqa: E402
 
 FIXTURE = os.path.join(HERE, "fixtures", "snapshot")
 COMMIT = "0123456789abcdef0123456789abcdef01234567"
@@ -224,9 +224,10 @@ raises("generate: unknown generator", ValueError, G.pick, "core,nope")
 check("generate: generator_for", (G.generator_for("Core.lua"), G.generator_for("Items.lua"),
                                   G.generator_for("Journey.lua"), G.generator_for("Sources.lua"),
                                   G.generator_for("Spawns.lua"), G.generator_for("Locale/zhCN.lua")),
-      ("core", "items", "quests", "sources", None, "locale"))
+      ("core", "items", "quests", "sources", "spawns", "locale"))
 check("generate: the order of GENERATORS", [m.NAME for m in G.GENERATORS],
-      ["quests", "vendors", "recipes", "world", "creatures", "sources", "items", "locale", "core"])
+      ["quests", "vendors", "recipes", "world", "creatures", "spawns", "services", "sources", "items", "locale",
+       "core"])
 
 # The core fixture has only item_template; items has its own tests below.
 argv = ["--db", FIXTURE, "--data", out, "--only", "core"]
@@ -2170,6 +2171,339 @@ result, out_text = quiet(G.main, largv)
 check("main: locale without de.locales_quest is exit 2, nothing written",
       (result, "no table de.locales_quest" in out_text, common.read(ldata_dir, "Locale/zhCN.lua")), (2, True, "old\n"))
 shutil.rmtree(ltmp)
+
+# ----------------------------------------------------------------------
+# camps: spawns folded into camps (gen/camps.py), shared by spawns and services
+# ----------------------------------------------------------------------
+check("camps: float32: the shortest decimal of the 32-bit float, as the dump writes it",
+      [camps_gen.float32(t) for t in ("-11111.29980468750000000000", "229.77099609375000000000", "3415.84", "0",
+                                      "-0.5", "12.6503")],
+      [-11111.3, 229.771, 3415.84, 0.0, -0.5, 12.6503])
+ok("camps: float32: not the float's exact value", camps_gen.float32("229.77099609375") != 229.77099609375)
+check("camps: pick_map: the most spawns", camps_gen.pick_map([(1, 0, 0, 0), (0, 0, 0, 0), (1, 0, 0, 0)]), 1)
+check("camps: pick_map: a tie takes the lowest map", camps_gen.pick_map([(1, 0, 0, 0), (0, 0, 0, 0)]), 0)
+check("camps: pick_map: a tie takes the preferred map", camps_gen.pick_map([(1, 0, 0, 0), (509, 0, 0, 0)], 509), 509)
+check("camps: pick_map: the preferred map only on a tie",
+      camps_gen.pick_map([(1, 0, 0, 0), (1, 0, 0, 0), (509, 0, 0, 0)], 509), 1)
+check("camps: pick_map: a preferred map without spawns is no choice", camps_gen.pick_map([(1, 0, 0, 0)], 509), 1)
+check("camps: starts: the smallest x (on a tie the first), then the farthest from the nearest start",
+      camps_gen.starts([(5, 0, 0), (0, 0, 1), (0, 0, 2), (4, 5, 0), (10, 0, 0)], 3),
+      [(0, 0, 1), (10, 0, 0), (4, 5, 0)])
+check("camps: starts: on a tie of the farthest the first", camps_gen.starts([(0, 0, 0), (0, 5, 0), (0, -5, 0)], 2),
+      [(0, 0, 0), (0, 5, 0)])
+check("camps: starts: distance in the plane (z does not count)",
+      camps_gen.starts([(0, 0, 0), (3, 0, 0), (2, 0, 500)], 2), [(0, 0, 0), (3, 0, 0)])
+check("camps: nearest: on a tie the first centre", camps_gen.nearest((5, 0, 0), [(0, 0, 0), (10, 0, 0)]), 0)
+check("camps: merge: closer than 80 yards", len(camps_gen.merge([[(0, 0, 0)], [(79.9, 0, 0)]])), 1)
+check("camps: merge: 80 yards apart stay two", len(camps_gen.merge([[(0, 0, 0)], [(80, 0, 0)]])), 2)
+check("camps: merge: 79.5 merge at 80 (not at 79), 80.5 do not (they would at 81)",
+      [len(camps_gen.merge([[(0, 0, 0)], [(d, 0, 0)]], m)) for d, m in ((79.5, 80), (79.5, 79), (80.5, 80), (80.5, 81))],
+      [1, 2, 2, 1])
+check("camps: merge: the centre distance in the plane (z does not count)",
+      len(camps_gen.merge([[(0, 0, 0)], [(60, 0, 900)]])), 1)
+# A at 0, B at 70, C at 130: A-B (70) is the first close pair in order, though B-C (60) is closer; A+B at 35 is
+# then 95 from C: two camps
+check("camps: merge: the first close pair in order, the later joining the earlier, not the closest pair",
+      camps_gen.merge([[(0, 0, 0)], [(70, 0, 0)], [(130, 0, 0)]]), [[(0, 0, 0), (70, 0, 0)], [(130, 0, 0)]])
+check("camps: merge: again until no pair is close (A+B at 35 is 55 from C at 90)",
+      camps_gen.merge([[(0, 0, 0)], [(70, 0, 0)], [(90, 0, 0)]]), [[(0, 0, 0), (70, 0, 0), (90, 0, 0)]])
+check("camps: camps: one spawn", camps_gen.camps([(1.4, 2.6, -3.5)]), [(1, 3, -4, 1)])
+check("camps: camps: none", camps_gen.camps([]), [])
+check("camps: camps: the mean rounded half to even (1.5 -> 2, 2.5 -> 2, -2.5 -> -2)",
+      camps_gen.camps([(1, 2, -2), (2, 3, -3)]), [(2, 2, -2, 2)])
+check("camps: camps: the same spot three times is one camp (empty groups dropped)",
+      camps_gen.camps([(5, 5, 5)] * 3), [(5, 5, 5, 3)])
+check("camps: camps: two spawns far apart are two camps", camps_gen.camps([(0, 0, 0), (500, 0, 0)]),
+      [(0, 0, 0, 1), (500, 0, 0, 1)])
+check("camps: camps: largest first, on a tie by x, then y",
+      camps_gen.camps([(900, 0, 0), (0, 500, 0), (0, 501, 0), (0, 0, 0)]),
+      [(0, 500, 0, 2), (0, 0, 0, 1), (900, 0, 0, 1)])
+check("camps: camps: on a tie of size by x before y", camps_gen.camps([(500, 0, 0), (0, 900, 0)]),
+      [(0, 900, 0, 1), (500, 0, 0, 1)])
+check("camps: camps: on a tie of size and x, by y", camps_gen.camps([(0, 900, 0), (0, 0, 0), (0, 400, 0)]),
+      [(0, 0, 0, 1), (0, 400, 0, 1), (0, 900, 0, 1)])
+check("camps: camps: the same spots up to 300 yards high are one camp (z only averaged)",
+      camps_gen.camps([(0, 0, 0), (0, 0, 300), (10, 0, 600)]), [(3, 0, 300, 3)])
+# Real spawns at ec4f596 (x, y; z left at 0): Flesh Eater (3), Forest Spider (30), Kobold Vermin (6).
+FLESH_EATER = [(-10404.2, 156.617), (-10365.4, 148.422), (-10336.7, 139.678), (-10422.5, 190.394),
+               (-10420.2, 217.386), (-10303.8, 238.125), (-10406.0, 247.344), (-10381.9, 234.047),
+               (-10419.2, 148.395)]
+FOREST_SPIDER = [(-9233.27, 271.076), (-9259.6, 444.417), (-9390.82, 286.729), (-9383.82, 200.188),
+                 (-9483.68, 547.621), (-9524.25, 426.606), (-9538.36, 294.275), (-9559.39, 217.842),
+                 (-9625.72, 209.416), (-9646.86, 371.204), (-9760.26, 162.948), (-9714.55, 12.6503),
+                 (-9678.46, 120.61), (-9609.84, 82.4616), (-9636.07, 188.916), (-9588.36, -12.2227)]
+KOBOLD_VERMIN = [(-8783.05, -161.565), (-8774.13, -184.494), (-8797.12, -174.593), (-8794.96, -134.15),
+                 (-8786.59, -143.458), (-8768.46, -176.434), (-8752.95, -160.776), (-8779.8, -195.355),
+                 (-8775.9, -148.466), (-8785.46, -171.229), (-8765.28, -93.41), (-8771.45, -115.916),
+                 (-8794.01, -118.5), (-8778.78, -125.732), (-8781.3, -115.552), (-8766.97, -117.391),
+                 (-8747.94, -119.267), (-8772.89, -103.59), (-8759.01, -128.905), (-8753.58, -192.765),
+                 (-8757.55, -180.684), (-8768.17, -190.502), (-8760.26, -201.47), (-8784.33, -245.049),
+                 (-8765.42, -256.049), (-8810.02, -217.027), (-8809.45, -233.871), (-8805.95, -244.942),
+                 (-8806.91, -226.327), (-8796.38, -247.373), (-8794.48, -262.874)]
+
+
+def real(points):
+    return [(x, y, 0) for x, y in points]
+
+
+check("camps: Flesh Eater: 8 + 1, though the one stands 78 yards from the next spawn",
+      camps_gen.camps(real(FLESH_EATER)), [(-10395, 185, 0, 8), (-10304, 238, 0, 1)])
+check("camps: Forest Spider: 9/4/3", camps_gen.camps(real(FOREST_SPIDER)),
+      [(-9647, 150, 0, 9), (-9387, 263, 0, 4), (-9423, 473, 0, 3)])
+check("camps: Kobold Vermin: 19 + 12 (groups 1 and 3 merged in start order, no new k-means after it)",
+      camps_gen.camps(real(KOBOLD_VERMIN)), [(-8782, -206, 0, 19), (-8775, -122, 0, 12)])
+# Mutations: the first spawn in guid order as the start, the closest pair merged first, a new k-means after a merge
+saved_starts, saved_merge, saved_kmeans = camps_gen.starts, camps_gen.merge, camps_gen.kmeans
+camps_gen.starts = lambda points, k: [points[0]] + saved_starts(points, k)[1:]
+ok("camps: mutation: the first spawn as the start changes Forest Spider",
+   camps_gen.camps(real(FOREST_SPIDER)) != [(-9647, 150, 0, 9), (-9387, 263, 0, 4), (-9423, 473, 0, 3)])
+camps_gen.starts = saved_starts
+
+
+def closest_first(groups, distance=camps_gen.MERGE):
+    groups = [list(g) for g in groups]
+    while True:
+        cs = [camps_gen._mean(g) for g in groups]
+        pairs = sorted((camps_gen._flat(cs[i], cs[j]), i, j) for i in range(len(groups))
+                       for j in range(i + 1, len(groups)))
+        if not pairs or pairs[0][0] >= distance * distance:
+            return groups
+        _d, i, j = pairs[0]
+        groups[i] += groups.pop(j)
+
+
+camps_gen.merge = closest_first
+ok("camps: mutation: the closest pair first changes Kobold Vermin",
+   camps_gen.camps(real(KOBOLD_VERMIN)) != [(-8782, -206, 0, 19), (-8775, -122, 0, 12)])
+camps_gen.merge = lambda groups, distance=camps_gen.MERGE: saved_kmeans(
+    [p for g in saved_merge(groups, distance) for p in g], [camps_gen._mean(g) for g in saved_merge(groups, distance)])
+ok("camps: mutation: a new k-means after the merge changes Kobold Vermin",
+   camps_gen.camps(real(KOBOLD_VERMIN)) != [(-8782, -206, 0, 19), (-8775, -122, 0, 12)])
+camps_gen.merge = saved_merge
+check("camps: text: the map with the most spawns, the others left out, guids in order",
+      camps_gen.text({3, 1, 2}, {1: (1, 0, 0, 0), 2: (0, 100, 0, 0), 3: (0, 104, 0, 0)}), "0|102,0,0,2")
+seen = []
+saved_camps = camps_gen.camps
+camps_gen.camps = lambda points: seen.append(points) or saved_camps(points)
+camps_gen.text({30, 4, 200}, {4: (0, 1, 0, 0), 30: (0, 2, 0, 0), 200: (0, 3, 0, 0)})
+camps_gen.camps = saved_camps
+check("camps: text: the spawns in guid order (numeric, not as text)", seen, [[(1, 0, 0), (2, 0, 0), (3, 0, 0)]])
+check("camps: text: a guid without a position is left out; none at all is None",
+      (camps_gen.text({1, 9}, {1: (0, 1, 2, 3)}), camps_gen.text({9}, {})), ("0|1,2,3,1", None))
+check("camps: text: a tie takes the preferred map",
+      camps_gen.text({1, 2}, {1: (1, 0, 0, 0), 2: (509, 5, 5, 5)}, 509), "509|5,5,5,1")
+
+# ----------------------------------------------------------------------
+# spawns: Spawns.lua from Creatures.lua and a small snapshot built here
+# ----------------------------------------------------------------------
+ptmp = tempfile.mkdtemp(prefix="lootdata-spawns-")
+psnap_dir = os.path.join(ptmp, "snap")
+os.makedirs(psnap_dir)
+POS = ["guid", "id", "map", "position_x", "position_y", "position_z"]
+P_SPAWNS = [spawn(1, 10, 0, "-11111.29980468750000000000", 2, 3), spawn(2, 10, 0, "-11111.29980468750000000000", 4, 5),
+            spawn(3, 11, 1, 50, 50, 50),                      # 11 is not in LD.mobs
+            spawn(4, 12, 1, 1, 1, 1), spawn(5, 12, 509, 9, 9, 9),  # a tie: 12's instance is on 509
+            spawn(6, 13, 1, 1, 1, 1), spawn(7, 13, 0, 7, 7, 7),    # a tie without an instance: map 0
+            spawn(8, 0, 0, 20, 20, 20),                       # 14 through creature_spawn_entry
+            spawn(9, 15, 36, 1, 2, 3), spawn(10, 15, 36, 3, 2, 1), spawn(11, 15, 0, 9, 9, 9),  # more on 36
+            spawn(12, 17, 329, 3415.84, -3044.54, 136.814)]   # 16 borrows 17's spawn
+write_table(psnap_dir, "world.creature", POS, P_SPAWNS)
+write_table(psnap_dir, "world.creature_spawn_entry", ["guid", "entry"], [{"guid": 8, "entry": 14}])
+write_table(psnap_dir, "world.spawn_group", ["Id", "Type"], [])
+write_table(psnap_dir, "world.spawn_group_entry", ["Id", "Entry"], [])
+write_table(psnap_dir, "world.spawn_group_spawn", ["Id", "Guid"], [])
+write_table(psnap_dir, "world.gameobject", POS, [spawn(100, 400, 1, 10, 20, 30), spawn(101, 400, 1, 600, 20, 30),
+                                                 spawn(102, 402, 0, 1, 1, 1)])
+write_table(psnap_dir, "world.gameobject_spawn_entry", ["guid", "entry"], [])
+with open(os.path.join(psnap_dir, "meta.json"), "w", encoding="utf-8") as fh:
+    fh.write('{"commit": "%s", "date": "2026-01-02", "source": "cmangos/classic-db"}\n' % COMMIT)
+PDATA = {"Creatures.lua": ('LD.mobs = {\n[10]="A|1|1|0||1|2|7",\n[12]="B|1|1|0|aq20|1|2|7",\n[13]="C|1|1|0||1|2|7",\n'
+                           '[14]="D|1|1|0||1|1|7",\n[15]="E|1|1|0|x|1|3|7",\n[16]="F|1|1|0|y|1|1|7",\n'
+                           '[18]="G|1|1|0||1|0|7",\n}\nLD.objects = {\n[400]="Box|3",\n[401]="Lost Box|3",\n}\n'),
+         "Instances.lua": 'LD.instances = {\naq20={map=509},\nx={map=36},\ny={map=329},\n}\n'}
+pov = os.path.join(ptmp, "spawns.json")
+write(pov, '{"spawnsOf": {"16": {"npc": 17, "why": "turns into"}}}\n')
+psnap = common.Snapshot(psnap_dir)
+ptext = spawns_gen.generate(psnap, PDATA.get, pov)["Spawns.lua"]
+check("spawns: LD.spawns: the creatures of LD.mobs with a spawn (14 through creature_spawn_entry), positions as the "
+      "dump writes them, a tie on the instance's map (12) or the lowest (13), the map with most spawns (15), 16 with "
+      "17's spawn (spawnsOf); not 11 (not in LD.mobs) or 18 (no spawn)",
+      luaread.assignment(ptext, "spawns"),
+      {10: "0|-11111,3,4,2", 12: "509|9,9,9,1", 13: "0|7,7,7,1", 14: "0|20,20,20,1", 15: "36|2,2,2,2",
+       16: "329|3416,-3045,137,1"})
+check("spawns: LD.objectSpawns: the objects of LD.objects with a spawn, 600 yards apart are two camps",
+      luaread.assignment(ptext, "objectSpawns"), {400: "1|10,20,30,1;600,20,30,1"})
+ok("spawns: the file layout", ptext == "\n".join(
+    [common.header(COMMIT), "", "local LD = EldoUI_LootData", "if not LD then return end", spawns_gen.SPAWNS_HEAD,
+     "LD.spawns = {", '[10]="0|-11111,3,4,2",', '[12]="509|9,9,9,1",', '[13]="0|7,7,7,1",', '[14]="0|20,20,20,1",',
+     '[15]="36|2,2,2,2",', '[16]="329|3416,-3045,137,1",', "}", spawns_gen.OBJECTS_HEAD, "LD.objectSpawns = {",
+     '[400]="1|10,20,30,1;600,20,30,1",', "}", ""]))
+check("spawns: no warning for a needed override", spawns_gen.warnings(psnap, PDATA.get, pov), [])
+write(pov, '{"spawnsOf": {}}\n')
+check("spawns: without the override 16 has no entry",
+      16 in luaread.assignment(spawns_gen.generate(psnap, PDATA.get, pov)["Spawns.lua"], "spawns"), False)
+write(pov, '{"spawnsOf": {"10": {"npc": 17, "why": "a"}, "11": {"npc": 17, "why": "b"}, '
+           '"18": {"npc": 19, "why": "c"}}}\n')
+check("spawns: a creature with spawns of its own keeps them",
+      luaread.assignment(spawns_gen.generate(psnap, PDATA.get, pov)["Spawns.lua"], "spawns")[10], "0|-11111,3,4,2")
+check("spawns: warnings: own spawns, not in LD.mobs, nothing to lend",
+      spawns_gen.warnings(psnap, PDATA.get, pov),
+      ["overrides/spawns.json: spawnsOf: creature 10 has 2 spawns of its own now; the override is no longer needed",
+       "overrides/spawns.json: spawnsOf: creature 11 is not in LD.mobs; the override is no longer needed",
+       "overrides/spawns.json: spawnsOf: creature 18: creature 19 has no spawn to lend"])
+check("spawns: the repository's overrides", {k: v[0] for k, v in spawns_gen.load_overrides().items()},
+      {10813: 10812})
+check("spawns: the order in GENERATORS: after creatures (it reads LD.mobs, LD.objects)",
+      G.GENERATORS.index(creatures_gen) < G.GENERATORS.index(spawns_gen), True)
+
+# through main: written; a broken override, a missing input or table is exit 2 and writes nothing
+pdata_dir = os.path.join(ptmp, "data")
+os.makedirs(pdata_dir)
+for name, body in PDATA.items():
+    write(os.path.join(pdata_dir, name), body)
+spawns_gen.OVERRIDES = pov
+write(pov, '{"spawnsOf": {"16": {"npc": 17, "why": "turns into"}}}\n')
+pargv = ["--db", psnap_dir, "--data", pdata_dir, "--only", "spawns"]
+result, out_text = quiet(G.main, pargv)
+check("main: spawns on the fixture", (result, common.read(pdata_dir, "Spawns.lua") == ptext), (0, True))
+write(pov, '{"spawnsOf": {"10": {"npc": 17, "why": "a"}}}\n')
+result, out_text = quiet(G.main, pargv + ["--check"])
+check("main: a spawnsOf override no longer needed is exit 1",
+      (result, "WARNING: overrides/spawns.json: spawnsOf: creature 10" in out_text), (1, True))
+for label, ov, want in [("a typo", '{"spawnOf": {}}', "unknown key 'spawnOf'"),
+                        ("no npc", '{"spawnsOf": {"16": {"why": "a"}}}', "key 'npc' missing"),
+                        ("a text npc", '{"spawnsOf": {"16": {"npc": "17", "why": "a"}}}', "is not a whole number")]:
+    write(pov, ov)
+    result, out_text = quiet(G.main, pargv)
+    check("main: overrides/spawns.json with %s is exit 2" % label, (result, want in out_text, "Traceback" in out_text),
+          (2, True, False))
+write(pov, '{"spawnsOf": {}}\n')
+os.remove(os.path.join(pdata_dir, "Instances.lua"))
+result, out_text = quiet(G.main, pargv)
+check("main: spawns without Instances.lua is exit 2", (result, "Traceback" in out_text), (2, False))
+write(os.path.join(pdata_dir, "Instances.lua"), PDATA["Instances.lua"])
+os.remove(os.path.join(psnap_dir, "world.gameobject_spawn_entry.tsv"))
+result, out_text = quiet(G.main, pargv)
+check("main: spawns without gameobject_spawn_entry is exit 2, nothing written",
+      (result, "no table world.gameobject_spawn_entry" in out_text, common.read(pdata_dir, "Spawns.lua") == ptext),
+      (2, True, True))
+spawns_gen.OVERRIDES = os.path.join(HERE, "overrides", "spawns.json")
+shutil.rmtree(ptmp)
+
+# ----------------------------------------------------------------------
+# services: Services.lua from a small snapshot built here
+# ----------------------------------------------------------------------
+vtmp = tempfile.mkdtemp(prefix="lootdata-services-")
+vsnap_dir = os.path.join(vtmp, "snap")
+os.makedirs(vsnap_dir)
+SV_COLUMNS = ["Entry", "Name", "SubName", "Faction", "NpcFlags", "TrainerType", "TrainerClass"]
+
+
+def npc(entry, flags, sub=None, tt=0, tc=0, name=None):
+    return {"Entry": entry, "Name": name or "Npc %d" % entry, "SubName": sub, "Faction": 12, "NpcFlags": flags,
+            "TrainerType": tt, "TrainerClass": tc}
+
+
+SV_NPCS = [npc(1, 19, "Mage Trainer", 0, 8),                # c: a class trainer
+           npc(2, 16, "Pet Trainer", 3),                    # c: a pet trainer
+           npc(3, 16, "Weapon Master", 2),                  # w
+           npc(4, 16, "Journeyman Tailor", 2),              # p
+           npc(5, 16, None, 2),                             # p without a subname
+           npc(6, 17, "Horse Riding Instructor", 1),        # riding: none
+           npc(7, 21, None, 0, 0),                          # TrainerType 0 without a class: none
+           npc(8, 11, "Gryphon Master"),                    # f
+           npc(9, 135, "Innkeeper"),                        # i
+           npc(10, 135, "Horse Breeder"),                   # innkeeper flag, no "Innkeeper": none
+           npc(11, 256, "Banker"),                          # b
+           npc(12, 4096),                                   # a
+           npc(13, 16388, "Weaponsmith"),                   # r
+           npc(14, 8193, "Stable Master"),                  # s
+           npc(15, 256 | 16384, "Banker"),                  # b and r: in both tables
+           npc(16, 256, "Banker"),                          # on map 30: left out
+           npc(17, 256, "Banker"),                          # no spawn: left out
+           npc(18, 8192, "Stable Master", name="Michael"),  # the name override
+           npc(19, 2, "Quest Giver"),                       # no kind
+           npc(20, 4096)]                                   # most spawns on map 1, others on 0 and 451
+write_table(vsnap_dir, "world.creature_template", SV_COLUMNS, SV_NPCS)
+V_SPAWNS = ([spawn(100 + e, e, 0, 10 * e, 1, 2) for e in range(1, 16) if e != 2] + [spawn(102, 2, 1, -5, -6, -7)]
+            + [spawn(116, 16, 30, 1, 1, 1), spawn(118, 18, 1, 3, 3, 3), spawn(119, 19, 0, 1, 1, 1)]
+            + [spawn(120, 20, 451, 1, 1, 1), spawn(121, 20, 1, 1, 1, 1), spawn(122, 20, 1, 3, 3, 3),
+               spawn(123, 20, 0, 4, 4, 4)])
+write_table(vsnap_dir, "world.creature", POS, V_SPAWNS)
+write_table(vsnap_dir, "world.creature_spawn_entry", ["guid", "entry"], [])
+write_table(vsnap_dir, "world.spawn_group", ["Id", "Type"], [])
+write_table(vsnap_dir, "world.spawn_group_entry", ["Id", "Entry"], [])
+write_table(vsnap_dir, "world.spawn_group_spawn", ["Id", "Guid"], [])
+with open(os.path.join(vsnap_dir, "meta.json"), "w", encoding="utf-8") as fh:
+    fh.write('{"commit": "%s", "date": "2026-01-02", "source": "cmangos/classic-db"}\n' % COMMIT)
+vov = os.path.join(vtmp, "services.json")
+write(vov, '{"name": {"18": {"name": "", "snapshotName": "Michael", "why": "empty"}}}\n')
+vsnap = common.Snapshot(vsnap_dir)
+vtext = services_gen.generate(vsnap, None, vov)["Services.lua"]
+check("services: LD.services: c (class, pet), w, p, f, i, b, a; not riding, not a trainer without a class, not an "
+      "innkeeper-flagged vendor, not off map 0/1, not without a spawn or kind",
+      luaread.assignment(vtext, "services"),
+      {1: "c|12|0|10,1,2,1|Npc 1|Mage Trainer", 2: "c|12|1|-5,-6,-7,1|Npc 2|Pet Trainer",
+       3: "w|12|0|30,1,2,1|Npc 3|Weapon Master", 4: "p|12|0|40,1,2,1|Npc 4|Journeyman Tailor",
+       5: "p|12|0|50,1,2,1|Npc 5|", 8: "f|12|0|80,1,2,1|Npc 8|Gryphon Master", 9: "i|12|0|90,1,2,1|Npc 9|Innkeeper",
+       11: "b|12|0|110,1,2,1|Npc 11|Banker", 12: "a|12|0|120,1,2,1|Npc 12|",
+       15: "b|12|0|150,1,2,1|Npc 15|Banker", 20: "a|12|1|2,2,2,2|Npc 20|"})
+check("services: LD.serviceExtras: r, s, without a subname; the name override",
+      luaread.assignment(vtext, "serviceExtras"),
+      {13: "r|12|0|130,1,2,1|Npc 13|", 14: "s|12|0|140,1,2,1|Npc 14|", 15: "r|12|0|150,1,2,1|Npc 15|",
+       18: "s|12|1|3,3,3,1||"})
+ok("services: the file layout", vtext.split("\n")[:6] == [common.header(COMMIT), "", "local LD = EldoUI_LootData",
+                                                          "if not LD then return end", services_gen.SERVICES_HEAD,
+                                                          "LD.services = {"]
+   and vtext.endswith('}\n%s\nLD.serviceExtras = {\n[13]="r|12|0|130,1,2,1|Npc 13|",\n[14]="s|12|0|140,1,2,1|Npc 14|",'
+                      '\n[15]="r|12|0|150,1,2,1|Npc 15|",\n[18]="s|12|1|3,3,3,1||",\n}\n' % services_gen.EXTRAS_HEAD))
+check("services: no warning for a needed override", services_gen.warnings(vsnap, None, vov), [])
+check("services: kinds of a row", [services_gen.service_kinds(r) for r in SV_NPCS[:12]],
+      [["c"], ["c"], ["w"], ["p"], ["p"], [], [], ["f"], ["i"], [], ["b"], ["a"]])
+check("services: a trainer of TrainerType 0 with a class and the flight master flag has two kinds",
+      services_gen.service_kinds(npc(1, 16 | 8, "x", 0, 8)), ["c", "f"])
+raises("services: two kinds of a table are an error", common.InputError, services_gen.one_kind, 1, ["c", "f"], "x")
+write(vov, '{"name": {"18": {"name": "", "snapshotName": "Mike", "why": "a"}, "19": {"name": "", '
+           '"snapshotName": "Npc 19", "why": "b"}}}\n')
+check("services: warnings: another snapshot name, a creature in neither table",
+      services_gen.warnings(vsnap, None, vov),
+      ["overrides/services.json: name: creature 18 is called 'Michael' in the snapshot, the override was made for "
+       "'Mike': check it",
+       "overrides/services.json: name: creature 19 is in neither LD.services nor LD.serviceExtras; the override is "
+       "no longer needed"])
+check("services: the repository's overrides", sorted(services_gen.load_overrides()), [10047])
+check("services: the order in GENERATORS: before locale (it reads Services.lua)",
+      G.GENERATORS.index(services_gen) < G.GENERATORS.index(locale_gen), True)
+
+# through main: written; two kinds, a broken override or a missing table is exit 2 and writes nothing
+vdata_dir = os.path.join(vtmp, "data")
+os.makedirs(vdata_dir)
+services_gen.OVERRIDES = vov
+write(vov, '{"name": {"18": {"name": "", "snapshotName": "Michael", "why": "empty"}}}\n')
+vargv = ["--db", vsnap_dir, "--data", vdata_dir, "--only", "services"]
+result, out_text = quiet(G.main, vargv)
+check("main: services on the fixture", (result, common.read(vdata_dir, "Services.lua") == vtext), (0, True))
+write(vov, '{"name": {"19": {"name": "", "snapshotName": "Npc 19", "why": "b"}}}\n')
+result, out_text = quiet(G.main, vargv + ["--check"])
+check("main: a name override no longer needed is exit 1",
+      (result, "WARNING: overrides/services.json: name: creature 19" in out_text), (1, True))
+write(vov, '{"name": {"18": {"name": "", "why": "a"}}}\n')
+result, out_text = quiet(G.main, vargv)
+check("main: overrides/services.json without snapshotName is exit 2",
+      (result, "key 'snapshotName' missing" in out_text, "Traceback" in out_text), (2, True, False))
+write(vov, '{"name": {}}\n')
+write_table(vsnap_dir, "world.creature_template", SV_COLUMNS, SV_NPCS + [npc(21, 16 | 8, "x", 0, 8)])
+write_table(vsnap_dir, "world.creature", POS, V_SPAWNS + [spawn(121, 21, 0)])
+result, out_text = quiet(G.main, vargv)
+check("main: a creature with two kinds is exit 2, nothing written",
+      (result, "creature 21 has the kinds c,f" in out_text, "Traceback" in out_text,
+       common.read(vdata_dir, "Services.lua") == vtext), (2, True, False, True))
+os.remove(os.path.join(vsnap_dir, "world.creature_template.tsv"))
+result, out_text = quiet(G.main, vargv)
+check("main: services without creature_template is exit 2", (result, "no table world.creature_template" in out_text),
+      (2, True))
+services_gen.OVERRIDES = os.path.join(HERE, "overrides", "services.json")
+shutil.rmtree(vtmp)
 
 # ----------------------------------------------------------------------
 # The repository: Core.lua is what core makes of the other files

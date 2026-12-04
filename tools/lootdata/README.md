@@ -3,9 +3,10 @@
 `EldoUI_LootData/` entsteht hier aus [cmangos/classic-db](https://github.com/cmangos/classic-db), ohne EldoUIs
 unveröffentlichten Generator. Der Plan mit allen Regeln und Arbeitspaketen steht in [`BAUPLAN.md`](BAUPLAN.md).
 Stand: Pakete P0 (Gerüst), P1 (Items), P2 (Dropchancen, Creatures), P3 (Quests, Journey), P4 (World, Vendors,
-Recipes), P5 (Sources) und P9 (Locales). Erzeugt werden `Quests.lua`, `Journey.lua`, `Vendors.lua`, `Recipes.lua`,
-`World.lua`, `Creatures.lua`, `Sources.lua`, `Items.lua`, `Locale/deDE.lua`, `Locale/zhCN.lua` und `Core.lua`, alle
-byte-genau (bis auf die erste Zeile); die anderen Dateien bleiben, wie sie sind, bis ihr Generator kommt.
+Recipes), P5 (Sources), P6 (Spawns, Services) und P9 (Locales). Erzeugt werden `Quests.lua`, `Journey.lua`,
+`Vendors.lua`, `Recipes.lua`, `World.lua`, `Creatures.lua`, `Spawns.lua`, `Services.lua`, `Sources.lua`, `Items.lua`,
+`Locale/deDE.lua`, `Locale/zhCN.lua` und `Core.lua`, alle byte-genau (bis auf die erste Zeile); die anderen Dateien
+bleiben, wie sie sind, bis ihr Generator kommt.
 
 ## Aufruf
 
@@ -66,7 +67,7 @@ Hash der Client-Tabelle).
 |---|---|
 | `build_db.sh` | Client-Tabellen holen und prüfen (`export.py --fetch-client`, mit `LOOTDATA_CLIENT_CSV` aus einem Ordner); MariaDB: Dump, `Updates/[0-9]*.sql`, `Updates/Instances/[0-9]*.sql` in `lootdata_world` (der erste Fehler bricht ab, ein Ordner ohne Dateien auch); `locales/German/*.sql` und danach `locales/OtherLocales_cmangos_fixes.sql` in `lootdata_de`, `locales/Chinese/*.sql` in `lootdata_zh` (utf8mb4, `--force`; nur die bekannten Fehler gehen durch und werden genannt, erkannt an Datei **und** Fehlermeldung); dann `export.py` |
 | `export.py` | schreibt die Tabellen als `<db>.<tabelle>.tsv.gz` (db: `world`, `de`, `zh`), dazu die Client-Tabellen, die classic-db fehlen, als `client.<tabelle>.tsv.gz` (bisher nur `CreatureSpellData`, von wago.tools über `tools/forever/wago.py`, Produkt `wow_classic_era`, Build `CLIENT_BUILD` 1.15.9.70576; ohne Netz mit `--client-csv <ordner>`), und `meta.json` (Commit, Datum, Server, Client-Build und sha256 je Client-Tabelle, Spalten, Schlüssel, Zeilenzahlen). Erst in einen temporären Ordner, der bei Erfolg die alte Momentaufnahme ersetzt; jeder Fehler: Exit-Code 2 |
-| `generate.py` | `--db`, `--check`, `--only`, `--data`, `--out`, `--lines`; ruft die Generatoren aus `gen/` auf: `quests`, `vendors`, `recipes`, `world`, `creatures`, `sources`, `items`, `locale`, `core` |
+| `generate.py` | `--db`, `--check`, `--only`, `--data`, `--out`, `--lines`; ruft die Generatoren aus `gen/` auf: `quests`, `vendors`, `recipes`, `world`, `creatures`, `spawns`, `services`, `sources`, `items`, `locale`, `core` |
 | `gen/common.py` | Leser der Momentaufnahme (eine fehlende Spalte ist ein Fehler mit Tabellenname), Fehlerklassen, Kopfzeile und ihr Commit, Lua-Ausgabe (Quoting, Zahlen, sortierte Schlüssel), Zählen der Einträge, Gemeinsames (`NOT_GEAR`, `CHEST`, `int_`) |
 | `gen/inputs.py` | liest die Felder von `LD.quests`, `LD.journey` und `LD.attunes`, die andere Generatoren brauchen (ein Leser für `items`, `creatures`, `vendors` und `sources`; `quests` nimmt daraus die Feldnummern von `LD.attunes`) |
 | `gen/overrides.py` | liest `overrides/*.json` und prüft jede Datei gegen ihr Schema (erlaubte Schlüssel, Typen) |
@@ -74,6 +75,9 @@ Hash der Client-Tabelle).
 | `gen/vendors.py` | `Vendors.lua`: `LD.vendors`, `LD.vendorByItem`, `LD.price` (Regeln unten) |
 | `gen/recipes.py` | `Recipes.lua`: `LD.crafts`, `LD.trainer`, `LD.trainerSets` (Regeln unten) |
 | `gen/world.py` | `World.lua`: `LD.worldDrops`, `LD.rares`, `LD.rareFlags`, `LD.worldMobs` (Regeln unten) |
+| `gen/camps.py` | fasst die Spawns einer Kreatur oder eines Objekts zu höchstens 3 Camps zusammen (Regel unten); geteilt von spawns und services |
+| `gen/spawns.py` | `Spawns.lua`: `LD.spawns`, `LD.objectSpawns` (Regeln unten) |
+| `gen/services.py` | `Services.lua`: `LD.services`, `LD.serviceExtras` (Regeln unten) |
 | `gen/sources.py` | `Sources.lua`: `LD.sources`, eine Zusammenfassung der anderen Tabellen (Regeln unten) |
 | `gen/items.py` | `Items.lua`: `LD.items` (Regeln unten) und `LD.itemNotes` aus `overrides/notes.json`; `with_source()`, die Regel für Quest-Belohnungen und Crafts, die `quests` und `sources` teilen |
 | `gen/locale.py` | `Locale/deDE.lua` und `Locale/zhCN.lua`: `LD.L.items`, `.mobs`, `.objects`, `.quests`, `.questText` (Regeln unten) |
@@ -82,7 +86,8 @@ Hash der Client-Tabelle).
 | `gen/core.py` | `Core.lua`: Version (aus `overrides/version.json`), Format, Commit, Datum, Zählungen (aus den anderen Dateien) |
 | `gen/luaread.py` | liest Lua-Literale der Datendateien zurück (für `overrides/extract.py` und Tests) |
 | `overrides/` | handgepflegte Eingaben als JSON (GPL-3.0-or-later, [`overrides/README.md`](overrides/README.md)); `extract.py` zieht sie einmalig aus den heutigen Lua-Dateien. Bisher: `notes.json` (`itemNotes`, dazu `roleNotes` für Events.lua) und, von Hand und nicht aus den Lua-Dateien (`extract.HAND_KEPT`), `creatures.json` (benannte Ausnahmen mit Begründung und der Voraussetzung, unter der sie entstanden), `quests.json` (benannte Ausnahmen der Quest-Auswahl und von `questByItem`, je mit Begründung), `world.json`
-(benannte Ausnahmen von `LD.worldDrops`) und `version.json` (`LD.version`, `attuneVersion` und der Commit, für den sie gelten) |
+(benannte Ausnahmen von `LD.worldDrops`), `spawns.json` und `services.json` (benannte Ausnahmen von `Spawns.lua` und
+`Services.lua`) und `version.json` (`LD.version`, `attuneVersion` und der Commit, für den sie gelten) |
 | `fixtures/snapshot/` | kleine Momentaufnahme für `test_generate.py` |
 
 **Momentaufnahme:** je Tabelle eine Kopfzeile mit den Spaltennamen, dann eine Zeile je Datensatz, sortiert nach
@@ -267,6 +272,68 @@ ID.
 nummeriert ab 1 in der Reihenfolge ihrer sortierten ID-Listen (lexikographisch: `223,…,7866,…` vor `223,…,5811,11083`).
 
 `recipes` liest keine andere Datei.
+
+## Spawns.lua und Services.lua (gen/camps.py, gen/spawns.py, gen/services.py)
+
+Beide Dateien byte-genau, mit je einer benannten Ausnahme (unten). Die **Camps** (`"map|x,y,z,count;…"`, Weltkoordinaten
+in Yards, höchstens 3, das größte zuerst) entstehen in beiden nach derselben Regel (`gen/camps.py`); sie trifft alle
+4 613 Einträge von `LD.spawns` (zwei über die Ausnahmen), alle 649 von `LD.objectSpawns` und alle 980 von
+`Services.lua`:
+
+1. **Karte:** die mit den meisten Spawns (alle Spawns: `creatures.spawn_guids`/`object_guids`, dieselben wie für
+   spawnCount); bei Gleichstand die Karte, die der Aufrufer vorzieht (`spawns`: die Karte der eigenen Instanz), sonst
+   die kleinste Karten-ID. Nur die Spawns auf dieser Karte zählen, die anderen fallen weg (36 Kreaturen haben Spawns
+   auf zwei Karten; daher passt die Summe der Camps bei ihnen nicht zu spawnCount).
+2. **Positionen** als kürzeste Dezimalzahl, die denselben 32-Bit-Float ergibt (FLOAT-Spalten; so schreibt sie der
+   Dump, `-11111.3`), nicht als exakter Wert des Floats (`-11111.2998046875`). Nur so kommen 4 Camps, deren
+   Mittelwert genau auf ,5 liegt, richtig gerundet heraus.
+3. **k-means in der Ebene** (x, y; z wird nur gemittelt) mit k = min(3, Spawns), die Spawns nach guid. Start: der
+   Spawn mit dem kleinsten x (bei Gleichstand der erste), danach jeweils der Spawn, der am weitesten vom nächsten
+   schon gewählten Start entfernt ist (bei Gleichstand der erste). Dann Lloyd-Schritte (jeder Spawn zum nächsten
+   Mittelpunkt, bei Gleichstand dem ersten; leere Gruppen fallen weg; Mittelpunkt = Mittelwert), bis sich nichts mehr
+   ändert (bei `ec4f596` höchstens 13 Schritte; `MAX_STEPS` 100 ist nur eine Sicherung).
+4. **Zusammenlegen:** das erste Paar von Gruppen (in der Reihenfolge ihrer Starts), dessen Mittelpunkte weniger als
+   **80 Yards** auseinander liegen, wird eine Gruppe (die spätere kommt zur früheren); wiederholen, bis kein Paar so
+   nah ist. Danach kein neuer k-means-Lauf.
+5. **Camp:** Mittelwert von x, y, z, je gerundet „half to even“, und die Zahl der Spawns. Das größte zuerst, bei
+   Gleichstand nach x, dann y, dann z.
+
+Beispiele: Mine Spider (43) ein Camp aus 8 Spawns (Mittelwert); Forest Spider (30) 16 Spawns als 9/4/3; Flesh Eater
+(3) 8 + 1, obwohl der Einzelne nur 78 Yards vom nächsten Spawn steht (die Mittelpunkte liegen 105 Yards auseinander);
+Kobold Vermin (6) 19 + 12, weil k-means drei Gruppen bildet und die erste mit der dritten zusammengelegt wird (die
+zweite und dritte liegen näher beieinander, kommen aber in der Reihenfolge später).
+
+**`LD.spawns`, `LD.objectSpawns`:** jede Kreatur von `LD.mobs` und jedes Objekt von `LD.objects` (`Creatures.lua`) mit
+Spawn, nach ID. Bei Gleichstand der Karten zieht eine Kreatur die Karte ihrer Instanz vor (`instanceKey` von `LD.mobs`,
+`map` in `LD.instances`): General Rajaxx (15341) hat je einen Spawn in Silithus und in Ahn'Qiraj und steht in
+Ahn'Qiraj; die 17 anderen Gleichstände (ohne Instanz) nehmen Karte 0. Benannte Ausnahme in `overrides/spawns.json`
+(`spawnsOf`): Balnazzar (10813) hat keinen eigenen Spawn und bekommt den von Grand Crusader Dathrohan (10812), wie bei
+spawnCount (`overrides/creatures.json`).
+
+**`LD.services`** `npcID = "kind|factionTemplate|map|x,y,z,count;…|name|subname"`: jede Kreatur mit Spawn, deren Camps
+in der offenen Welt liegen (Karte 0 oder 1), mit einer dieser Arten (`NpcFlags` in den Werten von 1.12):
+
+| Art | Regel | Anzahl |
+|---|---|---|
+| `c` | Trainer (16) für eine Klasse: `TrainerType` 0 mit `TrainerClass`, oder `TrainerType` 3 (Tierausbilder) | 223 |
+| `w` | Trainer mit `TrainerType` 2 und dem Untertitel „Weapon Master“ (die 8 Waffenmeister, keine Hand-Liste) | 8 |
+| `p` | jeder andere Trainer mit `TrainerType` 2 (Berufe) | 248 |
+| `f` | Flugmeister (8) | 61 |
+| `i` | Gastwirt (128) mit dem Untertitel „Innkeeper“ | 45 |
+| `b` | Bankier (256) | 26 |
+| `a` | Auktionator (4096) | 29 |
+
+Nicht dabei: Reitlehrer (`TrainerType` 1, 8), Trainer mit `TrainerType` 0 ohne Klasse (Hillsbrad Tailor, Faelyssa,
+Junder Brokk, Meilosh), 9 Reittierhändler mit Gastwirt-Flag (Katie Hunter „Horse Breeder“ usw.), Dienste mit Spawns
+nur auf anderen Karten (2 Trainer in Instanzen). Felder: `Faction`, Karte und Camps, `Name`, `SubName` (leer ohne).
+
+**`LD.serviceExtras`:** dieselbe Auswahl mit `r` (repariert, 16384; 296) und `s` (Stallmeister, 8192; 44), Untertitel
+immer leer. Eine Kreatur kann in beiden Tabellen stehen (eine bei `ec4f596`). Benannte Ausnahme in
+`overrides/services.json` (`name`): Michael (10047), Stallmeister in Theramore, steht bei EldoUI ohne Namen.
+
+Hat eine Kreatur zwei Arten derselben Tabelle (bei `ec4f596` keine), bricht `services` mit Exit-Code 2 ab, statt eine
+Rangfolge zu raten. `spawns` liest `Creatures.lua` und `Instances.lua` und steht nach `creatures`; `services` liest
+keine Datei und steht vor `locale` (das `LD.services` liest). Laufzeit beider zusammen rund 3 s.
 
 ## Sources.lua (gen/sources.py)
 
@@ -475,6 +542,29 @@ lesen (BAUPLAN, Abhängigkeiten).
   Ein Gegenbeleg ist 22890 (Tome of Frost Ward V, eine der 11 Ausnahmen): es kommt über Regel 2 nur durch Dropper
   draußen über 2 % herein (Azuregos 8,6 %, Lord Kazzak 3,8 %); mit „draußen unter 2 %“ fiele es weg, die AQ-Formeln
   aber auch.
+- **Benannte Ausnahmen** in `overrides/spawns.json` (1 von 4 613 Einträgen von `LD.spawns`; `spawnsOf`) und
+  `overrides/services.json` (1 von 340 Einträgen von `LD.serviceExtras`, 0,29 %; `name`):
+  - Balnazzar (10813) steht mit dem Spawn von Grand Crusader Dathrohan (10812) in `LD.spawns`
+    (`329|3416,-3045,137,1`), wie er in spawnCount mitzählt. `generate.py` warnt, sobald er eigene Spawns hat, nicht
+    mehr in `LD.mobs` steht oder Dathrohan keinen Spawn mehr hat.
+  - Michael (10047) steht in `LD.serviceExtras` ohne Namen. Er ist die einzige Kreatur dieses Namens; kein anderer
+    Stallmeister oder Reparierer hat einen leeren Namen, und nichts in classic-db unterscheidet ihn. `snapshotName`
+    hält den Namen der Momentaufnahme fest; ein anderer Name oder ein Michael, der in keiner der beiden Tabellen mehr
+    steht, gibt eine `WARNING`.
+- Camps (`gen/camps.py`), wie sicher die Schritte sind: **80 Yards** sind scharf (mit 79,5 oder 80,5 fehlen je
+  rund 10 Einträge; kein Camp-Paar liegt bei EldoUI näher als 80,0). Der **Start beim kleinsten x** ist der einzige
+  getestete Start, der die 3-Camp-Einträge trifft (der erste Spawn nach guid trifft 863 von 1 339, der weiteste vom
+  Mittelwert 751, k-means++ mit festem Zufall rund 380; jeder Spawn als Start durchprobiert: nur „kleinstes x“
+  trifft 1 337, die übrigen 2 sind die Rundung aus Schritt 2). **Zusammenlegen in Reihenfolge** statt „nächstes Paar
+  zuerst“ entscheidet 27 Einträge, „kein neuer k-means-Lauf“ 43 Einträge mit 2 Camps und einen mit 3. Bei gleicher
+  Größe **x vor y** entscheidet 312 Zeilen. Die **Reihenfolge der Spawns** (nach guid) unterscheiden die Daten nicht:
+  umgekehrt gibt dieselbe Datei; sie wirkt nur bei Gleichständen in der Startwahl und bei Rundungen auf ,5.
+  Untersucht und verworfen: einfaches Single-Linkage mit festem Radius, Leader-Clustering (80 Yards, laufender
+  Mittelwert), k-means mit festen oder zufälligen Starts, mit dem kleinsten SSE aus vielen Starts, mit 3D-Abstand,
+  mit festen Schrittzahlen, „k verkleinern, bis alle Mittelpunkte 80 Yards auseinander liegen“.
+- `Services.lua`: Ob „offene Welt“ die Karte der Camps meint, alle Spawns oder irgendeinen Spawn, unterscheiden die
+  Daten nicht (keine Dienst-Kreatur hat Spawns drinnen und draußen). Welche Art gewinnt, wenn eine Kreatur zwei hat,
+  ist offen (keine hat zwei; Exit-Code 2).
 - `LD.rares`: Dass alle Spawns draußen sein müssen, belegt nur General Rajaxx (15341, auch auf Karte 509); dass eine
   Loot-Tabelle nötig ist, belegen die Fraktionsführer (Rang 3: Thrall, Cairne, …).
 
@@ -573,6 +663,10 @@ lesen (BAUPLAN, Abhängigkeiten).
   | `LD.worldDrops`: Median bei gerader Zahl = Mittelwert der beiden mittleren | keiner: unterer, oberer und Mittelwert treffen alle 2 923 (1 256 Items mit gerader Zahl) | ein Weltdrop, bei dem die drei verschieden gerundet werden |
   | `LD.rares`: Spawns nur draußen | General Rajaxx 15341 (auch Karte 509) | Rares mit Spawns drinnen und draußen |
   | Locales: Texte, wie sie stehen (kein Abschneiden von Leerzeichen am Ende) | keiner: kein gewählter Text endet bei `ec4f596` mit einem Leerzeichen, mit `rstrip` kommt dasselbe heraus | Locale-Texte mit Leerzeichen am Ende (`LD.questText` schneidet sie im Englischen ab) |
+  | Camps: bei Gleichstand der Karten die Karte der eigenen Instanz | General Rajaxx 15341 (je ein Spawn auf Karte 1 und 509, steht auf 509); die 17 anderen Gleichstände haben keine Instanz und nehmen die kleinste Karte (0) | Gleichstände einer Instanz-Kreatur; als Ausnahme statt Regel wäre es dieselbe Datei |
+  | `LD.services` `i`: Gastwirt-Flag nur mit Untertitel „Innkeeper“ | die 9 Reittierhändler mit Gastwirt-Flag (alle mit anderem Untertitel) | Gastwirte mit anderem Untertitel |
+  | `LD.services` `w`: Waffenmeister am Untertitel „Weapon Master“ | die 8 Waffenmeister (alle `TrainerType` 2) | Waffenmeister mit anderem Untertitel |
+  | `LD.services`, `LD.serviceExtras`: nur Karte 0 und 1 | 2 Trainer (Henry Stern 8696, Annora 11073) und 11 Stallmeister/Reparierer in Instanzen und Schlachtfeldern | Dienste in Städten außerhalb von 0/1 |
   | `LD.sources`: bei gleicher Chance Kreaturen vor Objekten | 6 Items mit Gleichstand zwischen `n` und `o` (z. B. 12800 `n6146:0.5` vor `o153453:0.5`); in allen hat die Kreatur auch die kleinere ID, „nach ID über beide Arten“ gibt dasselbe, „Objekte zuerst“ nicht | ein Gleichstand, bei dem das Objekt die kleinere ID hat |
 
 - `Vendors.lua`, Regel 5 (Ruf und von einer Quest genannt) belegen nur zwei Items (Enriched Manna Biscuit 13724,
