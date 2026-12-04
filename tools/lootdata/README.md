@@ -441,7 +441,7 @@ keine Datei und steht vor `locale` (das `LD.services` liest). Laufzeit beider zu
 
 ## Routes.lua (gen/routes.py)
 
-Byte-genau, ohne Ausnahme: alle 2 545 Packs der 26 Dungeons, die 26 vorgeschlagenen Routen und die 10 Kreaturen von
+Byte-genau, ohne Ausnahme: alle 2 545 Packs der 26 Dungeons, die 26 vorgeschlagenen Routen und die 177 Kreaturen von
 `LD.routeMobs`. Nur `EldoUI/Modules/DungeonRoutes` liest die Datei. Die Regeln (Konstanten oben in `gen/routes.py`):
 
 1. **Dungeons:** jede Instanz von `LD.instances` mit `kind` „dungeon“ (die Raids haben keine Routen), Schlüssel
@@ -500,19 +500,32 @@ Freundliche) und danach Filtern schlechter. Die Pfade: Visvalingam–Whyatt (Dre
 Streckenabstand oder festem ε treffen weniger (RDP fest 2 bis 15: höchstens 92 von 350). Die Route: billigste
 Einfügung zwischen den Bossen trifft keine.
 
-**Wie scharf die Konstanten sind** (gemessen: geändert, bis die Datei nicht mehr byte-genau ist; die runden Werte
-liegen jeweils am Rand oder knapp darin, was für EldoUIs eigene Werte spricht):
+**Wie scharf die Regeln sind** (gemessen: geändert, bis die Datei nicht mehr byte-genau ist; die runden Werte
+liegen jeweils am Rand oder knapp darin, was für EldoUIs eigene Werte spricht). „Entscheidet“: wie viele der 2 545
+Packs (Mitglieder) bzw. der 26 Routen sich ändern, wenn man die Regel weglässt oder knapp verschiebt.
 
-| Konstante | Wert | byte-genau bei |
-|---|---|---|
-| `RADIUS` | 14 | 13,998–14,0006 (über 4,802 hängen davon auch die Teilungen ab) |
-| `FACTOR` | 0,7 | 0,69985–0,70001 |
-| `Z_WEIGHT` (Flügel, Route) | 2 | 2,0–2,0026 (1,9 und 2,1 verschieben Spawns zwischen LBRS und UBRS) |
-| `ZGATE` | 6 | 5,9–6,8 (Shadowfang braucht 5,9; ein Paar in BRD trennt bei 6,83) |
-| `LINK_RANGE` | 35 | 33,7–36,1 (Zul'Farrak 2090281 braucht 33,65; BRD 2300534 darf bei 36,28 nicht) |
-| `MAX_PACK`, `SPLITS` | 8, 3 | nur genau diese |
-| `PATH_EPSILON`, `PATH_GROWTH` | 2, 1,5 | 2,0–2,0028 bzw. 1,5–1,5005 |
-| `PATH_POINTS` | 8 | nur 8 (auch der Kommentar in `DungeonRoutes/Core.lua`: „up to 8 points“) |
+| Regel | Wert | byte-genau bei | entscheidet |
+|---|---|---|---|
+| `RADIUS` | 14 | 13,998–14,0006 (über 4,802 hängen davon auch die Teilungen ab) | 13,9: 23 Packs; 14,1: 40 |
+| `FACTOR` | 0,7 | 0,69985–0,70001 | 0,65: 136 Packs; 0,75: 206 |
+| `MAX_PACK` | 8 | nur 8 | 7: 40 Packs; 9: 74; ohne Teilen: 521 |
+| `SPLITS` | 3 | nur 3 | 2: 110 Packs; 4: 9; unbegrenzt: 14 |
+| `ZGATE` | 6 | 5,9–6,8 (Shadowfang braucht 5,9; ein Paar in BRD trennt bei 6,83) | ohne Sperre: 413 Packs; die Ränder (5,8 bzw. 6,9) je **2** Packs |
+| `Z_WEIGHT` (Flügel, Route) | 2 | 2,0–2,0026 | 1 (3D): 10 Packs, 23 Routen; 1,9 bzw. 2,1: 2 Packs, 15 bzw. 13 Routen |
+| `creature_linking` | ≤ 35 Yards | 33,7–36,1 (Zul'Farrak 2090281 braucht 33,65; BRD 2300534 darf bei 36,28 nicht) | ohne Verlinkung: 43 Packs; ohne Grenze: **4**; die Ränder **1** bzw. **2** |
+| Spawngruppen ohne Formation | – | – | **1** Pack (Sunken 1090162) |
+| Klausel Boss | – | – | 30 Packs |
+| Klausel `NpcFlags` | – | – | 32 Packs |
+| Klausel Kleintier | – | – | 216 Packs |
+| Klausel nicht wählbar | – | – | 5 Packs |
+| Klausel `Faction` 35 | – | – | 7 Packs |
+| `PATH_POINTS` | 8 | nur 8 (auch der Kommentar in `DungeonRoutes/Core.lua`: „up to 8 points“) | 7 bzw. 9: 114 bzw. 113 Pfade |
+| `PATH_EPSILON`, `PATH_GROWTH` | 2, 1,5 | 2,0–2,0028 bzw. 1,5–1,5005 | 1,9: 52 Pfade; Wachstum 2: 83 |
+| Pfad aus `creature_movement_template` | – | – | 21 Pfade |
+
+**Neuester classic-db-Stand** (04bc476, 2026-11-27; gebaut wie oben): `Routes.lua` kommt byte-gleich heraus. In den
+Dungeons ändert sich zwischen `ec4f596` und 04bc476 nur der Eintrag von 54 Spawns in Razorfen Downs (ohne Wirkung
+auf die Packs); die Regel ist dort also nicht neu belastet, nur nicht gebrochen.
 
 `routes` liest `Instances.lua` und `Creatures.lua` (`LD.mobs`) und steht in `GENERATORS` nach beiden, vor `locale`;
 `Spawns.lua` braucht es nicht (es clustert die Spawns der Momentaufnahme selbst), und keine Datei liest
@@ -892,6 +905,8 @@ lesen (BAUPLAN, Abhängigkeiten).
   | `LD.events` `name` ohne „ - <Monat> <Jahr>“ | Event 28 (Darkmoon Faire (Mulgore) - Building Stage 1) | weitere datierte Event-Namen |
   | `LD.instances` Boss-`loot`: beim Gleichstand die erste Quelle (`npc`, dann `also`, dann `object`) | keiner (ein Gleichstand gibt dieselbe Zahl; anders würde es nur bei Quest- gegen Normaldrop) | ein Item, das Boss und Truhe gleich wahrscheinlich geben, eins davon als Questdrop |
   | Flügel: beim Gleichstand der Summe der erste in `instanceOrder` | keiner | eine Kreatur genau zwischen zwei Flügeln |
+  | Routen: Grenze der Verlinkung (35 Yards) | ohne Grenze ändern sich 4 Packs, die Ränder des Spielraums 33,7–36,1 hängen an 1 (Zul'Farrak 2090281) bzw. 2 Packs (BRD 2300528/2300534) | Verlinkungen über 30 Yards in Dungeons |
+  | Routen: Ränder der Höhensperre (5,9–6,8) | je 2 Packs (Shadowfang 3300015/3300024 unten, BRD bei 6,83 oben); die Sperre selbst entscheidet 413 | Paare mit 6–7 Yards Höhenunterschied |
   | Routen: Spawngruppen ohne Formation verbinden auf der obersten Stufe | Sunken Temple 1090162 (Gruppe 1090045, drei Saturated Oozes bis 16 Yards); Gegenbeleg die Formationen in DM West (Illyanna mit Ferra, zwei Arcane-Torrent-Patrouillen), die getrennte Packs bleiben | weitere Spawngruppen in Dungeons |
   | Routen: Eintrag eines Spawns = kleinster `creature_spawn_entry` | keiner: der kleinste ist bei `ec4f596` immer auch der erste | ein guid, dessen erster Eintrag nicht der kleinste ist |
   | Routen: Pfad des ersten Patrouillen-Spawns mit mindestens zwei Wegpunkten | 4 Packs, deren kleinster Patrouillen-guid nur einen Wegpunkt hat (LBRS 2290371, UBRS 2290056, Wailing 4300096, Zul'Farrak 2090018) | ob „der längste Pfad“ oder „der Master“ dasselbe gibt |

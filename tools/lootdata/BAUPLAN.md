@@ -511,7 +511,7 @@ Licensed GPL-3.0-or-later. …`. Wie in Stufe 2 darf nur diese Zeile abweichen; 
   `routeMobs`.
 - **Liest das Addon:** alles, nur in DungeonRoutes.
 - **Stand nach P8:** `gen/routes.py` erzeugt die Datei byte-genau (bis auf die erste Zeile), **ohne Ausnahme und ohne
-  Hand-Liste**: 2 545 Packs, 26 Routen, 10 `routeMobs`. Regeln im [README](README.md#routeslua-genroutespy); in
+  Hand-Liste**: 2 545 Packs, 26 Routen, 177 `routeMobs`. Regeln im [README](README.md#routeslua-genroutespy); in
   Kurzform:
   - **Welche Kreaturen:** Bosse von `LD.instances` (`npc`/`also`) und alles ohne `NpcFlags`, kein Kleintier, wählbar,
     nicht `Faction` 35; Eintrag = `creature.id`, sonst kleinster `creature_spawn_entry`. Dungeons = `kind` „dungeon“.

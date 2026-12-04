@@ -6,7 +6,7 @@ EldoUI/Modules/DungeonRoutes reads it.
   LD.routeShipped  key    = "pack,pack,..." (1-based indices into routePacks[key])
   LD.routeMobs     npcID  = "name|minLevel|maxLevel|rank"
 
-All 2 545 packs, the 26 routes and the 10 extra creatures of EldoUI's file
+All 2 545 packs, the 26 routes and the 177 extra creatures of EldoUI's file
 at classic-db ec4f596, without a named exception. The rules:
 
 Which dungeons: every instance of LD.instances (Instances.lua) whose kind is
