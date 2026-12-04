@@ -153,6 +153,8 @@ check_tests() {
 	python3 tools/ci/test_watch_versions.py || bad+=("$name")
 	name="Forever watcher: client tables, API and interface code against conUI (offline)"; step "$name"
 	python3 tools/forever/test_watch_forever.py || bad+=("$name")
+	name="Forever data generators: the client tables to conUI's data files (offline)"; step "$name"
+	python3 tools/forever/test_generate.py || bad+=("$name")
 	name="Journal data reports: the bot reads the addon's block (offline)"; step "$name"
 	python3 tools/journal/test_journal_intake.py || bad+=("$name")
 	if [ "${#bad[@]}" -gt 0 ]; then

@@ -33,7 +33,8 @@ Schlüssel (`wago.py`):
 | Clienttabellen (DB2) | `/db2/<Tabelle>/csv?build=…` |
 | Einzelne Dateien (Lua, XML) | `/api/casc/<FileDataID>?version=…` |
 
-Ein Lauf über einen Build braucht 15 bis 250 Anfragen und 10 Sekunden bis 3 Minuten. Zwischen zwei Anfragen
+Ein Lauf über einen Build braucht 15 bis 250 Anfragen und 10 Sekunden bis 3 Minuten; ändert der Build eine Tabelle,
+aus der `generate.py` liest, kommen bis zu acht Tabellen (rund 9 MB) dazu. Zwischen zwei Anfragen
 wartet er 0,3 Sekunden. Den Test-Client von Forever führt wago.tools nicht. Ihn meldet weiter nur der
 Versionswächter.
 
@@ -66,12 +67,76 @@ auch für `WorldMapMixin.OnShow`, weil der Frame seine Methoden aus dem Mixin ha
 |---|---|---|
 | 🔴 | Etwas, das conUI benutzt, ist weg (API, globaler Name, Funktion mit Hook) | Stelle ansehen, bricht sehr wahrscheinlich |
 | 🟡 | Etwas, das conUI benutzt, ist anders | Stelle ansehen, im Spiel prüfen (`/eui errors`) |
-| 🔵 | Zeilen aus conUIs Daten haben sich geändert | conUI zeigt dort den alten Stand |
+| 🔵 | Zeilen aus conUIs Daten haben sich geändert, oder `generate.py` würde aus dem Build andere Daten schreiben | conUI zeigt dort den alten Stand; „Aus diesem Build neu erzeugt“ nennt die Dateien und den Befehl, der sie neu schreibt (siehe unten) |
 
 Danach folgen alle Tabellen mit Zahlen, Einzelheiten zum Aufklappen (unsere Zeilen zuerst), API und
 Interface-Code. Texte aus dem Spiel stehen immer in `Code`, ein `@` darin erwähnt niemanden. Ist ein Build zu groß
 für die Dateiliste (mehr als 200 Seiten, so wie der erste Forever-Build mit 225.000 Dateien), werden alle Tabellen
 direkt verglichen und das Interface nicht. Das Issue sagt das dann.
+
+## Daten neu erzeugen
+
+`generate.py` schreibt die Datendateien, die aus Forevers Clienttabellen stammen, aus den Tabellen eines Builds
+neu (Stufe 2). Je Datei ein Generator in `gen/`; die Tabellen holt `wago.py`.
+
+```sh
+python3 tools/forever/generate.py --check                        # stimmen die Dateien noch? (Build aus den Dateiköpfen)
+python3 tools/forever/generate.py --build latest                 # aus dem neuesten Build neu schreiben
+python3 tools/forever/generate.py --build 1.60.1.71139 --only factions,pvp
+python3 tools/forever/generate.py --cache /tmp/wago              # Downloads für den nächsten Lauf behalten
+python3 tools/forever/test_generate.py                           # Tests, ohne Netz
+```
+
+| Generator | Datei | Tabellen | Was |
+|---|---|---|---|
+| `factions` | `EldoUI/Data/ForeverFactions.lua` | Faction, ItemSparse, Item | Forevers eigene Fraktionen (Reihenfolge, Seite, Obergrenze) und was ihre Rüstmeister verkaufen |
+| `dungeons` | `EldoUI/Data/ForeverDungeons.lua`, `ClassicDungeonEncounters.lua` | Map, DungeonEncounter | Bosse jedes Dungeons in der Reihenfolge des Spiels |
+| `pvp` | `EldoUI/Data/PvPRewards.lua` | ItemSparse, Item, GlobalStrings, Faction | Rangbelohnungen und die Belohnungen der Schlachtfeld-Rufe |
+| `world_places` | `EldoUI/Data/WorldPlaceFactions.lua` | FactionTemplate | welche Seite eine Fraktionsvorlage hat |
+| `item_overlay` | `EldoUI/Data/ItemOverlay.lua` | ItemSparse, Item (gegen `EldoUI_LootData/Items.lua`) | Forevers Werte, wo sie von den Classic-Werten der Loot-Daten abweichen |
+| `quest_starters` | `EldoUI/Data/ForeverQuestStarters.lua` | ItemSparse, QuestV2 | Gegenstände, die eine Quest beginnen |
+
+Mit Build 1.60.1.71139 schreiben sie die Dateien byte-genau so, wie EldoUI sie geliefert hat; nur die erste Zeile
+nennt jetzt `tools/forever/generate.py`. Die Regeln stehen jeweils oben im Generator.
+
+### Bekannte Eigenheiten
+
+Zwei Listen kommen nicht aus den Tabellen. Sie stehen im Generator, mit Grund:
+
+| Liste | Was | Warum | Bei einem neuen Build |
+|---|---|---|---|
+| `pvp.EXCLUDE` | `First Sergeant's Plate Bracers` (272580), `First Sergeant's Mail Wristguards` (272581), `Knight's Lance` (281296) | Nach Name und Werten sehen sie aus wie Rangbelohnungen, in EldoUIs Liste fehlten sie. Die Tabellen geben keinen Grund dafür her. | Taucht im Diff von `PvPRewards.lua` ein neues Item auf, das keine Rangbelohnung ist (im Spiel prüfen), gehört es hierher. |
+| `item_overlay.TRADE_ITEMS` | 24 Verbrauchsgüter (Gifte, `Blinding Powder`, `Gustberry Juice`), für die conUI Bindung und Verkaufspreis kennen muss, bevor das Spiel das Item geladen hat | Eine Auswahl; ihre Werte kommen aus den Tabellen. | Ein neues Verbrauchsgut, das conUI so braucht (Verbrauchsgüterleiste, Tooltip), hier ergänzen. |
+
+Fehlt ein Item einer dieser Listen im neuen Build oder hat es einen anderen Namen, meldet `generate.py` das als
+`WARNING` und endet mit Code 1 (die Dateien schreibt es trotzdem). Dann die Liste prüfen, statt die Meldung zu
+übergehen. Ebenso, wenn `pvp` einer Gruppe „Premier <Wort> …“ keine Seite mehr geben kann: Die Seite solcher Items
+kommt aus den Rangbelohnungen mit demselben Wort (`Premier Plate …` wie `Marshal's Plate …`). Benutzen beide
+Seiten das Wort, bleibt die Seite leer, und ein einziges neues Item kann so eine ganze Gruppe für beide Seiten
+freigeben.
+
+Weitere Eigenheiten, die EldoUIs Dateien schon hatten und die so bleiben:
+
+- `ItemOverlay.lua`: Die fünf Items mit einer Notiz in den Loot-Daten (`LD.itemNotes` in
+  `EldoUI_LootData/Items.lua`) stehen mit vollständiger Zeile drin, auch mit Werten, die den Loot-Daten gleichen.
+  EldoUIs Generator hat sie mit ihrer Notiz verglichen statt mit dem Classic-Eintrag. Harmlos, die Werte sind
+  dieselben; `item_overlay` liest die Notizen aus derselben Datei und macht es genauso.
+- `ClassicDungeonEncounters.lua` nimmt nur Bosse mit `DifficultyID` 0. Old Serra'kis, Twilight Lord Kelris und
+  Aku'mai (Blackfathom Deeps) sowie Grubbis (Gnomeregan) stehen in den Tabellen unter `DifficultyID` 1 und fehlen
+  deshalb in der Reihenfolge; der Loot Guide zeigt sie trotzdem, nach den geordneten Bossen (`ClassicBosses` in
+  `Modules/LootGuide/Places.lua`).
+
+Liest ein Generator `EldoUI_LootData/Items.lua` nicht mehr (anderes Format) oder fehlt eine Spalte, die er braucht,
+bricht `generate.py` mit Code 2 ab und schreibt nichts.
+
+Ohne `--build` liest jeder Generator den Build, den seine eigenen Dateien im Kopf nennen; so prüft `--check`, ob
+jede Datei zu ihren Tabellen passt, auch wenn die Dateien aus verschiedenen Builds stammen. Nach einem neuen
+Build: `--build <Build>` (das Issue des Wächters nennt den Befehl, wenn sich etwas ändern würde), dann `git diff`
+ansehen und im Spiel prüfen. Fehlt eine Tabelle bei wago.tools, bricht der Lauf ab und schreibt nichts.
+
+Der Wächter lässt die Generatoren bei jedem Build laufen, der eine ihrer Tabellen ändert, und vergleicht mit den
+Dateien im Repo (ohne die Build-Nummer im Kopf). So meldet er auch neue Inhalte, etwa einen neuen Dungeon, die
+noch in keiner Datei stehen. Scheitert ein Generator an dem Build oder warnt er, steht das im Issue.
 
 ## Grenzen
 
@@ -81,10 +146,10 @@ direkt verglichen und das Interface nicht. Das Issue sagt das dann.
   Spiel und die Meldungen der Spieler (Journal → „Report new content“).
 - Der Wächter sagt, *was* sich geändert hat, nicht *ob* conUI dadurch kaputtgeht. 🟡 heißt „ansehen“, nicht
   „Fehler“.
-- 🔵 lässt sich noch nicht beheben: Die Generatoren für conUIs Daten (`tools/lootdata/gen_*.py`,
-  `tools/forever_*.py` und andere, die in den Dateiköpfen genannt sind) gehören zu EldoUI und sind nicht
-  veröffentlicht. Sie nachzubauen ist Stufe 2. Die Eingabetabellen stehen in den Dateiköpfen, und dieser Wächter
-  lädt sie schon.
+- 🔵 lässt sich nur zum Teil beheben: Sieben Dateien schreibt `generate.py` neu (siehe „Daten neu erzeugen“). Die
+  Loot-Daten (`EldoUI_LootData`, aus `gen_lootdata.py`), `EldoUI/Data/Forever.lua` (aus Spielermeldungen) und
+  die übrigen Dateien, deren Kopf einen anderen Generator nennt, haben noch keinen eigenen: Deren Generatoren
+  gehören zu EldoUI und sind nicht veröffentlicht. Die Loot-Daten sind Stufe 3.
 - Eine neue Datendatei oder ein neuer Hook braucht keine Pflege: `refs.py` liest Code und Daten bei jedem Lauf neu.
   Ein neuer *Typ* von Datendatei gehört in `DATA` in `refs.py`, eine neue Tabelle in `TABLES` in
   `watch_forever.py`. Ein Test prüft, dass jede Datei aus `DATA` existiert.

@@ -37,8 +37,10 @@ sys.path.insert(0, os.path.join(ROOT, "tools", "ci"))
 sys.dont_write_bytecode = True
 
 import apidoc  # noqa: E402
+import generate  # noqa: E402
 import refs  # noqa: E402
 import wago  # noqa: E402
+from gen import common as gen_common  # noqa: E402
 
 LABEL = "Forever-Build"
 MARKER = "forever-watch"
@@ -334,6 +336,35 @@ def interface_ours(api, ui, uses):
 
 
 # ----------------------------------------------------------------------
+# conUI's generated data
+# ----------------------------------------------------------------------
+def regenerated(client, build, names, root=ROOT, modules=None):
+    """What tools/forever/generate.py would change in conUI's data with this
+    build: {"files": [(path, generator, added, removed)], "warnings": [...],
+    "error": text or None}. None when the build diff (names: its tables,
+    lower case; None for "unknown") touches none of the generators' tables.
+    The build itself (in each file's header) doesn't count as a change. A
+    wago.tools error goes up, like every other."""
+    modules = modules or generate.GENERATORS
+    if names is not None and not {t.lower() for m in modules for t in m.TABLES} & set(names):
+        return None
+    tables = gen_common.Tables(build, client.table)
+    try:
+        files = generate.run(tables, root, modules)
+        notes = generate.warnings(tables, modules)
+    except (gen_common.MissingTable, KeyError, IndexError, ValueError, OSError) as exc:
+        return {"files": [], "warnings": [], "error": "%s: %s" % (type(exc).__name__, exc)}
+    named = refs.data_builds(root)
+    same_build = {path: text.replace(build, named[path]) if path in named else text for path, text in files.items()}
+    changed = []
+    for path, diff in generate.differences(root, same_build):
+        added = sum(1 for line in diff[2:] if line.startswith("+"))
+        removed = sum(1 for line in diff[2:] if line.startswith("-"))
+        changed.append((path, generate.generator_for(path), added, removed))
+    return {"files": changed, "warnings": notes, "error": None}
+
+
+# ----------------------------------------------------------------------
 # One build pair
 # ----------------------------------------------------------------------
 def compare(client, old, new, root=ROOT):
@@ -351,6 +382,7 @@ def compare(client, old, new, root=ROOT):
     problems += more
     interface, more = compare_interface(client, old, new, files, uses)
     problems += more
+    generated = regenerated(client, new, db2 if diff["complete"] else None, root)
     types = collections.Counter(f["type"] or os.path.splitext(f["path"])[1].lstrip(".") for f in files)
     return {
         "old": old, "new": new, "counts": diff["counts"], "complete": diff["complete"], "types": dict(types),
@@ -359,6 +391,7 @@ def compare(client, old, new, root=ROOT):
         "interface": interface,
         "interface_files": sorted((f["action"], f["path"]) for f in files if f["path"].startswith("interface/")),
         "data_builds": refs.data_builds(root),
+        "generated": generated,
         "problems": problems,
     }
 
@@ -398,6 +431,19 @@ def snippets(a, b, width=40):
     return out[0], out[1]
 
 
+def regenerate(files, build):
+    """The command that rebuilds those of the files a generator writes
+    (tools/forever/generate.py), or None."""
+    names = []
+    for path in files:
+        name = generate.generator_for(path)
+        if name and name not in names:
+            names.append(name)
+    if not names:
+        return None
+    return "python3 tools/forever/generate.py --build %s --only %s" % (build, ",".join(names))
+
+
 def where(files, limit=2):
     files = list(files)
     text = ", ".join("`%s`" % f for f in files[:limit])
@@ -432,6 +478,17 @@ def concerns(report):
                                                                       "Zeile" if rows == 1 else "Zeilen",
                                                                       "; ".join(bits)),
                       [f for f, _n in files.most_common()]))
+    generated = report.get("generated") or {}
+    if generated.get("error"):
+        found.append(("daten", "`tools/forever/generate.py` scheitert an diesem Build: %s"
+                      % code(generated["error"], 200), []))
+    if generated.get("files"):
+        found.append(("daten", "Aus diesem Build neu erzeugt, ändern sich %s; neu erzeugen: `%s`" % (
+            ", ".join("`%s` (+%d −%d Zeilen)" % (path, added, removed)
+                      for path, _name, added, removed in generated["files"]),
+            regenerate([path for path, _n, _a, _r in generated["files"]], report["new"])), []))
+    for note in generated.get("warnings") or []:
+        found.append(("daten", "`tools/forever/generate.py` warnt: %s" % code(note, 200), []))
     return found
 
 
@@ -458,7 +515,7 @@ def render(report, limit=MAX_LIST):
     order = {"weg": 0, "anders": 1, "daten": 2}
     marks = {"weg": "🔴", "anders": "🟡", "daten": "🔵"}
     for severity, text, files in sorted(found, key=lambda f: order[f[0]])[:limit]:
-        lines.append("- %s %s — %s" % (marks[severity], text, where(files)))
+        lines.append("- %s %s%s" % (marks[severity], text, " — " + where(files) if files else ""))
     if len(found) > limit:
         lines.append("- … und %d weitere" % (len(found) - limit))
 
@@ -550,8 +607,11 @@ def render(report, limit=MAX_LIST):
     lines += ["", "**Was tun**",
               "- 🔴 und 🟡: die genannten Stellen ansehen und im Spiel prüfen (`/eui errors`). 🔴 bricht mit "
               "hoher Wahrscheinlichkeit.",
-              "- 🔵: Die Daten in conUI zeigen hier den alten Stand. Die Generatoren dafür hat bisher nur EldoUI "
-              "(siehe `tools/forever/README.md`); bis es eigene gibt, betrifft das Anzeigen, nicht den Code.",
+              "- 🔵: Die Daten in conUI zeigen hier den alten Stand. „Aus diesem Build neu erzeugt“ nennt, was "
+              "`tools/forever/generate.py` mit dem neuen Build schreiben würde, und den Befehl dafür (Diff ansehen, "
+              "dann committen). Warnt oder scheitert der Generator, zuerst „Bekannte Eigenheiten“ in "
+              "`tools/forever/README.md` lesen. Die anderen Dateien (Loot-Daten, `Forever.lua`) haben noch "
+              "keinen eigenen Generator.",
               "- Lokal mit allen Einzelheiten: `python3 tools/forever/watch_forever.py --from %s --to %s`" % (old, new)]
     body = "\n".join(lines)
     if len(body) > BODY_LIMIT and limit > 5:
