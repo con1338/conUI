@@ -165,7 +165,7 @@ einer Rasse der Seite: Onyxia Allianz 6502, Horde 6602). Dann jede Quest, die da
 (`PrevQuestId` > 0 und die Quests, deren `NextQuestId` hierher zeigt; wiederholt). Sortiert nach Stufe (längster Weg
 von einer Quest ohne Vorgänger), dann ID: Onyxia Allianz 16 Schritte, Zepter 22.
 
-**`LD.classChains`** (81 von 81 Ketten, Zeichen für Zeichen): Quests, die über `PrevQuestId` (beide Vorzeichen),
+**`LD.classChains`** (83 von 83 Ketten, Zeichen für Zeichen): Quests, die über `PrevQuestId` (beide Vorzeichen),
 `NextQuestId` oder `NextQuestInChain` verbunden sind, als zusammenhängende Gruppen über **alle** Quests; eine Gruppe aus
 mindestens zwei Quests, die alle dasselbe `RequiredClasses` einer einzigen Klasse haben, ist eine Kette dieser Klasse
 (eine Verbindung zu einer Quest für alle, etwa Vile Familiars 1499 → 794, nimmt die Gruppe heraus). In der Kette nach
@@ -458,7 +458,7 @@ Byte-genau, ohne Ausnahme: alle 2 545 Packs der 26 Dungeons, die 26 vorgeschlage
    Auslöser und Totems) und nicht `Faction` 35 hat. Damit steht jede NPC-ID einer Karte ganz oder gar nicht in den
    Packs (690 IDs auf 26 Karten, keine falsch).
 3. **Flügel** (SM, DM, Stratholme, Blackrock Spire): je Spawn der Dungeon mit dem nächsten Boss-Spawn (`npc` und
-   `also`, Rare-Bosse mit, Spawns wie `creatures.spawn_guids`), Abstand **√(dx² + dy² + (2·dz)²)** (`common.weighted`,
+   `also`, Rare-Bosse mit, Spawns wie `creatures.spawn_guids`, nur die auf der Karte des Dungeons), Abstand **√(dx² + dy² + (2·dz)²)** (`common.weighted`,
    derselbe wie für den Flügel des Trashs in `Instances.lua`). Ohne das
    Gewicht landen 30 Spawns von Blackrock Spire im falschen Flügel (die Scarshield-Gruppen vor dem UBRS-Tor liegen
    unter den UBRS-Bossen). Jeder Flügel wird für sich geclustert; ein Pack reicht nie über zwei Flügel (der
@@ -485,11 +485,15 @@ Byte-genau, ohne Ausnahme: alle 2 545 Packs der 26 Dungeons, die 26 vorgeschlage
    aus zwei gleichen Punkten bleibt ein Punkt: Maraudon 3490188). Mehr als **8** Punkte werden mit
    Ramer-Douglas-Peucker ausgedünnt, mit dem Abstand zur **unendlichen** Geraden durch die Endpunkte (so fällt ein
    Hin-und-zurück-Weg auf seine Enden zusammen: BRD 2300588 `1387,-331;1388,-318`), ε = **2**, dann jeweils ×**1,5**,
-   bis höchstens 8 Punkte bleiben; ein Punkt genau ε entfernt fällt weg.
+   bis höchstens 8 Punkte bleiben; ein Punkt genau ε entfernt fällt weg. Sind mehrere Punkte gleich weit (am
+   weitesten) entfernt, teilt der erste (bei `ec4f596` und 04bc476 haben 415 Teilungen einen solchen Gleichstand;
+   der letzte statt des ersten änderte 13 der 26 Zeilen von `routePacks`).
 7. **`LD.routeShipped`** (ein voller Clear in Boss-Reihenfolge): Gerüst = je Boss der Kill-Reihenfolge das erste Pack
    (in `routePacks`-Reihenfolge) mit seinem `b<n>`. Jedes andere Pack gehört zum Gerüst-Pack mit dem kleinsten
    Abstand wie bei den Flügeln (gerundete Pack-Koordinaten; Gleichstand: der frühere Boss). Die Route geht die
-   Segmente in Kill-Reihenfolge durch: nächster Nachbar ab der aktuellen Position (Gleichstand: der kleinere Index),
+   Segmente in Kill-Reihenfolge durch: nächster Nachbar ab der aktuellen Position (Gleichstand: der kleinere Index;
+   4 Gleichstände bei `ec4f596` und 04bc476, der größere Index änderte 4 der 26 Routen: brd, downs, scholomance,
+   zulfarrak),
    dann der Boss; nur das erste Segment beginnt bei seinem vom ersten Boss **fernsten** Pack. Die Route endet also
    beim letzten Boss (in allen 26). Mit 3D statt der Gewichtung stimmen 3 von 26, mit dem Segmentanfang „fernstes
    Pack“ in jedem Segment 3.
@@ -507,26 +511,29 @@ Einfügung zwischen den Bossen trifft keine.
 
 **Wie scharf die Regeln sind** (gemessen: geändert, bis die Datei nicht mehr byte-genau ist; die runden Werte
 liegen jeweils am Rand oder knapp darin, was für EldoUIs eigene Werte spricht). „Entscheidet“: wie viele der 2 545
-Packs (Mitglieder) bzw. der 26 Routen sich ändern, wenn man die Regel weglässt oder knapp verschiebt.
+Packs (Mitglieder) bzw. der 26 Routen sich ändern, wenn man die Regel weglässt oder knapp verschiebt. „Wie viele
+hängen daran“: wie viele Packs (`id`, Mittelpunkt, Mitglieder), Pfade und Routen sich ändern, wenn man die Konstante
+um einen runden Schritt nach unten bzw. oben verschiebt (bei `ec4f596`); daran sieht man, welche Konstanten nur von
+wenigen Fällen getragen werden (**fett**, in der Tabelle der Regeln mit nur einem Beleg unten).
 
-| Regel | Wert | byte-genau bei | entscheidet |
-|---|---|---|---|
-| `RADIUS` | 14 | 13,998–14,0006 (über 4,802 hängen davon auch die Teilungen ab) | 13,9: 23 Packs; 14,1: 40 |
-| `FACTOR` | 0,7 | 0,69985–0,70001 | 0,65: 136 Packs; 0,75: 206 |
-| `MAX_PACK` | 8 | nur 8 | 7: 40 Packs; 9: 74; ohne Teilen: 521 |
-| `SPLITS` | 3 | nur 3 | 2: 110 Packs; 4: 9; unbegrenzt: 14 |
-| `ZGATE` | 6 | 5,9–6,8 (Shadowfang braucht 5,9; ein Paar in BRD trennt bei 6,83) | ohne Sperre: 413 Packs; die Ränder (5,8 bzw. 6,9) je **2** Packs |
-| `common.Z_WEIGHT` (Flügel, Route; auch der Trash-Flügel von `Instances.lua`) | 2 | 2,0–2,0026 (`Instances.lua` allein: 1,29–2,003) | 1 (3D): 10 Packs, 23 Routen; 1,9 bzw. 2,1: 2 Packs, 15 bzw. 13 Routen |
-| `creature_linking` | ≤ 35 Yards | 33,7–36,1 (Zul'Farrak 2090281 braucht 33,65; BRD 2300534 darf bei 36,28 nicht) | ohne Verlinkung: 43 Packs; ohne Grenze: **4**; die Ränder **1** bzw. **2** |
-| Spawngruppen ohne Formation | – | – | **1** Pack (Sunken 1090162) |
-| Klausel Boss | – | – | 30 Packs |
-| Klausel `NpcFlags` | – | – | 32 Packs |
-| Klausel Kleintier | – | – | 216 Packs |
-| Klausel nicht wählbar | – | – | 5 Packs |
-| Klausel `Faction` 35 | – | – | 7 Packs |
-| `PATH_POINTS` | 8 | nur 8 (auch der Kommentar in `DungeonRoutes/Core.lua`: „up to 8 points“) | 7 bzw. 9: 114 bzw. 113 Pfade |
-| `PATH_EPSILON`, `PATH_GROWTH` | 2, 1,5 | 2,0–2,0028 bzw. 1,5–1,5005 | 1,9: 52 Pfade; Wachstum 2: 83 |
-| Pfad aus `creature_movement_template` | – | – | 21 Pfade |
+| Regel | Wert | byte-genau bei | entscheidet | wie viele hängen daran (Schritt: Packs / Pfade / Routen) |
+|---|---|---|---|---|
+| `RADIUS` | 14 | 13,998–14,0006 (über 4,802 hängen davon auch die Teilungen ab) | 13,9: 23 Packs; 14,1: 40 | 13: 253 / 31 / 25; 15: 300 / 19 / 26 |
+| `FACTOR` | 0,7 | 0,69985–0,70001 | 0,65: 136 Packs; 0,75: 206 | 0,65: 136 / 8 / 13; 0,75: 206 / 4 / 13 |
+| `MAX_PACK` | 8 | nur 8 | 7: 40 Packs; 9: 74; ohne Teilen: 521 | 7: 40 / 7 / 14; 9: 74 / 2 / 10 |
+| `SPLITS` | 3 | nur 3 | 2: 110 Packs; 4: 9; unbegrenzt: 14 | 2: 110 / 3 / 7; **4: 9 / 2 / 4** |
+| `ZGATE` | 6 | 5,9–6,8 (Shadowfang braucht 5,9; ein Paar in BRD trennt bei 6,83) | ohne Sperre: 413 Packs; die Ränder (5,8 bzw. 6,9) je **2** Packs | **5: 8 / 0 / 2; 7: 4 / 0 / 2** |
+| `common.Z_WEIGHT` (Flügel, Route; auch der Trash-Flügel von `Instances.lua`) | 2 | 2,0–2,0026 (`Instances.lua` allein: 1,29–2,003) | 1 (3D): 10 Packs, 23 Routen; 1,9 bzw. 2,1: 2 Packs, 15 bzw. 13 Routen | 1: 10 / 1 / 23; **1,5: 5** / 0 / 21; **2,5: 5** / 0 / 19; 3: 7 / 1 / 22 (die Packs dünn, die Routen nicht) |
+| `creature_linking` (`LINK_RANGE`) | ≤ 35 Yards | 33,7–36,1 (Zul'Farrak 2090281 braucht 33,65; BRD 2300534 darf bei 36,28 nicht) | ohne Verlinkung: 43 Packs; ohne Grenze: **4**; die Ränder **1** bzw. **2** | **30: 3 / 0 / 3; 40: 4 / 0 / 2** |
+| Spawngruppen ohne Formation | – | – | **1** Pack (Sunken 1090162) | – |
+| Klausel Boss | – | – | 30 Packs | – |
+| Klausel `NpcFlags` | – | – | 32 Packs | – |
+| Klausel Kleintier | – | – | 216 Packs | – |
+| Klausel nicht wählbar | – | – | 5 Packs | – |
+| Klausel `Faction` 35 | – | – | 7 Packs | – |
+| `PATH_POINTS` | 8 | nur 8 (auch der Kommentar in `DungeonRoutes/Core.lua`: „up to 8 points“) | 7 bzw. 9: 114 bzw. 113 Pfade | 7: 0 / 114 / 0; 9: 0 / 113 / 0 |
+| `PATH_EPSILON`, `PATH_GROWTH` | 2, 1,5 | 2,0–2,0028 bzw. 1,5–1,5005 | 1,9: 52 Pfade; Wachstum 2: 83 | ε 1,5: 0 / 102 / 0, ε 2,5: 0 / 100 / 0; Wachstum 1,4: 0 / 63 / 0, 1,6: 0 / 76 / 0 |
+| Pfad aus `creature_movement_template` | – | – | 21 Pfade | – |
 
 **Neuester classic-db-Stand** (04bc476, 2026-11-27; gebaut wie oben): `Routes.lua` kommt byte-gleich heraus. In den
 Dungeons ändert sich zwischen `ec4f596` und 04bc476 nur der Eintrag von 54 Spawns in Razorfen Downs (ohne Wirkung
@@ -855,8 +862,10 @@ lesen (BAUPLAN, Abhängigkeiten).
   sich keine Regel: 147 kommen aus anderen Zonen (die T0.5-Ketten „An Earnest Proposition“, „Just Compensation“,
   „Anthion's Parting Words“, „Saving the Best for Last“ verteilt auf LBRS/Strat/Scholo, Ruf-Abgaben wie
   „Uniform Supplies“, Klassenquests wie „The Test of Righteousness“, Bücher von Düsterbruch), 82 sind Zonen-Quests, die
-  in einem Flügel oder einer anderen Instanz stehen (52 Gruppen-Gebietsquests in einem Flügel, 28 Quests mit dem
-  Gebiet von AQ40 in `aq20`, 6569 aus Schwarzfelsspitze in `bwl`, 8949 aus Düsterbruch in `lbrs`). Durchprobiert:
+  in einem Flügel oder einer anderen Instanz stehen: 50 Gruppen-Gebietsquests in einem Flügel ihrer Gruppe, 2
+  Gruppen-Gebietsquests in einer anderen Instanz (6569 aus Schwarzfelsspitze in `bwl`, 8949 aus Düsterbruch in
+  `lbrs`), 27 Quests mit dem Gebiet von AQ40 in `aq20` und 3 Quests mit dem Gebiet einer Instanz in einer anderen
+  (6522 `downs` → `kraul`, 6642 `mc` → `brd`, 7604 `brd` → `mc`). Durchprobiert:
   `reqTargets` mit Spawn in der Instanz (dazu 3 Quests richtig), Ziel-Items, die dort droppen (bester Dropper, im
   Boss- oder Trash-Loot; bringt 14 Falsche und trifft die T0.5-Quests nicht), Ort von Geber/Ender, Nachbarn in der
   Kette (Flügel-Zuordnung: 76 bzw. 67 von 98 Gebietsquests). Keine trägt ohne Falsche. `generate.py` warnt, sobald die
@@ -871,10 +880,10 @@ lesen (BAUPLAN, Abhängigkeiten).
   zum nächsten Boss 181 (wie `creatures` für `instanceKey` außerhalb des Trashs), Mehrheit der Spawns 182, Median
   179, nächster Einzel-Spawn 181, Summe der Quadrate 180; jede in 2D schlechter (171 bis 180); ohne `also` dasselbe,
   ohne `rare`-Bosse 182.
-- **Benannte Ausnahmen der Klassenketten** (`attunements.json` `notClassChain`, 4 zu 81 Ketten, 5 %): Die Regel
+- **Benannte Ausnahmen der Klassenketten** (`attunements.json` `notClassChain`, 4 zu 83 Ketten, 4,8 %): Die Regel
   macht diese Gruppen zu Ketten, EldoUI führt sie nicht: Schurke 1998/1999 (Fenwick Thatros, nur Untote),
   6681/6701 (Ravenholdt, die zweite wiederholbar); Schamane 7667/8258 (Darkreaver); Magier 9362/9364 (Warlord Krellian).
-  Flags, Geber, Belohnungen, Rassen und Breadcrumbs trennen sie nicht von den 81 Ketten. Die Breadcrumb-Zwillinge
+  Flags, Geber, Belohnungen, Rassen und Breadcrumbs trennen sie nicht von den 83 Ketten. Die Breadcrumb-Zwillinge
   2259/2260 und 2298/2299 (dieselben wie bei der Quest-Ausnahme 2299) erklärt dagegen eine Regel: alle Quests der
   Gruppe sind Breadcrumbs; das trifft unter den 87 Gruppen der Kettenregel genau diese zwei (belegt nur durch sie). Die Reihenfolge der Ketten
   einer Klasse geben „`QuestLevel` der letzten Quest“ und „kleinstes `MinLevel`“ (je dann die erste Quest) gleich;
@@ -887,6 +896,23 @@ lesen (BAUPLAN, Abhängigkeiten).
   Event), auch nicht. Event-Namen: die Datumsregel belegen Event 28 allein und die Events 4 und 5 zusammen mit der
   Regel für den letzten Teil; die belegen nur diese beiden (bei `ec4f596` und 04bc476 die einzigen Beschreibungen,
   deren letzter Teil mit dem Namen beginnt).
+- **Klauseln aus Korrektheitsgründen, von den Daten nicht entschieden** (bei `ec4f596` und 04bc476 gibt der Code ohne
+  sie dieselben Dateien; sie stehen da, weil die Spalte es so meint, nicht weil ein Fall es verlangt):
+  - `routes`: `also` in den Boss-Punkten der Flügel (nur `npc`: dieselbe `Routes.lua`); ein Test hält es.
+  - `routes`: der Ersatzpfad aus `creature_movement_template` nur mit `PathId` 0 (andere `PathId`s als Ersatz:
+    dieselbe Datei); ein Test hält es.
+  - `routes`: die Boss-Punkte nur auf der Karte des Dungeons (nur General Rajaxx hat einen Spawn draußen, ohne
+    Wirkung); ein Test hält es.
+  - `attunements`: `abs(NextQuestId)` in der Kettenregel (2 Quests haben eine negative `NextQuestId`; ohne `abs`
+    dieselbe Datei); ein Test hält es.
+  - `instances`: `required_item2` im `access` (kein Trigger setzt die Spalte).
+  - `events`: der Lookahead `(?= - |$)` der Datumsregel (ohne ihn dieselbe Datei; ein Test hält ihn).
+  - `events`: nur positive Events in `game_event_creature`. Als eigene Schlüssel gelesen ändern die 110 negativen
+    Zeilen nichts (es gibt kein Event mit negativer Nummer). Liest man ein negatives Event dagegen als sein positives
+    (Betrag), ändern sich die `mobs` von 2 Events (27 Nights, 123): in dieser Lesart entscheiden die Daten also doch.
+  - `events`: nur Events, die `game_event` hat (`game_event_quest`/`game_event_creature` nennen keine anderen).
+  - `spawns`: von `spawnsOf` nur borgen, wenn die Kreatur keine eigenen Spawns hat (Balnazzar hat keine; hätte er
+    welche, warnt `generate.py` ohnehin).
 - **Regeln mit nur einem Beleg** (bei `ec4f596`; der Code bleibt, wie er ist, aber ein neuer classic-db-Stand kann
   sie widerlegen):
 
@@ -918,10 +944,12 @@ lesen (BAUPLAN, Abhängigkeiten).
   | Flügel: beim Gleichstand der Summe der erste in `instanceOrder` | keiner | eine Kreatur genau zwischen zwei Flügeln |
   | Routen: Grenze der Verlinkung (35 Yards) | ohne Grenze ändern sich 4 Packs, die Ränder des Spielraums 33,7–36,1 hängen an 1 (Zul'Farrak 2090281) bzw. 2 Packs (BRD 2300528/2300534) | Verlinkungen über 30 Yards in Dungeons |
   | Routen: Ränder der Höhensperre (5,9–6,8) | je 2 Packs (Shadowfang 3300015/3300024 unten, BRD bei 6,83 oben); die Sperre selbst entscheidet 413 | Paare mit 6–7 Yards Höhenunterschied |
+  | Routen: höchstens drei Teilungen (`SPLITS`) | 4 statt 3 ändert nur 9 Packs (unbegrenzt 14); 2 dagegen 110 | Gruppen über 8 Spawns, die bei 4,802 Yards noch zusammenhängen |
+  | Routen: Höhe doppelt (`Z_WEIGHT`), soweit es die Packs betrifft | 1,5 bzw. 2,5 ändern nur je 5 Packs (die Flügelgrenze in Blackrock Spire); die Routen hängen dagegen stark daran (19–23 von 26) | Spawns zwischen zwei Flügeln mit großem Höhenunterschied |
   | Routen: Spawngruppen ohne Formation verbinden auf der obersten Stufe | Sunken Temple 1090162 (Gruppe 1090045, drei Saturated Oozes bis 16 Yards); Gegenbeleg die Formationen in DM West (Illyanna mit Ferra, zwei Arcane-Torrent-Patrouillen), die getrennte Packs bleiben | weitere Spawngruppen in Dungeons |
   | Routen: Eintrag eines Spawns = kleinster `creature_spawn_entry` | keiner: der kleinste ist bei `ec4f596` immer auch der erste | ein guid, dessen erster Eintrag nicht der kleinste ist |
   | Routen: Pfad des ersten Patrouillen-Spawns mit mindestens zwei Wegpunkten | 4 Packs, deren kleinster Patrouillen-guid nur einen Wegpunkt hat (LBRS 2290371, UBRS 2290056, Wailing 4300096, Zul'Farrak 2090018) | ob „der längste Pfad“ oder „der Master“ dasselbe gibt |
-  | Routen: Gleichstände (Flügel, Segment, nächster Nachbar, RDP) | keiner (kein Gleichstand bei `ec4f596`) | Packs oder Spawns genau gleich weit von zwei Bossen |
+  | Routen: Gleichstände bei Flügel, Segment und fernstem Pack (der frühere Boss, der kleinere Index) | keiner (kein Gleichstand bei `ec4f596` und 04bc476) | Packs oder Spawns genau gleich weit von zwei Bossen |
   | `LD.sources`: bei gleicher Chance Kreaturen vor Objekten | 6 Items mit Gleichstand zwischen `n` und `o` (z. B. 12800 `n6146:0.5` vor `o153453:0.5`); in allen hat die Kreatur auch die kleinere ID, „nach ID über beide Arten“ gibt dasselbe, „Objekte zuerst“ nicht | ein Gleichstand, bei dem das Objekt die kleinere ID hat |
 
 - `Vendors.lua`, Regel 5 (Ruf und von einer Quest genannt) belegen nur zwei Items (Enriched Manna Biscuit 13724,

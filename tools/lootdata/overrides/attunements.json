@@ -190,16 +190,16 @@
  "attuneForever": {},
  "notClassChain": {
   "1998": {
-   "why": "Rogue chain Fenwick Thatros / Tools of the Trade (Undead only): the rule makes it a chain, EldoUI has no such chain. Nothing in quest_template tells these 4 apart from the 81 chains EldoUI lists (flags, givers, rewards, races and breadcrumbs checked)."
+   "why": "Rogue chain Fenwick Thatros / Tools of the Trade (Undead only): the rule makes it a chain, EldoUI has no such chain. Nothing in quest_template tells these 4 apart from the 83 chains EldoUI lists (flags, givers, rewards, races and breadcrumbs checked)."
   },
   "6681": {
-   "why": "Rogue chain The Manor, Ravenholdt / Syndicate Emblems (the second is repeatable): the rule makes it a chain, EldoUI has none. Nothing in quest_template tells these 4 apart from the 81 chains EldoUI lists (flags, givers, rewards, races and breadcrumbs checked)."
+   "why": "Rogue chain The Manor, Ravenholdt / Syndicate Emblems (the second is repeatable): the rule makes it a chain, EldoUI has none. Nothing in quest_template tells these 4 apart from the 83 chains EldoUI lists (flags, givers, rewards, races and breadcrumbs checked)."
   },
   "7667": {
-   "why": "Shaman chain Material Assistance / The Darkreaver Menace: the rule makes it a chain, EldoUI has none. Nothing in quest_template tells these 4 apart from the 81 chains EldoUI lists (flags, givers, rewards, races and breadcrumbs checked)."
+   "why": "Shaman chain Material Assistance / The Darkreaver Menace: the rule makes it a chain, EldoUI has none. Nothing in quest_template tells these 4 apart from the 83 chains EldoUI lists (flags, givers, rewards, races and breadcrumbs checked)."
   },
   "9362": {
-   "why": "Mage chain Warlord Krellian / Fragmented Magic: the rule makes it a chain, EldoUI has none. Nothing in quest_template tells these 4 apart from the 81 chains EldoUI lists (flags, givers, rewards, races and breadcrumbs checked)."
+   "why": "Mage chain Warlord Krellian / Fragmented Magic: the rule makes it a chain, EldoUI has none. Nothing in quest_template tells these 4 apart from the 83 chains EldoUI lists (flags, givers, rewards, races and breadcrumbs checked)."
   }
  }
 }

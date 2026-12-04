@@ -479,7 +479,7 @@ Licensed GPL-3.0-or-later. …`. Wie in Stufe 2 darf nur diese Zeile abweichen; 
   - `attuneSteps` (11 von 11): Vorgänger-Abschluss (`PrevQuestId` > 0, `NextQuestId`) ab den Zielquests bzw. den
     Quests, die ein Zielitem belohnen und die die Seite annehmen kann; nach Stufe (längster Weg), dann ID. Die
     Pfadfrage der Planung (Onyxia, 16 Schritte) ist damit beantwortet.
-  - `classChains` (81 von 81): zusammenhängende Gruppen über `PrevQuestId`/`NextQuestId`/`NextQuestInChain` aller
+  - `classChains` (83 von 83): zusammenhängende Gruppen über `PrevQuestId`/`NextQuestId`/`NextQuestInChain` aller
     Quests, alle Mitglieder genau eine Klasse, nicht alle Breadcrumbs (das nimmt die Zwillinge 2259/2260, 2298/2299
     heraus); **4 Gruppen zu viel**, als `notClassChain` in `overrides/attunements.json` (5 %, über der 1-%-Grenze; an
     die Elternsitzung gemeldet, Antwort des Nutzers steht aus).

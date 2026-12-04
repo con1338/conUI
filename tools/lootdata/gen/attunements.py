@@ -28,7 +28,7 @@ one of them, again and again (a quest's PrevQuestId > 0 and the quests whose
 NextQuestId names it, quests.Chains.before). Sorted by stage (the longest
 way from a quest that needs none: 0, 1, ...), then by id.
 
-LD.classChains (it gives all 81 of EldoUI's chains, letter for letter): the
+LD.classChains (it gives all 83 of EldoUI's chains, letter for letter): the
 quests of quest_template linked by PrevQuestId (either sign), NextQuestId or
 NextQuestInChain, taken as groups that hang together; a group of two quests
 or more whose quests all have the same RequiredClasses of one class is a
