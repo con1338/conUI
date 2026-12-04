@@ -71,16 +71,18 @@ BATTLEGROUND_PARENTS = (891, 892)  # Alliance Forces, Horde Forces
 
 
 def faction_side(row):
-    """"H" when the faction is Hated by the Alliance races (bit 0: Human),
-    "A" when Hated by the Horde races (bit 1: Orc), "" for both sides."""
+    """"H" when the Alliance races start at Hated (a slot with bit 0, Human,
+    but not bit 1, Orc), "A" when the Horde races do, "" for both sides. A
+    faction that starts at Hated for every race (Brood of Nozdormu) belongs
+    to both."""
     side = ""
     for i in range(4):
         if num(row.get("ReputationBase_%d" % i)) != HATED:
             continue
         mask = num(row.get("ReputationRaceMasks%d_0" % i)) & 0xFFFFFFFF
-        if mask & 1:
+        if mask & 3 == 1:
             side = "H"
-        elif mask & 2:
+        elif mask & 3 == 2:
             side = "A"
     return side
 
@@ -122,13 +124,20 @@ def item_flag_side(sparse):
     return "H" if flags & 1 else "A" if flags & 2 else ""
 
 
+def class_mask(value):
+    """AllowableClass as the loot data writes it: "" for every class (0 or
+    -1), else the class bits (a negative mask such as -1136, Priest, Mage
+    and Warlock, as 261008)."""
+    classes = num(value)
+    return "" if classes in (0, -1) else str(classes & 0x3FFFF if classes < 0 else classes)
+
+
 def pack_item(sparse, item, side):
     """"name|quality|class|subclass|slot|itemLevel|reqLevel|classMask|side|set"
     and "|faction:standing" when a reputation is needed."""
-    classes = num(sparse["AllowableClass"])
     fields = [sparse["Display_lang"], sparse["OverallQualityID"], item["ClassID"], item["SubclassID"],
               sparse["InventoryType"], sparse["ItemLevel"], sparse["RequiredLevel"],
-              str(classes) if classes > 0 else "", side,
+              class_mask(sparse["AllowableClass"]), side,
               sparse["ItemSet"] if num(sparse["ItemSet"]) else ""]
     if num(sparse["MinFactionID"]):
         fields.append("%d:%d" % (num(sparse["MinFactionID"]), num(sparse["MinReputation"])))

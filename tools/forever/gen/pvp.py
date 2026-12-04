@@ -1,17 +1,20 @@
 """EldoUI/Data/PvPRewards.lua: WoW: Forever's PvP rank rewards and the
 battleground reputations' rewards (ItemSparse, Item, GlobalStrings, Faction).
 
-Which items: Forever's items (ID from PVP_MIN_ID) that need a standing with a
-battleground reputation (a Forever faction under Alliance or Horde Forces), or
-whose name is a rank reward's: "Premier ...", "<Rank>'s ..." (the ranks are
-the PVP_RANK_* texts of GlobalStrings), "... Insignia of the Horde/Alliance".
-Without EXCLUDE.
+Which items: every item that needs a standing with a battleground reputation
+(a Forever faction under Alliance or Horde Forces), and Forever's weapons and
+armour (ID from PVP_MIN_ID, ClassID 2 or 4) whose name is a rank reward's:
+"Premier ...", "<Rank>'s ..." (the ranks are the PVP_RANK_* texts of
+GlobalStrings), "... Insignia of the Horde/Alliance". Not: EXCLUDE, and items
+of Forever's own factions (those are in ForeverFactions.lua).
 
 The side of an item: its battleground faction's side; else the rank in its
 name (PVP_RANK_<n>_0 are the Horde's, _1 the Alliance's; a rank both sides
 have, like Sergeant, gives none); else "of the Horde/Alliance"; else the
 material word after "Premier" (Silken, Lunarhide, ...), when items of that
-word with a rank in their name all belong to one side.
+word with a rank in their name all belong to one side. When both sides' rank
+items use the word, the side stays empty and warnings() says so: one new item
+can change the side of a whole group.
 """
 import collections
 import re
@@ -32,20 +35,7 @@ EXCLUDE = {
     281296: "Knight's Lance",
 }
 SIDE_WORDS = {"Horde": "H", "Alliance": "A"}
-
-
-def warnings(tables):
-    """EXCLUDE entries a build no longer has or has renamed: check whether the
-    list still means what it says."""
-    sparse = tables.by_id("ItemSparse")
-    out = []
-    for item_id, name in sorted(EXCLUDE.items()):
-        row = sparse.get(item_id)
-        if row is None:
-            out.append("pvp.EXCLUDE: %d (%s) is not in ItemSparse any more" % (item_id, name))
-        elif row["Display_lang"] != name:
-            out.append("pvp.EXCLUDE: %d is now %r, not %r" % (item_id, row["Display_lang"], name))
-    return out
+GEAR_CLASSES = ("2", "4")  # Item.ClassID: weapon, armour
 
 
 def ranks(tables):
@@ -58,25 +48,33 @@ def ranks(tables):
     return out
 
 
-def generate(tables, root):
+def rewards(tables):
+    """([itemID], side(row), {word: [itemID]}): the chosen items in ID order,
+    how to read an item's side, and the "Premier <word>" items whose word
+    both sides' rank items use."""
     titles = ranks(tables)
     by_length = sorted(titles, key=lambda t: (-len(t), t))
     title_re = re.compile(r"(?:^|\s)(%s)'s\s" % "|".join(re.escape(t) for t in by_length))
-    factions = {num(row["ID"]): common.faction_side(row)
-                for row in common.forever_factions(tables) if common.is_battleground(row)}
+    forever = common.forever_factions(tables)
+    factions = {num(row["ID"]): common.faction_side(row) for row in forever if common.is_battleground(row)}
+    own = {num(row["ID"]) for row in forever if not common.is_battleground(row)}
     sparse, items = tables.by_id("ItemSparse"), tables.by_id("Item")
 
     def title(name):
         match = title_re.search(name)
         return match.group(1) if match else None
 
+    def by_name(item_id, name):
+        return (item_id >= PVP_MIN_ID and items[item_id]["ClassID"] in GEAR_CLASSES
+                and (name.startswith("Premier ") or title(name)
+                     or re.search(r"Insignia of the (Horde|Alliance)$", name)))
+
     chosen = []
     for item_id, row in sorted(sparse.items()):
-        if item_id < PVP_MIN_ID or item_id in EXCLUDE or item_id not in items:
+        if item_id in EXCLUDE or item_id not in items:
             continue
-        name = row["Display_lang"]
-        if (num(row["MinFactionID"]) in factions or name.startswith("Premier ") or title(name)
-                or re.search(r"Insignia of the (Horde|Alliance)$", name)):
+        faction = num(row["MinFactionID"])
+        if faction in factions or (faction not in own and by_name(item_id, row["Display_lang"])):
             chosen.append(item_id)
 
     words = collections.defaultdict(set)
@@ -87,6 +85,15 @@ def generate(tables, root):
             rest = name.split(rank + "'s ", 1)[1].split()
             if len(rest) > 1:
                 words[rest[0]] |= titles[rank]
+
+    def premier_word(row):
+        """The word after "Premier" when nothing else gives the item a side."""
+        name = row["Display_lang"]
+        parts = name.split()
+        if (num(row["MinFactionID"]) in factions or title(name) or re.search(r"of the (Horde|Alliance)$", name)
+                or parts[0] != "Premier" or len(parts) < 3):
+            return None
+        return parts[1]
 
     def side(row):
         name = row["Display_lang"]
@@ -99,11 +106,38 @@ def generate(tables, root):
         match = re.search(r"of the (Horde|Alliance)$", name)
         if match:
             return SIDE_WORDS[match.group(1)]
-        parts = name.split()
-        if parts[0] == "Premier" and len(parts) > 2 and len(words.get(parts[1], ())) == 1:
-            return next(iter(words[parts[1]]))
-        return ""
+        word = premier_word(row)
+        return next(iter(words[word])) if len(words.get(word, ())) == 1 else ""
 
+    unclear = collections.defaultdict(list)
+    for item_id in chosen:
+        word = premier_word(sparse[item_id])
+        if len(words.get(word, ())) > 1:
+            unclear[word].append(item_id)
+    return chosen, side, unclear
+
+
+def warnings(tables):
+    """EXCLUDE entries a build no longer has or has renamed (check whether the
+    list still means what it says), and "Premier <word>" items that lost
+    their side because both sides' rank items now use the word."""
+    sparse = tables.by_id("ItemSparse")
+    out = []
+    for item_id, name in sorted(EXCLUDE.items()):
+        row = sparse.get(item_id)
+        if row is None:
+            out.append("pvp.EXCLUDE: %d (%s) is not in ItemSparse any more" % (item_id, name))
+        elif row["Display_lang"] != name:
+            out.append("pvp.EXCLUDE: %d is now %r, not %r" % (item_id, row["Display_lang"], name))
+    for word, ids in sorted(rewards(tables)[2].items()):
+        out.append("pvp: %d \"Premier %s ...\" items (%s) get no side: rank items of both sides use %r"
+                   % (len(ids), word, ", ".join(str(i) for i in ids[:5]) + (", ..." if len(ids) > 5 else ""), word))
+    return out
+
+
+def generate(tables, root):
+    chosen, side, _unclear = rewards(tables)
+    sparse, items = tables.by_id("ItemSparse"), tables.by_id("Item")
     build = tables.build
     out = [
         "-- Generated by %s; do not edit by hand." % common.generated_by(NAME),

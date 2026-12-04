@@ -7,7 +7,8 @@ from the Classic record: name, quality, item level, required level, binding,
 set, slot, primary stats (the set of str/agi/sta/int/spi the item has, not
 their amounts; "-" for none) and weapon speed (only for a weapon in both, when
 the client gives one). Empty fields at the end are left out; an item with no
-difference is not listed.
+difference is not listed. An item with a note in the loot data (LD.itemNotes)
+is compared with an empty record (see NOTES).
 missing: items of the loot data the client does not have (no Item row).
 trade: binding and sell price of TRADE_ITEMS, consumables the game often has
 not cached when conUI asks.
@@ -27,54 +28,94 @@ STAT_ORDER = ["str", "agi", "sta", "int", "spi"]
 
 # Rogue poisons, Blinding Powder and Gustberry Juice: the consumable bar and
 # the tooltips ask for their binding and sell price before the game knows them.
-TRADE_ITEMS = [2892, 2893, 3775, 3776, 5237, 5530, 6947, 6949, 6950, 6951, 8926, 8927, 8928, 8984, 8985, 9186,
-               10918, 10920, 10921, 10922, 20844, 226374, 234444, 252027]
-
-# Items written against an empty Classic record, so their row repeats
-# values that equal the loot data's (name, quality, item level, required
-# level, binding). EldoUI's generator read LD.itemNotes (the same file) into
-# the item records and so compared these five with their note. Harmless: the
-# Loot Guide applies values that are already there. Kept so the file stays
-# as it is; drop the list when that is no longer wanted.
-FULL_ROWS = {
-    17204: "Eye of Sulfuras",
-    18563: "Bindings of the Windseeker",
-    18564: "Bindings of the Windseeker",
-    18705: "Mature Black Dragon Sinew",
-    22726: "Splinter of Atiesh",
+TRADE_ITEMS = {
+    2892: "Deadly Poison",
+    2893: "Deadly Poison II",
+    3775: "Crippling Poison",
+    3776: "Crippling Poison II",
+    5237: "Mind-numbing Poison",
+    5530: "Blinding Powder",
+    6947: "Instant Poison",
+    6949: "Instant Poison II",
+    6950: "Instant Poison III",
+    6951: "Mind-numbing Poison II",
+    8926: "Instant Poison IV",
+    8927: "Instant Poison V",
+    8928: "Instant Poison VI",
+    8984: "Deadly Poison III",
+    8985: "Deadly Poison IV",
+    9186: "Mind-numbing Poison III",
+    10918: "Wound Poison",
+    10920: "Wound Poison II",
+    10921: "Wound Poison III",
+    10922: "Wound Poison IV",
+    20844: "Deadly Poison V",
+    226374: "Occult Poison I",
+    234444: "Occult Poison II",
+    252027: "Gustberry Juice",
 }
+
+# Items with a note in the loot data (LD.itemNotes in Items.lua) are written
+# against an empty Classic record, so their row repeats values that equal the
+# loot data's (name, quality, item level, required level, binding). EldoUI's
+# generator read the notes into the item records and so compared these five
+# with their note. Harmless: the Loot Guide applies values that are already
+# there. Kept so the file stays as it is.
+NOTES = "LD.itemNotes = {"
 
 _ENTRY = re.compile(r'^\[(\d+)\]="((?:[^"\\]|\\.)*)",?\s*$')
 _ESCAPES = {"n": "\n", "r": "\r", "t": "\t", "\\": "\\", '"': '"', "'": "'"}
 
 
-def loot_items(text):
-    """{itemID: packed} from the `LD.items = { ... }` block of Items.lua."""
-    start = text.find("LD.items = {")
+def _block(text, opening, required=True):
+    """{itemID: text} from a `LD.<name> = { [id]="...", ... }` block of
+    Items.lua. A line that is no such entry stops with ValueError: a changed
+    format must not give an empty overlay."""
+    start = text.find(opening)
     if start < 0:
-        raise ValueError("%s: no LD.items" % LOOT_ITEMS)
+        if required:
+            raise ValueError("%s: no %s" % (LOOT_ITEMS, opening.split(" ")[0]))
+        return {}
+    first = text.count("\n", 0, start) + 2
     out = {}
-    for line in text[start:].split("\n")[1:]:
+    for number, line in enumerate(text[start:].split("\n")[1:], first):
         if line.startswith("}"):
             break
+        if not line.strip() or line.lstrip().startswith("--"):
+            continue
         match = _ENTRY.match(line)
-        if match:
-            out[int(match.group(1))] = re.sub(r"\\(.)", lambda m: _ESCAPES.get(m.group(1), m.group(1)),
-                                              match.group(2))
+        if not match:
+            raise ValueError("%s:%d: not an entry of %s: %r" % (LOOT_ITEMS, number, opening.split(" ")[0], line[:80]))
+        out[int(match.group(1))] = re.sub(r"\\(.)", lambda m: _ESCAPES.get(m.group(1), m.group(1)),
+                                          match.group(2))
+    else:
+        raise ValueError("%s: %s is not closed" % (LOOT_ITEMS, opening.split(" ")[0]))
+    if required and not out:
+        raise ValueError("%s: %s has no entries" % (LOOT_ITEMS, opening.split(" ")[0]))
     return out
 
 
+def loot_items(text):
+    """{itemID: packed} from the `LD.items = { ... }` block of Items.lua."""
+    return _block(text, "LD.items = {")
+
+
+def noted_items(text):
+    """The item IDs of LD.itemNotes in Items.lua (none without the block)."""
+    return set(_block(text, NOTES, required=False))
+
+
 def warnings(tables):
-    """TRADE_ITEMS and FULL_ROWS entries a build no longer has, or FULL_ROWS
-    names that changed: check whether the lists still mean what they say."""
+    """TRADE_ITEMS entries a build no longer has or has renamed: check
+    whether the list still means what it says."""
     sparse = tables.by_id("ItemSparse")
-    out = ["item_overlay.TRADE_ITEMS: %d is not in ItemSparse any more" % i for i in TRADE_ITEMS if i not in sparse]
-    for item_id, name in sorted(FULL_ROWS.items()):
+    out = []
+    for item_id, name in sorted(TRADE_ITEMS.items()):
         row = sparse.get(item_id)
         if row is None:
-            out.append("item_overlay.FULL_ROWS: %d (%s) is not in ItemSparse any more" % (item_id, name))
+            out.append("item_overlay.TRADE_ITEMS: %d (%s) is not in ItemSparse any more" % (item_id, name))
         elif row["Display_lang"] != name:
-            out.append("item_overlay.FULL_ROWS: %d is now %r, not %r" % (item_id, row["Display_lang"], name))
+            out.append("item_overlay.TRADE_ITEMS: %d is now %r, not %r" % (item_id, row["Display_lang"], name))
     return out
 
 
@@ -108,7 +149,8 @@ def overlay_row(sparse, classic):
 
 
 def generate(tables, root):
-    classic = loot_items(common.read(root, LOOT_ITEMS))
+    text = common.read(root, LOOT_ITEMS)
+    classic, noted = loot_items(text), noted_items(text)
     sparse, items = tables.by_id("ItemSparse"), tables.by_id("Item")
     build = tables.build
     out = [
@@ -128,7 +170,7 @@ def generate(tables, root):
     for item_id in sorted(classic):
         if item_id not in sparse:
             continue
-        packed = overlay_row(sparse[item_id], "" if item_id in FULL_ROWS else classic[item_id])
+        packed = overlay_row(sparse[item_id], "" if item_id in noted else classic[item_id])
         if packed:
             out.append("\t\t[%d] = %s," % (item_id, common.lua(packed)))
     missing = sorted(i for i in classic if i not in items)

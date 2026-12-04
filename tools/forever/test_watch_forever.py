@@ -502,8 +502,13 @@ ok("body: no mention", "@someone" not in body and "@​someone" in body)
 ok("body: no backtick from the game", "`thing`" not in body)
 ok("body: red first", body.index("🔴") < body.index("🟡") < body.index("🔵"))
 ok("body: other files", "1 × exe" in body)
-ok("body: how to rebuild our data", "`EldoUI/Data/ItemOverlay.lua`; neu erzeugen: "
-   "`python3 tools/forever/generate.py --build 1.60.1.300 --only item_overlay`" in body)
+# ItemSparse changed, so the generators ran against the new build; the
+# stand-in has no Faction table (tools/forever/test_generate.py has the rest).
+check("report: generators ran", report["generated"],
+      {"files": [], "warnings": [], "error": "MissingTable: Faction: no such table in build 1.60.1.300"})
+ok("body: a generator that fails", "- 🔵 `tools/forever/generate.py` scheitert an diesem Build: "
+   "`MissingTable: Faction: no such table in build 1.60.1.300`\n" in body)
+ok("body: no rebuild hint on a table's rows", "neu erzeugen" not in body)
 
 # A table wago.tools can't deliver stops the run: an issue without it would
 # mark the build reported and the table would never be read again.
@@ -518,7 +523,7 @@ try:
 except wago.WagoError:
     check("a table that fails stops the run", "WagoError", "WagoError")
 
-quiet = dict(report, tables=[], interface=dict(report["interface"], ours=[]))
+quiet = dict(report, tables=[], interface=dict(report["interface"], ours=[]), generated=None)
 check("quiet title", F.render(quiet)[0], "Forever-Build 1.60.1.300: nichts betrifft conUI direkt")
 big = dict(report, tables=[dict(sparse, changed={str(i): [("Bonding", "0", "1" * 50)] for i in range(5000)},
                                 ours={})])

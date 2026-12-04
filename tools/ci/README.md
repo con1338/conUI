@@ -212,8 +212,9 @@ Lokal, ohne Issues: `python3 tools/ci/watch_versions.py`
 Im selben Lauf vergleicht `tools/forever/watch_forever.py` jeden neuen Forever-Build mit dem davor, auch wenn die
 Interface-Nummer gleich bleibt: Clienttabellen (Items, Quests, Zauber …), Blizzards API-Dokumentation und
 Interface-Code, jeweils gegen das, was conUIs Code und Daten benutzen. Ein Issue mit dem Label **Forever-Build** je
-Build. Quelle ist wago.tools. Betrifft ein Build Daten, die `tools/forever/generate.py` erzeugt, nennt das Issue
-den Befehl, der sie neu schreibt. Einzelheiten, Legende und Grenzen: [tools/forever/README.md](../forever/README.md).
+Build. Quelle ist wago.tools. Ändert ein Build eine Tabelle, aus der `tools/forever/generate.py` Daten erzeugt,
+lässt der Wächter die Generatoren laufen; würden sich Dateien ändern, nennt das Issue sie und den Befehl, der sie
+neu schreibt. Einzelheiten, Legende und Grenzen: [tools/forever/README.md](../forever/README.md).
 
 ## Journal-Meldungen
 

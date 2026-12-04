@@ -7,18 +7,23 @@
   python3 tools/forever/generate.py --check                  # compare only; exit 1 on a difference
   python3 tools/forever/generate.py --cache /tmp/wago        # keep the downloaded tables
 
-Exit code 1 also when a hand-kept list of a generator (pvp.EXCLUDE,
-item_overlay.TRADE_ITEMS, item_overlay.FULL_ROWS) names an item the build no
-longer has or has renamed; the files are still written.
+Exit code 1 also when a generator warns (the files are still written): a
+hand-kept list (pvp.EXCLUDE, item_overlay.TRADE_ITEMS) names an item the build
+no longer has or has renamed, or a rule can no longer tell an item's side.
+Exit code 2 on an error (a table or column missing, wago.tools failing, an
+unknown generator); then nothing is written.
 
 The tables come from wago.tools (tools/forever/wago.py); each generator is a
-module in tools/forever/gen/ (GENERATORS). Without --build, the build is the
-newest one the generated files name in their first lines.
+module in tools/forever/gen/ (GENERATORS). Without --build, each generator
+reads the build its own files name in their headers, so --check compares
+every file with the tables it was made from.
 """
 import argparse
+import collections
 import difflib
 import os
 import sys
+import traceback
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
@@ -41,23 +46,29 @@ def generator_for(path):
 
 
 def pick(only):
+    """The generator modules --only names (all without it). ValueError for
+    a name no generator has."""
     if not only:
         return list(GENERATORS)
     names = [n.strip() for n in only.split(",") if n.strip()]
     known = {m.NAME: m for m in GENERATORS}
     unknown = [n for n in names if n not in known]
     if unknown:
-        raise SystemExit("unknown generator: %s (known: %s)" % (", ".join(unknown), ", ".join(known)))
+        raise ValueError("unknown generator: %s (known: %s)" % (", ".join(unknown), ", ".join(known)))
     return [known[n] for n in names]
 
 
-def default_build(root, modules):
-    """The newest build the chosen generators' files name."""
+def default_builds(root, modules):
+    """[(build, [modules])]: each chosen generator with the newest build its
+    own files name, in GENERATORS order. ValueError when a file names none."""
     named = refs.data_builds(root)
-    builds = [named[p] for m in modules for p in m.OUTPUTS if p in named]
-    if not builds:
-        raise SystemExit("no build named in %s; pass --build" % ", ".join(p for m in modules for p in m.OUTPUTS))
-    return max(builds, key=wago.build_key)
+    groups = collections.OrderedDict()
+    for module in modules:
+        builds = [named[p] for p in module.OUTPUTS if p in named]
+        if not builds:
+            raise ValueError("no build named in %s; pass --build" % ", ".join(module.OUTPUTS))
+        groups.setdefault(max(builds, key=wago.build_key), []).append(module)
+    return list(groups.items())
 
 
 def run(tables, root, modules):
@@ -100,40 +111,63 @@ def main(argv=None, root=ROOT, client=None):
     parser.add_argument("--cache", help="folder for downloads, reused by the next run")
     parser.add_argument("--lines", type=int, default=20, help="diff lines shown per file with --check")
     args = parser.parse_args(argv)
-
-    modules = pick(args.only)
-    client = client or wago.Client(cache=args.cache)
-    build = args.build or default_build(root, modules)
     try:
-        if build == "latest":
-            build = client.builds()[-1]["version"]
-        tables = common.Tables(build, client.table)
-        files = run(tables, root, modules)
-        notes = warnings(tables, modules)
+        modules = pick(args.only)
+    except ValueError as exc:
+        parser.error(str(exc))
+
+    client = client or wago.Client(cache=args.cache)
+    files, notes, built = {}, [], {}
+    try:
+        if args.build == "latest":
+            listed = client.builds()
+            if not listed:
+                raise ValueError("wago.tools lists no %s builds" % wago.PRODUCT)
+            groups = [(listed[-1]["version"], modules)]
+        elif args.build:
+            groups = [(args.build, modules)]
+        else:
+            groups = default_builds(root, modules)
+        for build, group in groups:
+            tables = common.Tables(build, client.table)
+            made = run(tables, root, group)
+            built.update((path, build) for path in made)
+            files.update(made)
+            notes += warnings(tables, group)
     except (wago.WagoError, common.MissingTable, ValueError, OSError) as exc:
         print("error: %s" % exc, file=sys.stderr)
         return 2
+    except (KeyError, IndexError) as exc:
+        # A column or value a generator reads is not there: a changed table.
+        traceback.print_exc()
+        print("error: %s %s; a generator reads something this build's tables don't have"
+              % (type(exc).__name__, exc), file=sys.stderr)
+        return 2
 
     changed = differences(root, files)
-    print("Build %s: %d of %d files %s." % (build, len(changed), len(files),
-                                            "differ" if args.check else "changed"))
-    for path, diff in changed:
-        added = sum(1 for line in diff[2:] if line.startswith("+"))
-        removed = sum(1 for line in diff[2:] if line.startswith("-"))
-        print("  %s (%s): +%d -%d lines" % (path, generator_for(path), added, removed))
-        if args.check:
-            for line in diff[2:2 + args.lines]:
-                print("    " + line)
-            if len(diff) > 2 + args.lines:
-                print("    …")
-        else:
-            with open(os.path.join(root, path), "w", encoding="utf-8", newline="\n") as fh:
-                fh.write(files[path])
+    for build in dict.fromkeys(built.values()):
+        mine = [p for p in files if built[p] == build]
+        print("Build %s: %d of %d files %s." % (build, sum(1 for p, _d in changed if p in mine), len(mine),
+                                                "differ" if args.check else "changed"))
+        for path, diff in changed:
+            if path not in mine:
+                continue
+            added = sum(1 for line in diff[2:] if line.startswith("+"))
+            removed = sum(1 for line in diff[2:] if line.startswith("-"))
+            print("  %s (%s): +%d -%d lines" % (path, generator_for(path), added, removed))
+            if args.check:
+                for line in diff[2:2 + args.lines]:
+                    print("    " + line)
+                if len(diff) > 2 + args.lines:
+                    print("    …")
+            else:
+                with open(os.path.join(root, path), "w", encoding="utf-8", newline="\n") as fh:
+                    fh.write(files[path])
     for note in notes:
         print("WARNING: %s" % note)
     if notes:
-        print("A hand-kept list no longer matches build %s; see \"Bekannte Eigenheiten\" in tools/forever/README.md."
-              % build)
+        print("A generator's rule or hand-kept list no longer fits; see \"Bekannte Eigenheiten\" in "
+              "tools/forever/README.md.")
     return 1 if (notes or (args.check and changed)) else 0
 
 

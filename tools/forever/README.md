@@ -33,7 +33,8 @@ Schlüssel (`wago.py`):
 | Clienttabellen (DB2) | `/db2/<Tabelle>/csv?build=…` |
 | Einzelne Dateien (Lua, XML) | `/api/casc/<FileDataID>?version=…` |
 
-Ein Lauf über einen Build braucht 15 bis 250 Anfragen und 10 Sekunden bis 3 Minuten. Zwischen zwei Anfragen
+Ein Lauf über einen Build braucht 15 bis 250 Anfragen und 10 Sekunden bis 3 Minuten; ändert der Build eine Tabelle,
+aus der `generate.py` liest, kommen bis zu acht Tabellen (rund 9 MB) dazu. Zwischen zwei Anfragen
 wartet er 0,3 Sekunden. Den Test-Client von Forever führt wago.tools nicht. Ihn meldet weiter nur der
 Versionswächter.
 
@@ -66,7 +67,7 @@ auch für `WorldMapMixin.OnShow`, weil der Frame seine Methoden aus dem Mixin ha
 |---|---|---|
 | 🔴 | Etwas, das conUI benutzt, ist weg (API, globaler Name, Funktion mit Hook) | Stelle ansehen, bricht sehr wahrscheinlich |
 | 🟡 | Etwas, das conUI benutzt, ist anders | Stelle ansehen, im Spiel prüfen (`/eui errors`) |
-| 🔵 | Zeilen aus conUIs Daten haben sich geändert | conUI zeigt dort den alten Stand; steht „neu erzeugen“ dabei, mit dem Befehl die Datei neu schreiben (siehe unten) |
+| 🔵 | Zeilen aus conUIs Daten haben sich geändert, oder `generate.py` würde aus dem Build andere Daten schreiben | conUI zeigt dort den alten Stand; „Aus diesem Build neu erzeugt“ nennt die Dateien und den Befehl, der sie neu schreibt (siehe unten) |
 
 Danach folgen alle Tabellen mit Zahlen, Einzelheiten zum Aufklappen (unsere Zeilen zuerst), API und
 Interface-Code. Texte aus dem Spiel stehen immer in `Code`, ein `@` darin erwähnt niemanden. Ist ein Build zu groß
@@ -100,21 +101,42 @@ nennt jetzt `tools/forever/generate.py`. Die Regeln stehen jeweils oben im Gener
 
 ### Bekannte Eigenheiten
 
-Drei Listen kommen nicht aus den Tabellen. Sie stehen im Generator, mit Grund:
+Zwei Listen kommen nicht aus den Tabellen. Sie stehen im Generator, mit Grund:
 
 | Liste | Was | Warum | Bei einem neuen Build |
 |---|---|---|---|
 | `pvp.EXCLUDE` | `First Sergeant's Plate Bracers` (272580), `First Sergeant's Mail Wristguards` (272581), `Knight's Lance` (281296) | Nach Name und Werten sehen sie aus wie Rangbelohnungen, in EldoUIs Liste fehlten sie. Die Tabellen geben keinen Grund dafür her. | Taucht im Diff von `PvPRewards.lua` ein neues Item auf, das keine Rangbelohnung ist (im Spiel prüfen), gehört es hierher. |
 | `item_overlay.TRADE_ITEMS` | 24 Verbrauchsgüter (Gifte, `Blinding Powder`, `Gustberry Juice`), für die conUI Bindung und Verkaufspreis kennen muss, bevor das Spiel das Item geladen hat | Eine Auswahl; ihre Werte kommen aus den Tabellen. | Ein neues Verbrauchsgut, das conUI so braucht (Verbrauchsgüterleiste, Tooltip), hier ergänzen. |
-| `item_overlay.FULL_ROWS` | fünf Items mit einer Notiz in den Loot-Daten (17204, 18563, 18564, 18705, 22726) | EldoUIs Generator hat sie versehentlich mit ihrer Notiz verglichen statt mit dem Classic-Eintrag und ihre Zeile deshalb vollständig geschrieben. Harmlos, die Werte sind dieselben. | So lassen. Kandidat zum Aufräumen: Liste leeren, dann fallen die fünf Zeilen aus `ItemOverlay.lua` weg. |
 
 Fehlt ein Item einer dieser Listen im neuen Build oder hat es einen anderen Namen, meldet `generate.py` das als
 `WARNING` und endet mit Code 1 (die Dateien schreibt es trotzdem). Dann die Liste prüfen, statt die Meldung zu
-übergehen.
+übergehen. Ebenso, wenn `pvp` einer Gruppe „Premier <Wort> …“ keine Seite mehr geben kann: Die Seite solcher Items
+kommt aus den Rangbelohnungen mit demselben Wort (`Premier Plate …` wie `Marshal's Plate …`). Benutzen beide
+Seiten das Wort, bleibt die Seite leer, und ein einziges neues Item kann so eine ganze Gruppe für beide Seiten
+freigeben.
 
-Ohne `--build` gilt der Build aus den Dateiköpfen, so prüft `--check`, ob die Dateien zu ihren Tabellen passen.
-Nach einem neuen Build: `--build <Build>` (das Issue des Wächters nennt den Befehl bei 🔵), dann `git diff`
+Weitere Eigenheiten, die EldoUIs Dateien schon hatten und die so bleiben:
+
+- `ItemOverlay.lua`: Die fünf Items mit einer Notiz in den Loot-Daten (`LD.itemNotes` in
+  `EldoUI_LootData/Items.lua`) stehen mit vollständiger Zeile drin, auch mit Werten, die den Loot-Daten gleichen.
+  EldoUIs Generator hat sie mit ihrer Notiz verglichen statt mit dem Classic-Eintrag. Harmlos, die Werte sind
+  dieselben; `item_overlay` liest die Notizen aus derselben Datei und macht es genauso.
+- `ClassicDungeonEncounters.lua` nimmt nur Bosse mit `DifficultyID` 0. Old Serra'kis, Twilight Lord Kelris und
+  Aku'mai (Blackfathom Deeps) sowie Grubbis (Gnomeregan) stehen in den Tabellen unter `DifficultyID` 1 und fehlen
+  deshalb in der Reihenfolge; der Loot Guide zeigt sie trotzdem, nach den geordneten Bossen (`ClassicBosses` in
+  `Modules/LootGuide/Places.lua`).
+
+Liest ein Generator `EldoUI_LootData/Items.lua` nicht mehr (anderes Format) oder fehlt eine Spalte, die er braucht,
+bricht `generate.py` mit Code 2 ab und schreibt nichts.
+
+Ohne `--build` liest jeder Generator den Build, den seine eigenen Dateien im Kopf nennen; so prüft `--check`, ob
+jede Datei zu ihren Tabellen passt, auch wenn die Dateien aus verschiedenen Builds stammen. Nach einem neuen
+Build: `--build <Build>` (das Issue des Wächters nennt den Befehl, wenn sich etwas ändern würde), dann `git diff`
 ansehen und im Spiel prüfen. Fehlt eine Tabelle bei wago.tools, bricht der Lauf ab und schreibt nichts.
+
+Der Wächter lässt die Generatoren bei jedem Build laufen, der eine ihrer Tabellen ändert, und vergleicht mit den
+Dateien im Repo (ohne die Build-Nummer im Kopf). So meldet er auch neue Inhalte, etwa einen neuen Dungeon, die
+noch in keiner Datei stehen. Scheitert ein Generator an dem Build oder warnt er, steht das im Issue.
 
 ## Grenzen
 
