@@ -341,13 +341,15 @@ def interface_ours(api, ui, uses):
 def regenerated(client, build, names, root=ROOT, modules=None):
     """What tools/forever/generate.py would change in conUI's data with this
     build: {"files": [(path, generator, added, removed)], "warnings": [...],
-    "error": text or None}. None when the build diff (names: its tables,
-    lower case; None for "unknown") touches none of the generators' tables.
-    The build itself (in each file's header) doesn't count as a change. A
-    wago.tools error goes up, like every other."""
+    "error": text or None}. Only the generators whose tables the build diff
+    touches run (names: its tables, lower case; None for "unknown": all of
+    them); None when that's none. The build itself (in each file's header)
+    doesn't count as a change. A wago.tools error goes up, like every other."""
     modules = modules or generate.GENERATORS
-    if names is not None and not {t.lower() for m in modules for t in m.TABLES} & set(names):
-        return None
+    if names is not None:
+        modules = [m for m in modules if {t.lower() for t in m.TABLES} & set(names)]
+        if not modules:
+            return None
     tables = gen_common.Tables(build, client.table)
     try:
         files = generate.run(tables, root, modules)

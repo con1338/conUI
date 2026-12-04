@@ -2,8 +2,9 @@
 their English name and their quests (QuestLineXQuest) in the line's order.
 
 Lines in ID order; a line's quests by OrderIndex (then the row's ID, should
-two share an index). A line without quests is left out, as is a
-QuestLineXQuest row whose line QuestLine doesn't have (no name to show).
+two share an index), each quest once. A line without quests is left out.
+warnings() names QuestLineXQuest rows whose line QuestLine doesn't have (left
+out: the Loot Guide shows a line by its name) and quests a line lists twice.
 """
 import collections
 
@@ -15,16 +16,38 @@ OUTPUTS = ["EldoUI/Data/QuestLines.lua"]
 TABLES = ["QuestLine", "QuestLineXQuest"]
 
 
+def _rows(tables):
+    """({line ID: name}, {line ID: [(OrderIndex, row ID, quest ID)] sorted})."""
+    names = {line_id: row["Name_lang"] for line_id, row in tables.by_id("QuestLine").items()}
+    rows = collections.defaultdict(list)
+    for row in tables.rows("QuestLineXQuest"):
+        rows[num(row["QuestLineID"])].append((num(row["OrderIndex"]), num(row["ID"]), num(row["QuestID"])))
+    return names, {line_id: sorted(entries) for line_id, entries in rows.items()}
+
+
 def lines(tables):
     """[(line ID, name, [quest IDs])] as the file lists them."""
-    names = {line_id: row["Name_lang"] for line_id, row in tables.by_id("QuestLine").items()}
-    quests = collections.defaultdict(list)
-    for row in tables.rows("QuestLineXQuest"):
-        line_id = num(row["QuestLineID"])
+    names, rows = _rows(tables)
+    out = []
+    for line_id in sorted(rows):
         if line_id in names:
-            quests[line_id].append((num(row["OrderIndex"]), num(row["ID"]), num(row["QuestID"])))
-    return [(line_id, names[line_id], [quest for _order, _id, quest in sorted(quests[line_id])])
-            for line_id in sorted(quests)]
+            quests = list(dict.fromkeys(quest for _order, _id, quest in rows[line_id]))
+            out.append((line_id, names[line_id], quests))
+    return out
+
+
+def warnings(tables):
+    names, rows = _rows(tables)
+    out = []
+    for line_id, entries in sorted(rows.items()):
+        quests = [quest for _order, _id, quest in entries]
+        if line_id not in names:
+            out.append("quest_lines: QuestLineXQuest names line %d (quests %s), which QuestLine doesn't have"
+                       % (line_id, ", ".join(map(str, quests))))
+        twice = sorted({quest for quest in quests if quests.count(quest) > 1})
+        if twice:
+            out.append("quest_lines: line %d lists quest %s more than once" % (line_id, ", ".join(map(str, twice))))
+    return out
 
 
 def generate(tables, root):

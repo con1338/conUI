@@ -222,18 +222,18 @@ LIMIT_ROWS = [item(21196 + i, "Signet %d" % i, InventoryType=11, LimitCategory=4
     item(21115, "Battle Talisman", InventoryType=13, LimitCategory=716),
     item(21116, "Battle Talisman II", InventoryType=13, LimitCategory=716),
     item(20071, "Talisman of Arathor", InventoryType=13, LimitCategory=716),
-    item(22001, "Artisan's Helm", InventoryType=1, LimitCategory=708),         # one head slot
-    item(22002, "Artisan's Ring", InventoryType=11, LimitCategory=708),        # same group: listed
-    item(22003, "Waylaid Shipment", LimitCategory=602),                        # not worn
-    item(22004, "Carried Ring", InventoryType=11, LimitCategory=601),          # limit counts the bags
-    item(22005, "Pair of Rings", InventoryType=11, LimitCategory=720),         # two may be worn
+    item(22001, "Artisan's Helm", InventoryType=1, LimitCategory=708),         # different slots, one group
+    item(22002, "Artisan's Ring", InventoryType=11, LimitCategory=708),
+    item(22003, "Waylaid Shipment", LimitCategory=602),                        # not worn: no warning either
+    item(22004, "Carried Ring", InventoryType=11, LimitCategory=601),          # one carried: never two worn
+    item(22005, "Pair of Rings", InventoryType=11, LimitCategory=720),         # two may be worn: warned
     item(22006, "Lost Ring", InventoryType=11, LimitCategory=999),             # group not in the table
     item(22007, "Plain Ring", InventoryType=11),                               # no group
 ]
 LIMITS = [{"ID": 475, "Quantity": 1, "Flags": 1}, {"ID": 601, "Quantity": 1, "Flags": 0},
           {"ID": 602, "Quantity": 12, "Flags": 0}, {"ID": 708, "Quantity": 1, "Flags": 1},
           {"ID": 716, "Quantity": 1, "Flags": 1}, {"ID": 718, "Quantity": 1, "Flags": 3},
-          {"ID": 720, "Quantity": 2, "Flags": 1}]
+          {"ID": 720, "Quantity": 2, "Flags": 1}, {"ID": 730, "Quantity": 0, "Flags": 1}]
 limit_tables = tables({"ItemSparse": LIMIT_ROWS, "ItemLimitCategory": LIMITS})
 text = item_limit_groups.generate(limit_tables, ROOT)["EldoUI/Data/ItemLimitGroups.lua"]
 body = text.split("E.ItemLimitGroups = {\n")[1]
@@ -241,16 +241,34 @@ check("item limit groups", body, "\n".join([
     "\t-- group 475: 9 items",
     "\t" + " ".join("[%d] = 475," % (21196 + i) for i in range(8)),
     "\t[21204] = 475,",
-    "\t-- group 708: 1 item",
-    "\t[22002] = 708,",
+    "\t-- group 601: 1 item",
+    "\t[22004] = 601,",
+    "\t-- group 708: 2 items",
+    "\t[22001] = 708, [22002] = 708,",
     "\t-- group 716: 3 items",
     "\t[20071] = 716, [21115] = 716, [21116] = 716,",
     "\t-- group 718: 1 item",
     "\t[18706] = 718,",
     "}", ""]))
-ok("item limit groups: build line", "-- Client table: ItemSparse of WoW: Forever %s." % BUILD in text)
-check("item limit groups: a group ItemLimitCategory lacks", item_limit_groups.warnings(limit_tables),
-      ["item_limit_groups: group 999 of 22006 is not in ItemLimitCategory"])
+ok("item limit groups: build line",
+   "-- Client tables: ItemSparse and ItemLimitCategory of WoW: Forever %s." % BUILD in text)
+check("item limit groups: groups the file can't hold", item_limit_groups.warnings(limit_tables), [
+    "item_limit_groups: group 720 (items 22005) allows 2, the file only \"one of these\"; left out",
+    "item_limit_groups: group 999 (items 22006) is not in ItemLimitCategory"])
+SLOTS = (2, 14, 21, 22, 23, 5, 7, 16)   # neck, shield, main hand, off hand, held in off hand, chest, legs, back
+slot_tables = tables({
+    "ItemSparse": [item(31000 + slot, "Slot %d" % slot, InventoryType=slot, LimitCategory=740) for slot in SLOTS]
+    + [item(31100, "Rare Gem", InventoryType=0, LimitCategory=740),
+       item(31101, "Zero Ring", InventoryType=11, LimitCategory=730), item(31102, "Zero Gem", LimitCategory=730)],
+    "ItemLimitCategory": LIMITS + [{"ID": 740, "Quantity": 1, "Flags": 1}]})
+check("item limit groups: every slot, nothing that can't be worn",
+      item_limit_groups.groups(slot_tables), [(740, sorted(31000 + slot for slot in SLOTS))])
+check("item limit groups: a group that allows none", item_limit_groups.warnings(slot_tables),
+      ['item_limit_groups: group 730 (items 31101) allows 0, the file only "one of these"; left out'])
+check("item limit groups: at most five items named", item_limit_groups.warnings(tables({
+    "ItemSparse": [item(32000 + i, "R", InventoryType=11, LimitCategory=999) for i in range(7)],
+    "ItemLimitCategory": LIMITS})),
+    ["item_limit_groups: group 999 (items 32000, 32001, 32002, 32003, 32004, ...) is not in ItemLimitCategory"])
 check("item limit groups: eight to a line", item_limit_groups.generate(tables({
     "ItemSparse": [item(30000 + i, "R", InventoryType=11, LimitCategory=475) for i in range(8)],
     "ItemLimitCategory": LIMITS}), ROOT)["EldoUI/Data/ItemLimitGroups.lua"].count("\n\t["), 1)
@@ -266,16 +284,25 @@ line_tables = tables({
         {"ID": 49380, "QuestLineID": 6026, "QuestID": 92742, "OrderIndex": 0},
         {"ID": 49390, "QuestLineID": 6026, "QuestID": 92819, "OrderIndex": 10},
         {"ID": 49381, "QuestLineID": 6026, "QuestID": 92744, "OrderIndex": 1},
-        {"ID": 49379, "QuestLineID": 6026, "QuestID": 92700, "OrderIndex": 1},   # shares index 1: lower row ID first
+        # shares index 1: the lower row ID first, though its quest ID is higher
+        {"ID": 49379, "QuestLineID": 6026, "QuestID": 92800, "OrderIndex": 1},
         {"ID": 48224, "QuestLineID": 5963, "QuestID": 91564, "OrderIndex": 0},
         {"ID": 50000, "QuestLineID": 8000, "QuestID": 99999, "OrderIndex": 0},   # no such line
     ]})
 text = quest_lines.generate(line_tables, ROOT)["EldoUI/Data/QuestLines.lua"]
 check("quest lines", text.split("E.QuestLines = {\n")[1], "\n".join([
     '\t[5963] = { name = "The \\"Lost\\" Line", quests = { 91564 } },',
-    '\t[6026] = { name = "Toxic Soil", quests = { 92742, 92700, 92744, 92745, 92819 } },',
+    '\t[6026] = { name = "Toxic Soil", quests = { 92742, 92800, 92744, 92745, 92819 } },',
     "}", ""]))
 ok("quest lines: build line", "-- Client tables: QuestLine and QuestLineXQuest of WoW: Forever %s." % BUILD in text)
+check("quest lines: a line QuestLine lacks", quest_lines.warnings(line_tables),
+      ["quest_lines: QuestLineXQuest names line 8000 (quests 99999), which QuestLine doesn't have"])
+twice = tables({"QuestLine": [{"ID": 6026, "Name_lang": "Toxic Soil"}], "QuestLineXQuest": [
+    {"ID": 1, "QuestLineID": 6026, "QuestID": 92742, "OrderIndex": 0},
+    {"ID": 2, "QuestLineID": 6026, "QuestID": 92744, "OrderIndex": 1},
+    {"ID": 3, "QuestLineID": 6026, "QuestID": 92742, "OrderIndex": 2}]})
+check("quest lines: a quest listed twice", (quest_lines.lines(twice), quest_lines.warnings(twice)),
+      ([(6026, "Toxic Soil", [92742, 92744])], ["quest_lines: line 6026 lists quest 92742 more than once"]))
 
 # ----------------------------------------------------------------------
 # Dungeons
@@ -498,6 +525,11 @@ check("watcher: unchanged data, newer build", F.regenerated(client, NEWER, None,
       {"files": [], "warnings": [], "error": None})
 check("watcher: none of the generators' tables changed",
       F.regenerated(client, NEWER, {"soundkit"}, root, [item_overlay]), None)
+client.asked.clear()
+check("watcher: only the generators whose tables changed run",
+      (F.regenerated(client, NEWER, {"itemsparse"}, root, [item_overlay, dungeons]),
+       sorted({name for name, _build in client.asked})),
+      ({"files": [], "warnings": [], "error": None}, ["Item", "ItemSparse"]))
 changed = Client(dict(data, ItemSparse=[dict(r, ItemLevel=13) if r["ID"] == 1913 else r for r in sparse]))
 check("watcher: a changed item", F.regenerated(changed, NEWER, {"itemsparse"}, root, [item_overlay]),
       {"files": [("EldoUI/Data/ItemOverlay.lua", "item_overlay", 1, 1)], "warnings": [], "error": None})
