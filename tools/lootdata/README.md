@@ -551,8 +551,12 @@ lesen (BAUPLAN, Abhängigkeiten).
     Stallmeister oder Reparierer hat einen leeren Namen, und nichts in classic-db unterscheidet ihn. `snapshotName`
     hält den Namen der Momentaufnahme fest; ein anderer Name oder ein Michael, der in keiner der beiden Tabellen mehr
     steht, gibt eine `WARNING`.
-- Camps (`gen/camps.py`), wie sicher die Schritte sind: **80 Yards** sind scharf (mit 79,5 oder 80,5 fehlen je
-  rund 10 Einträge; kein Camp-Paar liegt bei EldoUI näher als 80,0). Der **Start beim kleinsten x** ist der einzige
+- Camps (`gen/camps.py`), wie sicher die Schritte sind: **80 Yards** sind scharf: das weiteste zusammengelegte Paar
+  liegt 79,962 Yards auseinander, das nächste getrennte 80,003; jede Grenze in (79,962; 80,003] gibt dieselben Dateien
+  (79,9 oder 80,1: 2 bzw. 4 Zeilen falsch; 79,5 oder 80,5: je rund 10). **Rundung half to even** statt half up
+  entscheidet 58 Zeilen in `Spawns.lua` und 11 in `Services.lua`; **float32-Kurzform** statt exaktem Float-Wert
+  6 Zeilen in `Spawns.lua` (keine in `Services.lua`). Bei Gleichstand der Karten widerspricht keiner der 17
+  anderen Gleichstände der Instanz-Regel (keine dieser Kreaturen hat eine Instanz). Der **Start beim kleinsten x** ist der einzige
   getestete Start, der die 3-Camp-Einträge trifft (der erste Spawn nach guid trifft 863 von 1 339, der weiteste vom
   Mittelwert 751, k-means++ mit festem Zufall rund 380; jeder Spawn als Start durchprobiert: nur „kleinstes x“
   trifft 1 337, die übrigen 2 sind die Rundung aus Schritt 2). **Zusammenlegen in Reihenfolge** statt „nächstes Paar

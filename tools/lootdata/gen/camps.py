@@ -33,8 +33,10 @@ and every camp of Services.lua:
      number of spawns. Largest first, on a tie by x, then y, then z (the
      rounded values).
 
-How sure each step is: 80 yards is sharp (79.5 or 80.5 each loses about 10
-entries), the start at the smallest x is the only start that gives the
+How sure each step is: 80 yards is sharp (the farthest merged pair is
+79.962 yards apart, the nearest kept one 80.003; 79.9 or 80.1 get 2 or 4
+lines wrong), half to even against half up decides 69 lines (58 in
+Spawns.lua, 11 in Services.lua), the float32 decimals 6 lines, the start at the smallest x is the only start that gives the
 3-camp entries (1 337 of 1 339 against 863 for the first spawn in guid
 order; the other two are the rounding of 2.), the merge in start order
 against "closest pair first" decides 27 entries, x before y on a tie of
