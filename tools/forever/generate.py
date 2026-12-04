@@ -7,6 +7,10 @@
   python3 tools/forever/generate.py --check                  # compare only; exit 1 on a difference
   python3 tools/forever/generate.py --cache /tmp/wago        # keep the downloaded tables
 
+Exit code 1 also when a hand-kept list of a generator (pvp.EXCLUDE,
+item_overlay.TRADE_ITEMS, item_overlay.FULL_ROWS) names an item the build no
+longer has or has renamed; the files are still written.
+
 The tables come from wago.tools (tools/forever/wago.py); each generator is a
 module in tools/forever/gen/ (GENERATORS). Without --build, the build is the
 newest one the generated files name in their first lines.
@@ -64,6 +68,15 @@ def run(tables, root, modules):
     return out
 
 
+def warnings(tables, modules):
+    """What the chosen generators' hand-kept lists no longer match in this build."""
+    out = []
+    for module in modules:
+        if hasattr(module, "warnings"):
+            out += module.warnings(tables)
+    return out
+
+
 def differences(root, files):
     """[(path, unified diff lines)] for each file whose text differs."""
     out = []
@@ -96,6 +109,7 @@ def main(argv=None, root=ROOT, client=None):
             build = client.builds()[-1]["version"]
         tables = common.Tables(build, client.table)
         files = run(tables, root, modules)
+        notes = warnings(tables, modules)
     except (wago.WagoError, common.MissingTable, ValueError, OSError) as exc:
         print("error: %s" % exc, file=sys.stderr)
         return 2
@@ -115,7 +129,12 @@ def main(argv=None, root=ROOT, client=None):
         else:
             with open(os.path.join(root, path), "w", encoding="utf-8", newline="\n") as fh:
                 fh.write(files[path])
-    return 1 if (args.check and changed) else 0
+    for note in notes:
+        print("WARNING: %s" % note)
+    if notes:
+        print("A hand-kept list no longer matches build %s; see \"Bekannte Eigenheiten\" in tools/forever/README.md."
+              % build)
+    return 1 if (notes or (args.check and changed)) else 0
 
 
 if __name__ == "__main__":

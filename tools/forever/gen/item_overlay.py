@@ -64,6 +64,20 @@ def loot_items(text):
     return out
 
 
+def warnings(tables):
+    """TRADE_ITEMS and FULL_ROWS entries a build no longer has, or FULL_ROWS
+    names that changed: check whether the lists still mean what they say."""
+    sparse = tables.by_id("ItemSparse")
+    out = ["item_overlay.TRADE_ITEMS: %d is not in ItemSparse any more" % i for i in TRADE_ITEMS if i not in sparse]
+    for item_id, name in sorted(FULL_ROWS.items()):
+        row = sparse.get(item_id)
+        if row is None:
+            out.append("item_overlay.FULL_ROWS: %d (%s) is not in ItemSparse any more" % (item_id, name))
+        elif row["Display_lang"] != name:
+            out.append("item_overlay.FULL_ROWS: %d is now %r, not %r" % (item_id, row["Display_lang"], name))
+    return out
+
+
 def stats_of(sparse):
     have = {STAT_TYPES.get(num(sparse["StatModifier_bonusStat_%d" % i])) for i in range(10)}
     return [s for s in STAT_ORDER if s in have]
