@@ -22,7 +22,8 @@ sys.dont_write_bytecode = True
 import generate as G  # noqa: E402
 import refs  # noqa: E402
 import watch_forever as F  # noqa: E402
-from gen import common, dungeons, factions, item_overlay, pvp, quest_starters, world_places  # noqa: E402
+from gen import (common, dungeons, factions, item_limit_groups, item_overlay, pvp, quest_lines,  # noqa: E402
+                 quest_starters, world_places)
 
 failures = 0
 count = 0
@@ -58,7 +59,8 @@ def table(rows):
 def item(iid, name, **cells):
     sparse = {"ID": iid, "Display_lang": name, "OverallQualityID": 3, "InventoryType": 0, "ItemLevel": 1,
               "RequiredLevel": 0, "AllowableClass": -1, "ItemSet": 0, "MinFactionID": 0, "MinReputation": 0,
-              "Flags_1": 8192, "Bonding": 1, "SellPrice": 0, "StartQuestID": 0, "ItemDelay": 0}
+              "Flags_1": 8192, "Bonding": 1, "SellPrice": 0, "StartQuestID": 0, "ItemDelay": 0,
+              "LimitCategory": 0}
     for i in range(10):
         sparse["StatModifier_bonusStat_%d" % i] = -1
     sparse.update(cells)
@@ -211,6 +213,69 @@ text = world_places.generate(tables({"FactionTemplate": [
 check("world places", re.findall(r"\[(\d+)\] = \"(\w+)\"", text),
       [("1", "Alliance"), ("2", "Horde"), ("12", "Alliance")])
 ok("world places: source line", "-- Source: WoW: Forever %s FactionTemplate." % BUILD in text)
+
+# ----------------------------------------------------------------------
+# Item limit groups, quest lines
+# ----------------------------------------------------------------------
+LIMIT_ROWS = [item(21196 + i, "Signet %d" % i, InventoryType=11, LimitCategory=475) for i in range(9)] + [
+    item(18706, "Arena Master", InventoryType=12, LimitCategory=718),
+    item(21115, "Battle Talisman", InventoryType=13, LimitCategory=716),
+    item(21116, "Battle Talisman II", InventoryType=13, LimitCategory=716),
+    item(20071, "Talisman of Arathor", InventoryType=13, LimitCategory=716),
+    item(22001, "Artisan's Helm", InventoryType=1, LimitCategory=708),         # one head slot
+    item(22002, "Artisan's Ring", InventoryType=11, LimitCategory=708),        # same group: listed
+    item(22003, "Waylaid Shipment", LimitCategory=602),                        # not worn
+    item(22004, "Carried Ring", InventoryType=11, LimitCategory=601),          # limit counts the bags
+    item(22005, "Pair of Rings", InventoryType=11, LimitCategory=720),         # two may be worn
+    item(22006, "Lost Ring", InventoryType=11, LimitCategory=999),             # group not in the table
+    item(22007, "Plain Ring", InventoryType=11),                               # no group
+]
+LIMITS = [{"ID": 475, "Quantity": 1, "Flags": 1}, {"ID": 601, "Quantity": 1, "Flags": 0},
+          {"ID": 602, "Quantity": 12, "Flags": 0}, {"ID": 708, "Quantity": 1, "Flags": 1},
+          {"ID": 716, "Quantity": 1, "Flags": 1}, {"ID": 718, "Quantity": 1, "Flags": 3},
+          {"ID": 720, "Quantity": 2, "Flags": 1}]
+limit_tables = tables({"ItemSparse": LIMIT_ROWS, "ItemLimitCategory": LIMITS})
+text = item_limit_groups.generate(limit_tables, ROOT)["EldoUI/Data/ItemLimitGroups.lua"]
+body = text.split("E.ItemLimitGroups = {\n")[1]
+check("item limit groups", body, "\n".join([
+    "\t-- group 475: 9 items",
+    "\t" + " ".join("[%d] = 475," % (21196 + i) for i in range(8)),
+    "\t[21204] = 475,",
+    "\t-- group 708: 1 item",
+    "\t[22002] = 708,",
+    "\t-- group 716: 3 items",
+    "\t[20071] = 716, [21115] = 716, [21116] = 716,",
+    "\t-- group 718: 1 item",
+    "\t[18706] = 718,",
+    "}", ""]))
+ok("item limit groups: build line", "-- Client table: ItemSparse of WoW: Forever %s." % BUILD in text)
+check("item limit groups: a group ItemLimitCategory lacks", item_limit_groups.warnings(limit_tables),
+      ["item_limit_groups: group 999 of 22006 is not in ItemLimitCategory"])
+check("item limit groups: eight to a line", item_limit_groups.generate(tables({
+    "ItemSparse": [item(30000 + i, "R", InventoryType=11, LimitCategory=475) for i in range(8)],
+    "ItemLimitCategory": LIMITS}), ROOT)["EldoUI/Data/ItemLimitGroups.lua"].count("\n\t["), 1)
+check("item limit groups: none", item_limit_groups.generate(tables({"ItemSparse": [item(1, "x")],
+      "ItemLimitCategory": LIMITS}), ROOT)["EldoUI/Data/ItemLimitGroups.lua"].endswith("E.ItemLimitGroups = {\n}\n"),
+      True)
+
+line_tables = tables({
+    "QuestLine": [{"ID": 6026, "Name_lang": "Toxic Soil"}, {"ID": 5963, "Name_lang": 'The "Lost" Line'},
+                  {"ID": 7000, "Name_lang": "Empty Line"}],
+    "QuestLineXQuest": [
+        {"ID": 49382, "QuestLineID": 6026, "QuestID": 92745, "OrderIndex": 2},
+        {"ID": 49380, "QuestLineID": 6026, "QuestID": 92742, "OrderIndex": 0},
+        {"ID": 49390, "QuestLineID": 6026, "QuestID": 92819, "OrderIndex": 10},
+        {"ID": 49381, "QuestLineID": 6026, "QuestID": 92744, "OrderIndex": 1},
+        {"ID": 49379, "QuestLineID": 6026, "QuestID": 92700, "OrderIndex": 1},   # shares index 1: lower row ID first
+        {"ID": 48224, "QuestLineID": 5963, "QuestID": 91564, "OrderIndex": 0},
+        {"ID": 50000, "QuestLineID": 8000, "QuestID": 99999, "OrderIndex": 0},   # no such line
+    ]})
+text = quest_lines.generate(line_tables, ROOT)["EldoUI/Data/QuestLines.lua"]
+check("quest lines", text.split("E.QuestLines = {\n")[1], "\n".join([
+    '\t[5963] = { name = "The \\"Lost\\" Line", quests = { 91564 } },',
+    '\t[6026] = { name = "Toxic Soil", quests = { 92742, 92700, 92744, 92745, 92819 } },',
+    "}", ""]))
+ok("quest lines: build line", "-- Client tables: QuestLine and QuestLineXQuest of WoW: Forever %s." % BUILD in text)
 
 # ----------------------------------------------------------------------
 # Dungeons
