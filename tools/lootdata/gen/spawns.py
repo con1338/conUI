@@ -25,7 +25,7 @@ not in LD.mobs) or no longer works (the other has no spawn).
 
 Inputs from other files (data(path)): Creatures.lua (LD.mobs, LD.objects)
 and Instances.lua (the map of each instance). creatures comes before this
-one; Routes.lua (P8) will read Spawns.lua and come after it.
+one; no file reads Spawns.lua (gen/routes.py clusters the snapshot's spawns itself).
 
 Licensed Apache-2.0 like the rest of conUI (tools/lootdata/README.md).
 """

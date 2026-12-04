@@ -2,7 +2,8 @@
 
 Stand: 2026-12-04. Dies ist der Plan; umgesetzt sind P0 (Gerüst, siehe [`README.md`](README.md) und Abschnitt
 „Befunde aus P0“), P1 (Items), P2 (Dropchancen und Creatures), P3 (Quests und Journey), P4 (World, Vendors und
-Recipes), P5 (Sources), P6 (Spawns und Services), P7 (Instances, Attunements, Events) und P9 (Locales; Abschnitt 2). Er beschreibt, wie
+Recipes), P5 (Sources), P6 (Spawns und Services), P7 (Instances, Attunements, Events), P8 (Routes) und P9 (Locales;
+Abschnitt 2). Er beschreibt, wie
 `EldoUI_LootData/` (15 Dateien plus `Locale/deDE.lua` und `Locale/zhCN.lua`, zusammen rund 4,6 MB) künftig aus
 cmangos/classic-db entsteht, ohne EldoUIs unveröffentlichten Generator `tools/lootdata/gen_lootdata.py` 1.8.0.
 
@@ -22,8 +23,9 @@ Dateien, damit die Untersitzungen sie nachbauen können.
   Der Aufbau dauert im Container rund eine Minute.
 - **Der größte Teil ist ableitbar, viele Felder stimmen schon in der Probe byte-genau.** Unsicher waren nur drei
   Regeln: die Dropchancen (nach P2: 100 % nachgebaut), die Zusammenfassung zu Camps (Spawns, Services; nach P6: 100 %
-  nachgebaut) und die Routen. Rund ein Dutzend Listen ist von Hand gepflegt. Sie gehören als Eingabedateien unter
-  `tools/lootdata/overrides/`, genau dort, wo EldoUIs Dateiköpfe sie schon verorten.
+  nachgebaut) und die Routen (nach P8: 100 % nachgebaut, auch `routeShipped`). Rund ein Dutzend Listen ist von Hand
+  gepflegt. Sie gehören als Eingabedateien unter `tools/lootdata/overrides/`, genau dort, wo EldoUIs Dateiköpfe sie
+  schon verorten.
 - **11 Arbeitspakete**, nacheinander, je eine Sitzung (siehe Abschnitt 6).
 
 ## Entscheidungen
@@ -265,9 +267,9 @@ Licensed GPL-3.0-or-later. …`. Wie in Stufe 2 darf nur diese Zeile abweichen; 
 - **Abhängigkeit (für P3, P4, P7):** `creatures` liest `Quests.lua` (starts/ends/reqItems/reqTargets/i-Starter,
   `providedItem`), `Journey.lua` (starts/ends), `Attunements.lua` (Zielitems), `Instances.lua` (`instances` mit
   `map`, Bossen, `also`, `trash`; `instanceOrder`), `World.lua` (`worldDrops`, `rares`, `worldMobs`), `Vendors.lua`
-  (`vendors`) und `Recipes.lua` (`trainerSets`). Reihenfolge in `GENERATORS` heute (nach P7):
+  (`vendors`) und `Recipes.lua` (`trainerSets`). Reihenfolge in `GENERATORS` heute (nach P8):
   `attunements`, `instances`, `quests`, `vendors`, `recipes`, `world`, `creatures`, `events`, `spawns`, `services`,
-  `sources`, `items`, `locale`, `core`; `vendors` liest `Quests.lua`/`Attunements.lua`,
+  `sources`, `items`, `routes`, `locale`, `core`; `vendors` liest `Quests.lua`/`Attunements.lua`,
   `recipes` nichts, `world` `Quests.lua`/`Attunements.lua`/`Instances.lua` (über `LootRule`).
   Kommen deren Generatoren dazu, stehen sie **vor** `creatures` und dürfen `Creatures.lua` nicht lesen. Für **P4**
   heißt das: `worldDrops`, `rares` und `worldMobs` aus der Momentaufnahme und `gen/loot.py` ableiten (nicht aus
@@ -396,7 +398,7 @@ Licensed GPL-3.0-or-later. …`. Wie in Stufe 2 darf nur diese Zeile abweichen; 
   - Die Fragen der Planung sind beantwortet: Forest Spider (30) 9/4/3 und Flesh Eater (3) 8+1 folgen aus k-means mit
     dieser Startwahl; Single-Linkage, Leader-Clustering und andere Startwahlen sind gemessen und verworfen (README).
 - **Abhängigkeit:** liest `Creatures.lua` (`LD.mobs` mit `instanceKey`, `LD.objects`) und `Instances.lua` (`map`); steht
-  nach `creatures`. **Für P8:** `routes` liest `Spawns.lua` und kommt danach. `instances` (P7) liest `Spawns.lua` nicht,
+  nach `creatures`. `routes` (P8) liest `Spawns.lua` nicht (es clustert selbst). `instances` (P7) liest `Spawns.lua` nicht,
   es rechnet die Flügel aus den Spawns der Momentaufnahme.
 
 ### Sources.lua ✅ (umgesetzt in P5)
@@ -503,26 +505,32 @@ Licensed GPL-3.0-or-later. …`. Wie in Stufe 2 darf nur diese Zeile abweichen; 
   - **Felder:** `Faction`, Camps wie Spawns, `Name`, `SubName` (in `serviceExtras` immer leer).
 - **Abhängigkeit:** liest keine Datei; steht vor `locale` (das `LD.services` liest).
 
-### Routes.lua 🟥/🟨 (Aufwand groß)
+### Routes.lua ✅ (umgesetzt in P8)
 
 - **Format:** `routePacks` (`id|x,y,z|npc*count,…|flags|path`), `routeShipped` (Indizes, eine Route je Dungeon),
   `routeMobs`.
 - **Liest das Addon:** alles, nur in DungeonRoutes.
-- **Geprüft:**
-  - `id` = niedrigste `creature.guid` der Gruppe.
-  - Koordinaten aus `creature`.
-  - `p` bei `MovementType` 2, Pfad aus `creature_movement`/`waypoint_path`. Für 4800207 stand in
-    `creature_movement` nichts; der Pfad kommt also aus `creature_movement_template` oder `waypoint_path`.
-  - Die Packs einer Karte sind nach x aufsteigend sortiert.
-  - `creature_linking` und `spawn_group_spawn` tragen nur zum Teil.
-- **Offen:**
-  - Wie Packs gebildet werden: Nähe, Verlinkung oder Formationen.
-  - **`routeShipped`** („one suggested route per dungeon“, Header von EldoUIs `routes.py`): eine Permutation aller
-    Pack-Indizes, wahrscheinlich eine Heuristik (nächster Nachbar entlang der Boss-Reihenfolge). Byte-genau nur,
-    wenn wir genau dieselbe Heuristik treffen.
-- **Vorschlag:** Packs und `routeMobs` ableiten. `routeShipped` als Eingabedatei einfrieren, sobald es nicht in
-  einer Sitzung nachzubauen ist; der Generator prüft dann, dass jede Route jeden Pack genau einmal nennt.
-- **Risiko:** hoch.
+- **Stand nach P8:** `gen/routes.py` erzeugt die Datei byte-genau (bis auf die erste Zeile), **ohne Ausnahme und ohne
+  Hand-Liste**: 2 545 Packs, 26 Routen, 10 `routeMobs`. Regeln im [README](README.md#routeslua-genroutespy); in
+  Kurzform:
+  - **Welche Kreaturen:** Bosse von `LD.instances` (`npc`/`also`) und alles ohne `NpcFlags`, kein Kleintier, wählbar,
+    nicht `Faction` 35; Eintrag = `creature.id`, sonst kleinster `creature_spawn_entry`. Dungeons = `kind` „dungeon“.
+  - **Flügel** je Spawn: nächster Boss-Spawn mit √(dx² + dy² + (2·dz)²); jeder Flügel für sich geclustert.
+  - **Packs:** Single-Linkage 14 Yards in der Ebene mit |dz| ≤ 6; auf der obersten Stufe dazu `creature_linking`
+    (≤ 35 Yards 3D) und Spawngruppen ohne Formation; Gruppen über 8 mit 0,7× Radius neu teilen, höchstens dreimal.
+    Die offenen Punkte der Planung sind damit beantwortet: Nähe **und** Verlinkung, Formationen nicht (die
+    Formationen in DM West bleiben getrennt), Spawngruppen nur ohne Formation (ein Beleg).
+  - **Felder:** Mittelwert half to even; `b<n>` des ersten Bosses (nur `npc`), `r`, `p` bei Pfad; Pfad aus
+    `creature_movement` (sonst `creature_movement_template` PathId 0), ab zwei Wegpunkten, gerundet, ohne gleiche
+    Nachbarn, über 8 Punkte RDP (Gerade, ε 2 × 1,5ⁿ). Packs nach x, y.
+  - **`routeShipped`:** Gerüst = erstes Pack je Boss in Kill-Reihenfolge; jedes andere Pack zum nächsten Gerüst-Boss
+    (dieselbe gewichtete Metrik); je Segment nächster Nachbar ab der aktuellen Position, dann der Boss; das erste
+    Segment beginnt beim vom ersten Boss fernsten Pack. 26 von 26; kein `overrides/routes.json` nötig (Frage 8 für
+    die Routen erledigt).
+  - Alle Konstanten sind scharf (14, 0,7, 2, 1,5, ε 2 nur in schmalen Bändern um den runden Wert), nur Höhensperre
+    (5,9–6,8) und Verlinkungsweite (33,7–36,1) haben Spielraum (Tabelle im README).
+- **Abhängigkeit:** liest `Instances.lua` und `Creatures.lua` (`LD.mobs` für `routeMobs`), nicht `Spawns.lua`; steht
+  in `GENERATORS` nach `items`, vor `locale` und `core`. Niemand liest `Routes.lua`; kein Kreis.
 
 ### Locale/deDE.lua ✅ (umgesetzt in P9)
 
@@ -560,7 +568,6 @@ Licensed GPL-3.0-or-later. …`. Wie in Stufe 2 darf nur diese Zeile abweichen; 
 | Benannte Ausnahmen der Weltdrops (Rezepte, die die Regel zu Weltdrops macht, EldoUI nicht) | World.lua | 11 | `overrides/world.json` (`notWorldDrop`, von Hand, mit Begründung; `extract.HAND_KEPT`) | Item existiert; die Regel braucht die Ausnahme noch |
 | Instanzen: Namen, Karte, Art, Stufen, Größe, Status, Aliase, Eltern, Gebiet, Phase, Boss-Reihenfolge mit `rare`/`also`/`object`, Flügel, die Quests, die die Zonenregel nicht stellt (229), `instanceOrder`, `groups`, `trashWing` (1) | Instances.lua | 33 Instanzen, 272 Bosse, 4 Gruppen | `overrides/instances.json` (P7 ✅) | Karte, Boss-NPCs, Objekte und Quests existieren; jeder Boss (Rang 3 oder Kredit von `instance_encounters`) mit Loot ist genannt; Hand-Quest und `trashWing` noch nötig (`WARNING`); Aliase eindeutig, Reihenfolge vollständig, Flügel und `parent` passen, keine Quest doppelt (Exit-Code 2) |
 | Event-Namen (Kürzungen); die Auswahl ist eine Regel | Events.lua | 2 Namen | `overrides/events.json` (P7 ✅) | Event steht in `LD.events`, die Regel gibt noch den Namen von `snapshotName` |
-| Vorgeschlagene Routen `routeShipped` (falls nicht nachbaubar) | Routes.lua | 33 Listen | `overrides/routes.json` | jeder Pack genau einmal; Index im Bereich |
 | Benannte Ausnahmen zu Spawns und Services (P6: Waffenmeister kommen aus dem Untertitel, keine Liste) | Spawns.lua, Services.lua | 1 + 1 | `overrides/spawns.json` (`spawnsOf`), `overrides/services.json` (`name`), von Hand mit Begründung (`extract.HAND_KEPT`) | Kreatur steht in der Tabelle; die Ausnahme ist noch nötig |
 | Ausnahmen der Quest-Auswahl und von `questByItem` (P3: keine Liste ausgeschlossener Quests nötig, die Regel erklärt alle 111) | Quests/Journey | 3 | `overrides/quests.json` (von Hand, mit Begründung; `extract.HAND_KEPT`) | Quest/Item existiert; die Regel braucht die Ausnahme noch |
 
@@ -594,7 +601,7 @@ tools/lootdata/
 
 - **Aufbau der Generatoren:** wie in Stufe 2: `NAME`, `OUTPUTS`, `TABLES`, `generate(snap, data) -> {path: text}`,
   optional `warnings`. Pfade relativ zu `EldoUI_LootData/`; `data(path)` liefert, was dieser Lauf aus einer anderen
-  Datei gemacht hat, sonst die Datei im Datenordner. Reihenfolge: core zuletzt (Zählungen), davor locale (liest Items, Creatures, Services, Quests, Journey), sources nach creatures/world/vendors/recipes/quests und vor items, spawns nach creatures (routes, P8, danach), services vor locale;
+  Datei gemacht hat, sonst die Datei im Datenordner. Reihenfolge: core zuletzt (Zählungen), davor locale (liest Items, Creatures, Services, Quests, Journey), sources nach creatures/world/vendors/recipes/quests und vor items, spawns nach creatures, routes nach instances und creatures (vor locale), services vor locale;
   quests vor creatures und items, attunements und instances (P7) vor quests, events (P7) nach creatures.
   Liest ein Generator die Datei eines gewählten Generators, der erst nach ihm läuft, bricht `generate.py` mit
   Exit-Code 2 ab (falsche Reihenfolge fällt sofort auf); eine aus dem Ordner gelesene Datei eines anderen
@@ -665,7 +672,7 @@ Unterschied außer der ersten Zeile, oder genau die im Paket benannten Ausnahmen
 | P5 ✅ | Sources | `sources.py` (Zusammenfassung, Kappung `+n`) | P2, P3, P4 | byte-genau; erreicht ohne Ausnahme | S | gering |
 | P6 ✅ | Spawns + Services | `camps.py`, `spawns.py`, `services.py` | P0 (P2 für die IDs) | byte-genau; erreicht mit je einer benannten Ausnahme (Balnazzar in `spawns.json`, Michaels Name in `services.json`); Clustering ohne Ausnahme | M–L | erledigt |
 | P7 ✅ | Instances + Attunements + Events | `instances.json`, `attunements.json`, `phases.json`, `events.json`; Generatoren dazu | P2, P3 | drei Dateien byte-genau; erreicht, mit Hand-Listen und Ausnahmen: 229 Instanz-Quests (keine Regel gefunden), `trashWing` 1, `notClassChain` 4, 2 Event-Namen | L | erledigt |
-| P8 | Routes | `routes.py` (Packs, Pfade, routeMobs); routeShipped nachbauen oder einfrieren | P2, P6, P7 | byte-genau (mit `routes.json`, falls eingefroren) | L | **hoch** |
+| P8 ✅ | Routes | `routes.py` (Packs, Pfade, routeMobs, routeShipped) | P2, P7 | byte-genau; erreicht ohne Ausnahme, `routeShipped` nachgebaut (kein Einfrieren) | L | erledigt |
 | P9 ✅ | Locales | `locale.py` deDE, zhCN (Auswahl über die englischen Tabellen) | P1, P2, P3 | beide byte-genau; erreicht ohne Ausnahme (Mobs auch aus `LD.services`, P6 davor) | S | gering |
 | P10 | Abschluss | `README.md` (Ordner und Daten), `.toc`, Kopfzeilen, Lizenzhinweise, Workflow `lootdata.yml`, Wächter (Abschnitt 7), Eintrag im Forever-README unter „Grenzen“ | alle | vollständiges `--check` grün im Workflow; Doku | M | gering |
 
@@ -722,7 +729,7 @@ das Paket zu blockieren.
    - Für die Routen: `routeShipped` als Eingabedatei einfrieren. *Empfehlung.*
    - Für Spawns und Services: unser eigenes, dokumentiertes Verfahren nehmen und den einmaligen Diff hinnehmen.
      *Empfehlung, nach einem Blick in die Karte im Spiel.* **Nach P6 nicht mehr nötig:** das Clustering ist
-     byte-genau nachgebaut.
+     byte-genau nachgebaut. **Nach P8 auch für die Routen nicht:** `routeShipped` ist nachgebaut.
 9. **`.toc`-`Author`:** „Eldodeldo“ behalten und conUI in `X-Credits` ergänzen, oder „Eldodeldo, conUI“?
    *Empfehlung: Author behalten, `X-Credits` ergänzen.*
 
