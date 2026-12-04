@@ -1,6 +1,7 @@
 # Bauplan Stufe 3: Loot-Daten selbst erzeugen
 
-Stand: 2026-12-04. Dies ist ein Plan, noch keine Umsetzung. Er beschreibt, wie `EldoUI_LootData/` (15 Dateien plus
+Stand: 2026-12-04. Dies ist der Plan; umgesetzt ist P0 (Gerüst, siehe [`README.md`](README.md) und Abschnitt
+„Befunde aus P0“). Er beschreibt, wie `EldoUI_LootData/` (15 Dateien plus
 `Locale/deDE.lua` und `Locale/zhCN.lua`, zusammen rund 4,6 MB) künftig aus cmangos/classic-db entsteht, ohne EldoUIs
 unveröffentlichten Generator `tools/lootdata/gen_lootdata.py` 1.8.0.
 
@@ -24,6 +25,25 @@ Dateien, damit die Untersitzungen sie nachbauen können.
   genau dort, wo EldoUIs Dateiköpfe sie schon verorten.
 - **11 Arbeitspakete**, nacheinander, je eine Sitzung (siehe Abschnitt 6).
 
+## Entscheidungen
+
+Vom Nutzer am 2026-12-04 zu den Fragen in Abschnitt 8 entschieden; sie gelten für alle Pakete.
+
+1. Generator-Code unter `tools/lootdata/`: **Apache-2.0** wie der Rest des Repos. Die erzeugten Daten bleiben
+   GPL-3.0-or-later; `tools/lootdata/` ist ihre „corresponding source“.
+2. **MariaDB** als Werkzeug zum Aufbau der Datenbank: ja (lokal per apt, in CI als Service).
+3. Erst **byte-genau gegen `ec4f596`**; der Wechsel auf den neuesten classic-db-Commit kommt danach als eigenes Paket.
+4. Tabellen und Felder, die das Addon nicht liest, werden **vorerst weiter erzeugt** (byte-genau bleibt der Maßstab).
+5. Handgepflegte Teile als **JSON unter `tools/lootdata/overrides/`**.
+6. `LD.version` „1.8.0“ und `attuneVersion` „1.8.0-ec4f596“ **bleiben**, solange sich der Inhalt nicht ändert
+   (`attuneVersion` steuert den Gildenabgleich mit EldoUI-Spielern).
+7. **Chinesische Quests:** später, als Folgepaket.
+8. Sind Camp-Clustering oder Routen nicht byte-genau nachzubauen: nicht still entscheiden, sondern **benannte
+   Ausnahmen und Rückfrage** an die Elternsitzung.
+9. `.toc` (erst in P10): `Author: conUI`, Eldodeldo wandert in `X-Credits`.
+10. PRs an Meilensteinen (macht die Elternsitzung): PR A = P0 + P1 + P2 (+ BAUPLAN.md), PR B = P3 + P4 + P5 + P9,
+    PR C = P6 + P7 + P8, PR D = P10.
+
 ## 1. Quelle: classic-db
 
 ### Aufbau
@@ -31,11 +51,11 @@ Dateien, damit die Untersitzungen sie nachbauen können.
 | Teil | Größe | Inhalt |
 |---|---|---|
 | `Full_DB/ClassicDB_1_12_1_z2815.sql.gz` | 13 MB gz, 73 MB entpackt | mysqldump: 189 `CREATE TABLE`, rund 880 000 Zeilen. Wichtige Tabellen: `item_template` (17 718), `creature_template` (10 384), `creature` (66 310), `creature_loot_template` (169 994), `reference_loot_template` (33 366), `quest_template` (4 245), `gameobject` (47 827), `spell_template` (22 374), `npc_vendor` (11 890), `npc_trainer` (27 309), `game_event` (67), `areatrigger_teleport` (103) |
-| `Updates/[0-9]*.sql` | 358 Dateien, ~8 MB | Änderungen seit dem Dump, in Dateinamen-Reihenfolge |
-| `Updates/Instances/[0-9]*.sql` | 31 Dateien, ~3 MB | Dungeons und Raids, laufen nach den Updates (`@CGUID+n`-Variablen) |
+| `Updates/[0-9]*.sql` | 357 Dateien, ~8 MB | Änderungen seit dem Dump, in Dateinamen-Reihenfolge |
+| `Updates/Instances/[0-9]*.sql` | 30 Dateien, ~3 MB | Dungeons und Raids, laufen nach den Updates (`@CGUID+n`-Variablen) |
 | `locales/German/*.sql`, `locales/Chinese/*.sql` | 15 bzw. 17 MB | `locales_item`, `locales_creature`, `locales_gameobject`, `locales_quest`, `locales_page_text` |
 | `locales/OtherLocales_cmangos_fixes.sql`, `BroadcastTextLocales.sql` | | Korrekturen, die nach den Sprachdateien laufen |
-| `ACID/`, `utilities/`, `dev/` | | KI-Skripte und Extras. Für die Loot-Daten nicht nötig (Annahme, in P0 gegenprüfen) |
+| `ACID/`, `utilities/`, `dev/` | | KI-Skripte und Extras. Für die Loot-Daten nicht nötig (in P0 geprüft, siehe „Befunde aus P0“) |
 
 `InstallFullDB.sh` baut in dieser Reihenfolge: Dump, Updates, Instanzen, danach Core-Updates aus mangos-classic,
 ACID und Locales. Die Core-Updates (`sql/updates/mangos` im Core-Repo) haben wir nicht angewandt. Die Probe stimmt
@@ -51,7 +71,7 @@ trotzdem, sie scheinen also nichts zu ändern, was die Loot-Daten lesen.
 
 **Vorschlag:** zwei Schritte.
 
-1. `tools/lootdata/load_db.sh <classic-db-checkout>` baut mit MariaDB (lokal per apt oder Docker
+1. `tools/lootdata/build_db.sh <classic-db-checkout> <momentaufnahme>` baut mit MariaDB (lokal per apt oder Docker
    `mariadb:10.11`, in CI als Service-Container). Danach exportiert es die rund 35 benötigten Tabellen als
    gzip-TSV in einen Cache-Ordner, die *Momentaufnahme*, zusammen mit `meta.json` (Commit, Tabellenliste,
    Zeilenzahlen).
@@ -68,9 +88,9 @@ aber jede neue Update-Datei kann ihn brechen. Ich rate davon ab.
 - Ein `--check` braucht den Server nur einmal je classic-db-Commit.
 - Die Fixtures sind dasselbe TSV-Format im Kleinen.
 
-MariaDB ist nur in `load_db.sh` nötig.
+MariaDB ist nur in `build_db.sh` nötig.
 
-### Aufsetzen Schritt für Schritt (Vorschlag `tools/lootdata/load_db.sh`)
+### Aufsetzen Schritt für Schritt (Vorschlag `tools/lootdata/build_db.sh`)
 
 So lief es in der Planungssitzung (Ubuntu 24.04, 4 Kerne, 15 GB RAM). Ein GitHub-Workflow kann es 1:1 übernehmen:
 `ubuntu-latest` und `apt-get install mariadb-server`, oder ein Service-Container `mariadb:10.11` mit `mariadb`-Client.
@@ -85,7 +105,7 @@ So lief es in der Planungssitzung (Ubuntu 24.04, 4 Kerne, 15 GB RAM). Ein GitHub
 | 6. Updates | `for f in Updates/[0-9]*.sql; do mariadb -uroot cdb < "$f" \|\| exit 1; done` | zusammen mit 7 unter 1 min | Glob-Reihenfolge wie `InstallFullDB.sh` (sortiert nach Dateiname, `0000_…` zuerst, `9999_…` zuletzt). Bei ec4f596: 0 Fehler |
 | 7. Instanzen | `for f in Updates/Instances/[0-9]*.sql; do mariadb -uroot cdb < "$f" \|\| exit 1; done` | | 0 Fehler |
 | 8. Deutsch | `create database loc_de`; je Tabelle `create table loc_de.<t> like cdb.<t>` für `locales_item`, `locales_creature`, `locales_gameobject`, `locales_quest`; dann `for f in locales/German/*.sql; do mariadb -uroot --default-character-set=utf8mb4 --force loc_de < "$f"; done` | ~20 s | **`utf8mb4` ist Pflicht**, sonst Mojibake. `--force`, weil `locales_page_text_german.sql` doppelte Schlüssel hat (Tabelle wird nicht gebraucht) |
-| 9. Korrekturen | `mariadb -uroot --default-character-set=utf8mb4 loc_de < locales/OtherLocales_cmangos_fixes.sql` | Sekunden | Ändert fast nur `_loc3` (Deutsch). Erklärt die 4 Quest-Titel; in der Probe nur nachgeschlagen, noch nicht angewandt, in P0 bestätigen |
+| 9. Korrekturen | `mariadb -uroot --default-character-set=utf8mb4 loc_de < locales/OtherLocales_cmangos_fixes.sql` | Sekunden | Ändert fast nur `_loc3` (Deutsch). Erklärt die 4 Quest-Titel. `build_db.sh` wendet die Datei an; ob die Titel damit stimmen, zeigt P9 |
 | 10. Chinesisch | wie Schritt 8 mit `loc_zh` und `locales/Chinese/*.sql` | ~20 s | Getrennte Datenbank, weil Deutsch und Chinesisch dieselben Primärschlüssel einfügen. `locales_quest.sql` scheitert (Spalte fehlt), wie bei EldoUI |
 | 11. Export | `export.py` liest per `mariadb -B -N` oder `pymysql` die rund 35 Tabellen nach `<snap>/<db>.<tabelle>.tsv.gz` und schreibt `meta.json` | geschätzt < 1 min | Escapes von `mariadb -B` (`\t`, `\n`, `\\`, `NULL`) im Leser umkehren. Floats als Text übernehmen, wie die DB sie liefert (`FLOAT`-Spalten, z. B. Loot-Chancen 7.5472) |
 
@@ -95,8 +115,35 @@ Ressourcen in der Planungssitzung:
 - Auf der Platte: 372 MB für `cdb`, 13 MB für die Locales, 97 MB für den Checkout.
 - Der Python-Leser der Momentaufnahme dürfte, nach dem Dump-Test, unter 1 GB RAM bleiben.
 
-Nicht angewandt, weil für die Loot-Daten offenbar ohne Wirkung (in P0 gegenprüfen): `ACID/acid_classic.sql`,
-`utilities/cmangos_custom.sql`, `locales/BroadcastTextLocales.sql` und die Core-Updates aus mangos-classic.
+Nicht angewandt, weil für die Loot-Daten ohne Wirkung (in P0 geprüft, siehe unten): `ACID/acid_classic.sql`,
+`utilities/cmangos_custom.sql`, `locales/BroadcastTextLocales.sql`, `sql/scriptdev2/*.sql` und die Core-Updates aus
+mangos-classic.
+
+### Befunde aus P0
+
+- **`build_db.sh`** (statt `load_db.sh`) startet einen eigenen MariaDB-Server in einem temporären Ordner, oder nimmt
+  über `LOOTDATA_MYSQL` einen laufenden. Aufbau und Export dauern im Container rund **40 Sekunden** (ohne apt und
+  Klonen). Zwei Läufe gaben byte-gleiche Momentaufnahmen (88 Tabellen, 769 194 Zeilen, 13 MB).
+- **Dateireihenfolge:** `LC_ALL=C` sortiert drei Paare mit gleicher Nummer anders als eine deutsche oder englische
+  Locale (`4583_TDB-…`/`4583_c17249_…`, `4671_…`, `4672_…`; Großbuchstaben vor Kleinbuchstaben). Beide
+  Reihenfolgen geben dieselbe Momentaufnahme; `build_db.sh` nimmt `LC_ALL=C`.
+- **Locales:** `build_db.sh` legt in `lootdata_de` und `lootdata_zh` alle sechs Locale-Tabellen an, die die Dateien
+  füllen (auch `locales_page_text` und `locales_trainer_greeting`). Bekannte Fehler, die es nennt und durchlässt:
+  `Chinese/locales_quest.sql` (6 110 Fehler, Spalte fehlt) und `German/locales_page_text_german.sql`
+  (2 Fehler, doppelte Schlüssel). Jeder andere Fehler bricht ab. `OtherLocales_cmangos_fixes.sql` ändert nur
+  `UPDATE`s auf `_loc2/3/5/6` und läuft nur in `lootdata_de`; für `_loc4` (Chinesisch) steht nichts darin.
+- **ACID** (`ACID/acid_classic.sql`): schreibt `creature_ai_scripts`, `creature_ai_summons`, `db_version` und in
+  `creature_template` nur `AIName` und `ScriptName`. Nichts davon lesen die Loot-Daten.
+- **`utilities/cmangos_custom.sql`:** `gameobject_template` (nur `data*`-Felder und `faction`, dazu 175622 neu
+  angelegt), `item_template` 5514 (Klasse) und `creature_template` 3651, 16979, 11446 (Anzeige-IDs 2–4). Keines
+  dieser Items, Mobs oder Objekte steht in den Loot-Daten; `data*` liest keine Regel des Plans.
+- **Core-Updates aus mangos-classic:** Nach den Updates verlangt `db_version` `required_z2836_01_mangos_cls_rework`.
+  Danach kommen nur `z2837` (`mangos_string`, `db_version`) und `z2839` (neue Spalte
+  `creature_template.ImmunityFlags`, Vorgabe 0); Stand mangos-classic `38cd36b` (2026-12-04). `sql/scriptdev2/`
+  setzt nur `ScriptName`. Ohne Wirkung auf die Loot-Daten.
+- **Was später doch wirken könnte:** Ein neuer classic-db-Stand kann Core-Updates verlangen, die Spalten
+  umbenennen, die wir lesen. `export.py` exportiert dann trotzdem; der Generator bricht mit Exit-Code 2 ab
+  (`KeyError`). Beim Wechsel auf einen neuen Commit also `db_version` ansehen.
 
 ### Abstand zum neuesten classic-db-Commit
 
@@ -431,24 +478,27 @@ die JSON die Quelle. Wie in Stufe 2 gilt: Passt ein Eintrag nicht mehr zur DB, g
 ```text
 tools/lootdata/
   README.md            Aufruf, Regeln, bekannte Eigenheiten (wie tools/forever/README.md)
-  load_db.sh          MariaDB: Dump + Updates + Instanzen + Locales (utf8mb4, Fixes zuletzt) → Momentaufnahme
-  export.py            die benötigten Tabellen → <snap>/<tabelle>.tsv.gz + meta.json (Commit, Zeilenzahlen)
+  build_db.sh          MariaDB: Dump + Updates + Instanzen + Locales (utf8mb4, Fixes zuletzt) → Momentaufnahme
+  export.py            die benötigten Tabellen → <snap>/<db>.<tabelle>.tsv.gz + meta.json (Commit, Zeilenzahlen)
   generate.py          --db <snap> [--check] [--only items,creatures,…] [--out EldoUI_LootData] [--lines N]
   gen/
     common.py          Snapshot-Leser (Tables wie in Stufe 2), Lua-Ausgabe (sortierte Schlüssel, Quoting, Zahlen-Format)
+    luaread.py         Lua-Literale der Datendateien zurücklesen (overrides/extract.py, Tests)
     loot.py            Dropchancen (Gruppen, Referenzen, Rundung): geteilt von creatures, instances, world, sources
     camps.py           Zusammenfassen von Spawns zu Camps: geteilt von spawns, services
     core.py items.py creatures.py instances.py world.py quests.py   (quests schreibt Quests.lua + Journey.lua)
     spawns.py services.py vendors.py recipes.py events.py attunements.py routes.py sources.py locale.py
   overrides/*.json     handgepflegte Eingaben (Abschnitt 3)
+  overrides/extract.py zieht sie einmalig aus den heutigen Lua-Dateien
   fixtures/            kleine TSVs (einige Dutzend Zeilen je Tabelle) + erwartete Lua-Ausschnitte
   test_generate.py     Offline-Tests, in tools/ci/check_all.sh eingehängt
 ```
 
-- **Aufbau der Generatoren:** wie in Stufe 2: `NAME`, `OUTPUTS`, `TABLES`, `generate(tables, root) -> {path: text}`,
-  optional `warnings`. Reihenfolge: core zuletzt (Zählungen), sources nach creatures/world/vendors/recipes/quests.
+- **Aufbau der Generatoren:** wie in Stufe 2: `NAME`, `OUTPUTS`, `TABLES`, `generate(snap, data) -> {path: text}`,
+  optional `warnings`. Pfade relativ zu `EldoUI_LootData/`; `data(path)` liefert, was dieser Lauf aus einer anderen
+  Datei gemacht hat, sonst die Datei im Datenordner. Reihenfolge: core zuletzt (Zählungen), sources nach creatures/world/vendors/recipes/quests.
 - **`--check` gegen echte Daten:**
-  - *Lokal:* `load_db.sh ~/src/classic-db /tmp/lootsnap && python3 tools/lootdata/generate.py --db /tmp/lootsnap
+  - *Lokal:* `build_db.sh ~/src/classic-db /tmp/lootsnap && python3 tools/lootdata/generate.py --db /tmp/lootsnap
     --check`.
   - *Workflow* `.github/workflows/lootdata.yml` (von Hand und wöchentlich): conUI auschecken, classic-db am Commit
     aus `Core.lua` (`LD.commit`) mit `--depth 1` holen, MariaDB als Service-Container, bauen, `--check`. Das
@@ -471,7 +521,7 @@ tools/lootdata/
 
 - `EldoUI_LootData/README.md`:
   - Generator `tools/lootdata/generate.py` im conUI-Repo.
-  - Den Aufruf in zwei Schritten (`load_db.sh`, `generate.py`) nennen.
+  - Den Aufruf in zwei Schritten (`build_db.sh`, `generate.py`) nennen.
   - Den Commit von classic-db nennen, die MariaDB-Version als Werkzeug und den Satz „this is the corresponding
     source“.
   - Den Satz über chinesische Quests korrigieren.
@@ -496,13 +546,13 @@ ihre corresponding source“.
 
 ## 6. Arbeitspakete
 
-Jede Sitzung bekommt: diesen Plan, den Branch-Namen und die Momentaufnahme oder den Weg dahin (`load_db.sh`
+Jede Sitzung bekommt: diesen Plan, den Branch-Namen und die Momentaufnahme oder den Weg dahin (`build_db.sh`
 braucht ~1 min plus apt). Annahme heißt: `generate.py --only <name> --check` meldet für die Datei keinen
 Unterschied außer der ersten Zeile, oder genau die im Paket benannten Ausnahmen; dazu laufen die Fixture-Tests.
 
 | # | Paket | Umfang | Hängt ab von | Annahme | Größe | Risiko |
 |---|---|---|---|---|---|---|
-| P0 | Gerüst | `load_db.sh`, `export.py`, `generate.py`-Rahmen (`--db`, `--check`, `--only`, `--out`), `gen/common.py` (Leser, Lua-Ausgabe), `core`, `test_generate.py`, Eintrag in `check_all.sh`. Prüfen, ob ACID oder Core-Updates etwas ändern. Overrides-Grundgerüst: Skript, das die Hand-Teile einmalig aus den Lua-Dateien zieht | — | `Core.lua` byte-genau (Zählungen vorerst aus den bestehenden Dateien gelesen); Build reproduzierbar | M | gering |
+| P0 | Gerüst | `build_db.sh`, `export.py`, `generate.py`-Rahmen (`--db`, `--check`, `--only`, `--out`), `gen/common.py` (Leser, Lua-Ausgabe), `core`, `test_generate.py`, Eintrag in `check_all.sh`. Prüfen, ob ACID oder Core-Updates etwas ändern. Overrides-Grundgerüst: Skript, das die Hand-Teile einmalig aus den Lua-Dateien zieht | — | `Core.lua` byte-genau (Zählungen vorerst aus den bestehenden Dateien gelesen); Build reproduzierbar | M | gering |
 | P1 | Items | `items.py` mit Stat- und Effekt-Abbildung, Flags, Auswahlregel; `notes.json` | P0 | `Items.lua` byte-genau | M | gering |
 | P2 | Dropchancen + Creatures | `loot.py`, `creatures.py` (mobs, tameSpells, loot, objects, objectLoot), Auswahlregeln | P0 | `Creatures.lua` byte-genau oder ≤ 1 % benannte Ausnahmen (als Liste im README) | L | **hoch** |
 | P3 | Quests + Journey | `quests.py`: beide Dateien, questText, questByItem, tokens, questClosedBy, eligibility | P0 (P1 für Token-Items) | beide Dateien byte-genau | L | mittel |
