@@ -465,7 +465,7 @@ Licensed GPL-3.0-or-later. …`. Wie in Stufe 2 darf nur diese Zeile abweichen; 
   die anderen beiden P7-Generatoren). `quests` liest `Events.lua` nicht mehr, sondern nimmt die Event-Quests aus
   `events.event_quests()` (nur die Momentaufnahme). Kein Kreis.
 
-### Attunements.lua ✅ (umgesetzt in P7, mit 6 benannten Ausnahmen bei `classChains`)
+### Attunements.lua ✅ (umgesetzt in P7, mit 4 benannten Ausnahmen bei `classChains`)
 
 - **Format:** `attunes` (11 Felder), `attuneOrder`, `attuneSteps`, `classChains`, `attuneForever` (leer),
   `attuneVersion`.
@@ -476,8 +476,9 @@ Licensed GPL-3.0-or-later. …`. Wie in Stufe 2 darf nur diese Zeile abweichen; 
     Quests, die ein Zielitem belohnen und die die Seite annehmen kann; nach Stufe (längster Weg), dann ID. Die
     Pfadfrage der Planung (Onyxia, 16 Schritte) ist damit beantwortet.
   - `classChains` (81 von 81): zusammenhängende Gruppen über `PrevQuestId`/`NextQuestId`/`NextQuestInChain` aller
-    Quests, alle Mitglieder genau eine Klasse; **6 Gruppen zu viel**, als `notClassChain` in
-    `overrides/attunements.json` (7 %, über der 1-%-Grenze; an die Elternsitzung gemeldet).
+    Quests, alle Mitglieder genau eine Klasse, nicht alle Breadcrumbs (das nimmt die Zwillinge 2259/2260, 2298/2299
+    heraus); **4 Gruppen zu viel**, als `notClassChain` in `overrides/attunements.json` (5 %, über der 1-%-Grenze; an
+    die Elternsitzung gemeldet, Antwort des Nutzers steht aus).
   - `doorQuest` (Feld 11) abgeleitet: Tür-Quests eines Raid-Ziels, die keine Zielquests sind (Naxxramas 9378).
 - **Von Hand** (`overrides/attunements.json`): die 13 Ziele ohne `doorQuest`, `attuneOrder`, `attuneForever`,
   `notClassChain`.
@@ -552,7 +553,7 @@ Licensed GPL-3.0-or-later. …`. Wie in Stufe 2 darf nur diese Zeile abweichen; 
 
 | Was | Heute in | Umfang | Vorschlag | Prüfung im Generator |
 |---|---|---|---|---|
-| Ziele der Zugänge `attunes` (ohne `doorQuest`), `attuneOrder`, `attuneForever`; benannte Ausnahmen der Klassenketten (`notClassChain`, 6) | Attunements.lua | 13 Ziele | `overrides/attunements.json` (P7 ✅) | Quests, Items, Fraktion und Instanz existieren (`WARNING`); jedes Ziel steht genau einmal in der Reihenfolge, `links` zeigen auf Ziele (Exit-Code 2); `notClassChain` noch nötig |
+| Ziele der Zugänge `attunes` (ohne `doorQuest`), `attuneOrder`, `attuneForever`; benannte Ausnahmen der Klassenketten (`notClassChain`, 4) | Attunements.lua | 13 Ziele | `overrides/attunements.json` (P7 ✅) | Quests, Items, Fraktion und Instanz existieren (`WARNING`); jedes Ziel steht genau einmal in der Reihenfolge, `links` zeigen auf Ziele (Exit-Code 2); `notClassChain` noch nötig |
 | Phasen `phases`, `phaseByFaction`, `phaseHonor`, Event-`phase` | Events.lua | 6 Phasen, 3 Fraktionen, 12 Events | `overrides/phases.json` (P7 ✅) | Event steht in `LD.events`, Fraktion kommt in classic-db vor (`WARNING`); jede genannte Phase steht in `phases` (Exit-Code 2) |
 | Notizen `itemNotes`, `roleNotes` | Items.lua, Events.lua | 5 + 5 Texte | `overrides/notes.json` | Item existiert |
 | Benannte Ausnahmen zu Creatures (bisher spawnCount von Balnazzar) | Creatures.lua | 1 | `overrides/creatures.json` (von Hand, mit Begründung; `extract.HAND_KEPT`) | Kreatur steht in `LD.mobs`; Ausnahme noch nötig |
@@ -663,7 +664,7 @@ Unterschied außer der ersten Zeile, oder genau die im Paket benannten Ausnahmen
 | P4 ✅ | World + Vendors + Recipes | `world.py` (Perzentil-Band), `vendors.py`, `recipes.py` | P1, P2 | drei Dateien byte-genau; erreicht, World mit 11 benannten Ausnahmen (`world.json`) | M | mittel |
 | P5 ✅ | Sources | `sources.py` (Zusammenfassung, Kappung `+n`) | P2, P3, P4 | byte-genau; erreicht ohne Ausnahme | S | gering |
 | P6 ✅ | Spawns + Services | `camps.py`, `spawns.py`, `services.py` | P0 (P2 für die IDs) | byte-genau; erreicht mit je einer benannten Ausnahme (Balnazzar in `spawns.json`, Michaels Name in `services.json`); Clustering ohne Ausnahme | M–L | erledigt |
-| P7 ✅ | Instances + Attunements + Events | `instances.json`, `attunements.json`, `phases.json`, `events.json`; Generatoren dazu | P2, P3 | drei Dateien byte-genau; erreicht, mit Hand-Listen und Ausnahmen: 229 Instanz-Quests (keine Regel gefunden), `trashWing` 1, `notClassChain` 6, 2 Event-Namen | L | erledigt |
+| P7 ✅ | Instances + Attunements + Events | `instances.json`, `attunements.json`, `phases.json`, `events.json`; Generatoren dazu | P2, P3 | drei Dateien byte-genau; erreicht, mit Hand-Listen und Ausnahmen: 229 Instanz-Quests (keine Regel gefunden), `trashWing` 1, `notClassChain` 4, 2 Event-Namen | L | erledigt |
 | P8 | Routes | `routes.py` (Packs, Pfade, routeMobs); routeShipped nachbauen oder einfrieren | P2, P6, P7 | byte-genau (mit `routes.json`, falls eingefroren) | L | **hoch** |
 | P9 ✅ | Locales | `locale.py` deDE, zhCN (Auswahl über die englischen Tabellen) | P1, P2, P3 | beide byte-genau; erreicht ohne Ausnahme (Mobs auch aus `LD.services`, P6 davor) | S | gering |
 | P10 | Abschluss | `README.md` (Ordner und Daten), `.toc`, Kopfzeilen, Lizenzhinweise, Workflow `lootdata.yml`, Wächter (Abschnitt 7), Eintrag im Forever-README unter „Grenzen“ | alle | vollständiges `--check` grün im Workflow; Doku | M | gering |

@@ -36,9 +36,11 @@ chain of that class. Within a chain by stage (as above, over PrevQuestId
 of either sign and NextQuestId inside the chain), then by id; the chains of
 a class by the QuestLevel of their last quest, then by their first quest.
 Breadcrumbs (BreadcrumbForQuestId) do not link: with them three chains
-would grow by a quest that EldoUI leaves out. overrides/attunements.json
+would grow by a quest that EldoUI leaves out. A group whose quests are all
+breadcrumbs is no chain (Rogue 2259/2260 and 2298/2299, which lead into
+2281; no chain EldoUI lists is all breadcrumbs). overrides/attunements.json
 notClassChain leaves out single chains by their first quest, each with
-why (the rule gives 6 chains more than EldoUI has; nothing in classic-db
+why (the rule gives 4 chains more than EldoUI has; nothing in classic-db
 tells them apart).
 
 Licensed Apache-2.0 like the rest of conUI (tools/lootdata/README.md).
@@ -181,6 +183,8 @@ def class_chains(rows, left_out=()):
         classes = {int_(rows[q], "RequiredClasses") for q in group}
         if len(group) < 2 or len(classes) != 1 or next(iter(classes)) not in CLASSES:
             continue
+        if all(int_(rows[q], "BreadcrumbForQuestId") for q in group):
+            continue  # only breadcrumbs that lead into another chain: no chain of their own
         chain = staged(group, before)
         if chain[0] in left_out:
             dropped.add(chain[0])

@@ -121,7 +121,7 @@ Momentaufnahme.
 | `instances.json` `quests` | 229 Quests, die die Zonenregel nicht dorthin stellt (unten) | keine Regel gefunden |
 | `instances.json` `trashWing` | 1 Kreatur (Rage Talon Fire Tongue 10372 → `ubrs`) | benannte Ausnahme der Flügelregel |
 | `attunements.json` | die 13 Ziele (`kind`, `group`, `side`, `instance`, Stufen, Zielquests und -items, Ruf, `links`, `flags`), `attuneOrder`, `attuneForever` (leer) | was als Zugang zählt, ist eine Auswahl |
-| `attunements.json` `notClassChain` | 6 Ketten | benannte Ausnahmen der Kettenregel (unten) |
+| `attunements.json` `notClassChain` | 4 Ketten | benannte Ausnahmen der Kettenregel (unten) |
 | `phases.json` | `phases`, `phaseByFaction`, `phaseHonor`, die Phase je Event | Inhaltsphasen sind unsere Notiz, classic-db kennt sie nicht |
 | `events.json` | 2 Namen (Events 4 und 5) | Kürzung, die keine Regel trägt |
 | `notes.json` | `roleNotes` | unsere Texte |
@@ -167,7 +167,9 @@ mindestens zwei Quests, die alle dasselbe `RequiredClasses` einer einzigen Klass
 (eine Verbindung zu einer Quest für alle, etwa Vile Familiars 1499 → 794, nimmt die Gruppe heraus). In der Kette nach
 Stufe (wie oben, über `PrevQuestId` beider Vorzeichen und `NextQuestId`), dann ID; die Ketten einer Klasse nach dem
 `QuestLevel` der letzten Quest, dann der ersten Quest. Breadcrumbs verbinden nicht (sonst wüchsen drei Ketten um je
-eine Quest, die EldoUI nicht führt). Die Regel gibt 6 Ketten mehr als EldoUI; `notClassChain` nimmt sie heraus.
+eine Quest, die EldoUI nicht führt). Eine Gruppe, deren Quests alle Breadcrumbs sind, ist keine Kette (Schurke
+2259/2260 und 2298/2299, die nach 2281 führen; keine Kette von EldoUI besteht nur aus Breadcrumbs). Die Regel gibt
+dann noch 4 Ketten mehr als EldoUI; `notClassChain` nimmt sie heraus.
 
 **`LD.events`** (32 von 67, keine zu viel):
 
@@ -766,11 +768,12 @@ lesen (BAUPLAN, Abhängigkeiten).
   bis 180); ohne `also` dasselbe, ohne `rare`-Bosse 182. Benannte Ausnahme (`trashWing`, 0,5 %): Rage Talon Fire
   Tongue (10372) hat 8 Spawns, je 4 näher an einem Flügel; die Summe (595 Yards zu LBRS, 630 zu UBRS) stellt ihn nach
   LBRS, EldoUI nach UBRS.
-- **Benannte Ausnahmen der Klassenketten** (`attunements.json` `notClassChain`, 6 zu 81 Ketten): Die Regel macht
-  diese Gruppen zu Ketten, EldoUI führt sie nicht: Schurke 1998/1999 (Fenwick Thatros, nur Untote), 2259/2260 und
-  2298/2299 (Breadcrumbs, nur über `NextQuestInChain` verbunden; 2299 steht über `quests.json` in `LD.quests`),
+- **Benannte Ausnahmen der Klassenketten** (`attunements.json` `notClassChain`, 4 zu 81 Ketten, 5 %): Die Regel
+  macht diese Gruppen zu Ketten, EldoUI führt sie nicht: Schurke 1998/1999 (Fenwick Thatros, nur Untote),
   6681/6701 (Ravenholdt, die zweite wiederholbar); Schamane 7667/8258 (Darkreaver); Magier 9362/9364 (Warlord Krellian).
-  Flags, Geber, Belohnungen, Rassen und Breadcrumbs trennen sie nicht von den 81 Ketten. Die Reihenfolge der Ketten
+  Flags, Geber, Belohnungen, Rassen und Breadcrumbs trennen sie nicht von den 81 Ketten. Die Breadcrumb-Zwillinge
+  2259/2260 und 2298/2299 (dieselben wie bei der Quest-Ausnahme 2299) erklärt dagegen eine Regel: alle Quests der
+  Gruppe sind Breadcrumbs; das trifft unter den 87 Gruppen der Kettenregel genau diese zwei (belegt nur durch sie). Die Reihenfolge der Ketten
   einer Klasse geben „`QuestLevel` der letzten Quest“ und „kleinstes `MinLevel`“ (je dann die erste Quest) gleich;
   gewählt ist die erste.
 - `LD.attuneSteps`: `PrevQuestId` < 0 (die Vorquest muss nur aktiv sein) ändert bei `ec4f596` nichts (mit und ohne

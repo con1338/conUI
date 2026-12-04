@@ -2672,6 +2672,11 @@ A_QUESTS = [
     qrow(112, QuestLevel=10, RequiredClasses=MAGE, NextQuestInChain=110),
     qrow(170, QuestLevel=40, RequiredClasses=MAGE, NextQuestId=171), qrow(171, QuestLevel=40, RequiredClasses=MAGE),
     qrow(172, QuestLevel=40, RequiredClasses=MAGE, BreadcrumbForQuestId=171),
+    # two breadcrumbs linked to each other (NextQuestInChain): no chain; one breadcrumb with a quest: a chain (175)
+    qrow(173, RequiredClasses=MAGE, BreadcrumbForQuestId=171, NextQuestInChain=174),
+    qrow(174, RequiredClasses=MAGE, BreadcrumbForQuestId=171),
+    qrow(175, QuestLevel=50, RequiredClasses=MAGE, BreadcrumbForQuestId=171, NextQuestInChain=176),
+    qrow(176, QuestLevel=50, RequiredClasses=MAGE),
     # not chains: two classes in one group, a link to a quest any class can do, a single quest, a mask of two classes
     qrow(140, RequiredClasses=MAGE, NextQuestInChain=141), qrow(141, RequiredClasses=WARRIOR),
     qrow(150, RequiredClasses=MAGE, NextQuestId=151), qrow(151),
@@ -2732,7 +2737,7 @@ check("attunements: the file", atext.split("\n")[1:], [
     "}", 'LD.attuneOrder = {"raidx","keyx","dropx","miscx"}', attunements_gen.STEPS_HEAD, "LD.attuneSteps = {",
     'keyx="39,40,42",', 'miscx="31",', 'raidx="10,12,21,20,30",', "}",
     attunements_gen.CHAINS_HEAD, "LD.classChains = {",
-    'MAGE={"120,121,122","130,131","110,112,111","170,171"},', 'WARRIOR={"195,196"},', "}",
+    'MAGE={"120,121,122","130,131","110,112,111","170,171","175,176"},', 'WARRIOR={"195,196"},', "}",
     attunements_gen.FOREVER_HEAD, "LD.attuneForever = {", 'zz="1:2+3",', "}", ""])
 check("attunements: the first line", atext.split("\n")[0], common.header(COMMIT))
 rows = asnap.by_key("quest_template")
@@ -2785,7 +2790,7 @@ for label, changes, want in [
         ok("attunements: attunements.json with %s is an OverrideError naming it" % label, want in str(exc))
 repo_attunes = attunements_gen.load_overrides()
 check("attunements: the repository's overrides", (len(repo_attunes["attunes"]), sorted(repo_attunes["notClassChain"])),
-      (13, [1998, 2259, 2298, 6681, 7667, 9362]))
+      (13, [1998, 6681, 7667, 9362]))
 check("attunements: the order in GENERATORS: before instances' readers (quests, vendors, world, creatures, items)",
       [G.GENERATORS.index(attunements_gen) < G.GENERATORS.index(m)
        for m in (instances_gen, quests_gen, vendors_gen, world_gen, creatures_gen, items_gen)], [True] * 6)
