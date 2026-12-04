@@ -5,14 +5,32 @@ in MariaDB (tools/lootdata/build_db.sh) into a snapshot folder:
   <snap>/<db>.<table>.tsv.gz    one file per table (db: world, de, zh)
   <snap>/client.<table>.tsv.gz  client tables classic-db lacks (CLIENT_TABLES),
                                 from wago.tools (wow_classic_era, CLIENT_BUILD)
-  <snap>/meta.json              commit, date, server, client build, tables with
+  <snap>/meta.json              commit, date, server, client build and the
+                                sha256 of each client table, tables with
                                 columns and rows
 
   python3 tools/lootdata/export.py --commit <sha> --date <yyyy-mm-dd> \\
       --world lootdata_world --de lootdata_de --zh lootdata_zh <snap>
 
 --client-csv <folder> reads <folder>/<table>.csv instead of wago.tools (no
-network; the CSV as wago.tools gives it).
+network; the CSV as wago.tools gives it). --fetch-client <folder> only gets
+the client tables, checks them and writes <folder>/<table>.csv plus
+client.json (the build); build_db.sh runs it first, so a network or content
+error comes before the long database build, and passes the folder on with
+--client-csv. A --client-csv folder with a client.json must name the same
+build.
+
+Every client table is checked before it is used: the exact header
+(CLIENT_HEADERS), at least one row, every cell a whole number, no ID twice,
+and the sha256 of its rows (CLIENT_SHA256, per table and build; the text
+with \\n line ends, without a BOM and empty lines). The hash goes into
+meta.json. Another hash is an error: wago.tools re-exported the table or
+the build changed. Look at the rows, and if they are right, set the new
+hash in CLIENT_SHA256 on purpose.
+
+Exit codes: 0 written; 2 any error (the snapshot folder is left as it was:
+the tables are written to a temporary folder next to it and moved in only
+when every one of them is done).
 
 The client command comes from LOOTDATA_MYSQL_ARGV (one argument per line,
 as build_db.sh passes it) or LOOTDATA_MYSQL (split like a shell would),
@@ -24,16 +42,27 @@ same bytes. In a cell, NULL is \\N and a backslash, tab, line feed, carriage
 return or NUL is written \\\\, \\t, \\n, \\r, \\0 (tools/lootdata/gen/common.py
 reads them back). Numbers stay as the server writes them (FLOAT 7.5472). The
 gzip files carry no name and no time.
+
+Licensed Apache-2.0 like the rest of conUI; the snapshot it writes is
+classic-db's data, GPL-3.0 (tools/lootdata/README.md).
 """
 import argparse
 import gzip
+import hashlib
 import json
 import os
+import re
 import shlex
+import shutil
 import subprocess
 import sys
+import tempfile
+import traceback
 import urllib.parse
-import urllib.request
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(os.path.dirname(HERE), "forever"))
+import wago  # noqa: E402  tools/forever/wago.py: retries and a pause between requests
 
 # The tables the generators read or may read (BAUPLAN.md); rather one too many.
 WORLD_TABLES = [
@@ -72,7 +101,16 @@ DATABASES = {"world": WORLD_TABLES, "de": LOCALE_TABLES, "zh": LOCALE_TABLES}
 CLIENT_TABLES = ["CreatureSpellData"]
 CLIENT_PRODUCT = "wow_classic_era"
 CLIENT_BUILD = "1.15.9.70576"
-WAGO = os.environ.get("WAGO_URL", "https://wago.tools").rstrip("/")
+CLIENT_HEADERS = {
+    "CreatureSpellData": "ID,Spells_0,Spells_1,Spells_2,Spells_3,Availability_0,Availability_1,Availability_2,"
+                         "Availability_3",
+}
+# sha256 of client_rows_text() per (table, build). Change it only after
+# looking at the new rows (module docstring).
+CLIENT_SHA256 = {
+    ("CreatureSpellData", "1.15.9.70576"): "2d8bbbc2476251e97cbbc7a245d32da6ffb3f93a2ca63d6143a5ba12a40a4ed1",
+}
+NUMBER = re.compile(r"-?[0-9]+")
 
 STRING_TYPES = {"char", "varchar", "tinytext", "text", "mediumtext", "longtext", "enum", "set",
                 "binary", "varbinary", "tinyblob", "blob", "mediumblob", "longblob"}
@@ -144,33 +182,86 @@ def export_table(base, db, table, path):
     return {"columns": [n for n, _t in cols], "key": key, "rows": rows}
 
 
-def client_csv(table, build, folder=None):
+class ExportError(RuntimeError):
+    pass
+
+
+def client_csv(table, build, folder=None, client=None):
     """The CSV text of a client table: from folder/<table>.csv, else from
     wago.tools for the build."""
     if folder:
-        with open(os.path.join(folder, table + ".csv"), encoding="utf-8", newline="") as fh:
-            return fh.read()
-    url = "%s/db2/%s/csv?%s" % (WAGO, urllib.parse.quote(table), urllib.parse.urlencode({"build": build}))
-    request = urllib.request.Request(url, headers={"User-Agent": "conUI-lootdata"})
+        path = os.path.join(folder, table + ".csv")
+        try:
+            with open(path, encoding="utf-8-sig", newline="") as fh:
+                return fh.read()
+        except OSError as exc:
+            raise ExportError("%s: cannot be read (%s); --client-csv needs <folder>/<table>.csv"
+                              % (path, exc.strerror or exc))
+        except UnicodeDecodeError as exc:
+            raise ExportError("%s: not UTF-8 (%s)" % (path, exc))
+    path = "/db2/%s/csv?%s" % (urllib.parse.quote(table), urllib.parse.urlencode({"build": build}))
     try:
-        with urllib.request.urlopen(request, timeout=120) as response:
-            body = response.read()
-    except OSError as exc:
-        raise RuntimeError("%s: %s" % (url, exc))
-    text = body.decode("utf-8")
-    if not text.startswith("ID,"):
-        raise RuntimeError("%s: not a table (%s)" % (url, text[:80]))
-    return text
+        body = (client or wago.Client()).get(path)
+    except wago.WagoError as exc:
+        raise ExportError("wago.tools: %s" % exc)
+    if body is None:
+        raise ExportError("wago.tools%s: not found (build %s has no table %s?)" % (path, build, table))
+    try:
+        return body.decode("utf-8-sig")
+    except UnicodeDecodeError as exc:
+        raise ExportError("wago.tools%s: not UTF-8 (%s)" % (path, exc))
 
 
-def export_client(text, path):
-    """A client table's CSV (numbers only) as a snapshot table, rows by ID."""
-    lines = [line for line in text.replace("\r\n", "\n").split("\n") if line]
-    header = lines[0].split(",")
+def client_lines(text):
+    """The non-empty lines of a client CSV, with \n or \r\n line ends."""
+    return [line for line in text.replace("\r\n", "\n").split("\n") if line]
+
+
+def client_rows_text(text):
+    """The text the hash covers: the lines joined with \n, one at the end."""
+    return "".join(line + "\n" for line in client_lines(text))
+
+
+def client_sha256(text):
+    return hashlib.sha256(client_rows_text(text).encode("utf-8")).hexdigest()
+
+
+def check_client(table, build, text):
+    """[header, rows] of a client table's CSV after every check (module
+    docstring); ExportError for the first one that fails."""
+    lines = client_lines(text)
+    want = CLIENT_HEADERS.get(table)
+    if want is None:
+        raise ExportError("%s: no expected header in CLIENT_HEADERS (export.py)" % table)
+    if not lines or lines[0] != want:
+        raise ExportError("%s: header %r, expected %r" % (table, lines[0][:200] if lines else "", want))
+    header = want.split(",")
     rows = [line.split(",") for line in lines[1:]]
+    if not rows:
+        raise ExportError("%s: no rows (only the header)" % table)
+    seen = set()
     for cells in rows:
-        if len(cells) != len(header) or not all(c.lstrip("-").isdigit() for c in cells):
-            raise RuntimeError("%s: a row that is not %d numbers: %s" % (path, len(header), ",".join(cells)))
+        if len(cells) != len(header) or not all(NUMBER.fullmatch(c) for c in cells):
+            raise ExportError("%s: a row that is not %d whole numbers: %s" % (table, len(header), ",".join(cells)))
+        if cells[0] in seen:
+            raise ExportError("%s: ID %s twice" % (table, cells[0]))
+        seen.add(cells[0])
+    digest = client_sha256(text)
+    expected = CLIENT_SHA256.get((table, build))
+    if expected is None:
+        raise ExportError("%s: no sha256 for build %s in CLIENT_SHA256 (export.py); the rows hash to %s. Check them "
+                          "and add that hash on purpose." % (table, build, digest))
+    if digest != expected:
+        raise ExportError("%s (build %s): sha256 %s, expected %s. wago.tools re-exported the table or it is not "
+                          "the one for this build. Look at the rows; if they are right, set CLIENT_SHA256[(%r, %r)] "
+                          "in tools/lootdata/export.py to the new hash on purpose."
+                          % (table, build, digest, expected, table, build))
+    return header, rows
+
+
+def export_client(table, build, text, path):
+    """A checked client table as a snapshot table, rows by ID."""
+    header, rows = check_client(table, build, text)
     rows.sort(key=lambda cells: int(cells[0]))
     with open(path, "wb") as raw, gzip.GzipFile(filename="", mode="wb", fileobj=raw, mtime=0, compresslevel=9) as gz:
         for cells in [header] + rows:
@@ -178,46 +269,125 @@ def export_client(text, path):
     return {"columns": header, "key": [header[0]], "rows": len(rows)}
 
 
+def read_client_build(folder):
+    """The build a --client-csv folder's client.json names, or None without one."""
+    path = os.path.join(folder, "client.json")
+    if not os.path.exists(path):
+        return None
+    try:
+        with open(path, encoding="utf-8") as fh:
+            info = json.load(fh)
+        return str(info["build"])
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        raise ExportError("%s: not a client.json with a build (%s)" % (path, exc))
+
+
+def client_tables(build, folder=None):
+    """{table: checked CSV text} of every client table."""
+    if folder:
+        named = read_client_build(folder)
+        if named is not None and named != build:
+            raise ExportError("%s/client.json is for build %s, the export for %s (--client-build)"
+                              % (folder, named, build))
+    connection = None if folder else wago.Client()
+    out = {}
+    for table in CLIENT_TABLES:
+        text = client_csv(table, build, folder, connection)
+        check_client(table, build, text)
+        out[table] = text
+    return out
+
+
+def fetch_client(folder, build, source=None):
+    """--fetch-client: the checked client tables to folder/<table>.csv and client.json."""
+    tables = client_tables(build, source)
+    os.makedirs(folder, exist_ok=True)
+    for table, text in tables.items():
+        with open(os.path.join(folder, table + ".csv"), "w", encoding="utf-8", newline="") as fh:
+            fh.write(text)
+        print("  client.%s: %d rows, sha256 %s" % (table, len(client_lines(text)) - 1, client_sha256(text)))
+    with open(os.path.join(folder, "client.json"), "w", encoding="utf-8", newline="\n") as fh:
+        json.dump({"build": build, "product": CLIENT_PRODUCT}, fh, indent=1, sort_keys=True)
+        fh.write("\n")
+
+
+def replace_into(work, target):
+    """Move the finished export from work into target: every file of it
+    replaces its namesake, meta.json last; *.tsv.gz files target has and the
+    export does not are removed."""
+    os.makedirs(target, exist_ok=True)
+    names = sorted(os.listdir(work))
+    for name in os.listdir(target):
+        if name.endswith(".tsv.gz") and name not in names:
+            os.remove(os.path.join(target, name))
+    for name in [n for n in names if n != "meta.json"] + ["meta.json"]:
+        os.replace(os.path.join(work, name), os.path.join(target, name))
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Export classic-db tables to a loot data snapshot.")
-    parser.add_argument("snapshot", help="folder to write (created; old .tsv.gz files in it are replaced)")
-    parser.add_argument("--commit", required=True, help="classic-db commit the database was built from")
-    parser.add_argument("--date", required=True, help="that commit's date, YYYY-MM-DD (LD.build)")
+    parser.add_argument("snapshot", nargs="?", help="folder to write (created; its .tsv.gz files and meta.json are "
+                                                    "replaced once the export is done)")
+    parser.add_argument("--commit", help="classic-db commit the database was built from")
+    parser.add_argument("--date", help="that commit's date, YYYY-MM-DD (LD.build)")
     parser.add_argument("--world", default="lootdata_world")
     parser.add_argument("--de", default="lootdata_de")
     parser.add_argument("--zh", default="lootdata_zh")
     parser.add_argument("--client-build", default=CLIENT_BUILD, help="wow_classic_era build of the client tables")
     parser.add_argument("--client-csv", help="folder with <table>.csv for the client tables (instead of wago.tools)")
+    parser.add_argument("--fetch-client", metavar="FOLDER",
+                        help="only get and check the client tables, write them to FOLDER (no database)")
     args = parser.parse_args(argv)
+    if args.fetch_client:
+        fetch_client(args.fetch_client, args.client_build, args.client_csv)
+        return 0
+    if not (args.snapshot and args.commit and args.date):
+        parser.error("the snapshot folder, --commit and --date are needed (or --fetch-client)")
+    clients = client_tables(args.client_build, args.client_csv)
     base = client()
     names = {"world": args.world, "de": args.de, "zh": args.zh}
-    os.makedirs(args.snapshot, exist_ok=True)
-    for name in os.listdir(args.snapshot):
-        if name.endswith(".tsv.gz") or name == "meta.json":
-            os.remove(os.path.join(args.snapshot, name))
-    server = next(query(base, "SELECT VERSION()"))[0]
-    meta = {"format": 1, "source": "cmangos/classic-db", "commit": args.commit, "date": args.date,
-            "server": server, "client": {"product": CLIENT_PRODUCT, "build": args.client_build}, "tables": {}}
-    for short, tables in DATABASES.items():
-        for table in tables:
-            path = os.path.join(args.snapshot, "%s.%s.tsv.gz" % (short, table))
-            meta["tables"]["%s.%s" % (short, table)] = info = export_table(base, names[short], table, path)
-            print("  %s.%s: %d rows" % (short, table, info["rows"]))
-    for table in CLIENT_TABLES:
-        path = os.path.join(args.snapshot, "client.%s.tsv.gz" % table)
-        text = client_csv(table, args.client_build, args.client_csv)
-        meta["tables"]["client.%s" % table] = info = export_client(text, path)
-        print("  client.%s: %d rows" % (table, info["rows"]))
-    with open(os.path.join(args.snapshot, "meta.json"), "w", encoding="utf-8", newline="\n") as fh:
-        json.dump(meta, fh, indent=1, sort_keys=True, ensure_ascii=False)
-        fh.write("\n")
+    target = os.path.abspath(args.snapshot)
+    os.makedirs(os.path.dirname(target), exist_ok=True)
+    work = tempfile.mkdtemp(prefix=".%s.export-" % os.path.basename(target), dir=os.path.dirname(target))
+    try:
+        server = next(query(base, "SELECT VERSION()"))[0]
+        meta = {"format": 1, "source": "cmangos/classic-db", "commit": args.commit, "date": args.date,
+                "server": server, "client": {"product": CLIENT_PRODUCT, "build": args.client_build, "sha256": {}},
+                "tables": {}}
+        for short, tables in DATABASES.items():
+            for table in tables:
+                path = os.path.join(work, "%s.%s.tsv.gz" % (short, table))
+                meta["tables"]["%s.%s" % (short, table)] = info = export_table(base, names[short], table, path)
+                print("  %s.%s: %d rows" % (short, table, info["rows"]))
+        for table, text in clients.items():
+            path = os.path.join(work, "client.%s.tsv.gz" % table)
+            meta["tables"]["client.%s" % table] = info = export_client(table, args.client_build, text, path)
+            meta["client"]["sha256"][table] = client_sha256(text)
+            print("  client.%s: %d rows" % (table, info["rows"]))
+        with open(os.path.join(work, "meta.json"), "w", encoding="utf-8", newline="\n") as fh:
+            json.dump(meta, fh, indent=1, sort_keys=True, ensure_ascii=False)
+            fh.write("\n")
+        replace_into(work, target)
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
     print("%d tables, %d rows" % (len(meta["tables"]), sum(t["rows"] for t in meta["tables"].values())))
     return 0
 
 
-if __name__ == "__main__":
+def run(argv=None):
+    """main() with the exit codes: 2 for every error, the message alone for
+    the ones export.py names, with the traceback for anything else."""
     try:
-        sys.exit(main())
-    except RuntimeError as exc:
+        return main(argv)
+    except RuntimeError as exc:  # ExportError, query failures, wago.WagoError
         print("error: %s" % exc, file=sys.stderr)
-        sys.exit(2)
+        return 2
+    except Exception as exc:  # noqa: BLE001
+        traceback.print_exc()
+        print("error: unexpected %s: %s; the snapshot folder is unchanged" % (type(exc).__name__, exc),
+              file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(run())
