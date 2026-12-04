@@ -290,6 +290,28 @@ def main(args, client):
     return code, out.getvalue()
 
 
+partial = tables(data)
+notes = item_overlay.warnings(partial)
+check("warnings: trade items the build lacks", sum(1 for n in notes if n.startswith("item_overlay.TRADE_ITEMS")),
+      len(item_overlay.TRADE_ITEMS) - 1)
+ok("warnings: a FULL_ROWS item the build lacks", "item_overlay.FULL_ROWS: 18563 (Bindings of the Windseeker) is not "
+   "in ItemSparse any more" in notes)
+renamed = [dict(r, Display_lang="Eye of Ragnaros") if r["ID"] == 17204 else r for r in sparse]
+ok("warnings: a renamed FULL_ROWS item", "item_overlay.FULL_ROWS: 17204 is now 'Eye of Ragnaros', not "
+   "'Eye of Sulfuras'" in item_overlay.warnings(tables({"ItemSparse": renamed})))
+check("warnings: pvp.EXCLUDE", pvp.warnings(tables({"ItemSparse": [item(272580, "First Sergeant's Plate Bracers"),
+                                                                    item(272581, "Something Else")]})),
+      ["pvp.EXCLUDE: 272581 is now 'Something Else', not \"First Sergeant's Mail Wristguards\"",
+       "pvp.EXCLUDE: 281296 (Knight's Lance) is not in ItemSparse any more"])
+
+# The writing runs get a build that has every item of the hand-kept lists.
+names = dict(item_overlay.FULL_ROWS)
+known = {r["ID"] for r in sparse}
+sparse += [item(i, names.get(i, "Poison %d" % i)) for i in sorted(set(item_overlay.TRADE_ITEMS) | set(names))
+           if i not in known]
+data = {"ItemSparse": sparse, "Item": [{"ID": r["ID"], "ClassID": 4} for r in sparse]}
+text = item_overlay.generate(tables(data), root)["EldoUI/Data/ItemOverlay.lua"]
+check("warnings: none with every listed item", G.warnings(tables(data), [item_overlay]), [])
 client = Client(data)
 path = os.path.join(root, "EldoUI", "Data", "ItemOverlay.lua")
 code, out = main(["--only", "item_overlay", "--build", "latest", "--check"], client)
@@ -307,6 +329,10 @@ check("check: same again", (code, "0 of 1 files differ" in out), (0, True))
 check("check: default build from the file", client.asked[0][1], BUILD)
 code, out = main(["--only", "item_overlay", "--check"], Client({"Item": data["Item"]}))
 check("check: a table wago.tools lacks", (code, "ItemSparse: no such table" in out), (2, True))
+code, out = main(["--only", "item_overlay", "--check"], Client({"ItemSparse": sparse[:7], "Item": data["Item"]}))
+check("check: a hand-kept list out of date fails", code, 1)
+ok("check: says which", "WARNING: item_overlay.TRADE_ITEMS: 2892 is not in ItemSparse any more" in out
+   and "Bekannte Eigenheiten" in out)
 try:
     G.pick("factions,nope")
     ok("pick: unknown name fails", False)

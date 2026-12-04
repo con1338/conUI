@@ -34,6 +34,20 @@ EXCLUDE = {
 SIDE_WORDS = {"Horde": "H", "Alliance": "A"}
 
 
+def warnings(tables):
+    """EXCLUDE entries a build no longer has or has renamed: check whether the
+    list still means what it says."""
+    sparse = tables.by_id("ItemSparse")
+    out = []
+    for item_id, name in sorted(EXCLUDE.items()):
+        row = sparse.get(item_id)
+        if row is None:
+            out.append("pvp.EXCLUDE: %d (%s) is not in ItemSparse any more" % (item_id, name))
+        elif row["Display_lang"] != name:
+            out.append("pvp.EXCLUDE: %d is now %r, not %r" % (item_id, row["Display_lang"], name))
+    return out
+
+
 def ranks(tables):
     """{rank title: {"H", "A"}} from GlobalStrings PVP_RANK_<n>_<side>."""
     out = collections.defaultdict(set)

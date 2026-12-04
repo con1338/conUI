@@ -96,15 +96,21 @@ python3 tools/forever/test_generate.py                           # Tests, ohne N
 | `quest_starters` | `EldoUI/Data/ForeverQuestStarters.lua` | ItemSparse, QuestV2 | Gegenstände, die eine Quest beginnen |
 
 Mit Build 1.60.1.71139 schreiben sie die Dateien byte-genau so, wie EldoUI sie geliefert hat; nur die erste Zeile
-nennt jetzt `tools/forever/generate.py`. Die Regeln stehen jeweils oben im Generator. Zwei Listen kommen nicht aus
-den Tabellen und sind dort mit Grund benannt:
+nennt jetzt `tools/forever/generate.py`. Die Regeln stehen jeweils oben im Generator.
 
-- `pvp.EXCLUDE`: drei Gegenstände (`First Sergeant's Plate Bracers`, `First Sergeant's Mail Wristguards`,
-  `Knight's Lance`), die nach Namen und Werten wie Rangbelohnungen aussehen, in EldoUIs Liste aber fehlten.
-- `item_overlay.FULL_ROWS`: fünf Gegenstände mit einer Notiz in den Loot-Daten, deren Zeile EldoUIs Generator
-  vollständig geschrieben hat (er hat sie mit der Notiz statt mit dem Classic-Eintrag verglichen). Harmlos, die
-  Werte sind dieselben. Dazu `item_overlay.TRADE_ITEMS`, eine Auswahl (Gifte, `Blinding Powder`, `Gustberry Juice`);
-  ihre Werte kommen aus den Tabellen.
+### Bekannte Eigenheiten
+
+Drei Listen kommen nicht aus den Tabellen. Sie stehen im Generator, mit Grund:
+
+| Liste | Was | Warum | Bei einem neuen Build |
+|---|---|---|---|
+| `pvp.EXCLUDE` | `First Sergeant's Plate Bracers` (272580), `First Sergeant's Mail Wristguards` (272581), `Knight's Lance` (281296) | Nach Name und Werten sehen sie aus wie Rangbelohnungen, in EldoUIs Liste fehlten sie. Die Tabellen geben keinen Grund dafür her. | Taucht im Diff von `PvPRewards.lua` ein neues Item auf, das keine Rangbelohnung ist (im Spiel prüfen), gehört es hierher. |
+| `item_overlay.TRADE_ITEMS` | 24 Verbrauchsgüter (Gifte, `Blinding Powder`, `Gustberry Juice`), für die conUI Bindung und Verkaufspreis kennen muss, bevor das Spiel das Item geladen hat | Eine Auswahl; ihre Werte kommen aus den Tabellen. | Ein neues Verbrauchsgut, das conUI so braucht (Verbrauchsgüterleiste, Tooltip), hier ergänzen. |
+| `item_overlay.FULL_ROWS` | fünf Items mit einer Notiz in den Loot-Daten (17204, 18563, 18564, 18705, 22726) | EldoUIs Generator hat sie versehentlich mit ihrer Notiz verglichen statt mit dem Classic-Eintrag und ihre Zeile deshalb vollständig geschrieben. Harmlos, die Werte sind dieselben. | So lassen. Kandidat zum Aufräumen: Liste leeren, dann fallen die fünf Zeilen aus `ItemOverlay.lua` weg. |
+
+Fehlt ein Item einer dieser Listen im neuen Build oder hat es einen anderen Namen, meldet `generate.py` das als
+`WARNING` und endet mit Code 1 (die Dateien schreibt es trotzdem). Dann die Liste prüfen, statt die Meldung zu
+übergehen.
 
 Ohne `--build` gilt der Build aus den Dateiköpfen, so prüft `--check`, ob die Dateien zu ihren Tabellen passen.
 Nach einem neuen Build: `--build <Build>` (das Issue des Wächters nennt den Befehl bei 🔵), dann `git diff`
