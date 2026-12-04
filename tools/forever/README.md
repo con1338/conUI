@@ -66,12 +66,49 @@ auch für `WorldMapMixin.OnShow`, weil der Frame seine Methoden aus dem Mixin ha
 |---|---|---|
 | 🔴 | Etwas, das conUI benutzt, ist weg (API, globaler Name, Funktion mit Hook) | Stelle ansehen, bricht sehr wahrscheinlich |
 | 🟡 | Etwas, das conUI benutzt, ist anders | Stelle ansehen, im Spiel prüfen (`/eui errors`) |
-| 🔵 | Zeilen aus conUIs Daten haben sich geändert | conUI zeigt dort den alten Stand |
+| 🔵 | Zeilen aus conUIs Daten haben sich geändert | conUI zeigt dort den alten Stand; steht „neu erzeugen“ dabei, mit dem Befehl die Datei neu schreiben (siehe unten) |
 
 Danach folgen alle Tabellen mit Zahlen, Einzelheiten zum Aufklappen (unsere Zeilen zuerst), API und
 Interface-Code. Texte aus dem Spiel stehen immer in `Code`, ein `@` darin erwähnt niemanden. Ist ein Build zu groß
 für die Dateiliste (mehr als 200 Seiten, so wie der erste Forever-Build mit 225.000 Dateien), werden alle Tabellen
 direkt verglichen und das Interface nicht. Das Issue sagt das dann.
+
+## Daten neu erzeugen
+
+`generate.py` schreibt die Datendateien, die aus Forevers Clienttabellen stammen, aus den Tabellen eines Builds
+neu (Stufe 2). Je Datei ein Generator in `gen/`; die Tabellen holt `wago.py`.
+
+```sh
+python3 tools/forever/generate.py --check                        # stimmen die Dateien noch? (Build aus den Dateiköpfen)
+python3 tools/forever/generate.py --build latest                 # aus dem neuesten Build neu schreiben
+python3 tools/forever/generate.py --build 1.60.1.71139 --only factions,pvp
+python3 tools/forever/generate.py --cache /tmp/wago              # Downloads für den nächsten Lauf behalten
+python3 tools/forever/test_generate.py                           # Tests, ohne Netz
+```
+
+| Generator | Datei | Tabellen | Was |
+|---|---|---|---|
+| `factions` | `EldoUI/Data/ForeverFactions.lua` | Faction, ItemSparse, Item | Forevers eigene Fraktionen (Reihenfolge, Seite, Obergrenze) und was ihre Rüstmeister verkaufen |
+| `dungeons` | `EldoUI/Data/ForeverDungeons.lua`, `ClassicDungeonEncounters.lua` | Map, DungeonEncounter | Bosse jedes Dungeons in der Reihenfolge des Spiels |
+| `pvp` | `EldoUI/Data/PvPRewards.lua` | ItemSparse, Item, GlobalStrings, Faction | Rangbelohnungen und die Belohnungen der Schlachtfeld-Rufe |
+| `world_places` | `EldoUI/Data/WorldPlaceFactions.lua` | FactionTemplate | welche Seite eine Fraktionsvorlage hat |
+| `item_overlay` | `EldoUI/Data/ItemOverlay.lua` | ItemSparse, Item (gegen `EldoUI_LootData/Items.lua`) | Forevers Werte, wo sie von den Classic-Werten der Loot-Daten abweichen |
+| `quest_starters` | `EldoUI/Data/ForeverQuestStarters.lua` | ItemSparse, QuestV2 | Gegenstände, die eine Quest beginnen |
+
+Mit Build 1.60.1.71139 schreiben sie die Dateien byte-genau so, wie EldoUI sie geliefert hat; nur die erste Zeile
+nennt jetzt `tools/forever/generate.py`. Die Regeln stehen jeweils oben im Generator. Zwei Listen kommen nicht aus
+den Tabellen und sind dort mit Grund benannt:
+
+- `pvp.EXCLUDE`: drei Gegenstände (`First Sergeant's Plate Bracers`, `First Sergeant's Mail Wristguards`,
+  `Knight's Lance`), die nach Namen und Werten wie Rangbelohnungen aussehen, in EldoUIs Liste aber fehlten.
+- `item_overlay.FULL_ROWS`: fünf Gegenstände mit einer Notiz in den Loot-Daten, deren Zeile EldoUIs Generator
+  vollständig geschrieben hat (er hat sie mit der Notiz statt mit dem Classic-Eintrag verglichen). Harmlos, die
+  Werte sind dieselben. Dazu `item_overlay.TRADE_ITEMS`, eine Auswahl (Gifte, `Blinding Powder`, `Gustberry Juice`);
+  ihre Werte kommen aus den Tabellen.
+
+Ohne `--build` gilt der Build aus den Dateiköpfen, so prüft `--check`, ob die Dateien zu ihren Tabellen passen.
+Nach einem neuen Build: `--build <Build>` (das Issue des Wächters nennt den Befehl bei 🔵), dann `git diff`
+ansehen und im Spiel prüfen. Fehlt eine Tabelle bei wago.tools, bricht der Lauf ab und schreibt nichts.
 
 ## Grenzen
 
@@ -81,10 +118,10 @@ direkt verglichen und das Interface nicht. Das Issue sagt das dann.
   Spiel und die Meldungen der Spieler (Journal → „Report new content“).
 - Der Wächter sagt, *was* sich geändert hat, nicht *ob* conUI dadurch kaputtgeht. 🟡 heißt „ansehen“, nicht
   „Fehler“.
-- 🔵 lässt sich noch nicht beheben: Die Generatoren für conUIs Daten (`tools/lootdata/gen_*.py`,
-  `tools/forever_*.py` und andere, die in den Dateiköpfen genannt sind) gehören zu EldoUI und sind nicht
-  veröffentlicht. Sie nachzubauen ist Stufe 2. Die Eingabetabellen stehen in den Dateiköpfen, und dieser Wächter
-  lädt sie schon.
+- 🔵 lässt sich nur zum Teil beheben: Sieben Dateien schreibt `generate.py` neu (siehe „Daten neu erzeugen“). Die
+  Loot-Daten (`EldoUI_LootData`, aus `gen_lootdata.py`), `EldoUI/Data/Forever.lua` (aus Spielermeldungen) und
+  die übrigen Dateien, deren Kopf einen anderen Generator nennt, haben noch keinen eigenen: Deren Generatoren
+  gehören zu EldoUI und sind nicht veröffentlicht. Die Loot-Daten sind Stufe 3.
 - Eine neue Datendatei oder ein neuer Hook braucht keine Pflege: `refs.py` liest Code und Daten bei jedem Lauf neu.
   Ein neuer *Typ* von Datendatei gehört in `DATA` in `refs.py`, eine neue Tabelle in `TABLES` in
   `watch_forever.py`. Ein Test prüft, dass jede Datei aus `DATA` existiert.
