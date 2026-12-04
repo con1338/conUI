@@ -100,7 +100,8 @@ def event_quests(snap):
         out.setdefault(int_(row, "event"), set()).add(int_(row, "quest"))
     for event, npcs in event_creatures(snap).items():
         for npc in npcs:
-            out.setdefault(event, set()).update(gives.get(npc, ()))
+            if npc in gives:
+                out.setdefault(event, set()).update(gives[npc])
     return out
 
 

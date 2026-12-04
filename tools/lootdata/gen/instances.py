@@ -322,16 +322,24 @@ class Instances:
         return out
 
 
-_MADE = weakref.WeakKeyDictionary()  # snapshot -> {(overrides path, data): Instances}
+_MADE = weakref.WeakKeyDictionary()  # snapshot -> (overrides path, its text, data, Instances)
 
 
 def made_for(snap, data, overrides_path=None):
-    """Instances for this run, worked out once (generate and warnings share it)."""
-    runs = _MADE.setdefault(snap, {})
-    key = (overrides_path, id(data))
-    if key not in runs:
-        runs[key] = Instances(snap, data, overrides_path)
-    return runs[key]
+    """Instances for this run, worked out once: generate and warnings share
+    it while the snapshot, the data reader and the override file stay the
+    same."""
+    path = overrides_path or OVERRIDES
+    try:
+        with open(path, encoding="utf-8") as fh:
+            text = fh.read()
+    except OSError:
+        text = None  # load_overrides() names the error
+    last = _MADE.get(snap)
+    if last is None or last[0] != path or last[1] != text or last[2] is not data:
+        last = (path, text, data, Instances(snap, data, overrides_path))
+        _MADE[snap] = last
+    return last[3]
 
 
 def generate(snap, data, overrides_path=None):
