@@ -34,9 +34,9 @@ in neither; tools/lootdata/README.md):
                  quests of LD.attunes (field 6; Attunements.lua).
               2. Their chains: a quest that comes before one of LD.quests
                  (its PrevQuestId > 0, or a quest whose NextQuestId names
-                 it) and the next one in a chain (NextQuestInChain). A
-                 breadcrumb (BreadcrumbForQuestId) of one of LD.quests is in
-                 LD.quests too, but its own chain is not followed.
+                 it) and the next one in a chain (NextQuestInChain),
+                 repeated. Then the breadcrumbs (BreadcrumbForQuestId) of
+                 these quests, without following their own chains.
               Givers and Method do not matter here: 8 quests of LD.quests
               have no giver, 2 are Method 1.
   LD.journey  every other quest with a giver (creature_questrelation,
@@ -45,7 +45,8 @@ in neither; tools/lootdata/README.md):
   neither     the rest: no giver, or Method 1.
   overrides/quests.json moves single quests from one list to the other
   (toQuests, toJourney), each with why; a move the rule no longer needs is
-  a warning.
+  a warning. So is a PrevQuestId, NextQuestInChain or BreadcrumbForQuestId
+  that names a quest quest_template lacks (the fields write it as it is).
 
 Fields as quest_template has them (title without trailing blanks; 0 is
 empty for the masks, ids and amounts, not for levels and zoneOrSort), and:
@@ -76,8 +77,10 @@ LD.questByItem: for the reward items of LD.quests that LD.items lists. The
 rule is items.py's, computed here from the snapshot (Items.lua is written
 after this file): kept by items.kept(), named by LD.quests (required,
 provided, quest-starting) or LD.attunes (goal items), gear of quality 1 and
-up, or quality 3 and up. overrides/quests.json notQuestByItem leaves out
-single items (Old Leather Belt).
+up, or quality 3 and up. That is close to, not the same as, "LD.items lists
+the item": an item that only Sources.lua brings in through v, w or n/o
+would be missing; items.py warns about every such reward. overrides/
+quests.json notQuestByItem leaves out single items (Old Leather Belt).
 
 LD.tokens: an item a quest of LD.quests asks for (reqItems) is a token when
 it is not gear itself, not a trade good (class 7), of quality 2 and up, and
@@ -139,6 +142,10 @@ ELIGIBILITY_VERSION = 1
 ELIGIBILITY = [("requiredcondition", "RequiredCondition"), ("requiredskill", "RequiredSkill"),
                ("requiredminrepfaction", "RequiredMinRepFaction"),
                ("requiredmaxrepfaction", "RequiredMaxRepFaction")]
+
+# links to other quests that the files write as they are: (column, where)
+LINKS = [("PrevQuestId", "allOf/anyOf or activeQuest"), ("NextQuestInChain", "nextInChain, LD.questClosedBy"),
+         ("BreadcrumbForQuestId", "breadcrumbFor, LD.questClosedBy")]
 
 int_ = common.int_
 
@@ -229,26 +236,24 @@ class Chains:
                 self.groups.setdefault(group, set()).add(quest)
 
     def closure(self, seeds):
-        """The seeds with their chains (module docstring, rule 2)."""
+        """The seeds with their chains (module docstring, rule 2): first every
+        quest the chain links reach, then the breadcrumbs of that set, whose
+        own links are not followed. Two steps, so the result does not depend
+        on the order the quests are visited in (a quest that is a breadcrumb
+        and a chain member gets its chain either way)."""
         chosen = set(seeds)
         todo = sorted(chosen)
-        crumbs = set()
         while todo:
             quest = todo.pop()
-            if quest in crumbs:
-                continue
-            row = self.rows[quest]
-            found = [(q, False) for q in self.before.get(quest, ())]
-            found += [(q, True) for q in self.breadcrumbs.get(quest, ())]
-            if int_(row, "NextQuestInChain"):
-                found.append((int_(row, "NextQuestInChain"), False))
-            for other, crumb in found:
+            links = list(self.before.get(quest, ()))
+            if int_(self.rows[quest], "NextQuestInChain"):
+                links.append(int_(self.rows[quest], "NextQuestInChain"))
+            for other in links:
                 if other in self.rows and other not in chosen:
                     chosen.add(other)
                     todo.append(other)
-                    if crumb:
-                        crumbs.add(other)
-        return chosen
+        crumbs = {c for q in chosen for c in self.breadcrumbs.get(q, ()) if c in self.rows}
+        return chosen | crumbs
 
     def prerequisites(self, quest):
         """(allOf, anyOf, activeQuest) as text."""
@@ -499,7 +504,8 @@ def generate(snap, data, overrides_path=None):
 
 def warnings(snap, data, overrides_path=None):
     """An override the rule no longer needs or that names a quest or item
-    classic-db lacks."""
+    classic-db lacks; a PrevQuestId, NextQuestInChain or
+    BreadcrumbForQuestId that names a quest quest_template lacks (LINKS)."""
     sel = Selection(snap, data, overrides_path)
     out = []
     name = "overrides/quests.json"
@@ -518,6 +524,12 @@ def warnings(snap, data, overrides_path=None):
         elif not sel.can_take(quest):
             out.append("%s: toJourney: quest %d has no giver or is disabled; LD.journey cannot list it"
                        % (name, quest))
+    for quest, row in sorted(sel.rows.items()):
+        for column, where in LINKS:
+            other = abs(int_(row, column))
+            if other and other not in sel.rows:
+                out.append("quest_template: quest %d: %s %d is no quest; it is written as it is (%s)"
+                           % (quest, column, int_(row, column), where))
     listed = listed_items(snap, sel, data)
     rewarded = {i for q in sel.quests for i in reward_items(sel.rows[q])}
     for item in sorted(sel.overrides["notQuestByItem"]):

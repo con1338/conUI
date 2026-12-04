@@ -42,7 +42,8 @@ Exit-Codes von `generate.py` wie in Stufe 2:
   `overrides/` passt nicht mehr zur Momentaufnahme (ihre festgehaltene Voraussetzung stimmt nicht mehr, die
   Momentaufnahme hat einen anderen Commit als `version.json`), eine aus dem Datenordner gelesene Datei nennt in
   Zeile 1 einen anderen classic-db-Commit als die Momentaufnahme (ihr Generator lief nicht; EldoUIs Kopfzeile und
-  unsere werden erkannt), eine Loot-Bedingung ist nicht eindeutig (unten).
+  unsere werden erkannt), eine Loot-Bedingung ist nicht eindeutig (unten), ein Quest-Verweis zeigt auf eine Quest,
+  die es nicht gibt, eine Quest-Belohnung steht in `LD.items`, aber nicht in `LD.questByItem` (beide unten).
 - **2** ein Fehler, dann wird nichts geschrieben: keine oder kaputte Momentaufnahme (auch eine abgeschnittene
   `.tsv.gz`), Tabelle, Spalte oder Datendatei fehlt, ein Override ist kein JSON oder passt nicht zu seinem Schema
   (Meldung mit Dateiname und Stelle), ein Generator liest die Ausgabe eines Generators, der im selben Lauf erst
@@ -67,7 +68,7 @@ Hash der Client-Tabelle).
 | `export.py` | schreibt die Tabellen als `<db>.<tabelle>.tsv.gz` (db: `world`, `de`, `zh`), dazu die Client-Tabellen, die classic-db fehlen, als `client.<tabelle>.tsv.gz` (bisher nur `CreatureSpellData`, von wago.tools über `tools/forever/wago.py`, Produkt `wow_classic_era`, Build `CLIENT_BUILD` 1.15.9.70576; ohne Netz mit `--client-csv <ordner>`), und `meta.json` (Commit, Datum, Server, Client-Build und sha256 je Client-Tabelle, Spalten, Schlüssel, Zeilenzahlen). Erst in einen temporären Ordner, der bei Erfolg die alte Momentaufnahme ersetzt; jeder Fehler: Exit-Code 2 |
 | `generate.py` | `--db`, `--check`, `--only`, `--data`, `--out`, `--lines`; ruft die Generatoren aus `gen/` auf: `quests`, `vendors`, `recipes`, `world`, `creatures`, `sources`, `items`, `locale`, `core` |
 | `gen/common.py` | Leser der Momentaufnahme (eine fehlende Spalte ist ein Fehler mit Tabellenname), Fehlerklassen, Kopfzeile und ihr Commit, Lua-Ausgabe (Quoting, Zahlen, sortierte Schlüssel), Zählen der Einträge, Gemeinsames (`NOT_GEAR`, `CHEST`, `int_`) |
-| `gen/inputs.py` | liest die Felder von `LD.quests`, `LD.journey` und `LD.attunes`, die `items` und `creatures` brauchen (ein Leser für beide; `quests` nimmt daraus die Feldnummern von `LD.attunes`) |
+| `gen/inputs.py` | liest die Felder von `LD.quests`, `LD.journey` und `LD.attunes`, die andere Generatoren brauchen (ein Leser für `items`, `creatures`, `vendors` und `sources`; `quests` nimmt daraus die Feldnummern von `LD.attunes`) |
 | `gen/overrides.py` | liest `overrides/*.json` und prüft jede Datei gegen ihr Schema (erlaubte Schlüssel, Typen) |
 | `gen/quests.py` | `Quests.lua` (`LD.quests`, `questText`, `questByItem`, `tokens`, `questClosedBy`, `questEligibilityUnknown`) und `Journey.lua` (`LD.journey`), Regeln unten |
 | `gen/vendors.py` | `Vendors.lua`: `LD.vendors`, `LD.vendorByItem`, `LD.price` (Regeln unten) |
@@ -104,9 +105,11 @@ classic-db steht nach Regel in genau einer Liste: 2 957 in `LD.quests`, 1 177 in
    Wappenrock, Munition; jede Qualität), sie hat einen `instanceKey`, oder `Events.lua` (`LD.events[].quests`),
    `LD.classChains` oder die Ziel-Quests von `LD.attunes` (Feld 6, beide `Attunements.lua`) nennen sie.
 2. **Ketten:** dazu, was vor einer Quest von `LD.quests` kommt (ihre `PrevQuestId` > 0 und jede Quest, deren
-   `NextQuestId` sie nennt) und die nächste der Kette (`NextQuestInChain`), wiederholt. Ein **Breadcrumb**
-   (`BreadcrumbForQuestId`) einer Quest von `LD.quests` gehört dazu, seine eigene Kette aber nicht (sonst 10 Quests
-   zu viel, z. B. 62/76 vor dem Breadcrumb 239).
+   `NextQuestId` sie nennt) und die nächste der Kette (`NextQuestInChain`), wiederholt. Danach kommen die
+   **Breadcrumbs** (`BreadcrumbForQuestId`) dieser Quests dazu, ihre eigene Kette aber nicht (sonst 10 Quests zu
+   viel, z. B. 62/76 vor dem Breadcrumb 239). Die zwei Schritte machen das Ergebnis unabhängig von der Reihenfolge:
+   ein Breadcrumb, das zugleich Glied einer Kette ist, bekommt seine Kette immer (die frühere Fassung in einem
+   Durchgang verlor sie, wenn sie die Quest zuerst als Breadcrumb erreichte; bei `ec4f596` ohne Wirkung).
 3. Ob die Quest einen Geber hat und ihre `Method` zählen nicht: 8 Quests von `LD.quests` haben keinen Geber (614, 615,
    618, 1318, 7181, 7202, 7221, 7222), 7181 und 7202 sind Method 1.
 
@@ -124,6 +127,9 @@ Geber oder mit Method 1 (die alten Schlachtfeld- und Alterac-Quests, 7361–7368
   `exclusiveGroup` nur > 0.
 - `starts`/`ends`: `n<npc>`, `o<objekt>`, `i<item>`, sortiert nach Art (i, n, o) und Nummer. `reqTargets` in
   Slot-Reihenfolge, `o` für eine negative `ReqCreatureOrGOId`. `providedItem` = `SrcItemId`.
+- Ein `PrevQuestId`, `NextQuestInChain` oder `BreadcrumbForQuestId`, das auf eine Quest zeigt, die es nicht gibt,
+  steht unverändert in `allOf`/`anyOf`/`activeQuest`, `nextInChain`, `breadcrumbFor` und `LD.questClosedBy`;
+  `generate.py` gibt dafür eine `WARNING` (bei `ec4f596` und `04bc476` keiner).
 - `LD.journey` hat 18 dieser Felder; Flag `r` = wiederholbar (`SpecialFlags` Bit 1), `u` = kein Geber in der Welt: kein
   Item gibt die Quest und kein gebender NPC oder Objekt hat einen Spawn (`creatures.spawn_guids`/`object_guids`; ohne
   „Item zählt als Geber“ hätten 113 Quests ein `u` zu viel).
@@ -136,7 +142,10 @@ Geber oder mit Method 1 (die alten Schlachtfeld- und Alterac-Quests, 7361–7368
 `items.kept()`, von `LD.quests` (verlangt, gestellt, Starter) oder `LD.attunes` (Ziel) genannt, Ausrüstung ab
 Qualität 1, oder Qualität ab 3 (`items.with_source()`). Die beiden letzten Punkte sind, was `Sources.lua` zu
 `LD.items` beiträgt: `sources` nennt genau die Items von `LD.questByItem` (`q`/`c`) und für die Crafts dieselbe Regel
-(`k`).
+(`k`). Das ist eine **Annäherung** an „`LD.items` führt das Item“: ein Belohnungs-Item, das nur über `v`, `w` oder
+`n`/`o` von `Sources.lua` in `LD.items` kommt, fehlte in `LD.questByItem` (bei `ec4f596` und `04bc476` keins).
+`items` prüft das nach: jede Belohnung von `LD.quests`, die `LD.items` führt und `LD.questByItem` nicht (außer
+`notQuestByItem`), ist eine `WARNING`.
 
 **`LD.tokens`**: ein Item, das eine Quest von `LD.quests` verlangt, ist ein Token, wenn es selbst keine Ausrüstung
 ist, kein Handwerksgut (Klasse 7), Qualität ab 2 hat und die Quest Ausrüstung ab Qualität 3 gibt; der Token führt
@@ -156,8 +165,11 @@ müssen vor `quests` laufen und dürfen `Quests.lua` und `Journey.lua` nicht les
 
 Alle vier Abschnitte byte-genau; `LD.worldDrops` mit 11 benannten Ausnahmen (`overrides/world.json`, unten).
 
-Die Chancen kommen aus `gen/loot.py`, hier **mit** den Weltdrop-Tabellen 60000–60999 (`Loot(snap, world_refs=True)`);
-ein Weg über eine Zeile, die nur mit einem Event gilt, zählt nicht. Gespawnt heißt: `spawn_guids` von Creatures gibt
+Die Chancen kommen aus `gen/loot.py`, hier **mit** den Weltdrop-Tabellen 60000–60999 (`Loot(snap, world_refs=True)`).
+Ein Paar Kreatur–Item mit einem Event-Weg (`Chance.event`) fällt ganz weg: `loot.py` führt die Wege eines Paars
+zusammen und setzt `event`, sobald einer über eine Zeile geht, die nur mit einem Event gilt; ein normaler Weg daneben
+ginge mit verloren. Bei `ec4f596` hat kein Paar beides (nur die Event-Wege wegzulassen gibt dieselben Chancen).
+Gespawnt heißt: `spawn_guids` von Creatures gibt
 der Kreatur einen Spawn; in der offenen Welt: ein Spawn auf Karte 0 oder 1.
 
 **`LD.worldDrops`** `itemID = "minLevel-maxLevel:chance"` für Waffen, Rüstung und Rezepte (Klasse 2, 4, 9) ab
@@ -178,8 +190,11 @@ Recipe: Savory Deviate Delight 119, Pendant of Myzrael 310).
 - `minLevel-maxLevel`: das 5. und das 95. Perzentil der Stufen der Niedrig-Dropper, `MinLevel` und `MaxLevel` jeder
   Kreatur in einer sortierten Liste `xs`: `xs[round(p · (len − 1))]`. Die Liste hat immer gerade Länge, `p · (len − 1)`
   endet also nie auf ,5; die Rundungsart spielt keine Rolle (Beispiel 647: 53–60 bei Rohspanne 38–63).
+  Das Band ist belegt: 5/95 mit kaufmännischer Rundung trifft alle 2 923; das nächstbeste, 4/95 aufgerundet, trifft
+  2 704, 10/90 trifft 146.
 - `chance`: der Median der Chancen der Niedrig-Dropper (bei gerader Zahl das Mittel der beiden mittleren), geschrieben
-  wie jede Chance (Prozent, eine Nachkommastelle, mindestens 0.05).
+  wie jede Chance (Prozent, eine Nachkommastelle, mindestens 0.05). Ob bei gerader Zahl der untere, der obere oder der
+  Mittelwert gemeint ist, sagen die Daten nicht (alle drei treffen 2 923 von 2 923; Tabelle unten).
 
 **`LD.rares`**: Kreaturen mit Rang 2, 3 oder 4, Loot-Tabelle und Spawns nur in der offenen Welt (General Rajaxx
 steht auch in Ahn'Qiraj und fehlt; die Fraktionsführer, Rang 3, haben keine Loot-Tabelle). **`LD.rareFlags`**: je
@@ -440,9 +455,14 @@ lesen (BAUPLAN, Abhängigkeiten).
   50557/50563 (50499 für Bücher) kommen, dazu direkt von ein paar Raid- und Dungeon-Kreaturen: 12698, 12716, 12717,
   14509, 14510, 14511, 16253, 22388, 22389, 22390, 22890. Die Regel macht sie zu Weltdrops, EldoUI nicht. Plans:
   Stronghold Gauntlets (12720) und Plans: Invulnerable Mail (12728) kommen über dieselben Tabellen und stehen bei
-  EldoUI drin; nichts in der Momentaufnahme trennt die beiden Gruppen (geprüft: Dropperzahl, Karten, Anteil direkter
-  Wege, Ränge, Bindung, Instanz-Listen). `generate.py` gibt eine `WARNING`, sobald die Regel eine Ausnahme nicht mehr
-  braucht oder das Item fehlt.
+  EldoUI drin. Unter diesen 13 Items trennen drei Zählungen die beiden Gruppen sauber: Niedrig-Dropper (die 11
+  Ausnahmen 4–21, die beiden anderen 22 und 25), alle Dropper (≤ 29 gegen 33/37) und Niedrig-Dropper mit direktem Weg
+  (≤ 13 gegen 17/20). Als Regel taugt keine: die Schwelle wäre an zwei Positiven eingepasst (bei den
+  Niedrig-Droppern Abstand 1), und über alle Weltdrops angewandt würfe „mindestens 22 Niedrig-Dropper“ 18 Weltdrops
+  hinaus, die EldoUI führt: 11 Zone-Drops von Razorfen Downs (z. B. 10567, je 19 Niedrig-Dropper) und die 7
+  AQ-Formeln; „mindestens 30 Dropper“ 62, „mindestens 14 direkte“ 2 721. Andere Merkmale (Karten, Ränge, Bindung,
+  Instanz-Listen) trennen nicht. Die benannten Ausnahmen bleiben daher. `generate.py` gibt eine `WARNING`, sobald die
+  Regel eine Ausnahme nicht mehr braucht oder das Item fehlt.
 - `LD.worldDrops`, **Regeln 2 und 3 sind schwächer belegt** als Band und Chance: sie sind aus den Daten gesucht
   (keine Spalte von classic-db sagt „Weltdrop“), lassen 11 benannte Ausnahmen übrig und hängen zum Teil an einem
   Beleg (AQ-Formeln, Tabelle unten). Ein neuer classic-db-Stand kann sie widerlegen.
@@ -452,6 +472,9 @@ lesen (BAUPLAN, Abhängigkeiten).
   aufgenommenen mindestens 46; jede Grenze von 8 bis 46 gibt dasselbe (mit 47 fehlt Recipe: Wildvine Potion).
   Regel 2 mit „gleich mit welcher Chance“ belegen nur die AQ-Formeln (20727, 20728, 20729, 20730, 20731, 20734,
   20736): ihr einziger Dropper draußen ist General Rajaxx mit 5,8 %; verlangt man auch dort unter 2 %, fehlen diese 7.
+  Ein Gegenbeleg ist 22890 (Tome of Frost Ward V, eine der 11 Ausnahmen): es kommt über Regel 2 nur durch Dropper
+  draußen über 2 % herein (Azuregos 8,6 %, Lord Kazzak 3,8 %); mit „draußen unter 2 %“ fiele es weg, die AQ-Formeln
+  aber auch.
 - `LD.rares`: Dass alle Spawns draußen sein müssen, belegt nur General Rajaxx (15341, auch auf Karte 509); dass eine
   Loot-Tabelle nötig ist, belegen die Fraktionsführer (Rang 3: Thrall, Cairne, …).
 
@@ -509,13 +532,17 @@ lesen (BAUPLAN, Abhängigkeiten).
 - **Benannte Ausnahmen** in `overrides/quests.json` (3; je Abschnitt unter 0,1 %). `generate.py` gibt eine `WARNING`,
   sobald die Regel eine Ausnahme nicht mehr braucht (oder die Quest/das Item fehlt):
   - `toJourney` 151 „Poor Old Blanchy“: gibt einen weißen Umhang (feste Belohnung) und käme damit nach `LD.quests`;
-    EldoUI führt sie in `LD.journey`. 35 Quests mit derselben Art Belohnung stehen über ihre Kette in `LD.quests`,
-    keine Regel trennt sie.
+    EldoUI führt sie in `LD.journey`. 11 Quests haben keine Ketten-Verbindung (weder eigene noch fremde
+    `PrevQuestId`, `NextQuestId`, `NextQuestInChain`, `BreadcrumbForQuestId`), ein festes weißes Ausrüstungsteil als
+    einzige Ausrüstungsbelohnung, und keine Datei nennt sie: 34, 83, 151, 385, 781, 816, 958, 1141, 5401, 5405, 5503.
+    EldoUI führt alle außer 151 in `LD.quests`; von den 27 Quests dieser Art in `LD.quests` holt bei 17 keine andere
+    Saat sie über eine Kette herein, sie stehen als eigene Saat dort. Keine Regel trennt 151 von den anderen zehn.
   - `toQuests` 2299 „To Hulfdan!“: Breadcrumb des Breadcrumbs 2298; nach der Regel nicht dabei, und sein Zwilling 2259
     (Breadcrumb des Breadcrumbs 2260) steht bei EldoUI in `LD.journey`. `quest_template` unterscheidet die beiden
     nicht.
-  - `notQuestByItem` 2173 „Old Leather Belt“: weiße Wahlbelohnung von 376 wie 2172 und 6060 daneben, die EldoUI führt;
-    nichts in `item_template` unterscheidet sie (EldoUI führt das Item auch nicht in `LD.items`).
+  - `notQuestByItem` 2173 „Old Leather Belt“: weiße Wahlbelohnung von 376 wie Flax Bracers (6060) daneben und wie
+    Rustic Belt (2172, Belohnung von 170 „A New Threat“), die EldoUI beide führt; nichts in `item_template`
+    unterscheidet sie (EldoUI führt das Item auch nicht in `LD.items`).
 - Quests, wie knapp die Regeln trennen (gegen EldoUIs Listen): ohne die Rückwärts-Kante über `NextQuestId` fehlen 105
   Quests, ohne `NextQuestInChain` 20, ohne Breadcrumbs 46, ohne Event-Quests 281, ohne `LD.classChains` 172, ohne
   Ziel-Quests 12, ohne `instanceKey` 147; ohne den Ausschluss von Method 1 stünden 34 Quests zu viel in `LD.journey`.
@@ -542,7 +569,8 @@ lesen (BAUPLAN, Abhängigkeiten).
   | `LD.trainer`: Werte vom Trainer mit der kleinsten ID | 13622 (1317: 2 255; 11072/11074: 2 250) | Crafts, die verschiedene Trainer verschieden teuer lehren |
   | `LD.trainer`: nur `Effect1` eines Lern-Zaubers | Goblin Mortar 12768 (13240 in Effekt 2 fehlt) | weitere Lern-Zauber mit zwei Crafts |
   | `LD.crafts`: höchster Rang mehrerer Rezepte | 7153 (Rezepte mit 125 und 185) | Crafts mit mehreren Rezepten verschiedenen Rangs |
-  | `LD.worldDrops` Regel 2: draußen mit beliebiger Chance | AQ-Formeln 20727 ff. über General Rajaxx (5,8 %) | weitere Items, deren einziger Dropper draußen über 2 % liegt |
+  | `LD.worldDrops` Regel 2: draußen mit beliebiger Chance | AQ-Formeln 20727 ff. über General Rajaxx (5,8 %); Gegenbeleg 22890 (Ausnahme, nur über Azuregos/Kazzak über 2 %) | weitere Items, deren einziger Dropper draußen über 2 % liegt |
+  | `LD.worldDrops`: Median bei gerader Zahl = Mittelwert der beiden mittleren | keiner: unterer, oberer und Mittelwert treffen alle 2 923 (1 256 Items mit gerader Zahl) | ein Weltdrop, bei dem die drei verschieden gerundet werden |
   | `LD.rares`: Spawns nur draußen | General Rajaxx 15341 (auch Karte 509) | Rares mit Spawns drinnen und draußen |
   | Locales: Texte, wie sie stehen (kein Abschneiden von Leerzeichen am Ende) | keiner: kein gewählter Text endet bei `ec4f596` mit einem Leerzeichen, mit `rstrip` kommt dasselbe heraus | Locale-Texte mit Leerzeichen am Ende (`LD.questText` schneidet sie im Englischen ab) |
   | `LD.sources`: bei gleicher Chance Kreaturen vor Objekten | 6 Items mit Gleichstand zwischen `n` und `o` (z. B. 12800 `n6146:0.5` vor `o153453:0.5`); in allen hat die Kreatur auch die kleinere ID, „nach ID über beide Arten“ gibt dasselbe, „Objekte zuerst“ nicht | ein Gleichstand, bei dem das Objekt die kleinere ID hat |

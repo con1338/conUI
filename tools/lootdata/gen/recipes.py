@@ -121,6 +121,8 @@ def trainer_skill(rows):
 
 
 def result(spell):
+    """The result of a craft (a spell with effect 24 or 53 in one of its
+    effects; items.teaches() and trainer_rows() pick only such spells)."""
     for e in (1, 2, 3):
         effect = int_(spell, "Effect%d" % e)
         if effect == CREATE_ITEM:
@@ -128,7 +130,6 @@ def result(spell):
             return "%d:%d" % (int_(spell, "EffectItemType%d" % e), max(1, count))
         if effect == ENCHANT:
             return "0:0"
-    raise ValueError("spell %d is no craft (no effect 24 or 53)" % int_(spell, "Id"))
 
 
 def craft_record(spell, recipes, trainer, templates):
@@ -153,10 +154,7 @@ def generate(snap, data):
     recipes = recipe_items(templates, spells)
     trainers = trainer_rows(snap, spells)
     sets = trainer_sets(trainers)
-    crafts = sorted(set(recipes) | set(trainers))
-    missing = [c for c in crafts if c not in spells]
-    if missing:
-        raise ValueError("crafts %s are not in spell_template" % ", ".join(map(str, missing)))
+    crafts = sorted(set(recipes) | set(trainers))  # each is in spell_template with effect 24 or 53
     lines = [
         common.header(snap.commit),
         "",
