@@ -502,6 +502,8 @@ ok("body: no mention", "@someone" not in body and "@​someone" in body)
 ok("body: no backtick from the game", "`thing`" not in body)
 ok("body: red first", body.index("🔴") < body.index("🟡") < body.index("🔵"))
 ok("body: other files", "1 × exe" in body)
+ok("body: how to rebuild our data", "`EldoUI/Data/ItemOverlay.lua`; neu erzeugen: "
+   "`python3 tools/forever/generate.py --build 1.60.1.300 --only item_overlay`" in body)
 
 # A table wago.tools can't deliver stops the run: an issue without it would
 # mark the build reported and the table would never be read again.

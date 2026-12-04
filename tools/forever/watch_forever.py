@@ -37,6 +37,7 @@ sys.path.insert(0, os.path.join(ROOT, "tools", "ci"))
 sys.dont_write_bytecode = True
 
 import apidoc  # noqa: E402
+import generate  # noqa: E402
 import refs  # noqa: E402
 import wago  # noqa: E402
 
@@ -398,6 +399,19 @@ def snippets(a, b, width=40):
     return out[0], out[1]
 
 
+def regenerate(files, build):
+    """The command that rebuilds those of the files a generator writes
+    (tools/forever/generate.py), or None."""
+    names = []
+    for path in files:
+        name = generate.generator_for(path)
+        if name and name not in names:
+            names.append(name)
+    if not names:
+        return None
+    return "python3 tools/forever/generate.py --build %s --only %s" % (build, ",".join(names))
+
+
 def where(files, limit=2):
     files = list(files)
     text = ", ".join("`%s`" % f for f in files[:limit])
@@ -458,7 +472,9 @@ def render(report, limit=MAX_LIST):
     order = {"weg": 0, "anders": 1, "daten": 2}
     marks = {"weg": "🔴", "anders": "🟡", "daten": "🔵"}
     for severity, text, files in sorted(found, key=lambda f: order[f[0]])[:limit]:
-        lines.append("- %s %s — %s" % (marks[severity], text, where(files)))
+        command = regenerate(files, new) if severity == "daten" else None
+        lines.append("- %s %s — %s%s" % (marks[severity], text, where(files),
+                                        "; neu erzeugen: `%s`" % command if command else ""))
     if len(found) > limit:
         lines.append("- … und %d weitere" % (len(found) - limit))
 
@@ -550,8 +566,10 @@ def render(report, limit=MAX_LIST):
     lines += ["", "**Was tun**",
               "- 🔴 und 🟡: die genannten Stellen ansehen und im Spiel prüfen (`/eui errors`). 🔴 bricht mit "
               "hoher Wahrscheinlichkeit.",
-              "- 🔵: Die Daten in conUI zeigen hier den alten Stand. Die Generatoren dafür hat bisher nur EldoUI "
-              "(siehe `tools/forever/README.md`); bis es eigene gibt, betrifft das Anzeigen, nicht den Code.",
+              "- 🔵: Die Daten in conUI zeigen hier den alten Stand. Wo ein Befehl „neu erzeugen“ dabeisteht, "
+              "schreibt `tools/forever/generate.py` die Datei aus dem neuen Build neu (Diff ansehen, dann "
+              "committen); die anderen Dateien (Loot-Daten, `Forever.lua`) haben noch keinen eigenen Generator "
+              "(siehe `tools/forever/README.md`).",
               "- Lokal mit allen Einzelheiten: `python3 tools/forever/watch_forever.py --from %s --to %s`" % (old, new)]
     body = "\n".join(lines)
     if len(body) > BODY_LIMIT and limit > 5:
