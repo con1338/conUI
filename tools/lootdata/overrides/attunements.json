@@ -1,0 +1,205 @@
+{
+ "attunes": {
+  "aqual": {
+   "kind": "misc",
+   "group": "misc",
+   "side": "both",
+   "instance": "mc",
+   "minLevel": 55,
+   "maxLevel": 60,
+   "goalQuests": [
+    6824
+   ],
+   "goalItems": [
+    17333
+   ],
+   "reputation": {
+    "faction": 749,
+    "standing": 6
+   }
+  },
+  "brd_key": {
+   "kind": "key",
+   "group": "keys",
+   "side": "both",
+   "instance": "brd",
+   "minLevel": 48,
+   "maxLevel": 52,
+   "goalQuests": [
+    3802
+   ],
+   "goalItems": [
+    11000
+   ]
+  },
+  "bwl": {
+   "kind": "raid",
+   "group": "raids",
+   "side": "both",
+   "instance": "bwl",
+   "minLevel": 55,
+   "maxLevel": 60,
+   "goalQuests": [
+    7761
+   ],
+   "links": [
+    "ubrs_seal"
+   ]
+  },
+  "dm_crescent": {
+   "kind": "key",
+   "group": "keys",
+   "side": "both",
+   "instance": "dm_west",
+   "minLevel": 45,
+   "maxLevel": 45,
+   "goalItems": [
+    18249
+   ],
+   "flags": "d"
+  },
+  "mc": {
+   "kind": "raid",
+   "group": "raids",
+   "side": "both",
+   "instance": "mc",
+   "minLevel": 55,
+   "maxLevel": 60,
+   "goalQuests": [
+    7848
+   ]
+  },
+  "naxx": {
+   "kind": "raid",
+   "group": "raids",
+   "side": "both",
+   "instance": "naxx",
+   "minLevel": 60,
+   "maxLevel": 60,
+   "goalQuests": [
+    9121,
+    9122,
+    9123
+   ],
+   "reputation": {
+    "faction": 529,
+    "standing": 6
+   },
+   "flags": "a"
+  },
+  "onyxia_a": {
+   "kind": "raid",
+   "group": "raids",
+   "side": "Alliance",
+   "instance": "onyxia",
+   "minLevel": 48,
+   "maxLevel": 60,
+   "goalItems": [
+    16309
+   ]
+  },
+  "onyxia_h": {
+   "kind": "raid",
+   "group": "raids",
+   "side": "Horde",
+   "instance": "onyxia",
+   "minLevel": 55,
+   "maxLevel": 60,
+   "goalItems": [
+    16309
+   ]
+  },
+  "scepter": {
+   "kind": "misc",
+   "group": "misc",
+   "side": "both",
+   "instance": "aq40",
+   "minLevel": 60,
+   "maxLevel": 60,
+   "goalQuests": [
+    8742
+   ]
+  },
+  "scholo_key_a": {
+   "kind": "key",
+   "group": "keys",
+   "side": "Alliance",
+   "instance": "scholomance",
+   "minLevel": 50,
+   "maxLevel": 60,
+   "goalQuests": [
+    5505
+   ],
+   "goalItems": [
+    13704
+   ]
+  },
+  "scholo_key_h": {
+   "kind": "key",
+   "group": "keys",
+   "side": "Horde",
+   "instance": "scholomance",
+   "minLevel": 50,
+   "maxLevel": 60,
+   "goalQuests": [
+    5511
+   ],
+   "goalItems": [
+    13704
+   ]
+  },
+  "strat_city": {
+   "kind": "key",
+   "group": "keys",
+   "side": "both",
+   "instance": "strat_ud",
+   "minLevel": 45,
+   "maxLevel": 45,
+   "goalItems": [
+    12382
+   ],
+   "flags": "d"
+  },
+  "ubrs_seal": {
+   "kind": "key",
+   "group": "keys",
+   "side": "both",
+   "instance": "ubrs",
+   "minLevel": 57,
+   "maxLevel": 60,
+   "goalItems": [
+    12344
+   ]
+  }
+ },
+ "attuneOrder": [
+  "mc",
+  "onyxia_a",
+  "onyxia_h",
+  "bwl",
+  "naxx",
+  "ubrs_seal",
+  "brd_key",
+  "scholo_key_a",
+  "scholo_key_h",
+  "dm_crescent",
+  "strat_city",
+  "aqual",
+  "scepter"
+ ],
+ "attuneForever": {},
+ "notClassChain": {
+  "1998": {
+   "why": "Rogue chain Fenwick Thatros / Tools of the Trade (Undead only): the rule makes it a chain, EldoUI has no such chain. Nothing in quest_template tells these 4 apart from the 83 chains EldoUI lists (flags, givers, rewards, races and breadcrumbs checked)."
+  },
+  "6681": {
+   "why": "Rogue chain The Manor, Ravenholdt / Syndicate Emblems (the second is repeatable): the rule makes it a chain, EldoUI has none. Nothing in quest_template tells these 4 apart from the 83 chains EldoUI lists (flags, givers, rewards, races and breadcrumbs checked)."
+  },
+  "7667": {
+   "why": "Shaman chain Material Assistance / The Darkreaver Menace: the rule makes it a chain, EldoUI has none. Nothing in quest_template tells these 4 apart from the 83 chains EldoUI lists (flags, givers, rewards, races and breadcrumbs checked)."
+  },
+  "9362": {
+   "why": "Mage chain Warlord Krellian / Fragmented Magic: the rule makes it a chain, EldoUI has none. Nothing in quest_template tells these 4 apart from the 83 chains EldoUI lists (flags, givers, rewards, races and breadcrumbs checked)."
+  }
+ }
+}

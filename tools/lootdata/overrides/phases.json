@@ -1,0 +1,45 @@
+{
+ "phases": {
+  "1": {
+   "name": "Phase 1",
+   "note": "Molten Core, Onyxia's Lair and the dungeons."
+  },
+  "2": {
+   "name": "Phase 2",
+   "note": "Dire Maul, the first world bosses and honor ranks."
+  },
+  "3": {
+   "name": "Phase 3",
+   "note": "Blackwing Lair and the Darkmoon Faire."
+  },
+  "4": {
+   "name": "Phase 4",
+   "note": "Zul'Gurub, the green dragons and the Edge of Madness."
+  },
+  "5": {
+   "name": "Phase 5",
+   "note": "Ahn'Qiraj, its war effort and the Cenarion and Nozdormu rewards."
+  },
+  "6": {
+   "name": "Phase 6",
+   "note": "Naxxramas and the Scourge Invasion."
+  }
+ },
+ "phaseByFaction": {
+  "270": 4,
+  "609": 5,
+  "910": 5
+ },
+ "phaseHonor": 2,
+ "eventPhase": {
+  "4": 3,
+  "5": 3,
+  "17": 6,
+  "22": 5,
+  "120": 5,
+  "121": 5,
+  "122": 5,
+  "123": 5,
+  "124": 5
+ }
+}

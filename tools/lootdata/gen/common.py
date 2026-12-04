@@ -20,6 +20,7 @@ Licensed Apache-2.0 like the rest of conUI (tools/lootdata/README.md).
 """
 import gzip
 import json
+import math
 import os
 import re
 import zlib
@@ -52,6 +53,17 @@ class InputError(LootDataError):
 # Shared by the generators: what counts as gear and which object is a chest.
 NOT_GEAR = {0, 4, 18, 19, 24}  # InventoryType: no slot, shirt, bag, tabard, ammo
 CHEST = 3                      # gameobject type GAMEOBJECT_TYPE_CHEST: data1 is the loot table
+
+# Height counts twice when a spawn or a pack is matched to the nearest boss
+# (instances: the wing of a creature; routes: the wing of a spawn and the
+# segment of a pack). The routes need 2.0 to 2.0026; the instances alone
+# would take 1.29 to 2.003 (README, Routes.lua and "Bekannte Eigenheiten").
+Z_WEIGHT = 2.0
+
+
+def weighted(a, b):
+    """sqrt(dx^2 + dy^2 + (Z_WEIGHT dz)^2) of two (x, y, z)."""
+    return math.sqrt((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (Z_WEIGHT * (a[2] - b[2])) ** 2)
 
 
 def int_(row, column):
