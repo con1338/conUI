@@ -1,0 +1,9 @@
+{
+ "name": {
+  "10047": {
+   "name": "",
+   "snapshotName": "Michael",
+   "why": "Michael, the stable master in Theramore, has an empty name in EldoUI's LD.serviceExtras; every other entry of both tables has its creature_template name, and nothing in classic-db tells this one apart (the only creature called Michael; no other stable master or repairer is left without a name). The one name of 340 entries; kept as EldoUI has it until someone looks in the game."
+  }
+ }
+}

@@ -6,8 +6,11 @@ run made of them or, until their generator exists, from the files as they
 are. The commit and its date (LD.build) come from the snapshot's meta.json.
 
 LD.version comes from overrides/version.json, with the classic-db commit it
-was set for (and attuneVersion, which Attunements.lua carries). A snapshot
-of another commit is a warning: check LD.version and attuneVersion.
+was set for (and attuneVersion, which gen/attunements.py writes into
+Attunements.lua from there). A snapshot of another commit is a warning:
+check LD.version and attuneVersion. So is an Attunements.lua with another
+attuneVersion; that can only happen when attunements did not run (--only
+core) and the file in the data folder is older than version.json.
 
 Licensed Apache-2.0 like the rest of conUI (tools/lootdata/README.md).
 """

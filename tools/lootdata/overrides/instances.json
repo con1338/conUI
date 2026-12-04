@@ -1,0 +1,1880 @@
+{
+ "instances": {
+  "aq20": {
+   "name": "Ruins of Ahn'Qiraj",
+   "map": 509,
+   "kind": "raid",
+   "min": 60,
+   "max": 60,
+   "size": 20,
+   "status": "classic",
+   "aliases": [
+    "aq20",
+    "ruins"
+   ],
+   "area": [
+    3429
+   ],
+   "phase": 5,
+   "bosses": [
+    {
+     "npc": 15348
+    },
+    {
+     "npc": 15341
+    },
+    {
+     "npc": 15340
+    },
+    {
+     "npc": 15370
+    },
+    {
+     "npc": 15369
+    },
+    {
+     "npc": 15339
+    }
+   ],
+   "quests": [
+    8556,
+    8557,
+    8558,
+    8689,
+    8690,
+    8691,
+    8692,
+    8693,
+    8694,
+    8695,
+    8696,
+    8697,
+    8698,
+    8699,
+    8700,
+    8701,
+    8702,
+    8703,
+    8704,
+    8705,
+    8706,
+    8707,
+    8708,
+    8709,
+    8710,
+    8711,
+    8712,
+    8764,
+    8765,
+    8766,
+    9023
+   ]
+  },
+  "aq40": {
+   "name": "Temple of Ahn'Qiraj",
+   "map": 531,
+   "kind": "raid",
+   "min": 60,
+   "max": 60,
+   "size": 40,
+   "status": "classic",
+   "aliases": [
+    "aq40",
+    "aq"
+   ],
+   "area": [
+    3428
+   ],
+   "phase": 5,
+   "bosses": [
+    {
+     "npc": 15263
+    },
+    {
+     "also": [
+      15543,
+      15544
+     ],
+     "npc": 15511
+    },
+    {
+     "npc": 15516
+    },
+    {
+     "npc": 15510
+    },
+    {
+     "npc": 15299
+    },
+    {
+     "npc": 15509
+    },
+    {
+     "also": [
+      15275
+     ],
+     "npc": 15276
+    },
+    {
+     "npc": 15517
+    },
+    {
+     "npc": 15727
+    }
+   ],
+   "quests": [
+    9251
+   ]
+  },
+  "blackfathom": {
+   "name": "Blackfathom Deeps",
+   "map": 48,
+   "kind": "dungeon",
+   "min": 24,
+   "max": 32,
+   "size": 5,
+   "status": "classic",
+   "aliases": [
+    "bfd"
+   ],
+   "area": [
+    719
+   ],
+   "bosses": [
+    {
+     "npc": 4887
+    },
+    {
+     "npc": 4831
+    },
+    {
+     "npc": 6243
+    },
+    {
+     "npc": 12902
+    },
+    {
+     "npc": 12876
+    },
+    {
+     "npc": 4832
+    },
+    {
+     "npc": 4830
+    },
+    {
+     "npc": 4829
+    }
+   ],
+   "quests": [
+    1740,
+    6922
+   ]
+  },
+  "brd": {
+   "name": "Blackrock Depths",
+   "map": 230,
+   "kind": "dungeon",
+   "min": 52,
+   "max": 60,
+   "size": 5,
+   "status": "classic",
+   "aliases": [
+    "brd"
+   ],
+   "area": [
+    1584
+   ],
+   "bosses": [
+    {
+     "npc": 9018
+    },
+    {
+     "npc": 9025
+    },
+    {
+     "npc": 9319
+    },
+    {
+     "also": [
+      9029,
+      9027,
+      9028,
+      9032,
+      9030
+     ],
+     "npc": 9031
+    },
+    {
+     "npc": 9024
+    },
+    {
+     "npc": 9017
+    },
+    {
+     "npc": 9041
+    },
+    {
+     "npc": 9042
+    },
+    {
+     "npc": 9056
+    },
+    {
+     "npc": 9016
+    },
+    {
+     "npc": 9033
+    },
+    {
+     "npc": 8983
+    },
+    {
+     "npc": 9537
+    },
+    {
+     "npc": 9502
+    },
+    {
+     "npc": 9543
+    },
+    {
+     "npc": 9499
+    },
+    {
+     "npc": 9156
+    },
+    {
+     "also": [
+      9035,
+      9038,
+      9040,
+      9037,
+      9036,
+      9034
+     ],
+     "npc": 9039
+    },
+    {
+     "npc": 9938
+    },
+    {
+     "npc": 9019
+    },
+    {
+     "npc": 8923,
+     "rare": true
+    }
+   ],
+   "quests": [
+    7946,
+    4463,
+    4481,
+    4482,
+    4483,
+    4484,
+    6642,
+    7627,
+    7737,
+    8961,
+    9131,
+    9132
+   ]
+  },
+  "bwl": {
+   "name": "Blackwing Lair",
+   "map": 469,
+   "kind": "raid",
+   "min": 60,
+   "max": 60,
+   "size": 40,
+   "status": "classic",
+   "aliases": [
+    "bwl"
+   ],
+   "area": [
+    2677
+   ],
+   "phase": 3,
+   "bosses": [
+    {
+     "npc": 12435
+    },
+    {
+     "npc": 13020
+    },
+    {
+     "npc": 12017
+    },
+    {
+     "npc": 11983
+    },
+    {
+     "npc": 14601
+    },
+    {
+     "npc": 11981
+    },
+    {
+     "npc": 14020
+    },
+    {
+     "npc": 11583
+    }
+   ],
+   "quests": [
+    6569,
+    7628,
+    7781,
+    7783,
+    8728
+   ]
+  },
+  "deadmines": {
+   "name": "The Deadmines",
+   "map": 36,
+   "kind": "dungeon",
+   "min": 17,
+   "max": 26,
+   "size": 5,
+   "status": "classic",
+   "aliases": [
+    "dm",
+    "vc",
+    "deadmines"
+   ],
+   "area": [
+    1581
+   ],
+   "bosses": [
+    {
+     "npc": 644
+    },
+    {
+     "npc": 3586,
+     "rare": true
+    },
+    {
+     "npc": 642
+    },
+    {
+     "npc": 643
+    },
+    {
+     "npc": 1763
+    },
+    {
+     "npc": 646
+    },
+    {
+     "npc": 647
+    },
+    {
+     "npc": 639
+    },
+    {
+     "npc": 645
+    }
+   ],
+   "quests": [
+    373,
+    1654
+   ]
+  },
+  "dm_east": {
+   "name": "Dire Maul: East",
+   "map": 429,
+   "kind": "dungeon",
+   "min": 55,
+   "max": 60,
+   "size": 5,
+   "status": "classic",
+   "aliases": [
+    "dme",
+    "dmeast"
+   ],
+   "area": [
+    2557
+   ],
+   "parent": "diremaul",
+   "phase": 2,
+   "bosses": [
+    {
+     "npc": 14354
+    },
+    {
+     "npc": 11490
+    },
+    {
+     "npc": 13280
+    },
+    {
+     "npc": 14327
+    },
+    {
+     "npc": 11492
+    },
+    {
+     "npc": 16097
+    }
+   ],
+   "quests": [
+    7488,
+    7489,
+    7441,
+    7463,
+    7581,
+    8967,
+    8990,
+    9136,
+    9137
+   ]
+  },
+  "dm_north": {
+   "name": "Dire Maul: North",
+   "map": 429,
+   "kind": "dungeon",
+   "min": 55,
+   "max": 60,
+   "size": 5,
+   "status": "classic",
+   "aliases": [
+    "dmn",
+    "dmnorth",
+    "tribute"
+   ],
+   "area": [
+    2557
+   ],
+   "parent": "diremaul",
+   "phase": 2,
+   "bosses": [
+    {
+     "npc": 14326
+    },
+    {
+     "npc": 14322
+    },
+    {
+     "npc": 14321
+    },
+    {
+     "npc": 14323
+    },
+    {
+     "npc": 14325
+    },
+    {
+     "npc": 14324
+    },
+    {
+     "npc": 11501
+    }
+   ],
+   "quests": [
+    619,
+    5518,
+    5519,
+    5525,
+    7429,
+    7498,
+    7499,
+    7500,
+    7501,
+    7502,
+    7503,
+    7504,
+    7505,
+    7506,
+    7507,
+    9319,
+    9386
+   ]
+  },
+  "dm_west": {
+   "name": "Dire Maul: West",
+   "map": 429,
+   "kind": "dungeon",
+   "min": 55,
+   "max": 60,
+   "size": 5,
+   "status": "classic",
+   "aliases": [
+    "dmw",
+    "dmwest"
+   ],
+   "area": [
+    2557
+   ],
+   "parent": "diremaul",
+   "phase": 2,
+   "bosses": [
+    {
+     "npc": 11489
+    },
+    {
+     "npc": 11488
+    },
+    {
+     "npc": 11487
+    },
+    {
+     "npc": 11467,
+     "rare": true
+    },
+    {
+     "npc": 11496
+    },
+    {
+     "npc": 11486
+    },
+    {
+     "npc": 14506
+    }
+   ],
+   "quests": [
+    7461,
+    7483,
+    7484,
+    7485,
+    7644,
+    7647,
+    8950
+   ]
+  },
+  "downs": {
+   "name": "Razorfen Downs",
+   "map": 129,
+   "kind": "dungeon",
+   "min": 37,
+   "max": 46,
+   "size": 5,
+   "status": "classic",
+   "aliases": [
+    "rfd"
+   ],
+   "area": [
+    722
+   ],
+   "bosses": [
+    {
+     "npc": 7355
+    },
+    {
+     "npc": 7357
+    },
+    {
+     "npc": 8567
+    },
+    {
+     "npc": 7354,
+     "rare": true
+    },
+    {
+     "npc": 7358
+    },
+    {
+     "npc": 7356
+    }
+   ],
+   "quests": []
+  },
+  "gnomeregan": {
+   "name": "Gnomeregan",
+   "map": 90,
+   "kind": "dungeon",
+   "min": 29,
+   "max": 38,
+   "size": 5,
+   "status": "classic",
+   "aliases": [
+    "gnomer",
+    "gnome"
+   ],
+   "area": [
+    133
+   ],
+   "bosses": [
+    {
+     "npc": 7361
+    },
+    {
+     "npc": 7079
+    },
+    {
+     "npc": 6235
+    },
+    {
+     "npc": 6229
+    },
+    {
+     "npc": 6228,
+     "rare": true
+    },
+    {
+     "npc": 7800
+    }
+   ],
+   "quests": [
+    2609,
+    174
+   ]
+  },
+  "kraul": {
+   "name": "Razorfen Kraul",
+   "map": 47,
+   "kind": "dungeon",
+   "min": 29,
+   "max": 38,
+   "size": 5,
+   "status": "classic",
+   "aliases": [
+    "rfk"
+   ],
+   "area": [
+    1717
+   ],
+   "bosses": [
+    {
+     "npc": 6168
+    },
+    {
+     "npc": 4424
+    },
+    {
+     "npc": 4428
+    },
+    {
+     "npc": 4420
+    },
+    {
+     "npc": 4422
+    },
+    {
+     "npc": 4421
+    },
+    {
+     "npc": 4425,
+     "rare": true
+    },
+    {
+     "npc": 4842,
+     "rare": true
+    }
+   ],
+   "quests": [
+    1701,
+    1838,
+    6522
+   ]
+  },
+  "lbrs": {
+   "name": "Lower Blackrock Spire",
+   "map": 229,
+   "kind": "dungeon",
+   "min": 55,
+   "max": 60,
+   "size": 5,
+   "status": "classic",
+   "aliases": [
+    "lbrs"
+   ],
+   "area": [
+    1583
+   ],
+   "parent": "brs",
+   "bosses": [
+    {
+     "npc": 9196
+    },
+    {
+     "npc": 9236
+    },
+    {
+     "npc": 9237
+    },
+    {
+     "npc": 10596
+    },
+    {
+     "npc": 10584
+    },
+    {
+     "npc": 9736
+    },
+    {
+     "npc": 10268
+    },
+    {
+     "npc": 10220
+    },
+    {
+     "npc": 9568
+    },
+    {
+     "npc": 9219,
+     "rare": true
+    },
+    {
+     "npc": 9218,
+     "rare": true
+    },
+    {
+     "npc": 9217,
+     "rare": true
+    },
+    {
+     "npc": 9596,
+     "rare": true
+    },
+    {
+     "npc": 10376,
+     "rare": true
+    },
+    {
+     "npc": 9718,
+     "rare": true
+    },
+    {
+     "npc": 10263,
+     "rare": true
+    }
+   ],
+   "quests": [
+    4701,
+    4724,
+    4742,
+    4867,
+    4903,
+    5081,
+    5089,
+    5306,
+    8907,
+    8911,
+    8912,
+    8915,
+    8919,
+    8920,
+    8926,
+    8927,
+    8931,
+    8934,
+    8935,
+    8938,
+    8940,
+    8941,
+    8942,
+    8949,
+    8951,
+    8957,
+    8994,
+    9016
+   ]
+  },
+  "maraudon": {
+   "name": "Maraudon",
+   "map": 349,
+   "kind": "dungeon",
+   "min": 46,
+   "max": 55,
+   "size": 5,
+   "status": "classic",
+   "aliases": [
+    "mara"
+   ],
+   "area": [
+    2100
+   ],
+   "bosses": [
+    {
+     "npc": 13282
+    },
+    {
+     "npc": 12258
+    },
+    {
+     "npc": 12236
+    },
+    {
+     "npc": 12237,
+     "rare": true
+    },
+    {
+     "npc": 12225
+    },
+    {
+     "npc": 12203
+    },
+    {
+     "npc": 13601
+    },
+    {
+     "npc": 13596
+    },
+    {
+     "npc": 12201
+    }
+   ],
+   "quests": [
+    771,
+    8503,
+    8504
+   ]
+  },
+  "mc": {
+   "name": "Molten Core",
+   "map": 409,
+   "kind": "raid",
+   "min": 60,
+   "max": 60,
+   "size": 40,
+   "status": "classic",
+   "aliases": [
+    "mc"
+   ],
+   "area": [
+    2717
+   ],
+   "phase": 1,
+   "bosses": [
+    {
+     "npc": 12118
+    },
+    {
+     "npc": 11982
+    },
+    {
+     "npc": 12259
+    },
+    {
+     "npc": 12057
+    },
+    {
+     "npc": 12264
+    },
+    {
+     "npc": 12056
+    },
+    {
+     "npc": 11988
+    },
+    {
+     "npc": 12098
+    },
+    {
+     "npc": 12018,
+     "object": 179703
+    },
+    {
+     "npc": 11502
+    }
+   ],
+   "quests": [
+    5124,
+    6822,
+    6824,
+    7604,
+    7786
+   ]
+  },
+  "naxx": {
+   "name": "Naxxramas",
+   "map": 533,
+   "kind": "raid",
+   "min": 60,
+   "max": 60,
+   "size": 40,
+   "status": "classic",
+   "aliases": [
+    "naxx"
+   ],
+   "area": [
+    3456
+   ],
+   "phase": 6,
+   "bosses": [
+    {
+     "npc": 15956
+    },
+    {
+     "npc": 15953
+    },
+    {
+     "npc": 15952
+    },
+    {
+     "npc": 15954
+    },
+    {
+     "npc": 15936
+    },
+    {
+     "npc": 16011
+    },
+    {
+     "npc": 16061
+    },
+    {
+     "npc": 16060
+    },
+    {
+     "also": [
+      16065,
+      16062,
+      16063
+     ],
+     "npc": 16064,
+     "object": 181366
+    },
+    {
+     "npc": 16028
+    },
+    {
+     "npc": 15931
+    },
+    {
+     "npc": 15932
+    },
+    {
+     "npc": 15928
+    },
+    {
+     "npc": 15989
+    },
+    {
+     "npc": 15990
+    }
+   ],
+   "quests": [
+    8782,
+    8808
+   ]
+  },
+  "onyxia": {
+   "name": "Onyxia's Lair",
+   "map": 249,
+   "kind": "raid",
+   "min": 60,
+   "max": 60,
+   "size": 40,
+   "status": "classic",
+   "aliases": [
+    "ony",
+    "onyxia"
+   ],
+   "area": [
+    2159
+   ],
+   "phase": 1,
+   "bosses": [
+    {
+     "npc": 10184
+    }
+   ],
+   "quests": [
+    7490,
+    7495,
+    7635
+   ]
+  },
+  "ragefire": {
+   "name": "Ragefire Chasm",
+   "map": 389,
+   "kind": "dungeon",
+   "min": 13,
+   "max": 18,
+   "size": 5,
+   "status": "classic",
+   "aliases": [
+    "rfc"
+   ],
+   "area": [
+    2437
+   ],
+   "bosses": [
+    {
+     "npc": 11517
+    },
+    {
+     "npc": 11520
+    },
+    {
+     "npc": 11518
+    },
+    {
+     "npc": 11519
+    }
+   ],
+   "quests": []
+  },
+  "scholomance": {
+   "name": "Scholomance",
+   "map": 289,
+   "kind": "dungeon",
+   "min": 58,
+   "max": 60,
+   "size": 5,
+   "status": "classic",
+   "aliases": [
+    "scholo"
+   ],
+   "area": [
+    2057
+   ],
+   "bosses": [
+    {
+     "npc": 10506
+    },
+    {
+     "npc": 10503
+    },
+    {
+     "npc": 11622
+    },
+    {
+     "npc": 10433
+    },
+    {
+     "npc": 10432
+    },
+    {
+     "npc": 10508
+    },
+    {
+     "npc": 16118
+    },
+    {
+     "npc": 10505
+    },
+    {
+     "npc": 11261
+    },
+    {
+     "npc": 10901
+    },
+    {
+     "npc": 10507
+    },
+    {
+     "npc": 10504
+    },
+    {
+     "npc": 10502
+    },
+    {
+     "npc": 1853
+    }
+   ],
+   "quests": [
+    5403,
+    5404,
+    5406,
+    5407,
+    5508,
+    5509,
+    5068,
+    5167,
+    8829,
+    8908,
+    8910,
+    8917,
+    8932,
+    8936,
+    8939,
+    8943,
+    8953,
+    8956,
+    8959,
+    8999,
+    9000,
+    9001,
+    9002,
+    9003,
+    9004,
+    9005,
+    9006,
+    9007,
+    9008,
+    9009,
+    9010,
+    9011,
+    9012,
+    9013,
+    9014,
+    9018,
+    9020,
+    9022,
+    9126,
+    9127
+   ]
+  },
+  "shadowfang": {
+   "name": "Shadowfang Keep",
+   "map": 33,
+   "kind": "dungeon",
+   "min": 22,
+   "max": 30,
+   "size": 5,
+   "status": "classic",
+   "aliases": [
+    "sfk"
+   ],
+   "area": [
+    209
+   ],
+   "bosses": [
+    {
+     "npc": 3914
+    },
+    {
+     "npc": 3886
+    },
+    {
+     "npc": 3887
+    },
+    {
+     "npc": 4278
+    },
+    {
+     "npc": 4279
+    },
+    {
+     "npc": 4274
+    },
+    {
+     "npc": 3927
+    },
+    {
+     "npc": 4275
+    },
+    {
+     "npc": 3872,
+     "rare": true
+    }
+   ],
+   "quests": []
+  },
+  "sm_arm": {
+   "name": "Scarlet Monastery: Armory",
+   "map": 189,
+   "kind": "dungeon",
+   "min": 32,
+   "max": 42,
+   "size": 5,
+   "status": "classic",
+   "aliases": [
+    "smarm",
+    "arm"
+   ],
+   "area": [
+    796
+   ],
+   "parent": "sm",
+   "bosses": [
+    {
+     "npc": 3975
+    }
+   ],
+   "quests": []
+  },
+  "sm_cath": {
+   "name": "Scarlet Monastery: Cathedral",
+   "map": 189,
+   "kind": "dungeon",
+   "min": 35,
+   "max": 45,
+   "size": 5,
+   "status": "classic",
+   "aliases": [
+    "smcath",
+    "cath"
+   ],
+   "area": [
+    796
+   ],
+   "parent": "sm",
+   "bosses": [
+    {
+     "npc": 4542
+    },
+    {
+     "npc": 3976
+    },
+    {
+     "npc": 3977
+    }
+   ],
+   "quests": [
+    1113,
+    1053,
+    1048
+   ]
+  },
+  "sm_gy": {
+   "name": "Scarlet Monastery: Graveyard",
+   "map": 189,
+   "kind": "dungeon",
+   "min": 26,
+   "max": 36,
+   "size": 5,
+   "status": "classic",
+   "aliases": [
+    "smgy",
+    "gy"
+   ],
+   "area": [
+    796
+   ],
+   "parent": "sm",
+   "bosses": [
+    {
+     "npc": 3983
+    },
+    {
+     "npc": 4543
+    },
+    {
+     "npc": 6489,
+     "rare": true
+    },
+    {
+     "npc": 6490,
+     "rare": true
+    },
+    {
+     "npc": 6488,
+     "rare": true
+    }
+   ],
+   "quests": []
+  },
+  "sm_lib": {
+   "name": "Scarlet Monastery: Library",
+   "map": 189,
+   "kind": "dungeon",
+   "min": 29,
+   "max": 39,
+   "size": 5,
+   "status": "classic",
+   "aliases": [
+    "smlib",
+    "lib"
+   ],
+   "area": [
+    796
+   ],
+   "parent": "sm",
+   "bosses": [
+    {
+     "npc": 3974
+    },
+    {
+     "npc": 6487
+    }
+   ],
+   "quests": []
+  },
+  "stockade": {
+   "name": "The Stockade",
+   "map": 34,
+   "kind": "dungeon",
+   "min": 24,
+   "max": 32,
+   "size": 5,
+   "status": "classic",
+   "aliases": [
+    "stocks",
+    "stockade"
+   ],
+   "area": [
+    717
+   ],
+   "bosses": [
+    {
+     "npc": 1696
+    },
+    {
+     "npc": 1666
+    },
+    {
+     "npc": 1717
+    },
+    {
+     "npc": 1716
+    },
+    {
+     "npc": 1663
+    },
+    {
+     "npc": 1720,
+     "rare": true
+    }
+   ],
+   "quests": []
+  },
+  "strat_live": {
+   "name": "Stratholme: Main Gate",
+   "map": 329,
+   "kind": "dungeon",
+   "min": 58,
+   "max": 60,
+   "size": 5,
+   "status": "classic",
+   "aliases": [
+    "stratlive",
+    "live"
+   ],
+   "area": [
+    2017
+   ],
+   "parent": "strat",
+   "bosses": [
+    {
+     "npc": 11058
+    },
+    {
+     "npc": 10516
+    },
+    {
+     "npc": 10808
+    },
+    {
+     "npc": 11032
+    },
+    {
+     "npc": 10997
+    },
+    {
+     "npc": 10811
+    },
+    {
+     "also": [
+      16102
+     ],
+     "npc": 16101
+    },
+    {
+     "npc": 10813
+    },
+    {
+     "npc": 10558,
+     "rare": true
+    },
+    {
+     "npc": 10393,
+     "rare": true
+    },
+    {
+     "npc": 11082,
+     "rare": true
+    }
+   ],
+   "quests": [
+    5214,
+    5251,
+    5262,
+    8909,
+    8916,
+    8933,
+    8954,
+    8968,
+    8991,
+    9121
+   ]
+  },
+  "strat_ud": {
+   "name": "Stratholme: Service Entrance",
+   "map": 329,
+   "kind": "dungeon",
+   "min": 58,
+   "max": 60,
+   "size": 5,
+   "status": "classic",
+   "aliases": [
+    "stratud",
+    "ud",
+    "baron"
+   ],
+   "area": [
+    2017
+   ],
+   "parent": "strat",
+   "bosses": [
+    {
+     "npc": 10435
+    },
+    {
+     "npc": 10437
+    },
+    {
+     "npc": 10436
+    },
+    {
+     "npc": 10438
+    },
+    {
+     "npc": 10439
+    },
+    {
+     "npc": 10440
+    },
+    {
+     "npc": 11121,
+     "rare": true
+    }
+   ],
+   "quests": [
+    5067,
+    5063,
+    5166,
+    5212,
+    5263,
+    5307,
+    6163,
+    8905,
+    8906,
+    8913,
+    8914,
+    8918,
+    8937,
+    8944,
+    8952,
+    8955,
+    8958,
+    9017,
+    9019,
+    9021
+   ]
+  },
+  "sunken": {
+   "name": "Sunken Temple",
+   "map": 109,
+   "kind": "dungeon",
+   "min": 50,
+   "max": 60,
+   "size": 5,
+   "status": "classic",
+   "aliases": [
+    "st",
+    "temple",
+    "atalhakkar"
+   ],
+   "area": [
+    1417
+   ],
+   "bosses": [
+    {
+     "npc": 8580
+    },
+    {
+     "also": [
+      5714,
+      5715,
+      5712,
+      5717,
+      5716
+     ],
+     "npc": 5713
+    },
+    {
+     "npc": 5721
+    },
+    {
+     "npc": 5720
+    },
+    {
+     "npc": 5710
+    },
+    {
+     "npc": 5711
+    },
+    {
+     "npc": 5719
+    },
+    {
+     "npc": 5722
+    },
+    {
+     "npc": 8443
+    },
+    {
+     "npc": 5709
+    }
+   ],
+   "quests": [
+    4143,
+    8232,
+    8236,
+    8253,
+    8257,
+    8413,
+    8418,
+    8422,
+    8425,
+    9053
+   ]
+  },
+  "ubrs": {
+   "name": "Upper Blackrock Spire",
+   "map": 229,
+   "kind": "dungeon",
+   "min": 55,
+   "max": 60,
+   "size": 10,
+   "status": "classic",
+   "aliases": [
+    "ubrs"
+   ],
+   "area": [
+    1583
+   ],
+   "parent": "brs",
+   "bosses": [
+    {
+     "npc": 9816
+    },
+    {
+     "npc": 10264
+    },
+    {
+     "npc": 10509,
+     "rare": true
+    },
+    {
+     "npc": 10899
+    },
+    {
+     "also": [
+      10339
+     ],
+     "npc": 10429
+    },
+    {
+     "npc": 10430
+    },
+    {
+     "npc": 10363
+    },
+    {
+     "npc": 16080
+    },
+    {
+     "npc": 16042
+    }
+   ],
+   "quests": [
+    4974,
+    5102,
+    6502,
+    6602,
+    6821,
+    8966,
+    8989,
+    8995
+   ]
+  },
+  "uldaman": {
+   "name": "Uldaman",
+   "map": 70,
+   "kind": "dungeon",
+   "min": 41,
+   "max": 51,
+   "size": 5,
+   "status": "classic",
+   "aliases": [
+    "ulda",
+    "uld"
+   ],
+   "area": [
+    1517
+   ],
+   "bosses": [
+    {
+     "npc": 6910
+    },
+    {
+     "also": [
+      6908,
+      6907
+     ],
+     "npc": 6906
+    },
+    {
+     "npc": 7228
+    },
+    {
+     "npc": 7023
+    },
+    {
+     "npc": 7206
+    },
+    {
+     "npc": 7291
+    },
+    {
+     "npc": 4854
+    },
+    {
+     "npc": 2748
+    }
+   ],
+   "quests": [
+    1956,
+    2848,
+    2855,
+    8780,
+    8787
+   ]
+  },
+  "wailing": {
+   "name": "Wailing Caverns",
+   "map": 43,
+   "kind": "dungeon",
+   "min": 17,
+   "max": 24,
+   "size": 5,
+   "status": "classic",
+   "aliases": [
+    "wc"
+   ],
+   "area": [
+    718
+   ],
+   "bosses": [
+    {
+     "npc": 3671
+    },
+    {
+     "npc": 3669
+    },
+    {
+     "npc": 3653
+    },
+    {
+     "npc": 3670
+    },
+    {
+     "npc": 3674
+    },
+    {
+     "npc": 3673
+    },
+    {
+     "npc": 5775
+    },
+    {
+     "npc": 3654
+    },
+    {
+     "npc": 5912,
+     "rare": true
+    }
+   ],
+   "quests": []
+  },
+  "zg": {
+   "name": "Zul'Gurub",
+   "map": 309,
+   "kind": "raid",
+   "min": 60,
+   "max": 60,
+   "size": 20,
+   "status": "classic",
+   "aliases": [
+    "zg"
+   ],
+   "area": [
+    19,
+    1977
+   ],
+   "phase": 4,
+   "bosses": [
+    {
+     "npc": 14517
+    },
+    {
+     "npc": 14507
+    },
+    {
+     "npc": 14510
+    },
+    {
+     "npc": 11382
+    },
+    {
+     "also": [
+      15083,
+      15084,
+      15085
+     ],
+     "npc": 15082
+    },
+    {
+     "npc": 15114
+    },
+    {
+     "npc": 14509
+    },
+    {
+     "npc": 14515
+    },
+    {
+     "npc": 11380
+    },
+    {
+     "npc": 14834
+    }
+   ],
+   "quests": [
+    8785
+   ]
+  },
+  "zulfarrak": {
+   "name": "Zul'Farrak",
+   "map": 209,
+   "kind": "dungeon",
+   "min": 44,
+   "max": 54,
+   "size": 5,
+   "status": "classic",
+   "aliases": [
+    "zf"
+   ],
+   "area": [
+    978
+   ],
+   "bosses": [
+    {
+     "npc": 8127
+    },
+    {
+     "npc": 7271
+    },
+    {
+     "npc": 7795
+    },
+    {
+     "npc": 7273
+    },
+    {
+     "npc": 7275
+    },
+    {
+     "also": [
+      7797
+     ],
+     "npc": 7267
+    },
+    {
+     "npc": 7796
+    },
+    {
+     "npc": 7272
+    },
+    {
+     "npc": 7604
+    },
+    {
+     "npc": 10082,
+     "rare": true
+    },
+    {
+     "npc": 10080,
+     "rare": true
+    },
+    {
+     "npc": 10081,
+     "rare": true
+    }
+   ],
+   "quests": []
+  }
+ },
+ "instanceOrder": [
+  "ragefire",
+  "wailing",
+  "deadmines",
+  "shadowfang",
+  "blackfathom",
+  "stockade",
+  "gnomeregan",
+  "kraul",
+  "sm_gy",
+  "sm_lib",
+  "sm_arm",
+  "sm_cath",
+  "downs",
+  "uldaman",
+  "zulfarrak",
+  "maraudon",
+  "sunken",
+  "brd",
+  "lbrs",
+  "ubrs",
+  "dm_east",
+  "dm_west",
+  "dm_north",
+  "scholomance",
+  "strat_live",
+  "strat_ud",
+  "mc",
+  "onyxia",
+  "bwl",
+  "zg",
+  "aq20",
+  "aq40",
+  "naxx"
+ ],
+ "groups": {
+  "brs": {
+   "name": "Blackrock Spire",
+   "aliases": [
+    "brs"
+   ],
+   "wings": [
+    "lbrs",
+    "ubrs"
+   ],
+   "quests": []
+  },
+  "diremaul": {
+   "name": "Dire Maul",
+   "aliases": [
+    "dm",
+    "diremaul"
+   ],
+   "wings": [
+    "dm_east",
+    "dm_west",
+    "dm_north"
+   ],
+   "quests": []
+  },
+  "sm": {
+   "name": "Scarlet Monastery",
+   "aliases": [
+    "sm",
+    "scarlet"
+   ],
+   "wings": [
+    "sm_gy",
+    "sm_lib",
+    "sm_arm",
+    "sm_cath"
+   ],
+   "quests": []
+  },
+  "strat": {
+   "name": "Stratholme",
+   "aliases": [
+    "strat",
+    "strath"
+   ],
+   "wings": [
+    "strat_live",
+    "strat_ud"
+   ],
+   "quests": []
+  }
+ }
+}
