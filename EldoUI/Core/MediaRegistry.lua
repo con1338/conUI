@@ -113,19 +113,10 @@ function E:GetMedia(kind, id)
 	return list and list[id]
 end
 
--- The value to hand the game API. Latin-only fonts give way to the game
--- font in locales they have no glyphs for.
-local LATIN = { enUS = true, enGB = true, deDE = true, frFR = true, esES = true, esMX = true, itIT = true, ptBR = true }
-local latinLocale = LATIN[GetLocale()]
--- Fonts without the Danish ø give way to the game font while EldoUI's
--- language is Dansk (tools/l10n_check.py --fonts lists them).
-local NO_DANISH = { Orbitron = true }
-
+-- The value to hand the game API.
 function E:FetchMedia(kind, id, fallback)
 	local entry = self:GetMedia(kind, id) or (fallback and self:GetMedia(kind, fallback))
 	if not entry then return nil end
-	if kind == "font" and entry.latinOnly and not latinLocale then return STANDARD_TEXT_FONT end
-	if kind == "font" and NO_DANISH[entry.name] and self:GetLanguage() == "daDK" then return STANDARD_TEXT_FONT end
 	return entry.value
 end
 

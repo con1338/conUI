@@ -5191,7 +5191,7 @@ function Kit.CreateDialog(name, opts)
 	if opts.check then
 		d.check = Kit.Check(d, opts.check.label, opts.check.desc)
 		-- A long label wraps inside the dialog, its first line level with
-		-- the box, instead of running past the edge (large text, Danish).
+		-- the box, instead of running past the edge (large text, German).
 		d.check.label:ClearAllPoints()
 		d.check.label:SetPoint("TOPLEFT", d.check, "TOPRIGHT", 4, -5)
 		d.check.label:SetWidth((opts.width or 400) - 2 * pad - 24)
@@ -5219,7 +5219,7 @@ function Kit.CreateDialog(name, opts)
 		local total = 0
 		for _, button in ipairs(shown) do total = total + button:GetWidth() end
 		total = total + gap * math.max(#shown - 1, 0)
-		-- A row wider than the dialog (three long labels, large text, Danish)
+		-- A row wider than the dialog (three long labels, large text, German)
 		-- widens the dialog, so no button runs past its edges.
 		self:SetWidth(math.max(self.kitOpts.width or 400, math.ceil(total) + 2 * pad))
 		local x = -total / 2

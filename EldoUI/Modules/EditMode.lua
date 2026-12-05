@@ -157,14 +157,14 @@ local PRESETS = {
 	{ "EDIT_MODE_GAMEPAD_SYSTEM_MAP", "LAYOUT_STYLE_GAMEPAD", "Gamepad", "Gamepad" },
 }
 
--- Every name the game gives the three presets, in each of its languages.
+-- Every name an English or German client gives the three presets.
 -- Positions saved before 0.7.1000 sit under "preset:<that name>"; the
 -- update below finds them by these names and copies them to the key that
 -- no longer depends on the language.
 local PRESET_LABELS = {
-	modern = { "Modern", "Moderno", "Moderne", "Moderna", "최신", "Современный", "现代", "現代模式" },
-	classic = { "Classic", "Klassisch", "Clásico", "Classique", "Classica", "클래식", "Clássico", "Классический", "经典", "傳統模式" },
-	gamepad = { "Gamepad", "Controller", "Mando", "Control", "Manette", "게임패드", "Controle", "Контроллер", "游戏手柄", "控制器" },
+	modern = { "Modern" },
+	classic = { "Classic", "Klassisch" },
+	gamepad = { "Gamepad", "Controller" },
 }
 local LABEL_PRESET = {}
 for token, labels in pairs(PRESET_LABELS) do

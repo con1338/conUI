@@ -6430,7 +6430,7 @@ do
 		-- Account-wide (E.global.locale, see the page target below).
 		{ type = "header", label = "Language" },
 		{ type = "select", key = "locale.language", label = "EldoUI language", reload = true,
-			keywords = "dansk danish english sprog translation",
+			keywords = "english deutsch german sprache translation",
 			desc = "Language of EldoUI's own texts: settings, windows, tooltips and chat messages. The game's own texts keep the game's language. EldoUI builds its windows once, so the change shows after a reload.",
 			values = function() return (E:LanguageChoices()) end,
 			order = function() return select(2, E:LanguageChoices()) end,

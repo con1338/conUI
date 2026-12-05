@@ -2131,7 +2131,7 @@ E:RegisterLocale("deDE", function() return {
 	["Search notes"] = "Notizen durchsuchen",
 	["Search places and their corners"] = "Orte und ihre Winkel durchsuchen",
 	["Search quests"] = "Quests durchsuchen",
-	["Search starts from three letters, or one Chinese, Japanese or Korean character."] = "Die Suche beginnt ab drei Buchstaben oder einem chinesischen, japanischen oder koreanischen Zeichen.",
+	["Search starts from three letters."] = "Die Suche beginnt ab drei Buchstaben.",
 	["Search the Loot Guide"] = "Den Loot Guide durchsuchen",
 	["Search the journal"] = "Das Tagebuch durchsuchen",
 	["Search waits for the end of combat"] = "Die Suche wartet auf das Ende des Kampfes",

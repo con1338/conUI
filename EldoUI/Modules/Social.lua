@@ -1723,7 +1723,7 @@ do
 		local name, guid, unit = PlayerName(context, allowNameOnly)
 		if not name then return end
 		local inviteLabel = L["Guild invite"]
-		local whoLabel = E:GetLanguage() == "daDK" and L["Who list"] or L["Who"]
+		local whoLabel = L["Who"]
 		local hasInvite, hasWho = ExistingActions(root)
 		local invite = not hasInvite and CanInvite(name, unit)
 		local who = not hasWho and C_FriendList and type(C_FriendList.SendWho) == "function" and LinkName(name)

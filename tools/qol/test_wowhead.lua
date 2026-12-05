@@ -6,12 +6,13 @@
 -- markers, so a renamed part makes the test fail instead of testing a stale
 -- copy) and runs it with a stand-in for the game's language and the page's
 -- settings.
--- Checked: "Game language" (the default) gives the client's Wowhead
--- language and English where Wowhead has none; a picked language wins over
--- the client's; Classic and Retail keep their path; a profile from before
--- this setting behaves like "Game language"; the options row offers every
--- language once and only languages Wowhead has; the copy box and the Loot
--- Guide menu use the same address.
+-- Checked: "Game language" (the default) gives German on a German client
+-- and English on every other; a picked language wins over the client's; a
+-- language saved by an earlier version (French, Korean) gives English;
+-- Classic and Retail keep their path; a profile from before this setting
+-- behaves like "Game language"; the options row offers exactly English and
+-- German besides "Game language"; the copy box and the Loot Guide menu use
+-- the same address.
 local ROOT = (arg and arg[0] or ""):match("^(.-)tools/qol/") or "./"
 
 local function ReadFile(path)
@@ -59,17 +60,14 @@ end
 Is(URL("classic", "auto", "deDE"), "https://www.wowhead.com/classic/de/item=19019", "German client: German Classic page")
 Is(URL("classic", "auto", "enUS"), "https://www.wowhead.com/classic/item=19019", "English client: no language path")
 Is(URL("classic", "auto", "enGB"), "https://www.wowhead.com/classic/item=19019", "British client: English")
-Is(URL("classic", "auto", "frFR"), "https://www.wowhead.com/classic/fr/item=19019", "French client")
-Is(URL("classic", "auto", "esMX"), "https://www.wowhead.com/classic/es/item=19019", "Latin American Spanish: Wowhead's Spanish")
-Is(URL("classic", "auto", "ptBR"), "https://www.wowhead.com/classic/pt/item=19019", "Brazilian Portuguese")
-Is(URL("classic", "auto", "zhCN"), "https://www.wowhead.com/classic/cn/item=19019", "Simplified Chinese")
-Is(URL("classic", "auto", "zhTW"), "https://www.wowhead.com/classic/item=19019", "Traditional Chinese: no Wowhead page, English")
+Is(URL("classic", "auto", "frFR"), "https://www.wowhead.com/classic/item=19019", "another client: English")
 Is(URL("classic", nil, "deDE"), "https://www.wowhead.com/classic/de/item=19019", "a profile from before the setting: game language")
 
 -- A picked language.
 Is(URL("classic", "de", "enUS"), "https://www.wowhead.com/classic/de/item=19019", "German picked on an English client")
 Is(URL("classic", "en", "deDE"), "https://www.wowhead.com/classic/item=19019", "English picked on a German client")
-Is(URL("classic", "ko", "deDE"), "https://www.wowhead.com/classic/ko/item=19019", "Korean picked")
+Is(URL("classic", "fr", "deDE"), "https://www.wowhead.com/classic/item=19019", "French saved by an earlier version: English")
+Is(URL("classic", "ko", "enUS"), "https://www.wowhead.com/classic/item=19019", "Korean saved by an earlier version: English")
 Is(URL("classic", "xx", "deDE"), "https://www.wowhead.com/classic/item=19019", "an unknown value: English, never a broken path")
 
 -- The site and the kinds.
@@ -77,7 +75,7 @@ Is(URL("retail", "auto", "deDE", "quest", 123), "https://www.wowhead.com/de/ques
 Is(URL(nil, "auto", "deDE", "npc", 448), "https://www.wowhead.com/classic/de/npc=448", "no site saved: Classic")
 Is(URL("classic", "auto", "deDE", "spell", 1459), "https://www.wowhead.com/classic/de/spell=1459", "spells")
 
--- The options row: every language once, each one Wowhead has.
+-- The options row: Game language, English and German, each once.
 do
 	local row = qol:match('{ type = "select", key = "wowheadLanguage",(.-)order = {[^}]*}')
 	Check(row ~= nil, "options row for the Wowhead language")
@@ -97,6 +95,8 @@ do
 		end
 	end
 	Is(orderCount, count, "every label in the order")
+	Is(table.concat((function() local t = {} for key in (order or ""):gmatch('"(%w+)"') do t[#t + 1] = key end return t end)(), ","),
+		"auto,en,de", "the choices are Game language, English and German")
 	Check(qol:find('wowheadLanguage = "auto",', 1, true) ~= nil, "default: game language")
 end
 

@@ -2,8 +2,8 @@
 -- guesses. After each guess the tiles turn: green is the right letter in
 -- the right place, gold is a letter of the word in another place, and gray
 -- is a letter the word does not have. One daily word a day, the same for
--- everyone, in US English or in Danish; free play deals a new word every
--- game. Any five letters count as a guess.
+-- everyone, in US English; free play deals a new word every game. Any five
+-- letters count as a guess.
 -- Written from scratch for EldoUI, with its own word lists (WordsData.lua).
 local _, E = ...
 local M = E.FlightGames
@@ -25,16 +25,10 @@ local NEXT_WAIT = 1.6       -- the end shows this long before the game ends
 local MODES = {
 	{ key = "daily", title = "English", lang = "en", daily = true },
 	{ key = "free", title = "English free play", lang = "en" },
-	{ key = "dadaily", title = "Danish", lang = "da", daily = true },
-	{ key = "dafree", title = "Danish free play", lang = "da" },
 }
 local ROWS = {
 	en = { "QWERTYUIOP", "ASDFGHJKL", "ZXCVBNM" },
-	da = { "QWERTYUIOPÅ", "ASDFGHJKLÆØ", "ZXCVBNM" },
 }
--- The Danish letters, both ways (string.upper leaves them as they are).
-local UPPER = { ["æ"] = "Æ", ["ø"] = "Ø", ["å"] = "Å" }
-local LOWER = { ["Æ"] = "æ", ["Ø"] = "ø", ["Å"] = "å" }
 
 local Words = {}
 Words.__index = Words
@@ -43,15 +37,13 @@ local function ModeOf(mode)
 	return mode and mode.lang and mode or MODES[1]
 end
 
--- The letters of a word, one string each (a Danish letter is two bytes).
+-- The letters of a word, one string each (UTF-8 safe).
 local function Split(word)
 	local out = {}
 	for ch in word:gmatch("[%z\1-\127\194-\244][\128-\191]*") do out[#out + 1] = ch end
 	return out
 end
 
-local function Upper(ch) return UPPER[ch] or ch:upper() end
-local function Lower(ch) return LOWER[ch] or ch:lower() end
 
 local function Today()
 	local stamp = date and date("%Y%m%d")
@@ -230,7 +222,7 @@ end
 
 function Words:Type(ch)
 	if self:Busy() or #self.typed >= LETTERS then return end
-	self.typed[#self.typed + 1] = Lower(ch)
+	self.typed[#self.typed + 1] = ch:lower()
 	self.host.Sound("turn")
 	self:Draw()
 end
@@ -319,8 +311,6 @@ end
 local function Letter(key)
 	if type(key) ~= "string" then return nil end
 	if key:match("^%a$") then return key:upper() end
-	if UPPER[key] then return UPPER[key] end
-	if LOWER[key] then return key end
 	return nil
 end
 
@@ -334,8 +324,6 @@ function Words:Key(key)
 	end
 	local ch = Letter(key)
 	if ch then
-		-- Danish letters only in the Danish modes.
-		if LOWER[ch] and self.mode.lang ~= "da" then return false end
 		self:Type(ch)
 		return true
 	end
@@ -369,7 +357,7 @@ end
 
 function Words:Shown(word)
 	local out = {}
-	for i, ch in ipairs(Split(word or "")) do out[i] = Upper(ch) end
+	for i, ch in ipairs(Split(word or "")) do out[i] = ch:upper() end
 	return table.concat(out)
 end
 
@@ -443,7 +431,7 @@ function Words:Draw()
 			end
 			tile.text:ClearAllPoints()
 			tile.text:SetPoint("CENTER", self.host.area, "TOPLEFT", tile.x + dx + CELL / 2, -(tile.y + CELL / 2 + dy))
-			tile.text:SetText(ch and height > 0.3 and Upper(ch) or "")
+			tile.text:SetText(ch and height > 0.3 and ch:upper() or "")
 			if shown then
 				tile.text:SetTextColor(0.06, 0.06, 0.08)
 			else
@@ -452,7 +440,7 @@ function Words:Draw()
 		end
 	end
 	for _, key in ipairs(self.keys) do
-		local mark = best[Lower(key.name)]
+		local mark = best[key.name:lower()]
 		if mark then
 			key.slab:Paint(colors[mark], mark == "miss" and 0.45 or 0.85)
 			key.text:SetTextColor(unpack(mark == "miss" and self.host.Color("secondary") or { 0.06, 0.06, 0.08 }))
@@ -491,7 +479,7 @@ end
 
 M:RegisterGame({
 	key = "words", order = 210, group = "quiz",
-	title = "Daily Word", desc = "Find the hidden five-letter word in six guesses, in English or in Danish.",
+	title = "Daily Word", desc = "Find the hidden five-letter word in six guesses, in English.",
 	controls = Key("Type letters, Enter guesses, Backspace erases; the keys below work with a click."),
 	icon = "Interface\\Icons\\INV_Misc_Book_09",
 	modes = MODES, lower = true, unit = "guesses", typing = true,

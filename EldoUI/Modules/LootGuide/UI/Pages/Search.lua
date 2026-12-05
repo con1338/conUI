@@ -3,7 +3,7 @@
 --   LG:Fold(text)          the search key (E:FoldText): lower case, no
 --                          accents (Latin-1), Cyrillic lower case (Ё -> е),
 --                          CJK as it is, no apostrophes
---   LG:SearchLength(text)  letters typed; a CJK character counts as three
+--   LG:SearchLength(text)  letters typed (spaces left out)
 --   LG:BuildSearchIndex()  the index (built once, out of combat, after the
 --                          loot data loads; rebuilt when it changes, and
 --                          a moment after the client learns localized
@@ -103,16 +103,11 @@ function LG:Fold(text)
 	return E:FoldText(text)
 end
 
--- Letters typed: a CJK character (and Hangul) counts as three.
+-- Letters typed, spaces left out (an umlaut is one letter).
 function LG:SearchLength(text)
 	local count = 0
 	for char in tostring(text or ""):gmatch("[%z\1-\127\194-\244][\128-\191]*") do
-		local lead = char:byte()
-		if lead >= 0xE3 and lead <= 0xED then
-			count = count + 3
-		elseif not char:match("^%s$") then
-			count = count + 1
-		end
+		if not char:match("^%s$") then count = count + 1 end
 	end
 	return count
 end
@@ -793,7 +788,7 @@ LG:RegisterPage("search", {
 		elseif result.combat then
 			return L["Search waits for the end of combat"], L["The search index is built out of combat. Try again in a moment."], LG.ICON
 		elseif result.short then
-			return L["Type a little more"], L["Search starts from three letters, or one Chinese, Japanese or Korean character."], LG.ICON
+			return L["Type a little more"], L["Search starts from three letters."], LG.ICON
 		elseif result.counts.all == 0 then
 			if State().owned then
 				return L["Nothing found"], (L["Nothing you own matches %q. Turn off Owned to search everything."]):format(page.query), LG.ICON

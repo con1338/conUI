@@ -73,7 +73,7 @@ for _, text in ipairs({
 	"modules.Eldostar.provider",
 	"eldo:EldoChime",
 	"Interface\\AddOns\\EldoUI\\Media\\Textures\\EldoChevron.tga",
-	"Eldo-udseende",
+	"Eldo-Aussehen",
 	-- These can be a character's name (E:Translate takes names too).
 	"Eldo",
 	"Eldo-Stormrage",
@@ -82,7 +82,7 @@ for _, text in ipairs({
 	"Delete the old EldoUI folders.",
 	"THIRD_PARTY_NOTICES.md im EldoUI-Ordner.",
 	"neben den Ordner EldoUI in Interface\\AddOns",
-	"ved siden af EldoUI-mappen i Interface\\AddOns",
+	"Löscht den alten EldoUI-Ordner.",
 }) do
 	Check(L[text], text, "kept as it is")
 end
@@ -97,13 +97,6 @@ E.GetLanguage = nil
 
 Check(L["It comes with EldoUI: put it next to the EldoUI folder."], "It comes with conUI: put it next to the EldoUI folder.",
 	"the product and its folder in one text")
-
--- French joins the article to the name.
-function E:GetLanguage() return "frFR" end
-Check(L["la mise à jour d'EldoUI"], "la mise à jour de conUI", "French d'")
-Check(L["pour cet EldoUI"], "pour ce conUI", "French cet")
-Check(L["viennent d'EldoUI_LootData."], "viennent d'EldoUI_LootData.", "French d' before a kept name")
-E.GetLanguage = nil
 
 -- Texts about EldoUI itself keep its name, in every language.
 german["Copy it (Ctrl+C) and send it to EldoUI's authors."] = "Kopiert es und sendet es an EldoUIs Autoren."

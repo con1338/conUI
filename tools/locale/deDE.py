@@ -128,9 +128,8 @@ def key_sections():
 # Strings the loose rules (select values, no-L lines) take for texts, though
 # nobody reads them as one: they need no German text.
 NOT_TEXTS = {
-    # Modules/QoL.lua, Wowhead language: each language's own name
-    "Deutsch": "a language's own name", "Español": "a language's own name", "Français": "a language's own name",
-    "Italiano": "a language's own name", "Português": "a language's own name",
+    # Modules/QoL.lua, Wowhead language: the language's own name
+    "Deutsch": "a language's own name",
     # Modules/Waypoints/List.lua: values = { { "distance", ... }, { "added", ... } } are the stored values
     "distance": "a stored sort value", "added": "a stored sort value",
     # Core/Installer.lua: values = { { "whisperMode", "inline" } } names a setting and its value

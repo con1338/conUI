@@ -362,7 +362,8 @@ D.questSpells = {
 -- Weapon skills and the masters who teach them. Forever shares Classic
 -- Era's masters. D.weapons[skill spellID] = { classes, level, cost, order,
 -- trainers = { Alliance = { ... }, Horde = { ... } } }; each trainer is
--- { npc, names (by locale), zone (AreaTable id), uiMapID, x, y }.
+-- { npc, names (by locale; English only, a German client shows the English
+-- name), zone (AreaTable id), uiMapID, x, y }.
 ---------------------------------------------------------------------------
 do
 	local IRONFORGE = 1537
@@ -497,12 +498,6 @@ do
 			},
 			names = {
 				enUS = "Buliwyf Stonehand",
-				esES = "Buliwyf Petramano",
-				koKR = "불리위프 스톤헤드",
-				ptBR = "Bulif Manopedra",
-				ruRU = "Бульвайф Крепкорук",
-				zhCN = "布里维夫·石手",
-				zhTW = "布里維夫·石拳",
 			},
 		},
 		[13084] = {
@@ -515,12 +510,6 @@ do
 			},
 			names = {
 				enUS = "Bixi Wobblebonk",
-				esES = "Bixi Tambaleapié",
-				koKR = "빅시 와블봉크",
-				ptBR = "Bixi Bateagita",
-				ruRU = "Бикси Пошатушка",
-				zhCN = "比克斯",
-				zhTW = "比克斯",
 			},
 		},
 		[11867] = {
@@ -536,10 +525,6 @@ do
 			},
 			names = {
 				enUS = "Woo Ping",
-				koKR = "우 핑",
-				ruRU = "Ву Пинг",
-				zhCN = "吴平",
-				zhTW = "吳平",
 			},
 		},
 		[11866] = {
@@ -554,12 +539,6 @@ do
 			},
 			names = {
 				enUS = "Ilyenia Moonfire",
-				esES = "Ilyenia Fuegolunar",
-				koKR = "일예니아 문파이어",
-				ptBR = "Ilyenia Flameluna",
-				ruRU = "Илиения Лунное Пламя",
-				zhCN = "伊琳尼雅·月火",
-				zhTW = "伊琳尼雅·月火",
 			},
 		},
 		[2704] = {
@@ -574,10 +553,6 @@ do
 			},
 			names = {
 				enUS = "Hanashi",
-				koKR = "하나시",
-				ruRU = "Ханаши",
-				zhCN = "哈纳什",
-				zhTW = "哈納什",
 			},
 		},
 		[11868] = {
@@ -594,10 +569,6 @@ do
 			},
 			names = {
 				enUS = "Sayoc",
-				koKR = "사요크",
-				ruRU = "Сайок",
-				zhCN = "塞尤克",
-				zhTW = "塞尤克",
 			},
 		},
 		[11869] = {
@@ -611,10 +582,6 @@ do
 			},
 			names = {
 				enUS = "Ansekhwa",
-				koKR = "안세크화",
-				ruRU = "Ансеква",
-				zhCN = "安塞瓦",
-				zhTW = "安塞瓦",
 			},
 		},
 		[11870] = {
@@ -629,11 +596,6 @@ do
 			},
 			names = {
 				enUS = "Archibald",
-				koKR = "아키발드",
-				ptBR = "Arquibaldo",
-				ruRU = "Арчибальд",
-				zhCN = "阿基巴德",
-				zhTW = "阿基巴德",
 			},
 		},
 	}

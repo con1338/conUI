@@ -5,11 +5,10 @@ local _, E = ...
 --
 -- Month and weekday names come from the game's calendar strings while
 -- EldoUI shows the client's language, and from EldoUI's own translation
--- when it shows another one (an English client with EldoUI in Danish).
--- A language that puts the day first (Danish "21. oktober") gets that
--- order in every shape below. The clock follows the shared 12/24-hour
--- choice (General page, E:Clock24) with the game's own AM/PM words. A date
--- in the current year shows no year.
+-- when it shows another one (an English client with EldoUI in German).
+-- German puts the day first ("21. Oktober") in every shape below. The
+-- clock follows the shared 12/24-hour choice (General page, E:Clock24) with
+-- the game's own AM/PM words. A date in the current year shows no year.
 --
 --   E:MonthName(month[, short])      "October" / "Oct"
 --   E:WeekdayName(wday[, short])     "Wednesday" / "Wed" (1 = Sunday)
@@ -46,11 +45,9 @@ local Key = E.Key
 local MONTHS = { Key("January"), Key("February"), Key("March"), Key("April"), Key("May"), Key("June"),
 	Key("July"), Key("August"), Key("September"), Key("October"), Key("November"), Key("December") }
 local WEEKDAYS = { Key("Sunday"), Key("Monday"), Key("Tuesday"), Key("Wednesday"), Key("Thursday"), Key("Friday"), Key("Saturday") }
--- Languages whose dates read day first ("14. Oktober").
-local DAY_FIRST = { daDK = true, deDE = true }
--- Day-first languages that put a comma after the weekday
--- ("Mittwoch, 14. Oktober"; Danish reads "onsdag 14. oktober").
-local WEEKDAY_COMMA = { deDE = true }
+-- Languages whose dates read day first ("14. Oktober"). Both German and
+-- English put a comma after the weekday ("Mittwoch, 14. Oktober").
+local DAY_FIRST = { deDE = true }
 
 -- True while EldoUI shows a language other than the client's: the game's
 -- calendar strings would then read in the wrong one.
@@ -65,7 +62,7 @@ local function DayFirst()
 end
 
 -- Short form: the first three letters, or the whole name when it has four
--- letters or fewer ("May", "June", French "juin" next to "juil").
+-- letters or fewer ("May", "June", "Juni" next to "Juli").
 local function Short(name)
 	if type(name) ~= "string" then return "" end
 	if E:Utf8Len(name) <= 4 then return name end
@@ -137,8 +134,7 @@ function E:LongDay(stamp, weekday, withYear)
 	local text = dayFirst and ("%d. %s"):format(t.day, self:MonthName(t.month))
 		or ("%s %d"):format(self:MonthName(t.month), t.day)
 	if withYear or not ThisYear(t.year) then text = (dayFirst and "%s %d" or "%s, %d"):format(text, t.year) end
-	local comma = not dayFirst or WEEKDAY_COMMA[self:GetLanguage()]
-	if weekday then text = (comma and "%s, %s" or "%s %s"):format(self:WeekdayName(t.wday), text) end
+	if weekday then text = ("%s, %s"):format(self:WeekdayName(t.wday), text) end
 	return text
 end
 

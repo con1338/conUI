@@ -30,19 +30,10 @@ local Key = E.Key
 
 local MEDIA = "Interface\\AddOns\\EldoUI\\Media\\"
 
--- Barlow Condensed and Rajdhani have no Cyrillic or Asian glyphs, so those
--- locales keep the game's own font.
-local LATIN_LOCALES = {
-	enUS = true, enGB = true, deDE = true, frFR = true, esES = true,
-	esMX = true, itIT = true, ptBR = true,
-}
-local useOwnFonts = LATIN_LOCALES[GetLocale()]
-
 E.media = {
-	font = useOwnFonts and (MEDIA .. "Fonts\\BarlowCondensed-SemiBold.ttf") or STANDARD_TEXT_FONT,
-	fontHeader = useOwnFonts and (MEDIA .. "Fonts\\Rajdhani-Bold.ttf") or STANDARD_TEXT_FONT,
-	-- Every font the font dropdowns offer. Latin-only fonts fall back to the
-	-- game font in other locales. Licenses and sources: Media/LICENSES.md.
+	font = MEDIA .. "Fonts\\BarlowCondensed-SemiBold.ttf",
+	fontHeader = MEDIA .. "Fonts\\Rajdhani-Bold.ttf",
+	-- Every font the font dropdowns offer. Licenses and sources: Media/LICENSES.md.
 	-- The "(Blizzard)" entries point at fonts that ship with the game client.
 	fonts = {
 		["Alegreya Sans SC"] = MEDIA .. "Fonts\\AlegreyaSansSC-Medium.ttf",
@@ -514,9 +505,7 @@ function E:UpdateAccent()
 		g = tonumber(accent:sub(3, 4), 16) / 255
 		b = tonumber(accent:sub(5, 6), 16) / 255
 	end
-	-- Game fonts work in every locale; bundled fonts only where they have the glyphs.
 	local font = self.media.fonts[self.db.general.font]
-	if font and not useOwnFonts and not font:find("^Fonts") then font = nil end
 	-- Fonts and bars from SharedMedia packs come through the media registry.
 	if not font and self.FetchMedia then font = self:FetchMedia("font", self.db.general.font) end
 	if font then self.media.font = font end
@@ -1043,10 +1032,9 @@ do
 	end
 
 	-- The same through a copy of one of the game's own font families: the
-	-- copy keeps the game's font for every alphabet, and on a Latin client
-	-- SetFont puts the picked font in its Latin slot, as the game's chat
-	-- windows take a new font size. A client in another alphabet keeps the
-	-- game's font, so its own letters never turn into boxes.
+	-- copy keeps the game's font for every alphabet, and SetFont puts the
+	-- picked font in its Latin slot, as the game's chat windows take a new
+	-- font size.
 	local function CopiedFamily(path, size, flags)
 		if type(CreateFont) ~= "function" then return nil end
 		for _, name in ipairs(COPY_SOURCES) do
@@ -1056,10 +1044,8 @@ do
 				if not (ok and type(font) == "table" and font.CopyFontObject and pcall(font.CopyFontObject, font, source)) then
 					return nil
 				end
-				if not E.LatinNameClient or E.LatinNameClient() then
-					local okSet, set = pcall(font.SetFont, font, path, size, flags)
-					if not okSet or set == false then return nil end
-				end
+				local okSet, set = pcall(font.SetFont, font, path, size, flags)
+				if not okSet or set == false then return nil end
 				pcall(font.SetTextColor, font, 1, 1, 1, 1)
 				pcall(font.SetShadowOffset, font, 0, 0)
 				madeHow[font] = name
@@ -1837,12 +1823,11 @@ function E:RegisterStylePalette(style, backdrop, border)
 end
 
 -- The window title font of a skin (default: the one in effect): its own
--- title font while General > Skin title font is on, else Rajdhani. Locales
--- without Latin letters keep the game font.
+-- title font while General > Skin title font is on, else Rajdhani.
 local DEFAULT_HEADER = E.media.fontHeader
 function E:SkinTitleFont(style)
 	local general = self.db and self.db.general
-	if not useOwnFonts or (general and general.skinTitleFont == false) then return DEFAULT_HEADER end
+	if general and general.skinTitleFont == false then return DEFAULT_HEADER end
 	local m = self.SkinManifest and self:SkinManifest(style)
 	local name = m and m.fonts and m.fonts.title
 	return name and self.media.fonts[name] or DEFAULT_HEADER
@@ -3094,20 +3079,10 @@ local function SetWorldFont(global, id)
 end
 
 -- Names over heads work like the name font: the picked font draws Latin
--- letters, the game keeps its own font for every other alphabet. EldoUI's
--- fonts have Latin letters only, so a client in another alphabet keeps its
--- own name font and only its Latin slot takes the pick; the game's fonts
--- for Cyrillic, Korean and Chinese names are never replaced.
-local NON_LATIN_CLIENTS = { ruRU = true, koKR = true, zhCN = true, zhTW = true }
-local function LatinClient()
-	local locale = type(GetLocale) == "function" and GetLocale()
-	return not NON_LATIN_CLIENTS[locale]
-end
-E.LatinNameClient = LatinClient -- exposed for inspection
-
+-- letters (conUI's clients, German and English, use Latin letters).
 function E:UpdateWorldFonts()
 	local nameFont = self.db.general.worldFont
-	SetWorldFont("UNIT_NAME_FONT", LatinClient() and nameFont or "none")
+	SetWorldFont("UNIT_NAME_FONT", nameFont)
 	-- The Latin slot of the game's name fonts, where the client has one.
 	if type(worldOriginal.UNIT_NAME_FONT_ROMAN or _G.UNIT_NAME_FONT_ROMAN) == "string" then
 		SetWorldFont("UNIT_NAME_FONT_ROMAN", nameFont)

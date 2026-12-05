@@ -1254,13 +1254,12 @@ end
 -- The address opens in a copy box; nothing leaves the game by itself.
 ---------------------------------------------------------------------------
 local WOWHEAD_SITES = { classic = "https://www.wowhead.com/classic/", retail = "https://www.wowhead.com/" }
--- Wowhead's own languages: a path after the site ("classic/de/item=..."),
+-- Wowhead's German page: a path after the site ("classic/de/item=..."),
 -- none for English. "auto" takes the game's language, so the page names
--- things the way the game does; a language Wowhead has no page for
--- (zhTW, and English) gets the English page.
-local WOWHEAD_LANGUAGES = { de = true, es = true, fr = true, it = true, pt = true, ru = true, ko = true, cn = true }
-local WOWHEAD_CLIENT = { deDE = "de", esES = "es", esMX = "es", frFR = "fr", itIT = "it", ptBR = "pt", ptPT = "pt",
-	ruRU = "ru", koKR = "ko", zhCN = "cn" }
+-- things the way the game does: German on a German client, English on any
+-- other (and for a language saved by an earlier version).
+local WOWHEAD_LANGUAGES = { de = true }
+local WOWHEAD_CLIENT = { deDE = "de" }
 
 local function WowheadLanguage(choice)
 	if choice == nil or choice == "auto" then
@@ -1560,9 +1559,8 @@ M:AddOptions("Interface", {
 	{ type = "select", key = "wowheadSite", label = "Wowhead site", desc = "Which Wowhead the address points to. /eui wowhead (or a macro with it on a key) works on whatever the tooltip shows.",
 		values = { classic = "Classic", retail = "Retail" } },
 	{ type = "select", key = "wowheadLanguage", label = "Wowhead language", desc = "The language of the Wowhead page. Game language follows your game client, so the page names items, quests and creatures the way the game does.",
-		values = { auto = "Game language", en = "English", de = "Deutsch", fr = "Français", es = "Español", it = "Italiano",
-			pt = "Português", ru = "Русский", ko = "한국어", cn = "简体中文" }, -- each language in its own name
-		order = { "auto", "en", "de", "fr", "es", "it", "pt", "ru", "ko", "cn" } },
+		values = { auto = "Game language", en = "English", de = "Deutsch" }, -- each language in its own name
+		order = { "auto", "en", "de" } },
 	{ type = "header", label = "Screen" },
 	{ type = "toggle", key = "xpBarText", label = "XP bar text always visible", desc = "Shows the numbers on the experience bar without hovering (game setting; off puts your own value back)." },
 })

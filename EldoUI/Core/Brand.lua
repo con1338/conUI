@@ -32,10 +32,10 @@ E.brandShort = "con"
 E.brandGuide = "conStar"
 
 -- The folder is still called EldoUI: "next to the EldoUI folder", "im
--- EldoUI-Ordner", "neben den Ordner EldoUI" keep the name, in every language
--- the texts come in.
-local FOLDER_AFTER = { " folder", "-Ordner", "-mappe", " 폴더", "文件夹", "資料夾" }
-local FOLDER_BEFORE = { "Ordner ", "dossier ", "carpeta ", "pasta ", "папкой ", "폴더를 " }
+-- EldoUI-Ordner", "neben den Ordner EldoUI" keep the name, in English and
+-- German.
+local FOLDER_AFTER = { " folder", "-Ordner" }
+local FOLDER_BEFORE = { "Ordner " }
 local function IsFolder(text, from, to)
 	for _, word in ipairs(FOLDER_AFTER) do
 		if sub(text, to, to + #word - 1) == word then return true end
@@ -97,18 +97,6 @@ local function Replacement(text, from, to)
 	return nil
 end
 
--- French joins the article to a vowel: "d'EldoUI" is "de conUI", "cet
--- EldoUI" is "ce conUI".
-local ELISIONS = { ["d'"] = "de ", ["D'"] = "De ", ["qu'"] = "que ", ["cet "] = "ce " }
-local function Elide(lead)
-	for joined, apart in pairs(ELISIONS) do
-		if sub(lead, -#joined) == joined and not find(sub(lead, -#joined - 1, -#joined - 1), "^%a") then
-			return sub(lead, 1, -#joined - 1) .. apart
-		end
-	end
-	return lead
-end
-
 local caches = {} -- language -> text -> the text as shown
 local origin = {} -- a text as shown -> the text it was made from
 
@@ -131,7 +119,7 @@ local function Brand(text)
 		local word, resume = Replacement(text, from, to + 1)
 		count = count + 1
 		if word then
-			parts[count] = Elide(sub(text, pos, from - 1)) .. word
+			parts[count] = sub(text, pos, from - 1) .. word
 			pos = resume
 		else
 			parts[count] = sub(text, pos, to)
