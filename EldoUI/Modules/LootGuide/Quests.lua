@@ -92,25 +92,28 @@ LG:On("quests-engine", function(changed)
 	if changed.data then wipe(cache) end
 end)
 
+-- Quests.lua (format 2): "title|level|minLevel|raceMask|classMask|zoneOrSort|instanceKey|allOf|anyOf|
+-- activeQuest|nextInChain|starts|ends|reqItems|reqTargets|choiceRewards|rewards|money|moneyAtMax|reputation|
+-- type|suggestedPlayers|skill:value|minRep|breadcrumbFor"
 local function Build(questID)
 	local LD = Data()
 	local packed = LD and LD.quests and LD.quests[questID]
 	if type(packed) ~= "string" then return false end
 	local f = LG.Split(packed, "|")
-	local skill, skillValue = (f[24] or ""):match("^(%d+):(%d+)$")
+	local skill, skillValue = (f[23] or ""):match("^(%d+):(%d+)$")
 	local rep = {}
-	for faction, value in (f[21] or ""):gmatch("(%d+):(%-?%d+)") do rep[#rep + 1] = { faction = tonumber(faction), value = tonumber(value) } end
-	local minRepFaction, minRepValue = (f[26] or ""):match("^(%d+):(%-?%d+)$")
+	for faction, value in (f[20] or ""):gmatch("(%d+):(%-?%d+)") do rep[#rep + 1] = { faction = tonumber(faction), value = tonumber(value) } end
+	local minRepFaction, minRepValue = (f[24] or ""):match("^(%d+):(%-?%d+)$")
 	return {
 		minRep = minRepFaction and { faction = tonumber(minRepFaction), value = tonumber(minRepValue) } or nil,
-		breadcrumbFor = tonumber(f[28]),
+		breadcrumbFor = tonumber(f[25]),
 		id = questID, title = LG:QuestTitle(questID) or f[1], level = tonumber(f[2]), minLevel = tonumber(f[3]),
 		raceMask = tonumber(f[4]), classMask = tonumber(f[5]), zoneOrSort = tonumber(f[6]),
 		instance = f[7] ~= "" and f[7] or nil, allOf = IdList(f[8]), anyOf = IdList(f[9]), activeQuest = tonumber(f[10]),
-		exclusiveGroup = tonumber(f[11]), nextInChain = tonumber(f[12]), starts = Places(f[13]), ends = Places(f[14]),
-		reqItems = Pairs(f[15]), reqTargets = Targets(f[16]), choice = Pairs(f[17]), rewards = Pairs(f[18]),
-		money = tonumber(f[19]), moneyAtMax = tonumber(f[20]), reputation = rep, type = tonumber(f[22]),
-		suggested = tonumber(f[23]), skill = tonumber(skill), skillValue = tonumber(skillValue), providedItem = tonumber(f[25]),
+		nextInChain = tonumber(f[11]), starts = Places(f[12]), ends = Places(f[13]),
+		reqItems = Pairs(f[14]), reqTargets = Targets(f[15]), choice = Pairs(f[16]), rewards = Pairs(f[17]),
+		money = tonumber(f[18]), moneyAtMax = tonumber(f[19]), reputation = rep, type = tonumber(f[21]),
+		suggested = tonumber(f[22]), skill = tonumber(skill), skillValue = tonumber(skillValue),
 		-- The objective text in the client language when EldoUI_LootData has
 		-- it (LD.L is built for the client's own language only), else English.
 		text = (type(LD.L) == "table" and type(LD.L.questText) == "table" and LD.L.questText[questID])

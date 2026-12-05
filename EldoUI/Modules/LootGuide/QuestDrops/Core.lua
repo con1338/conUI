@@ -102,7 +102,8 @@ function QD:BuildIndex()
 	local byNpc, seen = {}, {}
 	for itemID, packed in pairs(LD.items or {}) do
 		if type(packed) == "string" then
-			local quest = packed:match("^[^|]*|[^|]*|[^|]*|[^|]*|[^|]*|[^|]*|[^|]*|[^|]*|[^|]*|[^|]*|[^|]*|[^|]*|[^|]*|[^|]*|[^|]*|[^|]*|(%d+)")
+			-- Items.lua field 16: startsQuest
+			local quest = packed:match("^[^|]*|[^|]*|[^|]*|[^|]*|[^|]*|[^|]*|[^|]*|[^|]*|[^|]*|[^|]*|[^|]*|[^|]*|[^|]*|[^|]*|[^|]*|(%d+)")
 			if quest then AddStarter(byNpc, seen, LD, itemID, tonumber(quest)) end
 		end
 	end
@@ -110,7 +111,7 @@ function QD:BuildIndex()
 	for _, field in ipairs({ "quests", "journey" }) do
 		for questID, packed in pairs(LD[field] or {}) do
 			if type(packed) == "string" then
-				local starts = LG.Split(packed, "|")[field == "quests" and 13 or 7]
+				local starts = LG.Split(packed, "|")[field == "quests" and 12 or 7]
 				for item in tostring(starts or ""):gmatch("i(%d+)") do AddStarter(byNpc, seen, LD, tonumber(item), questID) end
 			end
 		end

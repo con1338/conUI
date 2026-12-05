@@ -20,9 +20,9 @@
 --     yet still get a score from the LootData record.
 --   * the item loader: item data is requested only for rows on screen, at
 --     most 8 requests in flight and 20 in any second (no query spam).
---   * vendors, crafts and trainers, tokens, world events and content phases
---     from LootData, and the source kinds built from them (vendor,
---     reputation vendor, PvP vendor, crafted, token).
+--   * vendors, crafts and trainers, tokens and world events from LootData,
+--     and the source kinds built from them (vendor, reputation vendor, PvP
+--     vendor, crafted, token).
 --   * observed vendor costs: an open merchant's prices, read once per
 --     vendor per session (read-only, never buys).
 --   * live: the dungeon finder's list and finished quests, so the guide
@@ -34,7 +34,7 @@ local L = E.L
 -- luacheck: read globals EldoUI_LootData
 
 local ADDON = "EldoUI_LootData"
-local FORMATS = { [1] = true }   -- LootData record formats this file reads
+local FORMATS = { [2] = true }   -- LootData record formats this file reads
 local LOGIN_DELAY = 5            -- seconds after login before loading LootData
 local CACHE_SIZE = 2000          -- decoded records kept
 
@@ -316,7 +316,7 @@ end
 
 -- Item record (Items.lua):
 -- "name|quality|class|subclass|slot|itemLevel|reqLevel|classMask|raceMask|bind|skill:rank|stats|weapon|set|
---  spells|flags|startsQuest|faction:rank|honorRank|teaches"
+--  flags|startsQuest|faction:rank|honorRank|teaches"
 -- flags: U unique, M mount, P companion pet, B<n> a bag with n slots.
 -- WoW: Forever's PvP rank rewards (Data/PvPRewards.lua, client tables):
 -- "name|quality|class|subclass|slot|itemLevel|reqLevel|classMask|side|set|faction:standing".
@@ -407,20 +407,20 @@ local function BuildItem(itemID)
 	local overlay = E.ItemOverlay
 	if overlay and overlay.missing and overlay.missing[itemID] then return end
 	local f = Split(packed, "|")
-	local flags = f[16] or ""
+	local flags = f[15] or ""
 	local record = {
 		id = itemID, name = LG:DataName("item", itemID, f[1]), quality = tonumber(f[2]), class = tonumber(f[3]),
 		subclass = tonumber(f[4]), invType = tonumber(f[5]), itemLevel = tonumber(f[6]), reqLevel = tonumber(f[7]),
 		classMask = tonumber(f[8]), raceMask = tonumber(f[9]), bind = tonumber(f[10]),
 		weapon = f[13] ~= "" and f[13] or nil, set = tonumber(f[14]), unique = flags:find("U", 1, true) ~= nil,
 		mount = flags:find("M", 1, true) ~= nil, pet = flags:find("P", 1, true) ~= nil,
-		bagSlots = tonumber(flags:match("B(%d+)")), startsQuest = tonumber(f[17]),
-		honorRank = tonumber(f[19]), teaches = tonumber(f[20]),
+		bagSlots = tonumber(flags:match("B(%d+)")), startsQuest = tonumber(f[16]),
+		honorRank = tonumber(f[18]), teaches = tonumber(f[19]),
 	}
 	-- The database counts PvP ranks from 5 (Private, rank 1) to 18 (Grand
 	-- Marshal / High Warlord, rank 14); players know the rank number.
 	if record.honorRank and record.honorRank >= 5 then record.honorRank = record.honorRank - 4 end
-	local faction, standing = (f[18] or ""):match("^(%d+):(%d+)$")
+	local faction, standing = (f[17] or ""):match("^(%d+):(%d+)$")
 	if not faction then
 		-- A Classic item a WoW: Forever faction now sells (client tables).
 		local forever = E.foreverFactions and E.foreverFactions.items and E.foreverFactions.items[itemID]
@@ -468,7 +468,7 @@ function LG:ItemNote(itemID)
 end
 
 -- Creature record (Creatures.lua):
--- "name|minLevel|maxLevel|rank|instanceKey|displayID|spawnCount|creatureType|tameFamily"
+-- "name|minLevel|maxLevel|rank|instanceKey|displayID|tameFamily"
 -- tameFamily: the pet family of a beast a Hunter can tame (none on others).
 -- A WoW: Forever creature the loot data lacks, from the Forever overlay's
 -- rares (name, level and the map it was seen on).
@@ -485,11 +485,10 @@ local function BuildMob(npc)
 	local packed = LD and LD.mobs and LD.mobs[npc]
 	if type(packed) ~= "string" then return OverlayMob(npc) end
 	local f = Split(packed, "|")
-	local family = tonumber(f[9])
+	local family = tonumber(f[7])
 	return {
 		id = npc, name = LG:DataName("mob", npc, f[1]), minLevel = tonumber(f[2]), maxLevel = tonumber(f[3]),
 		rank = tonumber(f[4]) or 0, instance = f[5] ~= "" and f[5] or nil, display = tonumber(f[6]),
-		spawns = tonumber(f[7]) or 0, creatureType = tonumber(f[8]),
 		family = family and family > 0 and family or nil, tameable = family ~= nil and family > 0,
 	}
 end
@@ -521,12 +520,12 @@ function LG:Mob(npc)
 	return Cached("mob", npc, BuildMob)
 end
 
--- Object record: "name|type"
+-- Object record: "name"
 function LG:ObjectName(objectID)
 	objectID = tonumber(objectID)
 	local packed = objectID and LD and LD.objects and LD.objects[objectID]
 	if type(packed) ~= "string" then return end
-	return LG:DataName("object", objectID, Split(packed, "|")[1])
+	return LG:DataName("object", objectID, packed)
 end
 
 -- Instance names: the client's own (localized) zone name when it knows the
@@ -623,7 +622,7 @@ function LG:QuestLevel(questID)
 end
 
 ---------------------------------------------------------------------------
--- Vendors, crafts, tokens, world events and phases (Vendors.lua,
+-- Vendors, crafts, tokens and world events (Vendors.lua,
 -- Recipes.lua, Quests.lua's tokens, Events.lua). Every reader returns nil
 -- when EldoUI_LootData is not loaded.
 ---------------------------------------------------------------------------
@@ -872,13 +871,13 @@ function LG:TokenRewards(tokenItemID)
 	return list
 end
 
--- World events (Classic schedule): { id, name, every, length (minutes),
--- holiday, phase, vendors = {npcID...}, quests = {questID...}, mobs = {npcID...} }.
+-- World events: { id, name, holiday, vendors = {npcID...}, quests = {questID...},
+-- mobs = {npcID...} }.
 local function BuildEvent(eventID)
 	local raw = LD and LD.events and LD.events[eventID]
 	if type(raw) ~= "table" then return end
 	return {
-		id = eventID, name = raw.name, every = raw.every, length = raw.length, holiday = raw.holiday, phase = raw.phase,
+		id = eventID, name = raw.name, holiday = raw.holiday,
 		vendors = (IdList(raw.vendors)), quests = (IdList(raw.quests)), mobs = (IdList(raw.mobs)),
 	}
 end
@@ -917,22 +916,12 @@ function LG:EventFor(kind, id)
 	return index[kind] and index[kind][tonumber(id)]
 end
 
--- Content phases (Classic release order; WoW: Forever may differ):
--- { [phase] = { name, note } } or nil.
-function LG:Phases()
-	return LD and type(LD.phases) == "table" and LD.phases or nil
-end
-
-function LG:RoleNote(role)
-	return LD and type(LD.roleNotes) == "table" and LD.roleNotes[role] or nil
-end
-
--- Quest record fields 26/27: reputation the quest needs ("faction:value").
+-- Quest record field 24: the reputation the quest needs ("faction:value").
 function LG:QuestReputation(questID)
 	local packed = LD and LD.quests and LD.quests[tonumber(questID)]
 	if type(packed) ~= "string" then return end
 	local f = Split(packed, "|")
-	local faction, value = (f[26] or ""):match("^(%d+):(%-?%d+)$")
+	local faction, value = (f[24] or ""):match("^(%d+):(%-?%d+)$")
 	return tonumber(faction), tonumber(value)
 end
 
@@ -1213,9 +1202,9 @@ local function NeededIndex()
 	if LD and LD.quests then
 		for questID, packed in pairs(LD.quests) do
 			if type(packed) == "string" then
-				-- field 15: "itemID:count,..."
+				-- field 14: "itemID:count,..."
 				local f = Split(packed, "|")
-				for _, pair in ipairs(Split(f[15], ",")) do
+				for _, pair in ipairs(Split(f[14], ",")) do
 					local item = tonumber(pair:match("^(%d+)"))
 					if item then
 						index[item] = index[item] or {}
