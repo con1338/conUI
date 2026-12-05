@@ -13,7 +13,8 @@ rule as LD.loot, below); Sources.lua lists those drops (o<object>) and
 Instances.lua a boss's object. The table itself is not written: the addon
 reads it only through those two files.
 
-Which creatures (LD.mobs; it gives all 4 864 of EldoUI's and no other):
+Which creatures (LD.mobs; at ec4f596 it gave all 4 864 of EldoUI's but
+Advanced Target Dummy 2674, see 4):
 
   1. Quest givers and enders (n...) of LD.quests and LD.journey, and the
      creatures LD.quests asks to kill (reqTargets).
@@ -27,7 +28,13 @@ Which creatures (LD.mobs; it gives all 4 864 of EldoUI's and no other):
      from (i<item> starters), the FARM_TOP (6) creatures that drop it with
      the best chance (gen/loot.py, quest drops included; ties: lower id
      first), counting only chances of at least LOW (2 %), unless fewer than
-     FARM_FEW (30) creatures drop the item at all.
+     FARM_FEW (30) creatures drop the item at all. A creature that an
+     Engineering device summons (devices(): item class 7, subclass 3, a
+     spell that summons it) is no farming spot and does not count: Target
+     Dummy 2673, Advanced Target Dummy 2674, Compact Harvest Reaper 2676 and
+     Masterwork Target Dummy 12426 have loot ("creator loot" since classic-db
+     4876) but no spawn; a player places them. Creatures that other items
+     summon stay (Dig Rat 3444 from the quest item Unconscious Dig Rat).
   A creature with loot that none of these name has no LD.loot entry either.
 
 Fields: name, MinLevel, MaxLevel, Rank, DisplayId1 from creature_template.
@@ -91,7 +98,7 @@ NAME = "creatures"
 OUTPUTS = ["Creatures.lua"]
 TABLES = ["creature_template", "creature", "creature_spawn_entry", "spawn_group", "spawn_group_entry",
           "spawn_group_spawn", "item_template", "gameobject_template", "gameobject", "gameobject_spawn_entry",
-          "client.CreatureSpellData", "quest_template"] + loot.TABLES
+          "client.CreatureSpellData", "quest_template", "spell_template"] + loot.TABLES
 
 LOW = Fraction(2, 100)
 Q1_MIN = Fraction(1, 100)  # the data allow anything above 0.06 % up to 1 %
@@ -105,6 +112,10 @@ KEY = 13
 TAMEABLE = 1                   # CreatureTypeFlags: CREATURE_TYPEFLAGS_TAMEABLE
 FARM_TOP = 6                   # the data allow exactly 6 (5 or 7: 59 or 41 creatures off)
 FARM_FEW = 30                  # the data allow 25 to 45
+DEVICE = (7, 3)                # item class and subclass: Trade Goods, Devices (Engineering)
+# Spell effects that summon a creature (EffectMiscValue: its entry): summon, wild, guardian, pet,
+# possessed, totem, totem slots 1-4, phantasm, critter, demon. 104-107 summon objects.
+SUMMON_EFFECTS = {28, 41, 42, 56, 73, 74, 87, 88, 89, 90, 93, 97, 112}
 CHEST = common.CHEST
 
 MOBS_FIELDS = "name|minLevel|maxLevel|rank|instanceKey|displayID|tameFamily"
@@ -314,6 +325,22 @@ def creature_droppers(snap, tables):
     return out
 
 
+def devices(snap):
+    """The creatures an Engineering device summons: a spell of an item of
+    class 7, subclass 3 (DEVICE) with a summon effect naming the creature."""
+    spells = snap.by_key("spell_template", "Id")
+    out = set()
+    for row in snap.rows("item_template"):
+        if (int_(row, "class"), int_(row, "subclass")) != DEVICE:
+            continue
+        for n in range(1, 6):
+            spell = spells.get(int_(row, "spellid_%d" % n))
+            for e in (1, 2, 3) if spell else ():
+                if int_(spell, "Effect%d" % e) in SUMMON_EFFECTS and int_(spell, "EffectMiscValue%d" % e):
+                    out.add(int_(spell, "EffectMiscValue%d" % e))
+    return out
+
+
 def chests(snap):
     """{object: loot id} of the chests (type 3) with a loot table."""
     return {obj: int_(row, "data1") for obj, row in snap.by_key("gameobject_template").items()
@@ -342,7 +369,10 @@ def select_mobs(snap, data, tables, quests, guids):
     chosen = set(quests.npcs) | listed_npcs(data)
     chosen.update(npc for npc, row in templates.items()
                   if tameable(row) and guids.get(npc) and int_(row, "NpcFlags") == 0)
-    chosen |= best_sources(creature_droppers(snap, tables), quests.required | quests.starters, few=FARM_FEW)
+    placed = devices(snap)
+    droppers = {item: [s for s in sources if s[1] not in placed]
+                for item, sources in creature_droppers(snap, tables).items()}
+    chosen |= best_sources(droppers, quests.required | quests.starters, few=FARM_FEW)
     return {npc for npc in chosen if npc in templates}
 
 

@@ -212,7 +212,7 @@ def expected_core(counts, commit=COMMIT, date="2026-01-02"):
 
 out = os.path.join(tmp, "data")
 data_folder(out, COUNTS)
-# overrides/version.json for the fixture's commit (the repository's names ec4f596)
+# overrides/version.json for the fixture's commit (the repository's names be949c5)
 VERSION_JSON = os.path.join(tmp, "version.json")
 with open(VERSION_JSON, "w", encoding="utf-8") as fh:
     fh.write('{"version": "1.8.0", "attuneVersion": "1.8.0-x", "commit": "%s", "why": "test"}\n' % COMMIT)
@@ -895,6 +895,9 @@ MOB_ROWS = (
     # item 55 (29 droppers, one fewer): below 2 % counts
     + [mob(e, e) for e in range(340, 369)]
     + [mob(120, 120), mob(121, 121), mob(130, 130), mob(140, 140)]
+    # 109: an Engineering device summons it (no farming spot, even as the best dropper of item 50);
+    # 111: a quest item summons it (Dig Rat), it stays a farming spot of item 52
+    + [mob(109, 109, Name="Practice Dummy"), mob(111, 111, Name="Revived Rat")]
     + [mob(600, PetSpellDataId=7, **BEAST), mob(601, PetSpellDataId=7, **BEAST),
        mob(602, PetSpellDataId=7, NpcFlags=2, **BEAST), mob(603, PetSpellDataId=7),
        mob(604, PetSpellDataId=8, **dict(BEAST, Family=1)), mob(605, PetSpellDataId=99, **BEAST)]
@@ -908,6 +911,7 @@ FARM_LOOT = ([lrow(e, 50, c) for e, c in FARM_CHANCES.items()]
              + [lrow(309, 51, "1.5"), lrow(310, 51, "2")] + [lrow(e, 51, "1.5") for e in range(311, 330)]
              + [lrow(e, 55, "1") for e in range(340, 369)]
              + [lrow(120, 52, "0.5"), lrow(121, 52, "0.5"), lrow(130, 53, "1"), lrow(140, 54, "50")]
+             + [lrow(109, 50, "100"), lrow(111, 52, "0.5")]
              + [lrow(120, 60, "0.5"), lrow(120, 61, "0.5"), lrow(120, 62, "50"), lrow(700, 64, "1")])
 M_ITEMS = [item_row(50, "Wanted Cloth", **{"class": 7}), item_row(51, "Common Wanted Thing", **{"class": 7}),
            item_row(52, "Rare Wanted Thing", **{"class": 7}), item_row(53, "Quest Letter", **{"class": 12}),
@@ -915,7 +919,13 @@ M_ITEMS = [item_row(50, "Wanted Cloth", **{"class": 7}), item_row(51, "Common Wa
            item_row(60, "Chest Robe", **GEAR), item_row(61, "Chest World Robe", **GEAR),
            item_row(62, "Chest White Vest", **dict(GEAR, Quality=1)), item_row(63, "Chest Green Gem", Quality=2,
                                                                           **{"class": 7}),
-           item_row(64, "Chest Named Gem", Quality=2, **{"class": 7}), item_row(65, "Chest Ref Robe", **GEAR)]
+           item_row(64, "Chest Named Gem", Quality=2, **{"class": 7}), item_row(65, "Chest Ref Robe", **GEAR),
+           item_row(66, "Practice Dummy", spellid_1=901, **{"class": 7, "subclass": 3}),
+           item_row(67, "Sleepy Rat", spellid_1=902, **{"class": 15}),
+           item_row(68, "Toy Chest", spellid_1=903, **{"class": 7, "subclass": 3})]
+# 901 summons 109 as a guardian, 902 summons 111 (wild), 903 summons the object 111 (effect 104, not a creature)
+M_SPELLS = [{"Id": 901, "Effect1": 42, "EffectMiscValue1": 109}, {"Id": 902, "Effect1": 41, "EffectMiscValue1": 111},
+            {"Id": 903, "Effect1": 104, "EffectMiscValue1": 111}]
 # chests: 400 gives the quest letter, 401-408 item 50, 409 item 50 best but has no spawn
 GO_ROWS = ([{"entry": 400, "name": "Letter Box", "type": 3, "data1": 400}]
            + [{"entry": e, "name": "Chest %d" % e, "type": 3, "data1": e} for e in range(401, 410)]
@@ -926,6 +936,7 @@ GO_LOOT = ([lrow(400, 53, "100")] + [lrow(e, 50, str(10 + e - 401)) for e in ran
            + [lrow(408, i, c) for i, c in [(60, "0.5"), (61, "0.5"), (62, "50"), (63, "1"), (64, "1")]]
            + [lrow(408, 0, "6", ref=700)])
 write_table(mtmp, "world.item_template", ITEM_COLUMNS, M_ITEMS)
+write_table(mtmp, "world.spell_template", SPELL_COLUMNS, M_SPELLS)
 write_table(mtmp, "world.creature_template", MT_COLUMNS, MOB_ROWS)
 write_table(mtmp, "world.creature_loot_template", LOOT_ROWS, FARM_LOOT)
 write_table(mtmp, "world.reference_loot_template", LOOT_ROWS, [lrow(700, 65, "10")])
@@ -986,15 +997,18 @@ check("creatures: items quests ask for, items that start one", (sorted(mquests.r
 mtables = loot_gen.Loot(msnap)
 mguids, mmaps = creatures_gen.spawn_guids(msnap)
 mnpcs = creatures_gen.select_mobs(msnap, MDATA.get, mtables, mquests, mguids)
-FARMED = {101, 102, 103, 104, 105, 106, 305, 306, 307, 308, 310, 120, 121, 130, 340, 341, 342, 343, 344, 345}
+FARMED = {101, 102, 103, 104, 105, 106, 305, 306, 307, 308, 310, 120, 121, 111, 130, 340, 341, 342, 343, 344, 345}
 check("creatures: LD.mobs", sorted(mnpcs),
       sorted({1, 2, 3, 4, 5, 6, 7, 8, 9, 99, 500, 501, 502, 510, 511, 517, 603, 600, 604, 605} | FARMED))
 for label, npc in [("a tie at the edge goes to the lower id", 107), ("the 8th dropper", 108),
                    ("below 2 % for an item 30 or more drop", 309), ("... even with the lowest ids", 300),
                    ("the 7th of an item 29 drop", 346),
                    ("an item no quest asks for (only journey)", 140), ("a tameable beast without spawn", 601),
-                   ("a tameable beast with NPC flags", 602), ("a creature nobody names", 503)]:
+                   ("a tameable beast with NPC flags", 602), ("a creature nobody names", 503),
+                   ("the best dropper, but an Engineering device summons it", 109)]:
     check("creatures: not in LD.mobs: %s" % label, npc in mnpcs, False)
+check("creatures: devices: only creatures a device (7/3) summons with a creature summon effect",
+      creatures_gen.devices(msnap), {109})
 check("creatures: best_sources without few: every chance counts",
       creatures_gen.best_sources({1: [(Fraction(1, 100), 5), (Fraction(3, 100), 6)]}, [1], top=1), {6})
 check("creatures: best_sources with few: below low only for rare items",
