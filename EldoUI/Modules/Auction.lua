@@ -656,6 +656,28 @@ function M:GetPrice(key)
 	return record and record.l, record
 end
 
+-- What the current market's saved prices say about an item ID, or nil
+-- without any: usual (the median of the daily lows, from MIN_USUAL_DAYS
+-- days), last (the last price), days (days with a price among the kept
+-- HISTORY_DAYS), at (time of the last price). For the gold farm guide.
+function M:GetPriceInfo(itemID)
+	if type(itemID) ~= "number" or IsSecret(itemID) then return end
+	local db = PriceDB()
+	local record = db and db[itemID]
+	if IsSecret(record) or type(record) ~= "table" or (canaccesstable and not canaccesstable(record)) then return end
+	local history = PriceHistory(record)
+	local last = record.l
+	if not IsPrice(last) then return end
+	return { usual = history and history.usual, last = last, days = history and history.count or 0,
+		at = type(record.t) == "number" and record.t or nil }
+end
+
+-- Does the current market have any saved price (a search or a scan)?
+function M:HasPrices()
+	local db = PriceDB()
+	return db ~= nil and next(db) ~= nil
+end
+
 -- Unit value from the current market's saved daily lows.
 function M:GetUsualPrice(link, itemID)
 	if IsSecret(link) or IsSecret(itemID) then return end
@@ -731,6 +753,33 @@ local function Band(list, level)
 	end
 end
 
+-- { { itemID, chance (0-1), average amount } } for a quality, item level
+-- and armor (false) or weapon (true), or nil: the rule without the game's
+-- item cache, for data that already knows these three (the gold farm guide,
+-- LootGuide/Gold.lua).
+function M:DisenchantResultsFor(quality, level, isWeapon)
+	if quality ~= 2 and quality ~= 3 and quality ~= 4 then return nil end
+	if type(level) ~= "number" or level < 5 then return nil end
+	if quality == 4 and level < FOREVER_EPIC_MIN_LEVEL and E:IsForeverClient() then return nil end
+	local out = {}
+	if quality == 2 then
+		local band = Band(UNCOMMON, level)
+		if not band then return nil end
+		local dustChance, essenceChance = band[9], band[10]
+		if isWeapon then dustChance, essenceChance = essenceChance, dustChance end
+		out[#out + 1] = { band[2], dustChance / 100, (band[3] + band[4]) / 2 }
+		out[#out + 1] = { band[5], essenceChance / 100, (band[6] + band[7]) / 2 }
+		if band[8] and band[11] > 0 then out[#out + 1] = { band[8], band[11] / 100, 1 } end
+	else
+		local band = Band(quality == 3 and RARE or EPIC, level)
+		if not band then return nil end
+		for _, result in ipairs(band[2]) do
+			out[#out + 1] = { result[1], result[2] / 100, (result[3] + result[4]) / 2 }
+		end
+	end
+	return out
+end
+
 -- { { itemID, chance (0-1), average amount } } for an item, or nil.
 function M:DisenchantResults(item)
 	if IsSecret(item) or not item then return nil end
@@ -743,25 +792,7 @@ function M:DisenchantResults(item)
 		if not ok or IsSecret(detailed) then return nil end
 		if type(detailed) == "number" and detailed > 0 then level = detailed end
 	end
-	if type(level) ~= "number" or level < 5 then return nil end
-	if quality == 4 and level < FOREVER_EPIC_MIN_LEVEL and E:IsForeverClient() then return nil end
-	local out = {}
-	if quality == 2 then
-		local band = Band(UNCOMMON, level)
-		if not band then return nil end
-		local dustChance, essenceChance = band[9], band[10]
-		if classID == Enum.ItemClass.Weapon then dustChance, essenceChance = essenceChance, dustChance end
-		out[#out + 1] = { band[2], dustChance / 100, (band[3] + band[4]) / 2 }
-		out[#out + 1] = { band[5], essenceChance / 100, (band[6] + band[7]) / 2 }
-		if band[8] and band[11] > 0 then out[#out + 1] = { band[8], band[11] / 100, 1 } end
-	else
-		local band = Band(quality == 3 and RARE or EPIC, level)
-		if not band then return nil end
-		for _, result in ipairs(band[2]) do
-			out[#out + 1] = { result[1], result[2] / 100, (result[3] + result[4]) / 2 }
-		end
-	end
-	return out
+	return self:DisenchantResultsFor(quality, level, classID == Enum.ItemClass.Weapon)
 end
 
 -- Expected copper from disenchanting, at your saved auction prices.

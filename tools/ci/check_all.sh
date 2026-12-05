@@ -141,6 +141,9 @@ check_tests() {
 	lua5.1 tools/lootguide/test_reagent_tooltip.lua || bad+=("$name")
 	name="Loot data format 2: the Loot Guide reads the moved fields, format 1 is old"; step "$name"
 	lua5.1 tools/lootguide/test_lootdata_format.lua || bad+=("$name")
+	name="Loot Guide: the gold farm guide's sums (prices, lumps, disenchanting, kills per hour, the prototype)"; step "$name"
+	lua5.1 tools/lootguide/test_gold.lua | tail -n 4
+	[ "${PIPESTATUS[0]}" -eq 0 ] || bad+=("$name")
 	name="Loot Guide: the item page's line about the sources it does not list is true"; step "$name"
 	lua5.1 tools/lootguide/test_more_sources.lua || bad+=("$name")
 	name="Trade Board and Group Board: German chat words, English lines unchanged"; step "$name"

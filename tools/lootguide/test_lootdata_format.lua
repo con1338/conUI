@@ -272,6 +272,12 @@ for npc in pairs(LD.goldSpawns) do if not LD.goldMobs[npc] or LD.spawns[npc] the
 Is(badName, nil, "goldNames: only gold mobs LD.mobs lacks")
 Is(badSpawn, nil, "goldSpawns: only gold mobs LD.spawns lacks")
 Check((LD.goldItems[4337] or ""):find("^%d+:1:%d+:o:0$") ~= nil, "goldItems[4337] Thick Spider's Silk: white, unbound")
+-- The sums read it in the real game start (no saved prices: vendor prices and the hint).
+local gold = LG.Gold and LG.Gold:RankNow({ level = 42 })
+Check(gold and #gold.entries > 100 and gold.noScan, "LG.Gold ranks the mobs of level 42 from Gold.lua, without a scan")
+Is(LG.Gold and LG.Gold:ScanState().state, "none", "LG.Gold: no saved prices")
+Check(E.ForeverGold and type(E.ForeverGold.disenchant) == "table" and #E.ForeverGold.disenchant > 40,
+	"Data/ForeverGold.lua: Forever's disenchant bands are loaded")
 
 ---------------------------------------------------------------------------
 -- The format check: 2 is read, 1 is "old"
