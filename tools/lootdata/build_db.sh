@@ -33,6 +33,13 @@
 # The script drops and recreates the databases lootdata_world, lootdata_de
 # and lootdata_zh there (prefix: LOOTDATA_DB_PREFIX).
 #
+# The SQL comes from classic-db, so the private server may not touch files:
+# --secure-file-priv points at an empty folder of its own (no SELECT ... INTO
+# OUTFILE/DUMPFILE elsewhere, LOAD_FILE() gives NULL) and LOAD DATA LOCAL is
+# off in server and client. Nothing here needs them (classic-db's files at
+# ec4f596 and be949c5 use none of them). With LOOTDATA_MYSQL the running
+# server's own settings apply.
+#
 # Licensed Apache-2.0 like the rest of conUI (tools/lootdata/README.md). The
 # data it builds is from classic-db, GPL-3.0.
 set -euo pipefail
@@ -88,21 +95,22 @@ trap cleanup EXIT
 echo "== Client tables"
 CLIENT_SOURCE=()
 [ -n "${LOOTDATA_CLIENT_CSV:-}" ] && CLIENT_SOURCE=(--client-csv "$LOOTDATA_CLIENT_CSV")
-python3 "$HERE/export.py" --fetch-client "$WORK/client" "${CLIENT_SOURCE[@]}" || exit 2
+python3 -I "$HERE/export.py" --fetch-client "$WORK/client" "${CLIENT_SOURCE[@]}" || exit 2
 
 if [ -n "${LOOTDATA_MYSQL:-}" ]; then
 	read -r -a CLIENT <<<"$LOOTDATA_MYSQL"
 else
 	echo "== Starting a private MariaDB server in $WORK"
+	mkdir -m 700 "$WORK/files"
 	mariadb-install-db --no-defaults --datadir="$WORK/data" --auth-root-authentication-method=normal \
 		--skip-test-db >"$WORK/install.log" 2>&1 || { cat "$WORK/install.log" >&2; exit 2; }
 	mariadbd --no-defaults --user="$(id -un)" --datadir="$WORK/data" --socket="$WORK/sock" \
 		--skip-networking --pid-file="$WORK/pid" --log-error="$WORK/server.log" \
 		--character-set-server=utf8mb4 --collation-server=utf8mb4_general_ci \
 		--innodb-buffer-pool-size=1G --innodb-flush-log-at-trx-commit=0 --innodb-doublewrite=0 \
-		--skip-log-bin &
+		--skip-log-bin --secure-file-priv="$WORK/files" --local-infile=0 &
 	SERVER_PID=$!
-	CLIENT=(mariadb --no-defaults --socket="$WORK/sock" -uroot)
+	CLIENT=(mariadb --no-defaults --socket="$WORK/sock" -uroot --local-infile=0)
 fi
 for _ in $(seq 60); do
 	"${CLIENT[@]}" -e 'select 1' >/dev/null 2>&1 && break
@@ -206,6 +214,6 @@ echo "== Chinese locales $ZH"
 load_locales "$ZH" "$SRC"/locales/Chinese/*.sql
 
 echo "== Export to $SNAP"
-LOOTDATA_MYSQL_ARGV=$(printf '%s\n' "${CLIENT[@]}") python3 "$HERE/export.py" --commit "$COMMIT" --date "$DATE" \
+LOOTDATA_MYSQL_ARGV=$(printf '%s\n' "${CLIENT[@]}") python3 -I "$HERE/export.py" --commit "$COMMIT" --date "$DATE" \
 	--world "$WORLD" --de "$DE" --zh "$ZH" --client-csv "$WORK/client" "$SNAP" || exit 2
 echo "Done in $(($(date +%s) - start)) s."
