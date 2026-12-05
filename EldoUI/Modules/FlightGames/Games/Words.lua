@@ -2,8 +2,8 @@
 -- guesses. After each guess the tiles turn: green is the right letter in
 -- the right place, gold is a letter of the word in another place, and gray
 -- is a letter the word does not have. One daily word a day, the same for
--- everyone, in US English; free play deals a new word every
--- game. Any five letters count as a guess.
+-- everyone, in US English; free play deals a new word every game. Any five
+-- letters count as a guess.
 -- Written from scratch for EldoUI, with its own word lists (WordsData.lua).
 local _, E = ...
 local M = E.FlightGames
@@ -44,8 +44,6 @@ local function Split(word)
 	return out
 end
 
-local function Upper(ch) return ch:upper() end
-local function Lower(ch) return ch:lower() end
 
 local function Today()
 	local stamp = date and date("%Y%m%d")
@@ -224,7 +222,7 @@ end
 
 function Words:Type(ch)
 	if self:Busy() or #self.typed >= LETTERS then return end
-	self.typed[#self.typed + 1] = Lower(ch)
+	self.typed[#self.typed + 1] = ch:lower()
 	self.host.Sound("turn")
 	self:Draw()
 end
@@ -359,7 +357,7 @@ end
 
 function Words:Shown(word)
 	local out = {}
-	for i, ch in ipairs(Split(word or "")) do out[i] = Upper(ch) end
+	for i, ch in ipairs(Split(word or "")) do out[i] = ch:upper() end
 	return table.concat(out)
 end
 
@@ -433,7 +431,7 @@ function Words:Draw()
 			end
 			tile.text:ClearAllPoints()
 			tile.text:SetPoint("CENTER", self.host.area, "TOPLEFT", tile.x + dx + CELL / 2, -(tile.y + CELL / 2 + dy))
-			tile.text:SetText(ch and height > 0.3 and Upper(ch) or "")
+			tile.text:SetText(ch and height > 0.3 and ch:upper() or "")
 			if shown then
 				tile.text:SetTextColor(0.06, 0.06, 0.08)
 			else
@@ -442,7 +440,7 @@ function Words:Draw()
 		end
 	end
 	for _, key in ipairs(self.keys) do
-		local mark = best[Lower(key.name)]
+		local mark = best[key.name:lower()]
 		if mark then
 			key.slab:Paint(colors[mark], mark == "miss" and 0.45 or 0.85)
 			key.text:SetTextColor(unpack(mark == "miss" and self.host.Color("secondary") or { 0.06, 0.06, 0.08 }))

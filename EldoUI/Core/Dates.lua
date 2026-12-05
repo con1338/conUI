@@ -6,9 +6,9 @@ local _, E = ...
 -- Month and weekday names come from the game's calendar strings while
 -- EldoUI shows the client's language, and from EldoUI's own translation
 -- when it shows another one (an English client with EldoUI in German).
--- German puts the day first ("21. Oktober") in every shape below. The clock follows the shared 12/24-hour
--- choice (General page, E:Clock24) with the game's own AM/PM words. A date
--- in the current year shows no year.
+-- German puts the day first ("21. Oktober") in every shape below. The
+-- clock follows the shared 12/24-hour choice (General page, E:Clock24) with
+-- the game's own AM/PM words. A date in the current year shows no year.
 --
 --   E:MonthName(month[, short])      "October" / "Oct"
 --   E:WeekdayName(wday[, short])     "Wednesday" / "Wed" (1 = Sunday)

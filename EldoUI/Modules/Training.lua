@@ -893,11 +893,13 @@ end
 ---------------------------------------------------------------------------
 -- Weapon masters: the nearest one, and a map pin on a click
 ---------------------------------------------------------------------------
+-- The client's name for a master, else the English one (a German or a
+-- British client finds no names of its own and shows the English name).
 local function MasterName(trainer)
 	local locale = GetLocale and GetLocale() or "enUS"
-	if locale == "enGB" then locale = "enUS" end
 	return trainer.names[locale] or trainer.names.enUS or L["Weapon Master"]
 end
+M.MasterName = MasterName -- exposed for inspection (tools/locale/test_language_rules.lua)
 
 local function AreaName(id)
 	return C_Map and C_Map.GetAreaInfo and Try(C_Map.GetAreaInfo, id) or L["Area %s"]:format(tostring(id))
