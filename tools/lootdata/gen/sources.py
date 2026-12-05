@@ -5,8 +5,9 @@ summary of the other tables.
 
 The parts, in this order (each one only when it has something):
 
-  n, o   the drops: every entry of LD.loot (n, a creature) and
-         LD.objectLoot (o, an object) that lists the item, with the chance
+  n, o   the drops: every entry of LD.loot (n, a creature) and of
+         creatures.object_loot() (o, an object of LD.objects; the table is
+         not written to Creatures.lua) that lists the item, with the chance
          as written there (negative: a quest drop). Best first by the size
          of the chance as written (|chance|), on a tie creatures before
          objects, then by id. The first 8 (DROPS); the rest as "+<n>".
@@ -27,21 +28,23 @@ The parts, in this order (each one only when it has something):
 
 An item without any part has no entry; the entries are sorted by item id.
 
-Inputs from other files (data(path)): Creatures.lua (LD.loot,
-LD.objectLoot), World.lua, Vendors.lua, Recipes.lua, Quests.lua (LD.quests,
+Inputs from other files (data(path)): Creatures.lua (LD.loot), World.lua, Vendors.lua, Recipes.lua, Quests.lua (LD.quests,
 LD.questByItem, LD.tokens) and Attunements.lua (LD.attunes, for
 with_source()). Their generators come before this one; items (it lists the
 keys of LD.sources) comes after it. sources does not read Items.lua: the
-rule for k is computed from the snapshot.
+rule for k and the object drops are computed from the snapshot (the object
+drops through gen/creatures.py, which reads Quests.lua, Journey.lua,
+Attunements.lua, Instances.lua and World.lua).
 
 Licensed Apache-2.0 like the rest of conUI (tools/lootdata/README.md).
 """
-from . import common, inputs, items, luaread
+from . import common, creatures, inputs, items, luaread
 
 NAME = "sources"
 OUTPUTS = ["Sources.lua"]
-TABLES = ["item_template", "spell_template", "creature_template", "creature_loot_template", "gameobject_template",
-          "gameobject_loot_template", "reference_loot_template"]
+TABLES = list(dict.fromkeys(["item_template", "spell_template", "creature_template", "creature_loot_template",
+                             "gameobject_template", "gameobject_loot_template", "reference_loot_template"]
+                            + creatures.TABLES))
 
 DROPS = 8          # drops named per item, the rest as +<n>
 KINDS = "no"       # on a tie: creatures (n) before objects (o)
@@ -54,12 +57,14 @@ HEAD = ('-- itemID = "n<npc>:<chance>,o<object>:<chance>,+<more>,q<quest>,c<ques
 # ----------------------------------------------------------------------
 # The parts
 # ----------------------------------------------------------------------
-def drops(data):
-    """{item: [(kind, id, chance text)]} of LD.loot (n) and LD.objectLoot (o)."""
-    text = data("Creatures.lua")
+def drops(snap, data):
+    """{item: [(kind, id, chance text)]} of LD.loot (n) and
+    creatures.object_loot() (o)."""
+    tables = (("n", luaread.assignment(data("Creatures.lua"), "loot").items()),
+              ("o", creatures.object_loot(snap, data)))
     out = {}
-    for kind, table in (("n", "loot"), ("o", "objectLoot")):
-        for key, entry in luaread.assignment(text, table).items():
+    for kind, entries in tables:
+        for key, entry in entries:
             for part in entry.split(","):
                 item, chance = part.split(":")
                 out.setdefault(int(item), []).append((kind, key, chance))
@@ -105,7 +110,7 @@ def craft_parts(snap, data):
     templates = snap.by_key("item_template")
     spells = snap.by_key("spell_template", "Id")
     dropped = items.droppers(snap)
-    named = inputs.named_items(data)
+    named = inputs.named_items(data, snap)
     made = {}
     for spell, record in luaread.assignment(data("Recipes.lua"), "crafts").items():
         result = int(record.split("|")[0].split(":")[0])
@@ -130,7 +135,7 @@ def token_parts(data):
 
 def sources(snap, data):
     """{item: text} of LD.sources."""
-    dropped = drops(data)
+    dropped = drops(snap, data)
     quests = quest_parts(data)
     world = set(luaread.assignment(data("World.lua"), "worldDrops"))
     vendors = set(luaread.assignment(data("Vendors.lua"), "vendorByItem"))

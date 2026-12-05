@@ -5,12 +5,5 @@
   "18564": "One of the two bindings that start the Thunderfury quest.",
   "18705": "Hunter quest item for the bow Rhok'delar.",
   "22726": "Collect 40 to begin the quest line for Atiesh, Greatstaff of the Guardian."
- },
- "roleNotes": {
-  "caster": "Spell damage and spell hit first, then spell critical strike and intellect; stamina only as much as the fight needs.",
-  "healer": "Healing power first, then mana regeneration (spirit while leveling, mana per 5 seconds in raids) and intellect.",
-  "melee": "Hit chance up to the cap first, then strength or agility and attack power; critical strike and weapon skill after that.",
-  "ranged": "Agility and hit chance first, then attack power and critical strike; keep a strong ranged weapon ahead of melee gear.",
-  "tank": "Stamina and armor first, then defense until raid bosses can no longer land critical hits on you; avoidance and threat after that."
  }
 }

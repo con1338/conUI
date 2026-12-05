@@ -1,9 +1,0 @@
-{
- "spawnCount": {
-  "10813": {
-   "count": 1,
-   "snapshotCount": 0,
-   "why": "Balnazzar has no spawn of his own in classic-db: in Stratholme, Grand Crusader Dathrohan (10812, one spawn) turns into him during the fight. EldoUI counts that one spawn."
-  }
- }
-}

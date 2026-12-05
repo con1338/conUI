@@ -1,10 +1,9 @@
 """EldoUI_LootData/World.lua: the random world drops (LD.worldDrops), the
-rare and boss-rank creatures of the open world (LD.rares, LD.rareFlags) and
+rare and boss-rank creatures of the open world (LD.rares) and
 the other open-world creatures with gear of their own (LD.worldMobs).
 
   LD.worldDrops  itemID = "minLevel-maxLevel:chance"
   LD.rares       {npcID, ...}
-  LD.rareFlags   npcID = "letters"   e rank 2, r rank 4, b rank 3, l loot
   LD.worldMobs   {npcID, ...}
 
 Chances are gen/loot.py's with the world drop tables 60000-60999 counted
@@ -45,8 +44,7 @@ Delight, Pendant of Myzrael). Every item of the world drop tables
 
 LD.rares: creatures of rank 2, 3 or 4 with a loot table and spawns only in
 the open world (General Rajaxx, also spawned in Ahn'Qiraj, is not one; the
-faction leaders have no loot table). LD.rareFlags: for each, e (rank 2), r
-(rank 4) or b (rank 3), and l when it has a loot table.
+faction leaders have no loot table).
 
 LD.worldMobs: the other creatures (not in LD.rares) with spawns only in the
 open world whose LD.loot entry (creatures.LootRule, with the world drops
@@ -78,13 +76,11 @@ LOW = creatures.LOW                    # 2 %, as in LD.loot
 MANY = 8                               # the data allow 8 to 46
 BAND = (Fraction(5, 100), Fraction(95, 100))
 OPEN_WORLD_MAPS = creatures.OPEN_WORLD_MAPS
-RARE_FLAGS = {2: "e", 4: "r", 3: "b"}
+RARE_RANKS = {2, 3, 4}  # elite rare, world boss, rare
 
 DROPS_HEAD = ('-- itemID = "minLevel-maxLevel:chance" (random world drop: creature level band, median chance '
               "per kill)")
 RARES_HEAD = "-- rare and boss-rank creatures in the open world"
-FLAGS_HEAD = ('-- npcID = "letters" for every id in LD.rares: e rare elite (rank 2), r rare (rank 4), '
-              "b world boss (rank 3), l has loot")
 MOBS_HEAD = "-- other open-world creatures with uncommon or better drops of their own"
 
 int_ = common.int_
@@ -179,11 +175,7 @@ def world_drops(snap, templates=None, spawns=None, overrides_path=None):
 
 def rares(templates, spawns):
     return sorted(npc for npc, row in templates.items()
-                  if int_(row, "Rank") in RARE_FLAGS and int_(row, "LootId") and spawns.only_outside(npc))
-
-
-def rare_flags(row):
-    return RARE_FLAGS[int_(row, "Rank")] + ("l" if int_(row, "LootId") else "")
+                  if int_(row, "Rank") in RARE_RANKS and int_(row, "LootId") and spawns.only_outside(npc))
 
 
 def world_mobs(snap, data, templates, spawns, drops, rare_list):
@@ -216,9 +208,7 @@ def generate(snap, data, overrides_path=None):
     ]
     lines += ["[%d]=%s," % (item, common.lua_string("%d-%d:%s" % (lo, hi, common.lua_number(loot.round_percent(p)))))
               for item, (lo, hi, p) in sorted(drops.items())]
-    lines += ["}", RARES_HEAD, common.lua_assign("rares", rare_list), FLAGS_HEAD, "LD.rareFlags = {"]
-    lines += ["[%d]=%s," % (npc, common.lua_string(rare_flags(templates[npc]))) for npc in rare_list]
-    lines += ["}", MOBS_HEAD, common.lua_assign("worldMobs", mobs), ""]
+    lines += ["}", RARES_HEAD, common.lua_assign("rares", rare_list), MOBS_HEAD, common.lua_assign("worldMobs", mobs), ""]
     return {OUTPUTS[0]: "\n".join(lines)}
 
 

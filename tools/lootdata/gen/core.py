@@ -22,14 +22,14 @@ NAME = "core"
 OUTPUTS = ["Core.lua"]
 TABLES = []
 
-# LD.version stays EldoUI's 1.8.0 while the content is unchanged (BAUPLAN.md,
-# "Entscheidungen" 6): overrides/version.json. LD.format 1 is the only one
-# the addon reads.
+# LD.version is our own (con-<n>, BAUPLAN.md "Entscheidungen" 6 and question
+# 6): overrides/version.json. LD.format 2 is the only one the addon reads
+# (format 2 dropped the fields and tables nothing read; BAUPLAN.md question 4).
 VERSION_FILE = os.path.join(overrides.FOLDER, "version.json")
-FORMAT = 1
-LICENSE = "GPL-3.0-or-later"
+FORMAT = 2
 
-# counts key -> (file, LD table)
+# counts key -> (file, LD table); the ones the addon shows (/lg data, the
+# quest export)
 COUNTS = {
     "crafts": ("Recipes.lua", "crafts"),
     "events": ("Events.lua", "events"),
@@ -38,9 +38,7 @@ COUNTS = {
     "journey": ("Journey.lua", "journey"),
     "mobs": ("Creatures.lua", "mobs"),
     "quests": ("Quests.lua", "quests"),
-    "services": ("Services.lua", "services"),
     "vendors": ("Vendors.lua", "vendors"),
-    "worldDrops": ("World.lua", "worldDrops"),
 }
 
 
@@ -70,7 +68,6 @@ def generate(snap, data):
         common.lua_assign("commit", snap.commit),
         common.lua_assign("build", snap.meta["date"]),
         common.lua_assign("source", snap.meta["source"]),
-        common.lua_assign("license", LICENSE),
         common.lua_assign("counts", counts(data)),
         "",
     ]

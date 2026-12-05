@@ -29,12 +29,6 @@ sys.dont_write_bytecode = True
 from gen import common, luaread  # noqa: E402
 
 
-def event_phases(data):
-    """{eventID: phase} of the events that name a content phase."""
-    events = luaread.assignment(data("Events.lua"), "events")
-    return {eid: event["phase"] for eid, event in events.items() if "phase" in event}
-
-
 def tables(*specs):
     """A SPECS entry: the LD tables (file, name) as they are."""
     def pick(data):
@@ -73,7 +67,7 @@ def attunements(data):
             "notClassChain": {}}
 
 
-INSTANCE_KEPT = ["name", "map", "kind", "min", "max", "size", "status", "aliases", "area", "parent", "phase"]
+INSTANCE_KEPT = ["name", "map", "kind", "min", "max", "size", "status", "aliases", "area", "parent"]
 
 
 def instances(data):
@@ -98,16 +92,14 @@ def instances(data):
 # JSON file -> function(data) -> the object to write. data(path) reads a data file.
 SPECS = {
     "attunements.json": attunements,
-    "notes.json": tables(("Items.lua", "itemNotes"), ("Events.lua", "roleNotes")),
-    "phases.json": lambda data: dict(tables(("Events.lua", "phases"), ("Events.lua", "phaseByFaction"),
-                                            ("Events.lua", "phaseHonor"))(data), eventPhase=event_phases(data)),
+    "notes.json": tables(("Items.lua", "itemNotes")),
     "instances.json": instances,
 }
 
 # JSON files in this folder that never were part of the Lua files: written by
 # hand from the start (a named exception to a rule with its reason, the
 # version and the commit it is for).
-HAND_KEPT = ["creatures.json", "quests.json", "services.json", "spawns.json", "version.json", "world.json"]
+HAND_KEPT = ["quests.json", "services.json", "spawns.json", "version.json", "world.json"]
 
 
 def jsonable(value):

@@ -2,7 +2,7 @@
 what bosses and trash drop, what the door asks for and their quests.
 
   LD.instances     key = {name, map, kind, min, max, size, status, aliases,
-                   parent?, area?, phase?, access? = {level, items?, quests?},
+                   parent?, access? = {level, items?, quests?},
                    bosses = {{npc, also?, object?, rare?, loot}}, trash, quests}
   LD.instanceOrder the keys in the order the addon lists them
   LD.groups        key = {name, aliases, wings, quests} (Scarlet Monastery,
@@ -10,7 +10,8 @@ what bosses and trash drop, what the door asks for and their quests.
                    wings)
 
 Ours (overrides/instances.json): name, map, kind, levels, size, status,
-aliases, parent, area, phase, the bosses in their order with also (more
+aliases, parent, area (the zone rule below; not written), the bosses in
+their order with also (more
 creatures of one encounter), object (the chest it leaves) and rare,
 instanceOrder, the groups, and the quests the zone rule below does not put
 there. Nothing in classic-db orders the bosses this way (the client's
@@ -62,7 +63,7 @@ Licensed Apache-2.0 like the rest of conUI (tools/lootdata/README.md).
 import os
 import weakref
 
-from . import common, creatures, events, loot, overrides as overrides_, quests, world
+from . import common, creatures, loot, overrides as overrides_, quests, world
 
 NAME = "instances"
 OUTPUTS = ["Instances.lua"]
@@ -72,7 +73,7 @@ OVERRIDES = os.path.join(overrides_.FOLDER, "instances.json")
 
 BOSS_RANK = 3  # creature_template.Rank: a boss
 
-INSTANCES_HEAD = ("-- key = {name, map, kind, min, max, size, status, aliases, parent?, area?, phase?, access? = "
+INSTANCES_HEAD = ("-- key = {name, map, kind, min, max, size, status, aliases, parent?, access? = "
                   "{level, items?, quests?} (what the door asks, areatrigger_teleport), bosses = {{npc, also?, "
                   "object?, rare?, loot = \"itemID:chance,...\"}}, trash = \"itemID:chance:npcID,...\", quests = "
                   "\"questID,...\"}")
@@ -85,14 +86,12 @@ int_ = common.int_
 # ----------------------------------------------------------------------
 # overrides/instances.json
 # ----------------------------------------------------------------------
-def load_overrides(path=None, phases_path=None):
+def load_overrides(path=None):
     """overrides/instances.json, checked (OverrideError): instanceOrder names
     every instance once; a group's wings are instances whose parent is the
     group, a parent is a group; aliases are unique among the instances and
     among the groups; a quest is listed once; an area belongs to one
-    instance or to wings of one group; a phase is one of
-    overrides/phases.json (like the phases of events and factions there:
-    two hand-kept files that contradict each other, not data that aged)."""
+    instance or to wings of one group."""
     path = path or OVERRIDES
     name = "overrides/" + os.path.basename(path)
     raw = overrides_.load(path, overrides_.INSTANCES)
@@ -124,10 +123,6 @@ def load_overrides(path=None, phases_path=None):
             if quest in listed:
                 fail("quest %d is listed for %s and %s" % (quest, listed[quest], key))
             listed[quest] = key
-    phases = events.load_phases(phases_path)["phases"]
-    for key, inst in sorted(insts.items()):
-        if "phase" in inst and inst["phase"] not in phases:
-            fail("instances.%s.phase: phase %d is not in overrides/phases.json" % (key, inst["phase"]))
     for area, keys in sorted(area_keys(raw).items()):
         if len(keys) > 1 and len({insts[k].get("parent") for k in keys} - {None}) != 1:
             fail("area %d belongs to %s, which are not wings of one group" % (area, ", ".join(sorted(keys))))
@@ -301,9 +296,8 @@ class Instances:
     def record(self, key):
         inst = self.raw["instances"][key]
         out = {k: inst[k] for k in ("name", "map", "kind", "min", "max", "size", "status", "aliases")}
-        out.update({k: inst[k] for k in ("parent", "phase") if k in inst})
-        if inst["area"]:
-            out["area"] = inst["area"]
+        if "parent" in inst:
+            out["parent"] = inst["parent"]
         if inst["map"] in self.access:
             out["access"] = self.access[inst["map"]]
         bosses = []

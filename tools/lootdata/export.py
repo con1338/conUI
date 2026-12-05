@@ -2,7 +2,7 @@
 """Export the tables the loot data generators read from a classic-db built
 in MariaDB (tools/lootdata/build_db.sh) into a snapshot folder:
 
-  <snap>/<db>.<table>.tsv.gz    one file per table (db: world, de, zh)
+  <snap>/<db>.<table>.tsv.gz    one file per table (db: world, de)
   <snap>/client.<table>.tsv.gz  client tables classic-db lacks (CLIENT_TABLES),
                                 from wago.tools (wow_classic_era, CLIENT_BUILD)
   <snap>/meta.json              commit, date, server, client build and the
@@ -10,7 +10,7 @@ in MariaDB (tools/lootdata/build_db.sh) into a snapshot folder:
                                 columns and rows
 
   python3 tools/lootdata/export.py --commit <sha> --date <yyyy-mm-dd> \\
-      --world lootdata_world --de lootdata_de --zh lootdata_zh <snap>
+      --world lootdata_world --de lootdata_de <snap>
 
 --client-csv <folder> reads <folder>/<table>.csv instead of wago.tools (no
 network; the CSV as wago.tools gives it). --fetch-client <folder> only gets
@@ -93,7 +93,7 @@ WORLD_TABLES = [
     "waypoint_path", "waypoint_path_name", "world_template",
 ]
 LOCALE_TABLES = ["locales_creature", "locales_gameobject", "locales_item", "locales_quest"]
-DATABASES = {"world": WORLD_TABLES, "de": LOCALE_TABLES, "zh": LOCALE_TABLES}
+DATABASES = {"world": WORLD_TABLES, "de": LOCALE_TABLES}
 
 # Client tables (DBC/DB2) the loot data needs and classic-db does not have:
 # CreatureSpellData (a tamed beast's pet spells, LD.tameSpells). The Classic
@@ -350,7 +350,6 @@ def main(argv=None):
     parser.add_argument("--date", help="that commit's date, YYYY-MM-DD (LD.build)")
     parser.add_argument("--world", default="lootdata_world")
     parser.add_argument("--de", default="lootdata_de")
-    parser.add_argument("--zh", default="lootdata_zh")
     parser.add_argument("--client-build", default=CLIENT_BUILD, help="wow_classic_era build of the client tables")
     parser.add_argument("--client-csv", help="folder with <table>.csv for the client tables (instead of wago.tools)")
     parser.add_argument("--fetch-client", metavar="FOLDER",
@@ -363,7 +362,7 @@ def main(argv=None):
         parser.error("the snapshot folder, --commit and --date are needed (or --fetch-client)")
     clients = client_tables(args.client_build, args.client_csv)
     base = client()
-    names = {"world": args.world, "de": args.de, "zh": args.zh}
+    names = {"world": args.world, "de": args.de}
     target = os.path.abspath(args.snapshot)
     os.makedirs(os.path.dirname(target), exist_ok=True)
     work = tempfile.mkdtemp(prefix=".%s.export-" % os.path.basename(target), dir=os.path.dirname(target))

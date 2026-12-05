@@ -2,10 +2,10 @@
 (LD.items) and our own short notes on a few of them (LD.itemNotes).
 
   itemID = "name|quality|class|subclass|slot|itemLevel|reqLevel|classMask|
-            raceMask|bind|skill:rank|stats|weapon|set|spells|flags|
-            startsQuest|faction:rank|honorRank|teaches"
+            raceMask|bind|skill:rank|stats|weapon|set|flags|startsQuest|
+            faction:rank|honorRank|teaches"
 
-Empty fields at the end are left out. Fields 1-7, 10, 14, 17 and 19 are
+Empty fields at the end are left out. Fields 1-7, 10, 14, 16 and 18 are
 item_template as it is (name without trailing blanks); the others:
 
   classMask, raceMask  empty when the item allows every class (all of 1503)
@@ -19,8 +19,6 @@ item_template as it is (name without trailing blanks); the others:
   weapon               min-max[+min-max:school...]@delay; every damage range
                        with a maximum above 0, the first without its school;
                        the values rounded half to even (20.5 -> 20)
-  spells               u<id> use, p<id> chance on hit, e<id> an equip spell
-                       with an effect the stats do not show; slot order
   flags                U unique (maxcount 1), M mount (a spell with aura 78),
                        P companion (a spell with effect 97), B<n> bag slots
   teaches              the craft a recipe teaches: a use spell's effect 36
@@ -54,11 +52,11 @@ from . import common, inputs, luaread, overrides
 NAME = "items"
 OUTPUTS = ["Items.lua"]
 TABLES = ["item_template", "spell_template", "creature_template", "creature_loot_template",
-          "gameobject_template", "gameobject_loot_template", "reference_loot_template"]
+          "gameobject_template", "gameobject_loot_template", "reference_loot_template", "quest_template"]
 NOTES = os.path.join(overrides.FOLDER, "notes.json")
 
 FIELDS = ("name|quality|class|subclass|slot|itemLevel|reqLevel|classMask|raceMask|bind|skill:rank|stats|weapon|"
-          "set|spells|flags|startsQuest|faction:rank|honorRank|teaches")
+          "set|flags|startsQuest|faction:rank|honorRank|teaches")
 
 ALL_CLASSES = 1503  # warrior, paladin, hunter, rogue, priest, shaman, mage, warlock, druid
 ALL_RACES = 255     # the eight Classic races
@@ -83,7 +81,7 @@ RESISTANCES = {0: "arm", 1: "holy", 2: "fire", 3: "nature", 4: "frost", 5: "shad
 DEFENSE = 95
 WEAPON_SKILLS = {43, 44, 45, 46, 54, 55, 136, 160, 162, 172, 173, 176, 226, 228, 229, 473}
 
-TRIGGERS = {0: "u", 1: "e", 2: "p"}
+EQUIP = 1  # spelltrigger: on equip
 NOT_GEAR = common.NOT_GEAR
 # EldoUI's leftovers: "Deprecated ...", "Test ...", "ZZZZZ sword", "Monster - ...".
 JUNK_NAME = re.compile(r"(Deprecated|Test\b|TEST\b|ZZ|Monster - )")
@@ -118,10 +116,9 @@ def aura_keys(aura, misc):
 
 
 def spell_stats(spell, stats):
-    """Add an equip spell's stats; True when every effect it has shows."""
+    """Add an equip spell's stats (the effects the stats can show)."""
     if spell is None:
-        return False
-    shown = True
+        return
     for e in (1, 2, 3):
         effect = int_(spell, "Effect%d" % e)
         if not effect:
@@ -132,14 +129,12 @@ def spell_stats(spell, stats):
         if aura == 99 and int_(spell, "Stances"):
             keys = ["apferal"]  # attack power in cat, bear and moonkin form only
         if not keys:
-            shown = False
             continue
         value = int_(spell, "EffectBasePoints%d" % e) + int_(spell, "EffectBaseDice%d" % e)
         if aura == 123:
             value = -value  # spell penetration lowers the target's resistance
         for key in keys:
             stats[key] = stats.get(key, 0) + value
-    return shown
 
 
 def slots(row):
@@ -148,7 +143,7 @@ def slots(row):
             if int_(row, "spellid_%d" % i)]
 
 
-def stats_and_spells(entry, row, spells):
+def item_stats(entry, row, spells):
     stats = {}
     for i in range(1, 11):
         value = int_(row, "stat_value%d" % i)
@@ -161,16 +156,10 @@ def stats_and_spells(entry, row, spells):
         value = int_(row, column)
         if value:
             stats[key] = stats.get(key, 0) + value
-    listed = []
     for spell_id, trigger in slots(row):
-        if trigger not in TRIGGERS:
-            raise ValueError("item %d: spell %d has trigger %d, which gen/items.py does not know"
-                             % (entry, spell_id, trigger))
-        if trigger == 1 and spell_stats(spells.get(spell_id), stats):
-            continue
-        listed.append("%s%d" % (TRIGGERS[trigger], spell_id))
-    text = ",".join("%s=%d" % (k, stats[k]) for k in sorted(stats) if stats[k])
-    return text, ",".join(listed)
+        if trigger == EQUIP:
+            spell_stats(spells.get(spell_id), stats)
+    return ",".join("%s=%d" % (k, stats[k]) for k in sorted(stats) if stats[k])
 
 
 # ----------------------------------------------------------------------
@@ -234,13 +223,13 @@ def teaches(row, spells):
 
 
 def record(entry, row, spells):
-    stats, spell_text = stats_and_spells(entry, row, spells)
+    stats = item_stats(entry, row, spells)
     fields = [
         row["name"].rstrip(), str(int_(row, "Quality")), str(int_(row, "class")), str(int_(row, "subclass")),
         str(int_(row, "InventoryType")), str(int_(row, "ItemLevel")), str(int_(row, "RequiredLevel")),
         mask(int_(row, "AllowableClass"), ALL_CLASSES), mask(int_(row, "AllowableRace"), ALL_RACES),
         str(int_(row, "bonding")), pair(row, "RequiredSkill", "RequiredSkillRank"), stats, weapon(row),
-        nonzero(row, "itemset"), spell_text, flags(row, spells), nonzero(row, "startquest"),
+        nonzero(row, "itemset"), flags(row, spells), nonzero(row, "startquest"),
         pair(row, "RequiredReputationFaction", "RequiredReputationRank"), nonzero(row, "requiredhonorrank"),
         teaches(row, spells),
     ]
@@ -310,16 +299,16 @@ def with_source(entry, row, spells, dropped_by, named):
             or kept(row, spells, dropped_by))
 
 
-def named_elsewhere(data):
+def named_elsewhere(snap, data):
     """Items the other files name: LD.sources keys; reqItems, providedItem and
     the i<item> starters of LD.quests; the goal items of LD.attunes."""
-    return set(luaread.assignment(data("Sources.lua"), "sources")) | inputs.named_items(data)
+    return set(luaread.assignment(data("Sources.lua"), "sources")) | inputs.named_items(data, snap)
 
 
 def select(snap, data, templates, spells):
     dropped = droppers(snap)
     chosen = {entry for entry, row in templates.items() if kept(row, spells, dropped.get(entry, set()))}
-    return chosen | (named_elsewhere(data) & set(templates))
+    return chosen | (named_elsewhere(snap, data) & set(templates))
 
 
 # ----------------------------------------------------------------------
