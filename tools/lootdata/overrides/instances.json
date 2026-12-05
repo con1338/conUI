@@ -15,7 +15,6 @@
    "area": [
     3429
    ],
-   "phase": 5,
    "bosses": [
     {
      "npc": 15348
@@ -85,7 +84,6 @@
    "area": [
     3428
    ],
-   "phase": 5,
    "bosses": [
     {
      "npc": 15263
@@ -295,7 +293,6 @@
    "area": [
     2677
    ],
-   "phase": 3,
    "bosses": [
     {
      "npc": 12435
@@ -397,7 +394,6 @@
     2557
    ],
    "parent": "diremaul",
-   "phase": 2,
    "bosses": [
     {
      "npc": 14354
@@ -447,7 +443,6 @@
     2557
    ],
    "parent": "diremaul",
-   "phase": 2,
    "bosses": [
     {
      "npc": 14326
@@ -507,7 +502,6 @@
     2557
    ],
    "parent": "diremaul",
-   "phase": 2,
    "bosses": [
     {
      "npc": 11489
@@ -835,7 +829,6 @@
    "area": [
     2717
    ],
-   "phase": 1,
    "bosses": [
     {
      "npc": 12118
@@ -891,7 +884,6 @@
    "area": [
     3456
    ],
-   "phase": 6,
    "bosses": [
     {
      "npc": 15956
@@ -965,7 +957,6 @@
    "area": [
     2159
    ],
-   "phase": 1,
    "bosses": [
     {
      "npc": 10184
@@ -1687,7 +1678,6 @@
     19,
     1977
    ],
-   "phase": 4,
    "bosses": [
     {
      "npc": 14517

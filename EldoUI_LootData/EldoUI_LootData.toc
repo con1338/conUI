@@ -3,7 +3,7 @@
 ## Notes: Loot tables, drop chances, creatures, spawns, quests and the pet abilities of tameable beasts for conUI's Loot Guide and Training. Classic values from CMaNGOS classic-db; WoW: Forever may differ.
 ## Author: conUI
 ## X-Credits: Eldodeldo (original loot data and its generator); data from CMaNGOS classic-db
-## Version: 1.8.0
+## Version: con-1
 ## Group: EldoUI
 ## Category: User Interface
 ## IconTexture: Interface\AddOns\EldoUI\Media\Textures\EldoIcon.tga
@@ -29,4 +29,3 @@ Attunements.lua
 Services.lua
 Routes.lua
 Locale\deDE.lua
-Locale\zhCN.lua

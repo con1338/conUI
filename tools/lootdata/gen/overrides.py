@@ -18,8 +18,7 @@ addon tell apart):
   attunes.*.side       Alliance, Horde, both
   attunes.*.flags      a, d, ad (a any goal quest, d boss drop)
 
-  NOTES      notes.json      itemNotes {item: text}, roleNotes {role: text}
-  CREATURES  creatures.json  spawnCount {npc: {count, snapshotCount, why}}
+  NOTES      notes.json      itemNotes {item: text}
   VERSION    version.json    version, attuneVersion, commit, why
   QUESTS     quests.json     toQuests {quest: {why}}, toJourney {quest: {why}},
                              notQuestByItem {item: {why}}
@@ -27,20 +26,17 @@ addon tell apart):
   SPAWNS     spawns.json     spawnsOf {npc: {npc, why}}
   SERVICES   services.json   name {npc: {name, snapshotName, why}}
   INSTANCES  instances.json  instances {key: {name, map, kind, min, max, size,
-                             status, aliases, area, bosses, quests, parent?,
-                             phase?}}, instanceOrder [key], groups {key: {name,
+                             status, aliases, area, bosses, quests, parent?}},
+                             instanceOrder [key], groups {key: {name,
                              aliases, wings, quests}}
   ATTUNEMENTS attunements.json  attunes {key: {kind, group, side, instance,
                              minLevel, maxLevel, goalQuests?, goalItems?,
                              reputation?, links?, flags?}}, attuneOrder [key],
                              attuneForever {key: text}, notClassChain
                              {quest: {why}}
-  PHASES     phases.json     phases {n: {name, note}}, phaseByFaction
-                             {faction: n}, phaseHonor n, eventPhase {event: n}
 
 An override that replaces what the snapshot says also records what the
-snapshot said when it was made (creatures.json: snapshotCount,
-services.json: snapshotName), so the
+snapshot said when it was made (services.json: snapshotName), so the
 generator warns once classic-db says something else.
 
 Licensed Apache-2.0 like the rest of conUI; the JSON files are data,
@@ -87,9 +83,7 @@ class MapOf:
 
 
 ID = r"[1-9][0-9]*"
-NOTES = Fields({"itemNotes": MapOf(ID, str, "an item id"), "roleNotes": MapOf(r"[a-z]+", str, "a role")})
-CREATURES = Fields({"spawnCount": MapOf(ID, Fields({"count": int, "snapshotCount": int, "why": str}),
-                                        "a creature id")})
+NOTES = Fields({"itemNotes": MapOf(ID, str, "an item id")})
 VERSION = Fields({"version": str, "attuneVersion": str, "commit": str, "why": str})
 WHY = Fields({"why": str})
 QUESTS = Fields({"toQuests": MapOf(ID, WHY, "a quest id"), "toJourney": MapOf(ID, WHY, "a quest id"),
@@ -105,7 +99,7 @@ INSTANCES = Fields({
                                     "status": OneOf("classic", "seen", "none", "announced"),
                                     "aliases": ListOf(str), "area": ListOf(int),
                                     "bosses": ListOf(BOSS), "quests": ListOf(int)},
-                                   {"parent": str, "phase": int}), "an instance key"),
+                                   {"parent": str}), "an instance key"),
     "instanceOrder": ListOf(str),
     "groups": MapOf(KEY, Fields({"name": str, "aliases": ListOf(str), "wings": ListOf(str), "quests": ListOf(int)}),
                     "a group key")})
@@ -119,11 +113,6 @@ ATTUNEMENTS = Fields({
     "attuneOrder": ListOf(str),
     "attuneForever": MapOf(KEY, str, "an instance key"),
     "notClassChain": MapOf(ID, WHY, "a quest id")})
-PHASES = Fields({"phases": MapOf(ID, Fields({"name": str, "note": str}), "a phase number"),
-                 "phaseByFaction": MapOf(ID, int, "a faction id"), "phaseHonor": int,
-                 "eventPhase": MapOf(ID, int, "an event id")})
-
-
 def _type_name(spec):
     if spec is int:
         return "a whole number"

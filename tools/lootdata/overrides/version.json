@@ -1,6 +1,6 @@
 {
- "attuneVersion": "1.8.0-ec4f596",
+ "attuneVersion": "con-1-ec4f596",
  "commit": "ec4f596146be6467ea93c57397858e329e2db852",
- "version": "1.8.0",
- "why": "EldoUI's versions: they stay while the content stays the same (BAUPLAN.md, Entscheidungen 6). attuneVersion keys the guild sync with EldoUI players. Once a snapshot of another commit changes the content, set a version of our own (the scheme is still to be decided; BAUPLAN.md suggests e.g. con-1 and con-1-<commit>) and this commit."
+ "version": "con-1",
+ "why": "conUI's own versions (BAUPLAN.md, Entscheidungen 6 and question 6): con-<n> counts our releases of the data, attuneVersion adds the classic-db commit. con-1 is format 2 (the fields nothing read are gone). attuneVersion keys the guild sync of attunement progress; only players with the same value compare. Raise <n> when the content changes (a new classic-db commit or a change of the rules) and set the commit here."
 }

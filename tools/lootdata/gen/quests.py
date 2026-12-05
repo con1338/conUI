@@ -6,10 +6,9 @@ them; Journey.lua has every other quest a player can pick up, shorter.
 Quests.lua
   LD.quests        questID = "title|level|minLevel|raceMask|classMask|
                    zoneOrSort|instanceKey|allOf|anyOf|activeQuest|
-                   exclusiveGroup|nextInChain|starts|ends|reqItems|
-                   reqTargets|choiceRewards|rewards|money|moneyAtMax|
-                   reputation|type|suggestedPlayers|skill:value|
-                   providedItem|minRep|maxRep|breadcrumbFor"
+                   nextInChain|starts|ends|reqItems|reqTargets|
+                   choiceRewards|rewards|money|moneyAtMax|reputation|type|
+                   suggestedPlayers|skill:value|minRep|breadcrumbFor"
   LD.questText     questID = Objectives (English)
   LD.questByItem   itemID = "questID,..." (LD.quests that reward the item)
   LD.tokens        tokenItemID = "classMask:itemID,..."
@@ -59,14 +58,16 @@ empty for the masks, ids and amounts, not for levels and zoneOrSort), and:
                 exclusive group < 0 (all of the group) goes to allOf, the
                 others to anyOf; a single one alone is allOf
   activeQuest   -PrevQuestId when it is < 0
-  exclusiveGroup  when > 0
   starts, ends  n<npc>, o<object>, i<item> (givers; enders have no items),
                 sorted by kind (i, n, o) and id
   reqItems      ReqItemId:Count; reqTargets n<npc>:count or o<object>:count
                 (ReqCreatureOrGOId < 0) in slot order; choiceRewards,
                 rewards id:count; reputation faction:value; skill:value,
-                minRep, maxRep faction:value
-  providedItem  SrcItemId
+                minRep faction:value
+  (Format 1 also had exclusiveGroup, providedItem and maxRep; the addon read
+  none of them. The exclusive groups still give LD.questClosedBy, the
+  provided items LD.questByItem and creatures' NAMED, the maximum
+  reputation LD.questEligibilityUnknown.)
   flags (Journey)  r repeatable (SpecialFlags bit 1), u no giver anywhere in
                 the world: no item gives it and no giving creature or object
                 has a spawn (gen/creatures.py spawn_guids, object_guids)
@@ -127,8 +128,8 @@ NOT_GEAR = common.NOT_GEAR
 KIND_ORDER = "ino"
 
 QUEST_FIELDS = ("title|level|minLevel|raceMask|classMask|zoneOrSort|instanceKey|allOf|anyOf|activeQuest|"
-                "exclusiveGroup|nextInChain|starts|ends|reqItems|reqTargets|choiceRewards|rewards|money|moneyAtMax|"
-                "reputation|type|suggestedPlayers|skill:value|providedItem|minRep|maxRep|breadcrumbFor")
+                "nextInChain|starts|ends|reqItems|reqTargets|choiceRewards|rewards|money|moneyAtMax|"
+                "reputation|type|suggestedPlayers|skill:value|minRep|breadcrumbFor")
 JOURNEY_FIELDS = ("title|level|minLevel|raceMask|classMask|zoneOrSort|starts|ends|allOf|anyOf|activeQuest|"
                   "nextInChain|breadcrumbFor|suggestedPlayers|type|skill:value|flags|reqItems")
 QUESTS_HEAD = '-- questID = "%s"' % QUEST_FIELDS
@@ -387,23 +388,21 @@ def named_items(sel, data):
 # Records
 # ----------------------------------------------------------------------
 def quest_fields(quest, row, sel):
-    """The 28 fields of LD.quests."""
+    """The 25 fields of LD.quests."""
     all_of, any_of, active = sel.chains.prerequisites(quest)
     targets = ["%s%d:%d" % ("n" if t > 0 else "o", abs(t), n) for t, n in slots(row, "ReqCreatureOrGOId", 4,
                                                                                     "ReqCreatureOrGOCount")]
-    group = int_(row, "ExclusiveGroup")
     return [
         row["Title"].rstrip(), str(int_(row, "QuestLevel")), str(int_(row, "MinLevel")),
         blank(int_(row, "RequiredRaces")), blank(int_(row, "RequiredClasses")), str(int_(row, "ZoneOrSort")),
-        sel.keys.get(quest, ""), all_of, any_of, active, blank(group if group > 0 else 0),
+        sel.keys.get(quest, ""), all_of, any_of, active,
         blank(int_(row, "NextQuestInChain")), ",".join(sel.starts.get(quest, [])), ",".join(sel.ends.get(quest, [])),
         pairs(slots(row, "ReqItemId", 4, "ReqItemCount")), ",".join(targets),
         pairs(slots(row, "RewChoiceItemId", 6, "RewChoiceItemCount")), pairs(slots(row, "RewItemId", 4, "RewItemCount")),
         blank(int_(row, "RewOrReqMoney")), blank(int_(row, "RewMoneyMaxLevel")),
         pairs(slots(row, "RewRepFaction", 5, "RewRepValue")), blank(int_(row, "Type")),
-        blank(int_(row, "SuggestedPlayers")), skill(row), blank(int_(row, "SrcItemId")),
-        rep(row, "RequiredMinRepFaction", "RequiredMinRepValue"),
-        rep(row, "RequiredMaxRepFaction", "RequiredMaxRepValue"), blank(int_(row, "BreadcrumbForQuestId")),
+        blank(int_(row, "SuggestedPlayers")), skill(row),
+        rep(row, "RequiredMinRepFaction", "RequiredMinRepValue"), blank(int_(row, "BreadcrumbForQuestId")),
     ]
 
 
@@ -422,8 +421,8 @@ def journey_fields(quest, row, sel, spawned):
         flags += "r"
     if not any(spawned(code) for code in sel.starts.get(quest, [])):
         flags += "u"
-    return [f[0], f[1], f[2], f[3], f[4], f[5], f[12], f[13], f[7], f[8], f[9], f[11], f[27], f[22], f[21], f[23],
-            flags, f[14]]
+    return [f[0], f[1], f[2], f[3], f[4], f[5], f[11], f[12], f[7], f[8], f[9], f[10], f[24], f[21], f[20], f[22],
+            flags, f[13]]
 
 
 def record(fields):

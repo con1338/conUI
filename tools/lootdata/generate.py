@@ -74,8 +74,9 @@ from gen import (attunements, common, core, creatures, events, instances, items,
 #   spawns reads Creatures (which ids: LD.mobs, LD.objects; instanceKey) and
 #     Instances (the map of an instance): it comes after creatures;
 #   services reads no other file (all from the snapshot);
-#   sources reads Creatures (LD.loot, LD.objectLoot), World, Vendors,
-#     Recipes, Quests (LD.questByItem, LD.tokens) and Attunements: it comes
+#   sources reads Creatures (LD.loot; the object drops through
+#     creatures.object_loot(), which reads what creatures reads), World,
+#     Vendors, Recipes, Quests (LD.questByItem, LD.tokens) and Attunements: it comes
 #     after all of them, and none of them reads Sources.lua; it does not read
 #     Items.lua (the rule for k is items.with_source() on the snapshot);
 #   items reads Sources, Quests and Attunements: their generators come before
@@ -86,7 +87,7 @@ from gen import (attunements, common, core, creatures, events, instances, items,
 #     Routes.lua (core counts nothing in it);
 #   locale reads Items, Creatures, Services, Quests and Journey (which ids to
 #     name): their generators come before it and do not read Locale/deDE.lua
-#     or Locale/zhCN.lua (no file does);
+#     (no file does);
 #   core counts every file, so it is last.
 GENERATORS = [attunements, instances, quests, vendors, recipes, world, creatures, events, spawns, services, sources,
               items, routes, locale, core]

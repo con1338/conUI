@@ -2,10 +2,9 @@
 
 EldoUI_LootData = EldoUI_LootData or {}
 local LD = EldoUI_LootData
-LD.version = "1.8.0"
-LD.format = 1
+LD.version = "con-1"
+LD.format = 2
 LD.commit = "ec4f596146be6467ea93c57397858e329e2db852"
 LD.build = "2026-09-22"
 LD.source = "cmangos/classic-db"
-LD.license = "GPL-3.0-or-later"
-LD.counts = {crafts=1257,events=32,instances=33,items=11396,journey=1177,mobs=4864,quests=2957,services=640,vendors=312,worldDrops=2923}
+LD.counts = {crafts=1257,events=32,instances=33,items=11396,journey=1177,mobs=4864,quests=2957,vendors=312}

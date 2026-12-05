@@ -16,7 +16,7 @@ is made from, and what does it change that the generators read?
    said plainly in the report). `git diff --name-status -M` lists the update
    files (Updates/[0-9]*.sql, Updates/Instances/[0-9]*.sql) that are new,
    renamed (their load order changed), changed or gone, and the other
-   sources of the loot data (Full_DB/, the German and Chinese locales,
+   sources of the loot data (Full_DB/, the German locales,
    OtherLocales_cmangos_fixes.sql). Every new, changed or renamed update file
    is read whole as HEAD has it, a removed one as LD.commit had it: a changed
    line in the middle of a long INSERT has no keyword of its own. Each UPDATE,
@@ -74,7 +74,7 @@ LABEL_TEXT = "Neuer Stand von cmangos/classic-db für die Loot-Daten (classic-db
 MARKER = "lootdata-watch"
 UPDATE_DIRS = ("Updates", "Updates/Instances")
 # The other files build_db.sh loads (a prefix or a file).
-OTHER_SOURCES = ("Full_DB/", "locales/German/", "locales/Chinese/", "locales/OtherLocales_cmangos_fixes.sql")
+OTHER_SOURCES = ("Full_DB/", "locales/German/", "locales/OtherLocales_cmangos_fixes.sql")
 MAX_LIST = 40
 BODY_LIMIT = 60000
 TITLE_LIMIT = 250
@@ -92,7 +92,7 @@ class WatchError(Exception):
 def read_tables():
     """The world tables the generators read: the TABLES of every module in
     tools/lootdata/gen/ (generate.py imports them all). Locale and client
-    tables (de., zh., client.) are not in the update files."""
+    tables (de., client.) are not in the update files."""
     found = set()
     for name, module in list(sys.modules.items()):
         if name.startswith("gen.") and hasattr(module, "TABLES"):

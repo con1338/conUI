@@ -8,10 +8,10 @@
 #   1. Full_DB/*.sql.gz, Updates/[0-9]*.sql, Updates/Instances/[0-9]*.sql
 #      into the world database; the first error stops the build.
 #   2. locales/German/*.sql into its own database, then
-#      locales/OtherLocales_cmangos_fixes.sql; locales/Chinese/*.sql into a
-#      third one (German and Chinese insert the same keys). Both with
-#      utf8mb4 and --force; the known failures (KNOWN_LOCALE_ERRORS) are
-#      named, any other error stops the build.
+#      locales/OtherLocales_cmangos_fixes.sql, with utf8mb4 and --force; the
+#      known failure (KNOWN_LOCALE_ERRORS) is named, any other error stops
+#      the build. Only German: the loot data has no other language (the
+#      Chinese files are not loaded since format 2).
 #   3. export.py writes the tables to <snapshot-dir>.
 # The client tables (export.py CLIENT_TABLES) come first, before the server
 # starts: from wago.tools, or with LOOTDATA_CLIENT_CSV=<folder> from
@@ -30,8 +30,8 @@
 # and stops it at the end. To use a running server instead (a CI service
 # container), set LOOTDATA_MYSQL to the client command, e.g.
 #   LOOTDATA_MYSQL="mariadb -h127.0.0.1 -P3306 -uroot -proot"
-# The script drops and recreates the databases lootdata_world, lootdata_de
-# and lootdata_zh there (prefix: LOOTDATA_DB_PREFIX).
+# The script drops and recreates the databases lootdata_world and
+# lootdata_de there (prefix: LOOTDATA_DB_PREFIX).
 #
 # The SQL comes from classic-db, so the private server may not touch files:
 # --secure-file-priv points at an empty folder of its own (no SELECT ... INTO
@@ -54,7 +54,6 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 PREFIX=${LOOTDATA_DB_PREFIX:-lootdata}
 WORLD=${PREFIX}_world
 DE=${PREFIX}_de
-ZH=${PREFIX}_zh
 # The server's compiled default, set per session so an external server with
 # another configuration loads the same way.
 SQL_MODE="STRICT_TRANS_TABLES,ERROR_FOR_DIVISION_BY_ZERO,NO_AUTO_CREATE_USER,NO_ENGINE_SUBSTITUTION"
@@ -64,7 +63,6 @@ LOCALE_TABLES=(locales_item locales_creature locales_gameobject locales_quest lo
 # they do for EldoUI. Every ERROR line of the file must match; another error
 # in the same file stops the build.
 KNOWN_LOCALE_ERRORS=(
-	"locales/Chinese/locales_quest.sql|Unknown column 'CompletedText_loc4' (no Chinese quests)|^ERROR 1054 \(42S22\) at line [0-9]+: Unknown column 'CompletedText_loc4' in '[A-Za-z ]+'$"
 	"locales/German/locales_page_text_german.sql|Duplicate entry (page texts are not used)|^ERROR 1062 \(23000\) at line [0-9]+: Duplicate entry '[0-9]+' for key 'PRIMARY'$"
 )
 
@@ -201,19 +199,15 @@ load_locales() {
 	done
 }
 
-for db in "$DE" "$ZH"; do
-	sql -e "DROP DATABASE IF EXISTS \`$db\`; CREATE DATABASE \`$db\`;"
-	for t in "${LOCALE_TABLES[@]}"; do
-		sql -e "CREATE TABLE \`$db\`.\`$t\` LIKE \`$WORLD\`.\`$t\`;"
-	done
+sql -e "DROP DATABASE IF EXISTS \`$DE\`; CREATE DATABASE \`$DE\`;"
+for t in "${LOCALE_TABLES[@]}"; do
+	sql -e "CREATE TABLE \`$DE\`.\`$t\` LIKE \`$WORLD\`.\`$t\`;"
 done
 echo "== German locales $DE"
 load_locales "$DE" "$SRC"/locales/German/*.sql
 load_locales "$DE" "$SRC"/locales/OtherLocales_cmangos_fixes.sql
-echo "== Chinese locales $ZH"
-load_locales "$ZH" "$SRC"/locales/Chinese/*.sql
 
 echo "== Export to $SNAP"
 LOOTDATA_MYSQL_ARGV=$(printf '%s\n' "${CLIENT[@]}") python3 -I "$HERE/export.py" --commit "$COMMIT" --date "$DATE" \
-	--world "$WORLD" --de "$DE" --zh "$ZH" --client-csv "$WORK/client" "$SNAP" || exit 2
+	--world "$WORLD" --de "$DE" --client-csv "$WORK/client" "$SNAP" || exit 2
 echo "Done in $(($(date +%s) - start)) s."

@@ -29,7 +29,7 @@ import export  # noqa: E402
 import extract  # noqa: E402
 import generate as G  # noqa: E402
 from gen import common, core, creatures as creatures_gen, items as items_gen, locale as locale_gen  # noqa: E402
-from gen import loot as loot_gen, luaread  # noqa: E402
+from gen import loot as loot_gen, luaread, overrides as overrides_gen  # noqa: E402
 from gen import quests as quests_gen, recipes as recipes_gen, sources as sources_gen, vendors as vendors_gen  # noqa: E402
 from gen import camps as camps_gen, services as services_gen, spawns as spawns_gen, world as world_gen  # noqa: E402
 from gen import attunements as attunements_gen, events as events_gen, instances as instances_gen  # noqa: E402
@@ -181,7 +181,7 @@ raises("luaread: broken", luaread.LuaError, luaread.value, "{1,")
 # core and generate.py on a stand-in data folder
 # ----------------------------------------------------------------------
 COUNTS = {"crafts": 1, "events": 2, "instances": 1, "items": 3, "journey": 1, "mobs": 2, "quests": 1,
-          "services": 1, "vendors": 1, "worldDrops": 1}
+          "vendors": 1}
 ENTRY = {"instances": 'deadmines{n}={{name="The Deadmines"}},', "events": '[{n}]={{name="E{n}"}},'}
 
 
@@ -202,11 +202,10 @@ def expected_core(counts, commit=COMMIT, date="2026-01-02"):
         "EldoUI_LootData = EldoUI_LootData or {}",
         "local LD = EldoUI_LootData",
         'LD.version = "1.8.0"',
-        "LD.format = 1",
+        "LD.format = 2",
         'LD.commit = "%s"' % commit,
         'LD.build = "%s"' % date,
         'LD.source = "cmangos/classic-db"',
-        'LD.license = "GPL-3.0-or-later"',
         "LD.counts = {%s}" % ",".join("%s=%d" % (k, counts[k]) for k in sorted(counts)),
         ""])
 
@@ -226,7 +225,7 @@ check("generate: pick", [m.NAME for m in G.pick("core")], ["core"])
 raises("generate: unknown generator", ValueError, G.pick, "core,nope")
 check("generate: generator_for", (G.generator_for("Core.lua"), G.generator_for("Items.lua"),
                                   G.generator_for("Journey.lua"), G.generator_for("Sources.lua"),
-                                  G.generator_for("Spawns.lua"), G.generator_for("Locale/zhCN.lua"),
+                                  G.generator_for("Spawns.lua"), G.generator_for("Locale/deDE.lua"),
                                   G.generator_for("Routes.lua")),
       ("core", "items", "quests", "sources", "spawns", "locale", "routes"))
 check("generate: the order of GENERATORS", [m.NAME for m in G.GENERATORS],
@@ -333,19 +332,13 @@ check("error: unknown --only", result, "exit 2")
 # ----------------------------------------------------------------------
 # overrides/extract.py
 # ----------------------------------------------------------------------
-with open(os.path.join(out, "Events.lua"), "a", encoding="utf-8", newline="\n") as fh:
-    fh.write('LD.events2 = {}\nLD.phases = {\n[1]={name="Phase 1",note="x"},\n}\nLD.phaseByFaction = {\n[270]=4,\n}\n'
-             'LD.phaseHonor = 2\nLD.roleNotes = {\ntank="Stamina."\n}\n')
 with open(os.path.join(out, "Items.lua"), "a", encoding="utf-8", newline="\n") as fh:
     fh.write('LD.itemNotes = {\n[19019]="A \\"note\\"."\n}\n')
 ov = os.path.join(tmp, "overrides")
-result, text = quiet(extract.main, ["--data", out, "--out", ov, "--only", "notes,phases"])
+result, text = quiet(extract.main, ["--data", out, "--out", ov, "--only", "notes"])
 check("extract: exit 0", result, 0)
-check("extract: notes.json", common.read(ov, "notes.json"),
-      '{\n "itemNotes": {\n  "19019": "A \\"note\\"."\n },\n "roleNotes": {\n  "tank": "Stamina."\n }\n}\n')
-check("extract: phases.json", extract.json.loads(common.read(ov, "phases.json")),
-      {"phases": {"1": {"name": "Phase 1", "note": "x"}}, "phaseByFaction": {"270": 4}, "phaseHonor": 2,
-       "eventPhase": {}})
+check("extract: notes.json", common.read(ov, "notes.json"), '{\n "itemNotes": {\n  "19019": "A \\"note\\"."\n }\n}\n')
+check("extract: no phases.json any more (format 2)", "phases.json" in extract.SPECS, False)
 with open(os.path.join(ov, "notes.json"), "w", encoding="utf-8") as fh:
     fh.write("{}\n")
 result, text = quiet(extract.main, ["--data", out, "--out", ov, "--only", "notes"])
@@ -388,6 +381,19 @@ def write_table(folder, name, columns, rows):
                                for c in columns))
     with open(os.path.join(folder, name + ".tsv"), "w", encoding="utf-8", newline="\n") as fh:
         fh.write("\n".join(lines) + "\n")
+
+
+def quest_templates(folder, provided=None):
+    """world.quest_template with only SrcItemId ({quest: item}): what
+    inputs.quest_items() reads for the quests of a stand-in Quests.lua."""
+    write_table(folder, "world.quest_template", ["entry", "SrcItemId"],
+                [{"entry": q, "SrcItemId": i} for q, i in sorted((provided or {}).items())])
+
+
+def has_quest_templates(folder):
+    """A stand-in snapshot without world.quest_template gets an empty one."""
+    if not os.path.exists(os.path.join(folder, "world.quest_template.tsv")):
+        quest_templates(folder)
 
 
 def item(entry, name, **kw):
@@ -541,13 +547,17 @@ def item_snapshot(folder, items=ITEMS, spells=SPELLS):
     write_table(folder, "world.reference_loot_template", LOOT_COLUMNS, REFERENCES)
     write_table(folder, "world.gameobject_template", ["entry", "type", "data1"], OBJECTS)
     write_table(folder, "world.gameobject_loot_template", LOOT_COLUMNS, OBJECT_LOOT)
+    write_table(folder, "world.quest_template", ["entry", "SrcItemId"], [{"entry": 1, "SrcItemId": 0},
+                                                                         {"entry": 2, "SrcItemId": 1082}])
     with open(os.path.join(folder, "meta.json"), "w", encoding="utf-8") as fh:
         fh.write('{"commit": "%s", "date": "2026-01-02", "source": "cmangos/classic-db"}\n' % COMMIT)
 
 
-def quest(starts="", req="", provided="", choice="", fixed=""):
-    fields = ["Q", "1", "1"] + [""] * 25
-    fields[12], fields[14], fields[24], fields[16], fields[17] = starts, req, provided, choice, fixed
+def quest(starts="", req="", choice="", fixed=""):
+    """An LD.quests record (25 fields); the item a quest hands out is in
+    quest_template (SrcItemId), not in the record."""
+    fields = ["Q", "1", "1"] + [""] * 22
+    fields[11], fields[13], fields[15], fields[16] = starts, req, choice, fixed
     return "|".join(fields)
 
 
@@ -555,10 +565,10 @@ OTHER_FILES = {
     "Sources.lua": ('LD.sources = {\n[1030]="v",\n[1031]="v",\n[1032]="q9",\n[1080]="n1:5",\n[1085]="v",\n'
                     '[7777]="v",\n}\n'),
     "Quests.lua": ('LD.quests = {\n[1]="%s",\n[2]="%s",\n}\nLD.questByItem = {\n[1001]="2",\n}\n'
-                   % (quest("i1083,n5", "1081:3,1080:1"), quest("n5", "", "1082", "1001:1", "1063:1"))),
+                   % (quest("i1083,n5", "1081:3,1080:1"), quest("n5", "", "1001:1", "1063:1"))),
     "Attunements.lua": 'LD.attunes = {\nkey="key|keys|both|x|1-60|1|1084,1081",\n}\n',
 }
-NOTES_JSON = '{"itemNotes": {"1001": "A \\"robe\\".", "1010": "Shield."}, "roleNotes": {}}\n'
+NOTES_JSON = '{"itemNotes": {"1001": "A \\"robe\\".", "1010": "Shield."}}\n'
 
 itmp = tempfile.mkdtemp(prefix="lootdata-items-")
 isnap_dir = os.path.join(itmp, "snap")
@@ -571,6 +581,7 @@ for name, text in OTHER_FILES.items():
 notes_path = os.path.join(itmp, "notes.json")
 with open(notes_path, "w", encoding="utf-8") as fh:
     fh.write(NOTES_JSON)
+has_quest_templates(isnap_dir)
 isnap = common.Snapshot(isnap_dir)
 text = items_gen.generate(isnap, lambda p: common.read(idata, p), notes_path)["Items.lua"]
 records = luaread.assignment(text, "items")
@@ -580,7 +591,7 @@ def rec(entry):
     return records.get(entry)
 
 
-check("items: every field", rec(1001), "Plain Robe|2|4|1|5|10|5|||1|165:200|||1|||4000|529:5|7")
+check("items: every field", rec(1001), "Plain Robe|2|4|1|5|10|5|||1|165:200|||1||4000|529:5|7")
 check("items: quotes in a name", rec(1002), 'The "Masked" One|2|4|1|5|10|5|||0')
 ok("items: quotes written escaped", '[1002]="The \\"Masked\\" One|' in text)
 check("items: masks kept", rec(1003), "Masks|2|4|1|5|10|5|8|77|0")
@@ -590,25 +601,25 @@ check("items: own stats, armor, resistance, block", rec(1010),
       "Stat Shield|2|4|1|5|10|5|||0||arm=100,blk=6,fire=10,sta=7,str=3")
 check("items: equip spells add up", rec(1011),
       "Spell Ring|2|4|1|11|10|5|||0||arm=50,crit=1,def=7,heal=37,hit=2,mp5=5,scrit=1,spd=20,spd_fire=10,spd_frost=3")
-check("items: equip spells the stats lack", rec(1012),
-      "Odd Ring|2|4|1|11|10|5|||0||arcane=10,fire=10,frost=10,holy=10,nature=10,shadow=10,ws173=3|||e505,e506,e507")
-check("items: spells in slot order, a mixed equip spell listed", rec(1013),
-      "Mixed Blade|2|4|1|13|10|5|||0||crit=1|||e509,u510,p511")
+check("items: equip spells the stats show only in part: what they show", rec(1012),
+      "Odd Ring|2|4|1|11|10|5|||0||arcane=10,fire=10,frost=10,holy=10,nature=10,shadow=10,ws173=3")
+check("items: a mixed equip spell: its known part", rec(1013),
+      "Mixed Blade|2|4|1|13|10|5|||0||crit=1")
 check("items: feral attack power", rec(1014), "Feral Staff|2|4|1|17|10|5|||0||ap=20,apferal=154,rap=20")
-check("items: spell penetration, a spell the table lacks", rec(1015),
-      "Penetrating Cowl|2|4|1|1|10|5|||0||spen=10|||e599")
-check("items: unknown aura listed, the stat kept", rec(1016), "Zero Sum|2|4|1|5|10|5|||0||sta=-4|||e515")
+check("items: spell penetration; a spell the table lacks adds nothing", rec(1015),
+      "Penetrating Cowl|2|4|1|1|10|5|||0||spen=10")
+check("items: an unknown aura adds nothing, the stat kept", rec(1016), "Zero Sum|2|4|1|5|10|5|||0||sta=-4")
 check("items: use and chance-on-hit spells add no stats, even with stat auras", rec(1017),
-      "Use Ring|2|4|1|11|10|5|||0|||||u501,p513")
+      "Use Ring|2|4|1|11|10|5|||0")
 check("items: damage rounded half to even", rec(1020), "Halves|2|4|1|13|10|5|||0|||20-34@3000")
 check("items: more damage ranges with their school", rec(1021),
       "Twin Blades|2|4|1|13|10|5|||0|||162-169+60-40:5+1-2:6@1500")
 check("items: no maximum, no weapon", rec(1022), "No Damage|2|4|1|13|10|5|||0")
-check("items: unique bag", rec(1030), "Unique Bag|3|15|0|18|10|5|||0||||||UB18|1")
-check("items: mount", rec(1031), "Mount|3|15|0|0|10|5|||0|||||u520|UM")
-check("items: companion", rec(1032), "Whistle|3|15|0|0|10|5|||0|||||u521|P")
-check("items: recipe teaches a craft", rec(1040), "Recipe: Stew|1|9|5|0|10|5|||0|||||u530|||||540")
-check("items: recipe teaches an enchant", rec(1041), "Formula: Shine|1|9|8|0|10|5|||0|||||u531|||||541")
+check("items: unique bag", rec(1030), "Unique Bag|3|15|0|18|10|5|||0|||||UB18|1")
+check("items: mount", rec(1031), "Mount|3|15|0|0|10|5|||0|||||UM")
+check("items: companion", rec(1032), "Whistle|3|15|0|0|10|5|||0|||||P")
+check("items: recipe teaches a craft", rec(1040), "Recipe: Stew|1|9|5|0|10|5|||0|||||||||540")
+check("items: recipe teaches an enchant", rec(1041), "Formula: Shine|1|9|8|0|10|5|||0|||||||||541")
 check("items: a class book is left out", rec(1042), None)
 check("items: leftovers by name", [rec(e) is not None for e in (1043, 1050, 1051, 1052, 1053, 1054, 1067)],
       [False, False, True, False, False, True, False])
@@ -653,7 +664,7 @@ check("items: unlisted_rewards(): choice and fixed rewards; one left out by notQ
     items_gen.unlisted_rewards(idata_with(text, no_by_item), {1001, 1063}, {1001})), ([1001, 1063], [1063]))
 
 with open(notes_path, "w", encoding="utf-8") as fh:
-    fh.write('{"itemNotes": {"1001": "x", "1063": "y", "9": "z"}, "roleNotes": {}}\n')
+    fh.write('{"itemNotes": {"1001": "x", "1063": "y", "9": "z"}}\n')
 check("items: a note on an item LD.items lacks", items_gen.warnings(isnap, idata_with(text), notes_path),
       ["overrides/notes.json: item 9 has a note but is not in LD.items",
        "overrides/notes.json: item 1063 has a note but is not in LD.items"])
@@ -671,8 +682,7 @@ check("items: --check on what it wrote, notes changed", result, 1)
 quiet(G.main, iargv)
 result, out_text = quiet(G.main, iargv + ["--check"])
 check("items: --check clean", (result, "0 of 1 files differ" in out_text), (0, True))
-for label, bad in [("an unknown stat type", item(1099, "Mana Gear", stat_type1=0, stat_value1=5, **GEAR)),
-                   ("an unknown trigger", item(1099, "Soul Gear", **dict(GEAR, **equip((501, 4)))))]:
+for label, bad in [("an unknown stat type", item(1099, "Mana Gear", stat_type1=0, stat_value1=5, **GEAR))]:
     bad_dir = os.path.join(itmp, "bad%d" % len(label))
     item_snapshot(bad_dir, ITEMS + [bad])
     result, out_text = quiet(G.main, ["--db", bad_dir, "--data", idata, "--only", "items"])
@@ -816,6 +826,7 @@ write_table(ctmp, "world.creature_spawn_entry", ["guid", "entry"], [{"guid": 12,
 write_table(ctmp, "world.spawn_group", ["Id", "Type"], [{"Id": 1, "Type": 0}, {"Id": 2, "Type": 1}])
 write_table(ctmp, "world.spawn_group_entry", ["Id", "Entry"], [{"Id": 1, "Entry": 3}, {"Id": 2, "Entry": 3}])
 write_table(ctmp, "world.spawn_group_spawn", ["Id", "Guid"], [{"Id": 1, "Guid": 2}, {"Id": 2, "Guid": 1}])
+quest_templates(ctmp)
 with open(os.path.join(ctmp, "meta.json"), "w", encoding="utf-8") as fh:
     fh.write('{"commit": "%s", "date": "2026-01-02", "source": "cmangos/classic-db"}\n' % COMMIT)
 CDATA = {
@@ -824,6 +835,7 @@ CDATA = {
     "Attunements.lua": 'LD.attunes = {\nkey="key|keys|both|x|1-60|1|6",\n}\n',
     "Instances.lua": 'LD.instances = {\nx={bosses={{npc=3}},name="X"},\n}\n',
 }
+has_quest_templates(ctmp)
 csnap = common.Snapshot(ctmp)
 guids, gmaps = creatures_gen.spawn_guids(csnap)
 check("creatures: spawns are distinct guids from creature, spawn entries and creature groups",
@@ -943,12 +955,13 @@ write_table(mtmp, "world.creature_spawn_entry", ["guid", "entry"], [])
 write_table(mtmp, "world.spawn_group", ["Id", "Type"], [])
 write_table(mtmp, "world.spawn_group_entry", ["Id", "Entry"], [])
 write_table(mtmp, "world.spawn_group_spawn", ["Id", "Guid"], [])
+quest_templates(mtmp)
 write_table(mtmp, "client.CreatureSpellData", ["ID", "Spells_0", "Spells_1", "Spells_2", "Spells_3"],
             [{"ID": 7, "Spells_0": 17253, "Spells_1": 23099}, {"ID": 8}])
 with open(os.path.join(mtmp, "meta.json"), "w", encoding="utf-8") as fh:
     fh.write('{"commit": "%s", "date": "2026-01-02", "source": "cmangos/classic-db"}\n' % COMMIT)
-QFIELDS = ["Q", "1", "1"] + [""] * 25
-QFIELDS[12], QFIELDS[13], QFIELDS[14], QFIELDS[15] = "n1,o420,i53", "n2", "50:5,51:1,52:1,55:1", "n3:10,o421:1"
+QFIELDS = ["Q", "1", "1"] + [""] * 22
+QFIELDS[11], QFIELDS[12], QFIELDS[13], QFIELDS[14] = "n1,o420,i53", "n2", "50:5,51:1,52:1,55:1", "n3:10,o421:1"
 JFIELDS = ["J", "1", "1"] + [""] * 15
 JFIELDS[6], JFIELDS[7], JFIELDS[17] = "n4", "n5,o404", "54:1"
 MDATA = {
@@ -963,6 +976,7 @@ MDATA = {
     "Vendors.lua": 'LD.vendors = {\n[8]="1",\n[603]="1",\n}\n',
     "Recipes.lua": 'LD.trainerSets = {\n[1]="9,99",\n}\n',
 }
+has_quest_templates(mtmp)
 msnap = common.Snapshot(mtmp)
 mquests = creatures_gen.Quests(MDATA.get)
 check("creatures: quest npcs (starters, enders, kill targets, journey)", sorted(mquests.npcs), [1, 2, 3, 4, 5])
@@ -1001,47 +1015,35 @@ except common.InputError as exc:
 raises("creatures: instanceKey for spawns on two instance maps is an error", ValueError,
        creatures_gen.instance_keys, msnap, MDATA.get, mguids, mmaps, [515])
 mtemplates = msnap.by_key("creature_template", "Entry")
-check("creatures: a mob record drops empty fields at the end", creatures_gen.mob_record(mtemplates[1], "", 0, False),
-      "Mob 1|10|11|0||1001|0|7")
+check("creatures: a mob record drops empty fields at the end", creatures_gen.mob_record(mtemplates[1], "", False),
+      "Mob 1|10|11|0||1001")
 check("creatures: a mob record with a key and a pet family",
-      creatures_gen.mob_record(mtemplates[600], "a", 2, True), "Mob 600|10|11|0|a|1600|2|1|2")
+      creatures_gen.mob_record(mtemplates[600], "a", True), "Mob 600|10|11|0|a|1600|2")
 check("creatures: LD.tameSpells (tameable beasts in LD.mobs with spells)",
       creatures_gen.tame_spells(msnap, mnpcs | {601}), {600: "17253,23099", 601: "17253,23099"})
 mobjects = creatures_gen.select_objects(msnap, mtables, mquests)
 check("creatures: LD.objects: quest objects and the 6 best spawned chests of each required item",
       sorted(mobjects), [403, 404, 405, 406, 407, 408, 420, 421])
 mrule = creatures_gen.LootRule(msnap, MDATA.get, mtables)
-check("creatures: LD.objectLoot: gear also from a world drop, no white gear, no unnamed green gem, a named one "
+check("creatures: object_loot: gear also from a world drop, no white gear, no unnamed green gem, a named one "
       "also below 2 %; a world drop through a reference only is left out",
       creatures_gen.loot_text(mrule.object_entry(408, 408)), "64:1,60:0.5,61:0.5")
 check("creatures: ... for a creature the world drop is left out (and white gear from a normal one)",
       creatures_gen.loot_text(mrule.entry(120)), "60:0.5")
 check("creatures: ... and a named gem below 2 % that 3 open-world creatures drop",
       (mrule.open_world.get(64), creatures_gen.loot_text(mrule.entry(701))), (3, ""))
-OV = os.path.join(mtmp, "creatures.json")
-with open(OV, "w", encoding="utf-8") as fh:
-    fh.write('{"spawnCount": {"10813": {"count": 1, "snapshotCount": 0, "why": "x"}, '
-             '"6": {"count": 0, "snapshotCount": 2, "why": "y"}, "7": {"count": 3, "snapshotCount": 0, "why": "z"}, '
-             '"8": {"count": 2, "snapshotCount": 5, "why": "w"}}}\n')
-mfile = creatures_gen.generate(msnap, MDATA.get, OV)["Creatures.lua"]
+mfile = creatures_gen.generate(msnap, MDATA.get)["Creatures.lua"]
 mlines = mfile.split("\n")
 check("creatures: the file starts with our header", mlines[:4],
       [common.header(COMMIT), "", "local LD = EldoUI_LootData", "if not LD then return end"])
-check("creatures: the sections in order", [line for line in mlines if line.startswith("LD.")],
-      ["LD.mobs = {", "LD.tameSpells = {", "LD.loot = {", "LD.objects = {", "LD.objectLoot = {"])
-ok("creatures: mobs line", '[600]="Mob 600|10|11|0||1600|1|1|2",' in mlines)
-ok("creatures: objects line", '[420]="Quest Stone|2",' in mlines)
-ok("creatures: spawnCount from the override", '[7]="Mob 7|10|11|0||1007|3|7",' in mlines)
-ok("creatures: objectLoot lines (none for chests with nothing to list)",
-   [line for line in mlines[mlines.index("LD.objectLoot = {"):] if line.startswith("[")] == ['[408]="64:1,60:0.5,61:0.5",'])
-check("creatures: warnings when the premise of an override no longer holds",
-      creatures_gen.warnings(msnap, lambda p: mfile, OV),
-      ["overrides/creatures.json: creature 6: the override (spawnCount 0) was made for 2 spawns in classic-db, the "
-       "snapshot has 0; the override is no longer needed",
-       "overrides/creatures.json: creature 8: the override (spawnCount 2) was made for 5 spawns in classic-db, the "
-       "snapshot has 0; check the override and set snapshotCount",
-       "overrides/creatures.json: creature 10813 has a spawnCount but is not in LD.mobs"])
-check("creatures: the repository's override", creatures_gen.overrides(), {10813: (1, 0)})
+check("creatures: the sections in order (format 2: no LD.objectLoot)", [line for line in mlines if line.startswith("LD.")],
+      ["LD.mobs = {", "LD.tameSpells = {", "LD.loot = {", "LD.objects = {"])
+ok("creatures: mobs line (no spawnCount, no creatureType)", '[600]="Mob 600|10|11|0||1600|2",' in mlines)
+ok("creatures: a creature with spawns and no family", '[7]="Mob 7|10|11|0||1007",' in mlines)
+ok("creatures: objects line (only the name)", '[420]="Quest Stone",' in mlines)
+check("creatures: object_loot() (none for chests with nothing to list), for Sources.lua",
+      creatures_gen.object_loot(msnap, MDATA.get), [(408, "64:1,60:0.5,61:0.5")])
+check("creatures: warnings: none without unclear conditions", creatures_gen.warnings(msnap, lambda p: mfile), [])
 
 # ----------------------------------------------------------------------
 # gen/loot.py: which conditions make an event drop
@@ -1064,6 +1066,7 @@ write_table(qtmp, "world.reference_loot_template", LOOT_ROWS, [lrow(2, 5, "100",
 write_table(qtmp, "world.gameobject_loot_template", LOOT_ROWS, [lrow(3, 6, "100", condition=12)])
 with open(os.path.join(qtmp, "meta.json"), "w", encoding="utf-8") as fh:
     fh.write('{"commit": "%s", "date": "2026-01-02", "source": "cmangos/classic-db"}\n' % COMMIT)
+has_quest_templates(qtmp)
 qsnap = common.Snapshot(qtmp)
 qc = loot_gen.Conditions(qsnap)
 for label, entry, want in [
@@ -1120,8 +1123,7 @@ os.makedirs(gdata)
 for name, text in MDATA.items():
     with open(os.path.join(gdata, name), "w", encoding="utf-8", newline="\n") as fh:
         fh.write(text)
-gov = os.path.join(gtmp, "creatures.json")
-GOOD_OV = '{"spawnCount": {"7": {"count": 3, "snapshotCount": 0, "why": "z"}}}\n'
+gov = os.path.join(gtmp, "services.json")
 
 
 def write(path, text):
@@ -1129,8 +1131,6 @@ def write(path, text):
         fh.write(text)
 
 
-write(gov, GOOD_OV)
-creatures_gen.OVERRIDES = gov
 gargv = ["--db", gsnap, "--data", gdata, "--only", "creatures"]
 result, text = quiet(G.main, gargv)
 check("main: creatures on the fixture", (result, "WARNING" in text), (0, False))
@@ -1148,27 +1148,30 @@ write(os.path.join(gdata, "Quests.lua"), common.header(COMMIT) + "\n" + MDATA["Q
 result, text = quiet(G.main, gargv + ["--check"])
 check("main: ... not for the same commit", (result, "WARNING" in text), (0, False))
 
+# The override schema (gen/overrides.py), on services.json; generate.py
+# turns an OverrideError into exit 2 (quests.json and world.json below).
 for label, ov, want in [
-        ("a typo in a key", '{"spawnCounts": {}}', "overrides/creatures.json: unknown key 'spawnCounts'"),
-        ("a list for an object", '{"spawnCount": [1]}', "overrides/creatures.json.spawnCount: [1] is not an object"),
-        ("a missing key", '{"spawnCount": {"7": {"count": 3, "snapshotCount": 0}}}',
-         "overrides/creatures.json.spawnCount.7: key 'why' missing"),
-        ("a text for a number", '{"spawnCount": {"7": {"count": "3", "snapshotCount": 0, "why": "z"}}}',
-         "overrides/creatures.json.spawnCount.7.count: '3' is not a whole number"),
-        ("an id that is no number", '{"spawnCount": {"x7": {"count": 3, "snapshotCount": 0, "why": "z"}}}',
+        ("a typo in a key", '{"names": {}}', "overrides/services.json: unknown key 'names'"),
+        ("a list for an object", '{"name": [1]}', "overrides/services.json.name: [1] is not an object"),
+        ("a missing key", '{"name": {"7": {"name": "a", "snapshotName": "b"}}}',
+         "overrides/services.json.name.7: key 'why' missing"),
+        ("a text for a number", '{"name": {"7": {"name": 3, "snapshotName": "b", "why": "z"}}}',
+         "overrides/services.json.name.7.name: 3 is not a text"),
+        ("an id that is no number", '{"name": {"x7": {"name": "a", "snapshotName": "b", "why": "z"}}}',
          "key 'x7' is not a creature id"),
-        ("an override that changes nothing", '{"spawnCount": {"7": {"count": 0, "snapshotCount": 0, "why": "z"}}}',
-         "count and snapshotCount are both 0"),
-        ("no JSON", '{"spawnCount": ', "overrides/creatures.json: not JSON")]:
+        ("no JSON", '{"name": ', "overrides/services.json: not JSON")]:
     write(gov, ov)
-    result, text = quiet(G.main, gargv)
-    check("main: overrides/creatures.json with %s is exit 2" % label, (result, want in text, "Traceback" in text),
-          (2, True, False))
-check("main: ... and nothing is written", common.read(gdata, "Creatures.lua"), gfile)
+    try:
+        overrides_gen.load(gov, overrides_gen.SERVICES)
+        check("overrides: services.json with %s is an error" % label, "no error", want)
+    except common.OverrideError as exc:
+        check("overrides: services.json with %s is an error naming the place" % label, want in str(exc), True)
 os.remove(gov)
-result, text = quiet(G.main, gargv)
-check("main: a missing override file is exit 2", (result, "overrides/creatures.json: cannot be read" in text), (2, True))
-write(gov, GOOD_OV)
+try:
+    overrides_gen.load(gov, overrides_gen.SERVICES)
+    check("overrides: a missing file is an error", "no error", "OverrideError")
+except common.OverrideError as exc:
+    check("overrides: a missing file is an error", "overrides/services.json: cannot be read" in str(exc), True)
 
 # the snapshot: a missing column, a cut .tsv.gz
 with open(os.path.join(gsnap, "world.creature_loot_template.tsv"), encoding="utf-8") as fh:
@@ -1268,7 +1271,6 @@ result, text = quiet(G.main, ["--db", gsnap, "--data", gdata, "--out", gout, "--
 check("main: --out writes there, --data is read", (result, sorted(os.listdir(gout))), (0, ["Creatures.lua"]))
 result, text = quiet(G.main, ["--db", gsnap, "--data", gdata, "--out", gout, "--only", "creatures", "--check"])
 check("main: --check compares with --out", (result, "0 of 1 files differ" in text), (0, True))
-creatures_gen.OVERRIDES = os.path.join(HERE, "overrides", "creatures.json")
 shutil.rmtree(gtmp)
 shutil.rmtree(mtmp)
 
@@ -1544,6 +1546,7 @@ write_table(qsnap_dir, "world.game_event_quest", ["quest", "event"], [{"quest": 
 write_table(qsnap_dir, "world.game_event_creature", ["guid", "event"], [])
 qov = os.path.join(qtmp, "quests.json")
 write(qov, '{"toQuests": {}, "toJourney": {}, "notQuestByItem": {}}\n')
+has_quest_templates(qsnap_dir)
 qsnap = common.Snapshot(qsnap_dir)
 qsel = quests_gen.Selection(qsnap, QDATA.get, qov)
 check("quests: LD.quests (seeds and their chains)", sorted(qsel.quests),
@@ -1557,23 +1560,26 @@ qrec = luaread.assignment(qtext, "quests")
 _named = quests_gen.named_items(qsel, QDATA.get)
 check("quests: named_items (from the selection, for instances) is inputs.named_items of the Quests.lua it writes "
       "(two readings of one rule must stay the same)",
-      (_named == inputs_gen.named_items(dict(QDATA, **{"Quests.lua": qtext}).get), bool(_named)), (True, True))
+      (_named == inputs_gen.named_items(dict(QDATA, **{"Quests.lua": qtext}).get, qsnap), bool(_named)), (True, True))
 jrec = luaread.assignment(jtext, "journey")
 check("quests: a record: title without trailing blanks, race mask, anyOf of two, next in chain, givers by kind "
-      "(i, n, o), enders, rewards", qrec[1], "Seed|10|5|77||12|||2,3|||7|i925,n100,o200|n100,n101|||900:1|923:1")
+      "(i, n, o), enders, rewards", qrec[1], "Seed|10|5|77||12|||2,3||7|i925,n100,o200|n100,n101|||900:1|923:1")
 check("quests: activeQuest and targets in slot order (o for a negative id)", qrec[12],
-      "Quest 12|10|5|||12||||13|||n100|||o200:1,n101:5||901:1,922:1")
+      "Quest 12|10|5|||12||||13||n100|||o200:1,n101:5||901:1,922:1")
 check("quests: instanceKey from LD.instances and LD.groups", (qrec[20], qrec[21]),
       ("Quest 20|10|5|||12|x", "Quest 21|10|5|||12|g"))
 check("quests: a single quest before is allOf; an exclusive group < 0 is allOf",
       (quests_gen.record(quests_gen.quest_fields(7, qsel.rows[7], qsel))[:30],
-       luaread.assignment(qtext, "quests")[32].split("|")[7:9]), ("Quest 7|10|5|||12|||||||n100", ["30,31", ""]))
-check("quests: exclusiveGroup > 0 only", (qrec[33].split("|")[10], qrec[30].split("|")[10]), ("33", ""))
-check("quests: providedItem", qrec[43].split("|")[24], "912")
-check("quests: a record with every field: allOf an exclusive group < 0, anyOf one > 0, activeQuest, money, "
-      "reputation, type, suggestedPlayers, skill, providedItem, minRep, maxRep (value 0), breadcrumbFor", qrec[45],
-      "Full|30|25|178|1|-101|x|48|46,47|49|45|51|i928,n100|n101|929:2|n101:3|900:1|927:1,928:1|1500|900|"
-      "72:250,76:-25|81|5|164:50|927|72:3000|76:0|20")
+       luaread.assignment(qtext, "quests")[32].split("|")[7:9]), ("Quest 7|10|5|||12||||||n100", ["30,31", ""]))
+check("quests: format 2 writes no exclusiveGroup (it still closes quests: LD.questClosedBy below)",
+      (qrec[33].split("|")[10:12], qrec[34].split("|")[10:12]), (["", "n100"], ["", "n100"]))
+check("quests: format 2 writes no providedItem; inputs.quest_items() takes it from the snapshot",
+      ("912" in qrec[43].split("|"), 912 in inputs_gen.quest_items(dict(QDATA, **{"Quests.lua": qtext}).get, qsnap)),
+      (False, True))
+check("quests: a record with every field (25): allOf an exclusive group < 0, anyOf one > 0, activeQuest, money, "
+      "reputation, type, suggestedPlayers, skill, minRep, breadcrumbFor (no exclusiveGroup, providedItem, maxRep)",
+      qrec[45], "Full|30|25|178|1|-101|x|48|46,47|49|51|i928,n100|n101|929:2|n101:3|900:1|927:1,928:1|1500|900|"
+      "72:250,76:-25|81|5|164:50|72:3000|20")
 check("quests: zoneOrSort 0 and minLevel 0 are written", qrec[51], "Quest 51|10|0|||0")
 ok("quests: the file layout", qtext.startswith("\n".join([common.header(COMMIT), "", "local LD = EldoUI_LootData",
                                                            "if not LD then return end", quests_gen.QUESTS_HEAD,
@@ -1597,6 +1603,17 @@ check("quests: LD.questEligibilityUnknown in its order (every quest)",
       luaread.assignment(qtext, "questEligibilityUnknown"),
       {45: "requiredskill,requiredminrepfaction,requiredmaxrepfaction",
        50: "requiredcondition,requiredskill,requiredminrepfaction,requiredmaxrepfaction,maxlevel"})
+_ptmp = tempfile.mkdtemp(prefix="lootdata-provided-")
+quest_templates(_ptmp, {1: "", 2: 0, 3: 912})
+with open(os.path.join(_ptmp, "meta.json"), "w", encoding="utf-8") as fh:
+    fh.write('{"commit": "%s", "date": "2026-01-02", "source": "cmangos/classic-db"}\n' % COMMIT)
+check("inputs: provided(): an empty or 0 SrcItemId and a quest the table lacks give nothing",
+      inputs_gen.provided(common.Snapshot(_ptmp), [1, 2, 3, 4]), {912})
+shutil.rmtree(_ptmp)
+_jrow = dict(qsel.rows[5], ReqItemId1="930", ReqItemCount1="3")
+_jfields = quests_gen.journey_fields(5, _jrow, qsel, quests_gen.spawn_check(qsnap))
+check("quests: journey reqItems is the 18th field (from LD.quests' reqItems, field 14)",
+      (len(_jfields), _jfields[17], quests_gen.record(_jfields)), (18, "930:3", "Quest 5|10|5|||12|n100|||||||||||930:3"))
 check("quests: journey records and flags (u: no item and no spawned giver; r: repeatable)",
       {q: jrec[q] for q in (5, 50, 60, 61, 62, 63, 64)},
       {5: "Quest 5|10|5|||12|n100", 50: "Quest 50|10|5|||12|n100|||||||||164:50",
@@ -1632,6 +1649,7 @@ shutil.copytree(qsnap_dir, dangle_dir)
 write_table(dangle_dir, "world.quest_template", QT_COLUMNS,
             Q_ROWS + [qrow(80, PrevQuestId=-998, NextQuestInChain=997, BreadcrumbForQuestId=996),
                       qrow(81, PrevQuestId=995, **rewards(905))])
+has_quest_templates(dangle_dir)
 dangle = common.Snapshot(dangle_dir)
 check("quests: a dangling PrevQuestId is still written (allOf)",
       luaread.assignment(quests_gen.generate(dangle, QDATA.get, qov)["Quests.lua"], "quests")[81].split("|")[7], "995")
@@ -1775,6 +1793,7 @@ with open(os.path.join(vsnap_dir, "meta.json"), "w", encoding="utf-8") as fh:
     fh.write('{"commit": "%s", "date": "2026-01-02", "source": "cmangos/classic-db"}\n' % COMMIT)
 VDATA = {"Quests.lua": 'LD.quests = {\n[1]="%s",\n}\n' % quest("", "2008:1,2010:5"),
          "Attunements.lua": 'LD.attunes = {\nk="raid|raids|both|x|1-60|24|9999",\n}\n'}
+has_quest_templates(vsnap_dir)
 vsnap = common.Snapshot(vsnap_dir)
 vtext = vendors_gen.generate(vsnap, VDATA.get)["Vendors.lua"]
 check("vendors: LD.vendors: kept items by id, * when a row has a limited supply (own rows and the template's); "
@@ -1866,6 +1885,7 @@ write_table(rsnap_dir, "world.creature_template", ["Entry", "VendorTemplateId", 
             [{"Entry": 50, "TrainerTemplateId": 900}, {"Entry": 51, "TrainerTemplateId": 901}])
 with open(os.path.join(rsnap_dir, "meta.json"), "w", encoding="utf-8") as fh:
     fh.write('{"commit": "%s", "date": "2026-01-02", "source": "cmangos/classic-db"}\n' % COMMIT)
+has_quest_templates(rsnap_dir)
 rsnap = common.Snapshot(rsnap_dir)
 rtext = recipes_gen.generate(rsnap, {}.get)["Recipes.lua"]
 check("recipes: LD.crafts: result and least count (at least 1), reagents in slot order (all 8 slots), the highest "
@@ -1974,6 +1994,7 @@ WDATA = {"Quests.lua": 'LD.quests = {\n[1]="%s",\n}\n' % quest("n60"),
          "Instances.lua": 'LD.instances = {\nx={bosses={{npc=63}},map=36},\n}\n'}
 wov = os.path.join(wtmp, "world.json")
 write(wov, '{"notWorldDrop": {}}\n')
+has_quest_templates(wsnap_dir)
 wsnap = common.Snapshot(wsnap_dir)
 wruled = world_gen.ruled_world_drops(wsnap)
 wtext = world_gen.generate(wsnap, WDATA.get, wov)["World.lua"]
@@ -1990,7 +2011,7 @@ check("world: percentile: xs[round(p * (len - 1))]",
       [world_gen.percentile(list(range(21)), p) for p in world_gen.BAND], [1, 19])
 check("world: LD.rares: rank 2, 3, 4 with a loot table and only open-world spawns",
       luaread.assignment(wtext, "rares"), [40, 50, 51, 52])
-check("world: LD.rareFlags", luaread.assignment(wtext, "rareFlags"), {40: "bl", 50: "rl", 51: "el", 52: "bl"})
+check("world: format 2 writes no LD.rareFlags", "rareFlags" in wtext, False)
 W_MOBS_LISTED = [1, 2, 7, 20, 29, 30, 31, 32, 33, 34, 35, 60, 65]
 check("world: LD.worldMobs: only outside, not rare, its LD.loot lists green gear (also a world drop from 2 % (7); "
       "not one under 2 % (21-28), not a gem (61) or a blue card (67), not a creature with a spawn inside (63, 66), "
@@ -1999,8 +2020,7 @@ check("world: LD.worldMobs: only outside, not rare, its LD.loot lists green gear
 ok("world: the file layout", wtext == "\n".join(
     [common.header(COMMIT), "", "local LD = EldoUI_LootData", "if not LD then return end", world_gen.DROPS_HEAD,
      "LD.worldDrops = {", '[4001]="10-31:1",', '[4002]="10-11:1",', '[4005]="6-20:0.5",', '[4007]="10-11:1",', "}",
-     world_gen.RARES_HEAD, "LD.rares = {40,50,51,52}", world_gen.FLAGS_HEAD, "LD.rareFlags = {", '[40]="bl",',
-     '[50]="rl",', '[51]="el",', '[52]="bl",', "}", world_gen.MOBS_HEAD, "LD.worldMobs = {1,2,7,20,29,30,31,32,33,34,35,60,65}", ""]))
+     world_gen.RARES_HEAD, "LD.rares = {40,50,51,52}", world_gen.MOBS_HEAD, "LD.worldMobs = {1,2,7,20,29,30,31,32,33,34,35,60,65}", ""]))
 check("world: no warnings without overrides", world_gen.warnings(wsnap, WDATA.get, wov), [])
 write(wov, '{"notWorldDrop": {"4005": {"why": "a"}}}\n')
 wlater = luaread.assignment(world_gen.generate(wsnap, WDATA.get, wov)["World.lua"], "worldDrops")
@@ -2070,15 +2090,14 @@ S_SPELLS = [{"Id": 801, "Effect1": 36, "EffectTriggerSpell1": 802}, {"Id": 802, 
 
 
 def srecord(choice="", fixed="", req=""):
-    fields = ["Q", "1", "1"] + [""] * 25
-    fields[14], fields[16], fields[17] = req, choice, fixed
+    fields = ["Q", "1", "1"] + [""] * 22
+    fields[13], fields[15], fields[16] = req, choice, fixed
     return "|".join(fields)
 
 
 SDATA = {
     "Creatures.lua": ('LD.loot = {\n[1]="6001:50",\n[2]="6001:-60,6003:2",\n[3]="6001:50,7002:5",\n'
-                      + "".join('[%d]="6001:1",\n' % n for n in range(4, 10)) + "}\n"
-                      'LD.objectLoot = {\n[1]="6001:50",\n[2]="6001:0.05",\n[7]="6003:2",\n}\n'),
+                      + "".join('[%d]="6001:1",\n' % n for n in range(4, 10)) + "}\n"),
     "Quests.lua": ('LD.quests = {\n[10]="%s",\n[11]="%s",\n[12]="%s",\n[13]="%s",\n}\n'
                    % (srecord("7001:1", "7002:1,7003:1"), srecord("", "7001:1"), srecord("7001:1,7002:1", "7002:2"),
                       srecord(req="5004:2"))
@@ -2108,6 +2127,12 @@ for table in ("creature_loot_template", "gameobject_loot_template", "reference_l
     write_table(ssnap_dir, "world." + table, LOOT_COLUMNS, [])
 with open(os.path.join(ssnap_dir, "meta.json"), "w", encoding="utf-8") as fh:
     fh.write('{"commit": "%s", "date": "2026-01-02", "source": "cmangos/classic-db"}\n' % COMMIT)
+has_quest_templates(ssnap_dir)
+# The object drops come from creatures.object_loot() (tested with creatures);
+# a stand-in here, so the sources fixture needs no objects of its own.
+S_OBJECT_LOOT = [(1, "6001:50"), (2, "6001:0.05"), (7, "6003:2")]
+REPO_OBJECT_LOOT = creatures_gen.object_loot
+creatures_gen.object_loot = lambda snap, data: list(S_OBJECT_LOOT)
 ssnap = common.Snapshot(ssnap_dir)
 stext = sources_gen.generate(ssnap, SDATA.get)["Sources.lua"]
 sgot = luaread.assignment(stext, "sources")
@@ -2163,10 +2188,11 @@ result, out_text = quiet(G.main, sargv)
 check("main: sources without reference_loot_template is exit 2",
       (result, "no table world.reference_loot_template" in out_text, common.read(sdata_dir, "Sources.lua") == stext),
       (2, True, True))
+creatures_gen.object_loot = REPO_OBJECT_LOOT
 shutil.rmtree(stmp)
 
 # ----------------------------------------------------------------------
-# locale: Locale/deDE.lua and Locale/zhCN.lua from a small snapshot built here
+# locale: Locale/deDE.lua from a small snapshot built here (no zhCN in format 2)
 # ----------------------------------------------------------------------
 LDATA = {
     "Items.lua": 'LD.items = {\n[1]="a",\n[2]="b",\n[3]="c",\n}\n',
@@ -2181,9 +2207,7 @@ os.makedirs(lsnap_dir)
 write_table(lsnap_dir, "de.locales_item", ["entry", "name_loc3"],
             [{"entry": 1, "name_loc3": "Eins"}, {"entry": 2, "name_loc3": ""}, {"entry": 3, "name_loc3": None},
              {"entry": 4, "name_loc3": "Vier"}])
-write_table(lsnap_dir, "zh.locales_item", ["entry", "name_loc4"],
-            [{"entry": 3, "name_loc4": "三"}, {"entry": 1, "name_loc4": "一"}])  # out of order: sorted on output
-for db, n in (("de", 3), ("zh", 4)):
+for db, n in (("de", 3),):
     write_table(lsnap_dir, db + ".locales_creature", ["entry", "name_loc%d" % n],
                 [{"entry": e, "name_loc%d" % n: "%s %d" % (db, e)} for e in (10, 11, 12)])
     write_table(lsnap_dir, db + ".locales_gameobject", ["entry", "name_loc%d" % n],
@@ -2192,9 +2216,9 @@ write_table(lsnap_dir, "de.locales_quest", ["entry", "Title_loc3", "Objectives_l
             [{"entry": 30, "Title_loc3": "Dreißig", "Objectives_loc3": 'Sagt "Hallo"\nund geht. '},
              {"entry": 31, "Title_loc3": "Einunddreißig", "Objectives_loc3": "Nur Journey"},
              {"entry": 32, "Title_loc3": "Nicht gelistet", "Objectives_loc3": "x"}])
-write_table(lsnap_dir, "zh.locales_quest", ["entry", "Title_loc4", "Objectives_loc4"], [])  # the file does not load
 with open(os.path.join(lsnap_dir, "meta.json"), "w", encoding="utf-8") as fh:
     fh.write('{"commit": "%s", "date": "2026-01-02", "source": "cmangos/classic-db"}\n' % COMMIT)
+has_quest_templates(lsnap_dir)
 lsnap = common.Snapshot(lsnap_dir)
 lfiles = locale_gen.generate(lsnap, LDATA.get)
 check("locale: deDE.lua: the ids the English files list (LD.items; LD.mobs and LD.services; LD.objects; LD.quests and "
@@ -2207,19 +2231,13 @@ check("locale: deDE.lua: the ids the English files list (LD.items; LD.mobs and L
           "LD.L.objects = {", '[20]="de 20",', "}",
           "LD.L.quests = {", '[30]="Dreißig",', '[31]="Einunddreißig",', "}",
           "LD.L.questText = {", '[30]="Sagt \\"Hallo\\"\\nund geht. ",', "}", ""]))
-check("locale: zhCN.lua: column _loc4; empty quest blocks while zh.locales_quest is empty",
-      lfiles["Locale/zhCN.lua"], "\n".join([
-          common.header(COMMIT), "", 'if GetLocale() ~= "zhCN" then return end', "local LD = EldoUI_LootData",
-          "if not LD then return end", "LD.L = {}",
-          "LD.L.items = {", '[1]="一",', '[3]="三",', "}",
-          "LD.L.mobs = {", '[10]="zh 10",', '[11]="zh 11",', "}",
-          "LD.L.objects = {", '[20]="zh 20",', "}",
-          "LD.L.quests = {", "}", "LD.L.questText = {", "}", ""]))
+check("locale: only German (format 2: no Locale/zhCN.lua); the snapshot needs no zh tables",
+      (locale_gen.OUTPUTS, [t for t in locale_gen.TABLES if not t.startswith("de.")]), (["Locale/deDE.lua"], []))
 check("locale: the order in GENERATORS: after items (and every file it reads), before core",
       [G.GENERATORS.index(m) < G.GENERATORS.index(locale_gen) for m in (items_gen, creatures_gen, quests_gen)]
       + [G.GENERATORS.index(locale_gen) < G.GENERATORS.index(core)], [True] * 4)
 
-# through main: both files written (Locale/ made); a missing input or table is exit 2, nothing written
+# through main: the file written (Locale/ made); a missing input or table is exit 2, nothing written
 ldata_dir = os.path.join(ltmp, "data")
 os.makedirs(ldata_dir)
 for name, body in LDATA.items():
@@ -2227,16 +2245,16 @@ for name, body in LDATA.items():
 largv = ["--db", lsnap_dir, "--data", ldata_dir, "--only", "locale"]
 result, out_text = quiet(G.main, largv)
 check("main: locale on the fixture", (result, [common.read(ldata_dir, p) == lfiles[p] for p in locale_gen.OUTPUTS]),
-      (0, [True, True]))
+      (0, [True]))
 os.remove(os.path.join(ldata_dir, "Services.lua"))
 result, out_text = quiet(G.main, largv)
 check("main: locale without Services.lua is exit 2", (result, "Traceback" in out_text), (2, False))
 write(os.path.join(ldata_dir, "Services.lua"), LDATA["Services.lua"])
 os.remove(os.path.join(lsnap_dir, "de.locales_quest.tsv"))
-write(os.path.join(ldata_dir, "Locale", "zhCN.lua"), "old\n")
+write(os.path.join(ldata_dir, "Locale", "deDE.lua"), "old\n")
 result, out_text = quiet(G.main, largv)
 check("main: locale without de.locales_quest is exit 2, nothing written",
-      (result, "no table de.locales_quest" in out_text, common.read(ldata_dir, "Locale/zhCN.lua")), (2, True, "old\n"))
+      (result, "no table de.locales_quest" in out_text, common.read(ldata_dir, "Locale/deDE.lua")), (2, True, "old\n"))
 shutil.rmtree(ltmp)
 
 # ----------------------------------------------------------------------
@@ -2390,6 +2408,7 @@ PDATA = {"Creatures.lua": ('LD.mobs = {\n[10]="A|1|1|0||1|2|7",\n[12]="B|1|1|0|a
          "Instances.lua": 'LD.instances = {\naq20={map=509},\nx={map=36},\ny={map=329},\n}\n'}
 pov = os.path.join(ptmp, "spawns.json")
 write(pov, '{"spawnsOf": {"16": {"npc": 17, "why": "turns into"}}}\n')
+has_quest_templates(psnap_dir)
 psnap = common.Snapshot(psnap_dir)
 ptext = spawns_gen.generate(psnap, PDATA.get, pov)["Spawns.lua"]
 check("spawns: LD.spawns: the creatures of LD.mobs with a spawn (14 through creature_spawn_entry), positions as the "
@@ -2505,6 +2524,7 @@ with open(os.path.join(vsnap_dir, "meta.json"), "w", encoding="utf-8") as fh:
     fh.write('{"commit": "%s", "date": "2026-01-02", "source": "cmangos/classic-db"}\n' % COMMIT)
 vov = os.path.join(vtmp, "services.json")
 write(vov, '{"name": {"18": {"name": "", "snapshotName": "Michael", "why": "empty"}}}\n')
+has_quest_templates(vsnap_dir)
 vsnap = common.Snapshot(vsnap_dir)
 vtext = services_gen.generate(vsnap, None, vov)["Services.lua"]
 check("services: LD.services: c (class, pet), w, p, f, i, b, a; not riding, not a trainer without a class, not an "
@@ -2621,15 +2641,10 @@ write_table(esnap_dir, "world.creature_onkill_reputation",
             [{"creature_id": 1, "RewOnKillRepFaction1": 0, "RewOnKillRepFaction2": 81}])
 with open(os.path.join(esnap_dir, "meta.json"), "w", encoding="utf-8") as fh:
     fh.write('{"commit": "%s", "date": "2026-01-02", "source": "cmangos/classic-db"}\n' % COMMIT)
+has_quest_templates(esnap_dir)
 esnap = common.Snapshot(esnap_dir)
 EDATA = {"Vendors.lua": 'LD.vendors = {\n[502]="1",\n[600]="2",\n}\n',
          "Creatures.lua": 'LD.loot = {\n[503]="1:5",\n[508]="2:5",\n}\n'}
-eph = os.path.join(etmp, "phases.json")
-enotes = os.path.join(etmp, "notes.json")
-E_PHASES = ('{"phases": {"1": {"name": "Phase 1", "note": "First."}, "2": {"name": "Phase 2", "note": "Second."}}, '
-            '"phaseByFaction": {"81": 2, "72": 1}, "phaseHonor": 2, "eventPhase": {"4": 2, "1": 1}}\n')
-write(eph, E_PHASES)
-write(enotes, '{"itemNotes": {}, "roleNotes": {"tank": "Stamina.", "healer": "Healing \\"power\\"."}}\n')
 check("events: rule_name", [events_gen.rule_name(r["description"]) for r in E_EVENTS],
       ["Fair (Town)", "Fair (Town) - Building Stage 1", "Objects Only", "Winter Gifts",
        "Long Ago - March 20201 - Still Here", "Despawned", "Fair", "Show (Town) - Fair Open",
@@ -2641,68 +2656,40 @@ check("events: event_creatures: positive events of game_event, every way to a gu
       events_gen.event_creatures(esnap), {1: {501, 502, 503, 504, 507}, 3: {506}})
 check("events: event_quests: game_event_quest and the givers among the event's creatures (not the one that "
       "leaves), events of game_event only", events_gen.event_quests(esnap), {1: {11, 12, 13, 18}, 2: {15}, 4: {16}, 5: {11, 17}})
-etext = events_gen.generate(esnap, EDATA.get, eph, enotes)["Events.lua"]
-check("events: the file", etext.split("\n")[1:], [
-    "", "local LD = EldoUI_LootData", "if not LD then return end", events_gen.EVENTS_HEAD, "LD.events = {",
-    '[1]={every=86400,holiday=374,length=8640,mobs="503",name="Fair (Town)",phase=1,quests="11,12,13,18",'
-    'vendors="502"},',
-    '[2]={every=86400,length=4320,name="Fair (Town) - Building Stage 1",quests="15"},',
-    '[4]={every=100,length=10,name="Winter Gifts",phase=2,quests="16"},',
-    '[5]={every=100,length=10,name="Long Ago - March 20201 - Still Here",quests="11,17"},',
-    "}", events_gen.PHASES_HEAD, "LD.phases = {",
-    '[1]={name="Phase 1",note="First."},', '[2]={name="Phase 2",note="Second."},', "}",
-    events_gen.FACTION_HEAD, "LD.phaseByFaction = {", "[72]=1,", "[81]=2,", "}",
-    events_gen.HONOR_HEAD, "LD.phaseHonor = 2", events_gen.ROLE_HEAD, "LD.roleNotes = {",
-    'healer="Healing \\"power\\".",', 'tank="Stamina.",', "}", ""])
+etext = events_gen.generate(esnap, EDATA.get)["Events.lua"]
+check("events: the file (format 2: no every, length, phase; no phases, phaseByFaction, phaseHonor, roleNotes)",
+      etext.split("\n")[1:], [
+          "", "local LD = EldoUI_LootData", "if not LD then return end", events_gen.EVENTS_HEAD, "LD.events = {",
+          '[1]={holiday=374,mobs="503",name="Fair (Town)",quests="11,12,13,18",vendors="502"},',
+          '[2]={name="Fair (Town) - Building Stage 1",quests="15"},',
+          '[4]={name="Winter Gifts",quests="16"},',
+          '[5]={name="Long Ago - March 20201 - Still Here",quests="11,17"},',
+          "}", ""])
 check("events: the first line", etext.split("\n")[0], common.header(COMMIT))
-check("events: factions of quests and kill reputation", events_gen.factions(esnap), {72, 81})
-check("events: no warning", events_gen.warnings(esnap, EDATA.get, eph), [])
-write(eph, E_PHASES.replace('"81": 2', '"99": 2').replace('"4": 2', '"3": 2'))
-check("events: warnings: an event phase of an event not listed, a faction classic-db does not name",
-      events_gen.warnings(esnap, EDATA.get, eph),
-      ["overrides/phases.json: eventPhase: event 3 is not in LD.events",
-       "overrides/phases.json: phaseByFaction: faction 99 is in no quest or kill reputation of classic-db"])
-for label, body, want in [
-        ("an event phase that LD.phases lacks", E_PHASES.replace('"4": 2', '"4": 3'), "eventPhase.4: phase 3"),
-        ("phaseHonor that LD.phases lacks", E_PHASES.replace('"phaseHonor": 2', '"phaseHonor": 7'), "phaseHonor"),
-        ("a phase as text", E_PHASES.replace('"phaseHonor": 2', '"phaseHonor": "2"'), "is not a whole number")]:
-    write(eph, body)
-    raises("events: phases.json with %s is an OverrideError" % label, common.OverrideError, events_gen.load_phases, eph)
-    try:
-        events_gen.load_phases(eph)
-    except common.OverrideError as exc:
-        ok("events: ... names it (%s)" % label, want in str(exc))
-write(eph, E_PHASES)
-check("events: the repository's overrides", (events_gen.load_phases()["phaseHonor"],
-                                            sorted(events_gen.load_phases()["phaseByFaction"])), (2, [270, 609, 910]))
-ok("events: no overrides/events.json (the names are a rule)",
-   not os.path.exists(os.path.join(HERE, "overrides", "events.json")))
+check("events: factions of quests and kill reputation (attunements' check)", attunements_gen.factions(esnap), {72, 81})
+ok("events: no overrides/events.json (the names are a rule) and no phases.json (format 2)",
+   not os.path.exists(os.path.join(HERE, "overrides", "events.json"))
+   and not os.path.exists(os.path.join(HERE, "overrides", "phases.json")))
 check("events: the order in GENERATORS: after vendors and creatures (it reads LD.vendors, LD.loot), before core",
       [G.GENERATORS.index(m) < G.GENERATORS.index(events_gen) for m in (vendors_gen, creatures_gen)]
       + [G.GENERATORS.index(events_gen) < G.GENERATORS.index(core)], [True] * 3)
 with open(quests_gen.__file__, encoding="utf-8") as fh:
     ok("events: quests does not read Events.lua (it runs before events)", 'data("Events.lua")' not in fh.read())
 
-# through main: written; a stale override is exit 1, a broken JSON exit 2 (nothing written)
+# through main: written; a missing input is exit 2 (nothing written)
 edata_dir = os.path.join(etmp, "data")
 os.makedirs(edata_dir)
 for name, body in EDATA.items():
     write(os.path.join(edata_dir, name), body)
-saved_events = (events_gen.PHASES, items_gen.NOTES)
-events_gen.PHASES, items_gen.NOTES = eph, enotes
 eargv = ["--db", esnap_dir, "--data", edata_dir, "--only", "events"]
 result, out_text = quiet(G.main, eargv)
 check("main: events on the fixture", (result, common.read(edata_dir, "Events.lua") == etext), (0, True))
-write(eph, E_PHASES.replace('"4": 2', '"3": 2'))
 result, out_text = quiet(G.main, eargv + ["--check"])
-check("main: an event phase of an event LD.events does not list is exit 1",
-      (result, "WARNING: overrides/phases.json: eventPhase: event 3" in out_text), (1, True))
-write(eph, "{")
+check("main: events --check after writing", (result, "WARNING" in out_text), (0, False))
+os.remove(os.path.join(edata_dir, "Vendors.lua"))
 result, out_text = quiet(G.main, eargv)
-check("main: phases.json that is not JSON is exit 2, nothing written",
-      (result, "overrides/phases.json: not JSON" in out_text, common.read(edata_dir, "Events.lua") == etext),
-      (2, True, True))
-events_gen.PHASES, items_gen.NOTES = saved_events
+check("main: events without Vendors.lua is exit 2, nothing written",
+      (result, common.read(edata_dir, "Events.lua") == etext), (2, True))
 shutil.rmtree(etmp)
 
 # ----------------------------------------------------------------------
@@ -2755,6 +2742,7 @@ write_table(asnap_dir, "world.creature_onkill_reputation",
             ["creature_id", "RewOnKillRepFaction1", "RewOnKillRepFaction2"], [])
 with open(os.path.join(asnap_dir, "meta.json"), "w", encoding="utf-8") as fh:
     fh.write('{"commit": "%s", "date": "2026-01-02", "source": "cmangos/classic-db"}\n' % COMMIT)
+has_quest_templates(asnap_dir)
 asnap = common.Snapshot(asnap_dir)
 saved_version = core.VERSION_FILE
 core.VERSION_FILE = os.path.join(atmp, "version.json")
@@ -2967,6 +2955,7 @@ write_table(isnap_dir, "world.instance_encounters", ["entry", "creditType", "cre
             [{"entry": 2, "creditType": 1, "creditEntry": 34}])
 with open(os.path.join(isnap_dir, "meta.json"), "w", encoding="utf-8") as fh:
     fh.write('{"commit": "%s", "date": "2026-01-02", "source": "cmangos/classic-db"}\n' % COMMIT)
+has_quest_templates(isnap_dir)
 isnap = common.Snapshot(isnap_dir)
 IDATA = {"Attunements.lua": 'LD.attunes = {\nk="raid|raids|both|solo|1-60|61",\n}\nLD.classChains = {\nMAGE={"999"},\n}\n'}
 
@@ -2980,7 +2969,7 @@ def inst(map_, aliases, area, bosses, quests, **kw):
 
 I_JSON = {"instances": {
     "solo": inst(100, ["solo", "s"], [500], [{"npc": 1}, {"npc": 2, "also": [3], "object": 700},
-                                             {"npc": 4, "rare": True}], [60], phase=1),
+                                             {"npc": 4, "rare": True}], [60]),
     "lone": inst(300, ["lone"], [], [], []),
     "wa": inst(200, ["wa"], [600], [{"npc": 10}], [65], parent="grp"),
     "wb": inst(200, ["wb"], [600], [{"npc": 20, "also": [21]}], [64], parent="grp")},
@@ -3004,13 +2993,14 @@ def write_instances(**changes):
 write_instances()
 itext = instances_gen.generate(isnap, IDATA.get, iov)["Instances.lua"]
 irec = luaread.assignment(itext, "instances")
-check("instances: solo: access (highest level, every item and quest), area, phase, the bosses with their loot "
+check("instances: solo: access (highest level, every item and quest), no area or phase (format 2), the bosses "
+      "with their loot "
       "(the best of npc, also and object; a boss without loot), quests by level then id", irec["solo"], {
-          "access": {"items": [900, 901], "level": 15, "quests": [61]}, "aliases": ["solo", "s"], "area": [500],
+          "access": {"items": [900, 901], "level": 15, "quests": [61]}, "aliases": ["solo", "s"],
           "bosses": [{"loot": "1001:50,1002:10", "npc": 1},
                      {"also": [3], "loot": "1001:60,1003:20,1004:5", "npc": 2, "object": 700},
                      {"loot": "", "npc": 4, "rare": True}],
-          "kind": "dungeon", "map": 100, "max": 20, "min": 10, "name": "Solo", "phase": 1, "quests": "62,60,61,66",
+          "kind": "dungeon", "map": 100, "max": 20, "min": 10, "name": "Solo", "quests": "62,60,61,66",
           "size": 5, "status": "classic",
           "trash": "1007:-50:33,1005:10:30,1010:10:50,1011:10:51,1148:10:48,1006:3:31"})
 check("instances: lone: no trigger (no access), no area, no boss, no quest", irec["lone"], {
@@ -3070,6 +3060,7 @@ write_table(isnap2_dir, "world.creature_template", MT_COLUMNS,
 write_table(isnap2_dir, "world.creature", POS, I_SPAWNS + [spawn(148, 48, 200, 5, 5, 5)])
 write_table(isnap2_dir, "world.instance_encounters", ["entry", "creditType", "creditEntry"],
             [{"entry": 1, "creditType": 0, "creditEntry": 51}, {"entry": 2, "creditType": 1, "creditEntry": 34}])
+has_quest_templates(isnap2_dir)
 isnap2 = common.Snapshot(isnap2_dir)
 check("instances: a creature on two instance maps counts for none",
       luaread.assignment(instances_gen.generate(isnap2, IDATA.get, iov)["Instances.lua"], "instances")["solo"]["trash"],
@@ -3110,8 +3101,7 @@ for label, changes, want in [
          "instances.lone.kind: 'Dungeon' is not one of 'dungeon', 'raid'"),
         ("an unknown status", {"i_lone": {"status": "clasic"}}, "instances.lone.status: 'clasic' is not one of"),
         ("a kind that is no text", {"i_lone": {"kind": 1}}, "instances.lone.kind: 1 is not one of"),
-        ("a phase phases.json lacks", {"i_lone": {"phase": 99}},
-         "instances.lone.phase: phase 99 is not in overrides/phases.json")]:
+        ("a phase (format 2 has none)", {"i_lone": {"phase": 1}}, "unknown key 'phase'")]:
     write_instances(**changes)
     try:
         instances_gen.load_overrides(iov)
@@ -3448,6 +3438,7 @@ RDATA = {"Instances.lua": ('LD.instances = {\nd1={bosses={{npc=50},{also={52},np
                            'w1={bosses={{npc=70}},kind="dungeon",map=200},\nw2={bosses={{npc=71}},kind="dungeon",'
                            'map=200},\n}\n'),
          "Creatures.lua": 'LD.mobs = {\n[10]="Ten|1|2|0||1|1|7",\n[50]="Boss|1|2|3||1|1|7",\n}\n'}
+has_quest_templates(rsnap_dir)
 rsnap = common.Snapshot(rsnap_dir)
 check("routes: waypoints: creature_movement_template with PathId 0 only, by Point",
       routes_gen.waypoints(rsnap)[1], {11: [(1.0, 2.0), (3.0, 4.0)]})

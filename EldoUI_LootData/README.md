@@ -30,8 +30,11 @@ ships both folders side by side is an aggregate (GPLv3 section 5).
   ```
 
 - The original data and its generator are by Eldodeldo (EldoUI); conUI
-  rebuilt the generator so that it writes the same files byte for byte,
-  except the first line of each file, which names the generator.
+  rebuilt the generator so that it wrote the same files byte for byte,
+  except the first line of each file, which names the generator. Since
+  record format 2 (`LD.format = 2`, version `con-1`) the files leave out
+  the fields and tables nothing read and the Simplified Chinese names;
+  `tools/lootdata/README.md` lists what went.
 - Values are Classic-era emulator values. **WoW: Forever may differ.**
 - Blizzard owns World of Warcraft and its names; classic-db's own copyright
   note (`COPYRIGHT.md` in that repository) applies to the game content.
@@ -40,9 +43,9 @@ ships both folders side by side is an aggregate (GPLv3 section 5).
 
 | File | What |
 |---|---|
-| `Core.lua` | the global table, version, commit and counts |
-| `Items.lua` | item records (name, quality, slot, levels, class/race limits, stats, weapon damage, set) |
-| `Creatures.lua` | creatures (name, levels, rank, instance, model), their own drops, quest objects and chests |
+| `Core.lua` | the global table, version, record format, commit and counts |
+| `Items.lua` | item records (name, quality, slot, levels, class/race limits, stats, weapon damage, set, flags, quest, reputation, honor rank, craft taught) |
+| `Creatures.lua` | creatures (name, levels, rank, instance, model, pet family), their own drops, the pet abilities of tameable beasts, quest objects and chests (names) |
 | `Instances.lua` | dungeons and raids: bosses in order with loot, trash drops, quests; wing groups |
 | `World.lua` | world drops with level bands, open-world rares and named mobs |
 | `Quests.lua` | dungeon quests and item-reward quests with chains, objectives, starters, enders and rewards |
@@ -51,24 +54,20 @@ ships both folders side by side is an aggregate (GPLv3 section 5).
 | `Sources.lua` | per item: where it drops (best chances first), quest rewards, world drop, vendor, craft and token flags |
 | `Vendors.lua` | vendors of kept items (reputation and honor gear, recipes) and vendor prices |
 | `Recipes.lua` | craft spells (result, reagents, skill, recipe items) and the trainers that teach them |
-| `Events.lua` | world events (Classic schedule) with their vendors, quests and mobs; content phases and role notes |
+| `Events.lua` | world events with their vendors, quests and mobs |
 | `Attunements.lua` | attunements and keys: goals, every quest each needs in stage order, class quest chains |
 | `Services.lua` | city services: trainers, weapon masters, bankers, auctioneers, flight masters, innkeepers, repair vendors and stable masters with their spawns (Map Notes) |
 | `Routes.lua` | dungeon packs (grouped spawns, patrol paths, bosses) and one suggested route per dungeon |
 | `Locale/deDE.lua` | German item, creature, object and quest names and quest objective texts (loaded only on a German client) |
-| `Locale/zhCN.lua` | Simplified Chinese item, creature and object names (loaded only on a Simplified Chinese client) |
 
-Quest texts by language: English and German have quest names and objective
-texts. There are no Simplified Chinese quest names or texts yet: the source
-has them, but its Chinese quest file does not load (a known load error,
-`KNOWN_LOCALE_ERRORS` in `tools/lootdata/build_db.sh`); they come in a later
-update. So on a Simplified Chinese client a quest shows the game's own title
-once the game knows that quest, and the English name and objectives
-otherwise. Every other language uses the game's own titles and the English
-data.
+Languages: English (the data) and German (`Locale/deDE.lua`: item,
+creature, object and quest names and quest objective texts). Every other
+client language shows the English names of the data, and a quest the
+game's own title once the game knows that quest.
 
 All files fill one global table, `EldoUI_LootData` (`version`, `format`,
 `commit`, `build`). The record formats are documented in
-`tools/lootdata/README.md`. The folder is loaded on demand by the Loot Guide
+`tools/lootdata/README.md`; the Loot Guide reads format 2 only (an older
+folder shows as "needs an update"). The folder is loaded on demand by the Loot Guide
 (out of combat, a few seconds after login or on first use); nothing in it
 runs code beyond filling tables, and it has no saved variables.

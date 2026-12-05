@@ -1,12 +1,7 @@
 """EldoUI_LootData/Events.lua: the game events (holidays, invasions, the AQ
-war effort) with what they bring, and the content phases.
+war effort) with what they bring.
 
-  LD.events          eventID = {name, every (minutes), length (minutes),
-                     holiday?, vendors?, quests?, mobs?, phase?}
-  LD.phases          n = {name, note}
-  LD.phaseByFaction  factionID = the phase its reputation rewards arrive in
-  LD.phaseHonor      the phase honor-rank rewards arrive in
-  LD.roleNotes       role = a short gearing note
+  LD.events          eventID = {name, holiday?, vendors?, quests?, mobs?}
 
 Which events (it gives all 32 of EldoUI's and no other): every game_event
 that has a quest, a vendor or a mob by the rules below; the other 35 have
@@ -22,7 +17,7 @@ Fields of an event (game_event):
             of the first part ("Darkmoon Faire (Mulgore) - Darkmoon Faire
             Open" -> "Darkmoon Faire (Mulgore)", events 4 and 5; only those
             two at ec4f596 and 04bc476)
-  every     occurence, length: length, holiday: holiday when not 0
+  holiday   holiday when not 0
   quests    the quests of game_event_quest for the event and every quest a
             creature the event spawns gives (creature_questrelation); the
             event's creatures are the ones of game_event_creature with a
@@ -36,12 +31,10 @@ Fields of an event (game_event):
             ec4f596 and 04bc476).
   vendors   the event's creatures that LD.vendors lists (Vendors.lua)
   mobs      the event's creatures that LD.loot lists (Creatures.lua)
-  phase     overrides/phases.json eventPhase
 
-LD.phases, LD.phaseByFaction, LD.phaseHonor and the phase of each event
-are our own (overrides/phases.json), LD.roleNotes too
-(overrides/notes.json). Nothing in classic-db says when content arrived.
-No named exception: the names come from the rule alone.
+No named exception: the names come from the rule alone. (Format 1 also
+had the schedule, every and length, our own content phases and role notes;
+the addon read none of them.)
 
 Order: vendors and mobs come from Vendors.lua and Creatures.lua, so this
 generator runs after vendors and creatures and none of them reads
@@ -50,27 +43,20 @@ snapshot alone) instead of reading this file, so it can run before.
 
 Licensed Apache-2.0 like the rest of conUI (tools/lootdata/README.md).
 """
-import os
 import re
 
-from . import common, creatures, items, luaread, overrides as overrides_
+from . import common, creatures, luaread
 
 NAME = "events"
 OUTPUTS = ["Events.lua"]
 TABLES = ["game_event", "game_event_quest", "game_event_creature", "creature_questrelation", "creature",
-          "creature_spawn_entry", "spawn_group", "spawn_group_entry", "spawn_group_spawn", "quest_template",
-          "creature_onkill_reputation"]
-PHASES = os.path.join(overrides_.FOLDER, "phases.json")
+          "creature_spawn_entry", "spawn_group", "spawn_group_entry", "spawn_group_spawn"]
 
 MONTHS = ("January|February|March|April|May|June|July|August|September|October|November|December")
 DATED = re.compile(r" - (?:%s) \d{4}(?= - |$)" % MONTHS)
 
-EVENTS_HEAD = ("-- eventID = {name, every (minutes), length (minutes), holiday?, vendors?, quests?, mobs?, phase?} "
-               "(Classic schedule; WoW: Forever runs its own calendar)")
-PHASES_HEAD = "-- content phases: our own short notes (tools/lootdata/overrides/phases.json)"
-FACTION_HEAD = "-- factionID = phase its reputation rewards arrive in"
-HONOR_HEAD = "-- phase honor-rank rewards arrive in"
-ROLE_HEAD = "-- role = our own short gearing note (tools/lootdata/overrides/notes.json)"
+EVENTS_HEAD = ("-- eventID = {name, holiday?, vendors?, quests?, mobs?} "
+               "(Classic events; WoW: Forever runs its own calendar)")
 
 int_ = common.int_
 
@@ -125,37 +111,12 @@ def event_quests(snap):
     return out
 
 
-def load_phases(path=None):
-    """overrides/phases.json with number keys; a phase an event or a faction
-    names that LD.phases lacks is an OverrideError."""
-    path = path or PHASES
-    raw = overrides_.load(path, overrides_.PHASES)
-    out = {"phases": {int(k): v for k, v in raw["phases"].items()},
-           "phaseByFaction": {int(k): v for k, v in raw["phaseByFaction"].items()},
-           "phaseHonor": raw["phaseHonor"],
-           "eventPhase": {int(k): v for k, v in raw["eventPhase"].items()}}
-    named = ([("phaseByFaction.%d" % k, v) for k, v in sorted(out["phaseByFaction"].items())]
-             + [("eventPhase.%d" % k, v) for k, v in sorted(out["eventPhase"].items())]
-             + [("phaseHonor", out["phaseHonor"])])
-    for where, phase in named:
-        if phase not in out["phases"]:
-            raise common.OverrideError("overrides/%s: %s: phase %d is not in phases"
-                                       % (os.path.basename(path), where, phase))
-    return out
-
-
-def role_notes(path=None):
-    """{role: note} of overrides/notes.json (roleNotes)."""
-    return overrides_.load(path or items.NOTES, overrides_.NOTES)["roleNotes"]
-
-
 def text(ids):
     return ",".join(str(i) for i in sorted(ids))
 
 
-def events(snap, data, phases_path=None):
+def events(snap, data):
     """{event: the LD.events record}."""
-    phases = load_phases(phases_path)["eventPhase"]
     vendors = set(luaread.assignment(data("Vendors.lua"), "vendors"))
     mobs = set(luaread.assignment(data("Creatures.lua"), "loot"))
     quests = event_quests(snap)
@@ -168,59 +129,17 @@ def events(snap, data, phases_path=None):
         record = {k: v for k, v in record.items() if v}
         if not record:
             continue
-        record.update(name=rule_name(row["description"] or ""),
-                      every=int_(row, "occurence"), length=int_(row, "length"))
+        record["name"] = rule_name(row["description"] or "")
         if int_(row, "holiday"):
             record["holiday"] = int_(row, "holiday")
-        if event in phases:
-            record["phase"] = phases[event]
         out[event] = record
     return out
 
 
-def generate(snap, data, phases_path=None, notes_path=None):
-    records = events(snap, data, phases_path)
-    phases = load_phases(phases_path)
-    roles = role_notes(notes_path)
+def generate(snap, data):
+    records = events(snap, data)
     lines = [common.header(snap.commit), "", "local LD = EldoUI_LootData", "if not LD then return end",
              EVENTS_HEAD, "LD.events = {"]
     lines += ["[%d]=%s," % (event, common.lua_value(record)) for event, record in sorted(records.items())]
-    lines += ["}", PHASES_HEAD, "LD.phases = {"]
-    lines += ["[%d]=%s," % (n, common.lua_value(p)) for n, p in sorted(phases["phases"].items())]
-    lines += ["}", FACTION_HEAD, "LD.phaseByFaction = {"]
-    lines += ["[%d]=%d," % (f, p) for f, p in sorted(phases["phaseByFaction"].items())]
-    lines += ["}", HONOR_HEAD, common.lua_assign("phaseHonor", phases["phaseHonor"]), ROLE_HEAD, "LD.roleNotes = {"]
-    lines += ["%s=%s," % (common.lua_key(role), common.lua_string(note)) for role, note in sorted(roles.items())]
     lines += ["}", ""]
     return {OUTPUTS[0]: "\n".join(lines)}
-
-
-def factions(snap):
-    """The factions classic-db names: quest reputation rewards and kill
-    reputation (classic-db has no faction table)."""
-    out = set()
-    for row in snap.rows("quest_template"):
-        for i in range(1, 6):
-            out.add(int_(row, "RewRepFaction%d" % i))
-    for row in snap.rows("creature_onkill_reputation"):
-        out.add(int_(row, "RewOnKillRepFaction1"))
-        out.add(int_(row, "RewOnKillRepFaction2"))
-    out.discard(0)
-    return out
-
-
-def warnings(snap, data, phases_path=None):
-    """An event phase for an event LD.events does not list, a faction
-    classic-db does not name."""
-    out = []
-    listed = events(snap, data, phases_path)
-    phases = load_phases(phases_path)
-    for event in sorted(phases["eventPhase"]):
-        if event not in listed:
-            out.append("overrides/phases.json: eventPhase: event %d is not in LD.events" % event)
-    known = factions(snap)
-    for faction in sorted(phases["phaseByFaction"]):
-        if faction not in known:
-            out.append("overrides/phases.json: phaseByFaction: faction %d is in no quest or kill reputation of "
-                       "classic-db" % faction)
-    return out

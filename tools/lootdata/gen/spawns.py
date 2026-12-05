@@ -9,8 +9,8 @@ gen/camps.py. It gives all 4 613 entries of EldoUI's LD.spawns (two by the
 named exceptions below) and all 649 of LD.objectSpawns.
 
 Which ids: every creature of LD.mobs and every object of LD.objects
-(Creatures.lua) that has a spawn (creatures.spawn_guids, object_guids: the
-same spawns as spawnCount), by id. On a tie between maps (camps.pick_map)
+(Creatures.lua) that has a spawn (creatures.spawn_guids, object_guids), by
+id. On a tie between maps (camps.pick_map)
 a creature prefers the map of its instance (instanceKey of LD.mobs, its
 map in LD.instances): General Rajaxx (15341) has one spawn in Silithus and
 one in Ahn'Qiraj and stands in Ahn'Qiraj (the only tie with an instance at
@@ -19,7 +19,7 @@ ec4f596; the 17 other ties take map 0, the lowest).
 overrides/spawns.json (schema in gen/overrides.py) holds the named
 exception spawnsOf {npc: {npc, why}}: a creature without a spawn of its own
 gets the spawns of another (Balnazzar 10813: Grand Crusader Dathrohan 10812
-turns into him, as spawnCount in overrides/creatures.json). warnings()
+turns into him). warnings()
 names one that is no longer needed (the creature has spawns of its own, is
 not in LD.mobs) or no longer works (the other has no spawn).
 
