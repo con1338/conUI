@@ -1,0 +1,198 @@
+# Loot data check, by hand and once a week: conUI's own generator
+# (tools/lootdata, stage 3) builds EldoUI_LootData/ again from
+# cmangos/classic-db at the commit Core.lua names (LD.commit) and compares
+# it with the files in the repository, byte for byte:
+#
+#   1. classic-db at exactly that commit (--depth 1, no LFS files);
+#   2. MariaDB from Ubuntu's packages (mariadb-server-core, 10.11), and
+#      tools/lootdata/build_db.sh starts its own private server with it.
+#      That is the way build_db.sh is built and checked locally (the same
+#      server options, utf8mb4, no password, no network port). A service
+#      container would bring the image's own configuration and needs a
+#      client and a password; build_db.sh takes one with LOOTDATA_MYSQL,
+#      but nobody runs that path locally;
+#   3. build_db.sh: dump, updates, instances, locales, then the snapshot;
+#   4. generate.py --db <snapshot> --check: every one of the 17 files;
+#   5. tools/forever/generate.py --only item_overlay --check: the Forever
+#      overlay is the difference Forever − Items.lua, so it follows the
+#      loot data (tools/lootdata/BAUPLAN.md, section 7).
+#
+# The job summary shows the commit, the time of each step and the result
+# per file; the snapshot is kept as an artifact for 7 days (about 13 MB).
+# Nothing of it goes into the repository. A difference, a warning or an
+# error makes the run red.
+#
+# Network: build_db.sh fetches the client table CreatureSpellData from
+# wago.tools (tools/forever/wago.py) and checks its sha256. If wago.tools
+# does not answer or the table has other rows, the run goes red at the
+# step "Datenbank bauen" with a message that says which; the way out is a
+# local build with LOOTDATA_CLIENT_CSV=<folder> (tools/lootdata/README.md),
+# or setting the new hash in tools/lootdata/export.py on purpose after a
+# look at the rows. Step 5 also reads wago.tools (the Forever client).
+#
+# classic-db watcher, only on the schedule and by hand: is classic-db's HEAD
+# newer than LD.commit? Then it opens or updates one issue with the label
+# "classic-db": the new update files, the tables they change that the
+# generators read, and the changed lines per file after building the new
+# commit (tools/lootdata/watch_lootdata.py). No pull request: a new state
+# needs a look in the game.
+#
+# Pull requests that touch tools/lootdata/, EldoUI_LootData/ or this file
+# run the check (not the watcher), so a change shows here before it is
+# merged.
+#
+# GitHub runs scheduled workflows only from the default branch (main).
+# Start it by hand under Actions > Loot-Daten > Run workflow.
+name: Loot-Daten
+
+on:
+  schedule:
+    - cron: "41 3 * * 1"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "tools/lootdata/**"
+      - "EldoUI_LootData/**"
+      - ".github/workflows/lootdata.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lootdata-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# bash with pipefail (GitHub's "shell: bash"), so "build_db.sh | tee" fails
+# when build_db.sh does.
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  check:
+    name: Loot-Daten neu erzeugen und vergleichen
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Commit aus Core.lua lesen
+        id: commit
+        run: |
+          commit=$(sed -n 's/^LD\.commit = "\([0-9a-f]\{40\}\)"$/\1/p' EldoUI_LootData/Core.lua)
+          if [ -z "$commit" ]; then
+            echo "::error title=Loot-Daten::EldoUI_LootData/Core.lua nennt kein LD.commit"
+            exit 1
+          fi
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+          echo "short=${commit:0:7}" >> "$GITHUB_OUTPUT"
+          echo "WORK=$RUNNER_TEMP/lootdata" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/lootdata"
+          printf '| Schritt | Dauer | Exit-Code |\n|---|---|---|\n' > "$RUNNER_TEMP/lootdata/times.md"
+          echo "classic-db $commit"
+
+      - name: MariaDB installieren
+        run: |
+          t0=$SECONDS
+          trap 'rc=$?; echo "| MariaDB installieren | $((SECONDS - t0)) s | $rc |" >> "$WORK/times.md"' EXIT
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends mariadb-server-core mariadb-client-core
+          mariadbd --version
+
+      - name: classic-db am Commit holen
+        env:
+          COMMIT: ${{ steps.commit.outputs.commit }}
+          GIT_LFS_SKIP_SMUDGE: "1"
+        run: |
+          t0=$SECONDS
+          trap 'rc=$?; echo "| classic-db holen | $((SECONDS - t0)) s | $rc |" >> "$WORK/times.md"' EXIT
+          git init -q "$WORK/classic-db"
+          git -C "$WORK/classic-db" fetch -q --depth 1 --no-tags https://github.com/cmangos/classic-db "$COMMIT"
+          git -C "$WORK/classic-db" checkout -q --detach "$COMMIT"
+          git -C "$WORK/classic-db" log -1 --format='%H %cs %s'
+
+      - name: Datenbank bauen (build_db.sh)
+        run: |
+          t0=$SECONDS
+          trap 'rc=$?; echo "| build_db.sh | $((SECONDS - t0)) s | $rc |" >> "$WORK/times.md"' EXIT
+          if ! tools/lootdata/build_db.sh "$WORK/classic-db" "$WORK/snap" 2>&1 | tee "$WORK/build.log"; then
+            msg=$(grep -m 1 '^error:' "$WORK/build.log" || echo "build_db.sh failed")
+            echo "::error title=Loot-Daten: build_db.sh::$msg"
+            exit 1
+          fi
+
+      - name: Loot-Daten vergleichen (generate.py --check)
+        run: |
+          t0=$SECONDS
+          trap 'rc=$?; echo "| generate.py --check | $((SECONDS - t0)) s | $rc |" >> "$WORK/times.md"' EXIT
+          python3 tools/lootdata/generate.py --db "$WORK/snap" --check --summary "$WORK/check.md"
+
+      - name: Forever-Overlay prüfen (item_overlay --check)
+        if: ${{ !cancelled() }}
+        run: |
+          t0=$SECONDS
+          trap 'rc=$?; echo "| item_overlay --check | $((SECONDS - t0)) s | $rc |" >> "$WORK/times.md"' EXIT
+          python3 tools/forever/generate.py --only item_overlay --check --cache "$WORK/wago" 2>&1 \
+            | tee "$WORK/overlay.log"
+
+      - name: Zusammenfassung
+        id: summary
+        if: ${{ always() && steps.commit.outputs.commit != '' }}
+        env:
+          COMMIT: ${{ steps.commit.outputs.commit }}
+        run: |
+          {
+            echo "### Loot-Daten aus classic-db [\`${COMMIT:0:7}\`](https://github.com/cmangos/classic-db/commit/$COMMIT)"
+            echo
+            cat "$WORK/times.md"
+            echo
+            if [ -f "$WORK/check.md" ]; then
+              cat "$WORK/check.md"
+            else
+              echo "Kein Vergleich: ein Schritt davor ist gescheitert (siehe oben)."
+              echo
+            fi
+            if [ -f "$WORK/overlay.log" ]; then
+              echo "**Forever-Overlay** (\`tools/forever/generate.py --only item_overlay --check\`):"
+              echo
+              echo '```'
+              tail -n 15 "$WORK/overlay.log"
+              echo '```'
+            fi
+            if [ -f "$WORK/snap/meta.json" ]; then
+              echo
+              echo "Momentaufnahme: $(du -sh "$WORK/snap" | cut -f1), Artefakt \`lootdata-snapshot-${COMMIT:0:7}\` (7 Tage)."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ -f "$WORK/snap/meta.json" ]; then echo "snapshot=true" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Momentaufnahme bereitstellen
+        if: ${{ always() && steps.summary.outputs.snapshot == 'true' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: lootdata-snapshot-${{ steps.commit.outputs.short }}
+          path: ${{ runner.temp }}/lootdata/snap
+          retention-days: 7
+          if-no-files-found: error
+
+  watch:
+    name: classic-db-Wächter
+    if: ${{ github.event_name != 'pull_request' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: MariaDB installieren (für den Neubau eines neuen Stands)
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends mariadb-server-core mariadb-client-core
+          mariadbd --version
+
+      - name: Neuen classic-db-Stand prüfen
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 tools/lootdata/watch_lootdata.py --issues --build --work "$RUNNER_TEMP/watch"
