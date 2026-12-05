@@ -3,8 +3,9 @@
 Stand: 2026-12-05. **Stufe 3 ist abgeschlossen.** Umgesetzt sind P0 (Gerüst, siehe [`README.md`](README.md) und
 Abschnitt „Befunde aus P0“), P1 (Items), P2 (Dropchancen und Creatures), P3 (Quests und Journey), P4 (World, Vendors
 und Recipes), P5 (Sources), P6 (Spawns und Services), P7 (Instances, Attunements, Events), P8 (Routes), P9 (Locales;
-Abschnitt 2) und P10 (Abschluss: Workflow, Wächter, Lizenzhinweise, `.toc`). Die offenen Folgepakete stehen am Ende
-von Abschnitt 6. Der Plan beschreibt, wie
+Abschnitt 2) und P10 (Abschluss: Workflow, Wächter, Lizenzhinweise, `.toc`). Danach **Paket E (`format = 2`)**:
+Felder und Tabellen, die niemand las, und `Locale/zhCN.lua` sind weg (Frage 4, Tabelle in Abschnitt 8); seitdem ist die
+Referenz unser eigener Stand, nicht mehr EldoUIs (16 Dateien). Die offenen Folgepakete stehen am Ende von Abschnitt 6. Der Plan beschreibt, wie
 `EldoUI_LootData/` (15 Dateien plus `Locale/deDE.lua` und `Locale/zhCN.lua`, zusammen rund 4,6 MB) künftig aus
 cmangos/classic-db entsteht, ohne EldoUIs unveröffentlichten Generator `tools/lootdata/gen_lootdata.py` 1.8.0.
 
@@ -41,10 +42,14 @@ Vom Nutzer am 2026-12-04 zu den Fragen in Abschnitt 8 entschieden; sie gelten f�
    Service-Containers; Begründung in Abschnitt 4.
 3. Erst **byte-genau gegen `ec4f596`**; der Wechsel auf den neuesten classic-db-Commit kommt danach als eigenes Paket.
 4. Tabellen und Felder, die das Addon nicht liest, werden **vorerst weiter erzeugt** (byte-genau bleibt der Maßstab).
+   *Erledigt mit Paket E:* aufgeräumt in `format = 2` (Frage 4).
 5. Handgepflegte Teile als **JSON unter `tools/lootdata/overrides/`**.
 6. `LD.version` „1.8.0“ und `attuneVersion` „1.8.0-ec4f596“ **bleiben**, solange sich der Inhalt nicht ändert
-   (`attuneVersion` steuert den Gildenabgleich mit EldoUI-Spielern).
-7. **Chinesische Quests:** später, als Folgepaket.
+   (`attuneVersion` steuert den Gildenabgleich mit EldoUI-Spielern). *Paket E:* Der Inhalt hat sich geändert, also
+   eigenes Schema: `LD.version` „con-1“, `attuneVersion` „con-1-ec4f596“, `.toc` `Version: con-1`. Der Nutzer spielt
+   allein; der Gildenabgleich mit EldoUI-Spielern ist ihm unwichtig.
+7. **Chinesische Quests:** später, als Folgepaket. *Entfällt (Nutzer, Paket E):* Außer Deutsch und Englisch wird keine
+   Sprache gebraucht; `Locale/zhCN.lua` ist weg.
 8. Sind Camp-Clustering oder Routen nicht byte-genau nachzubauen: nicht still entscheiden, sondern **benannte
    Ausnahmen und Rückfrage** an die Elternsitzung.
 9. `.toc` (erst in P10): `Author: conUI`, Eldodeldo wandert in `X-Credits`.
@@ -196,6 +201,7 @@ Licensed GPL-3.0-or-later. …`. Wie in Stufe 2 darf nur diese Zeile abweichen; 
 ### Core.lua ✅ (Aufwand klein)
 
 - **Inhalt:** `version`, `format` (=1), `commit`, `build` (das Commit-Datum), `source`, `license`, `counts`.
+  *Format 2:* `format` = 2, ohne `license`, `counts` ohne `services` und `worldDrops`.
 - **Liest das Addon:** `format` (Pflicht, nur 1 wird angenommen), `version`, `build`, `commit`, `source` und
   `counts` außer `services` und `worldDrops`. `license` liest niemand.
 - **Ableitung:** Die Zählungen sind Längen der anderen Tabellen (`items`=11 396, `mobs`=4 864, `quests`=2 957,
@@ -206,7 +212,8 @@ Licensed GPL-3.0-or-later. …`. Wie in Stufe 2 darf nur diese Zeile abweichen; 
 
 - **Format:** `items` mit 20 Feldern (`name|quality|class|subclass|slot|itemLevel|reqLevel|classMask|raceMask|bind|skill:rank|stats|weapon|set|spells|flags|startsQuest|faction:rank|honorRank|teaches`)
   sowie `itemNotes`.
-- **Liest das Addon:** Feld 1–14 und 16–20. **Feld 15 (spells) liest niemand.**
+- **Liest das Addon:** Feld 1–14 und 16–20. **Feld 15 (spells) liest niemand.** *Format 2:* Feld 15 ist weg,
+  16–20 sind jetzt 15–19.
   `tools/forever/gen/item_overlay.py` liest Name, Qualität, Slot, Itemlevel, Mindeststufe, Bindung, Stat-Schlüssel,
   Waffentempo und Set (nach P1 geprüft: `--check --only item_overlay` 0 Abweichungen).
 - **Stand nach P1:** `gen/items.py` erzeugt die Datei byte-genau (bis auf die erste Zeile), ohne Ausnahmeliste. Die
@@ -236,7 +243,9 @@ Licensed GPL-3.0-or-later. …`. Wie in Stufe 2 darf nur diese Zeile abweichen; 
 - **Format:** `mobs` (9 Felder), `tameSpells`, `loot` (`item:chance,…`, `-` = nur mit Quest), `objects`
   (`name|type`), `objectLoot`.
 - **Liest das Addon:** Bei `mobs` Feld 1–6 und 9. **spawnCount (7) und creatureType (8) werden zwar
-  entschlüsselt, aber nie benutzt.** `objects` nur den Namen. **`objectLoot` liest niemand.**
+  entschlüsselt, aber nie benutzt.** `objects` nur den Namen. **`objectLoot` liest niemand.** *Format 2:* `mobs` mit
+  7 Feldern (tameFamily ist Feld 7), `objects` nur der Name, kein `objectLoot` (`creatures.object_loot()` rechnet es
+  für `Sources.lua` weiter aus); die Ausnahme Balnazzar in `overrides/creatures.json` ist mit spawnCount weg.
 - **Stand nach P2:** `gen/creatures.py` erzeugt die Datei byte-genau (bis auf die erste Zeile), mit **einer**
   benannten Ausnahme: spawnCount von Balnazzar (10813) in `overrides/creatures.json`. Regeln im
   [README](README.md#creatureslua-gencreaturespy); in Kurzform:
@@ -288,7 +297,8 @@ Licensed GPL-3.0-or-later. …`. Wie in Stufe 2 darf nur diese Zeile abweichen; 
 ### Instances.lua ✅ (umgesetzt in P7, mit einer Hand-Liste der Quests)
 
 - **Format:** `instances` (Lua-Tabellen), `instanceOrder`, `groups`.
-- **Liest das Addon:** alles außer `area` und `phase` je Instanz.
+- **Liest das Addon:** alles außer `area` und `phase` je Instanz. *Format 2:* beide nicht mehr in der Datei; `area`
+  bleibt in `overrides/instances.json` (Zonenregel), `phase` ist weg.
 - **Stand nach P7:** `gen/instances.py` erzeugt die Datei byte-genau (bis auf die erste Zeile). Regeln im
   [README](README.md#instanceslua-attunementslua-und-eventslua-geninstancespy-genattunementspy-geneventspy); in
   Kurzform:
@@ -313,7 +323,7 @@ Licensed GPL-3.0-or-later. …`. Wie in Stufe 2 darf nur diese Zeile abweichen; 
 ### World.lua ✅ (umgesetzt in P4, mit 11 benannten Ausnahmen)
 
 - **Format:** `worldDrops` (`min-max:chance`), `rares`, `rareFlags`, `worldMobs`.
-- **Liest das Addon:** `worldDrops`, `rares`, `worldMobs`. **`rareFlags` liest niemand.**
+- **Liest das Addon:** `worldDrops`, `rares`, `worldMobs`. **`rareFlags` liest niemand.** *Format 2:* weg.
 - **Stand nach P4:** `gen/world.py` erzeugt die Datei byte-genau (bis auf die erste Zeile), mit **11 benannten
   Ausnahmen** in `overrides/world.json` (`notWorldDrop`, 0,38 % von 2 923; Weltboss-/Raid-Rezepte, die von
   12720/12728 nur eine eingepasste Schwelle der Dropperzahl trennt, README). Regeln im [README](README.md#worldlua-genworldpy); in Kurzform (die offenen Fragen beantwortet):
@@ -342,7 +352,8 @@ Licensed GPL-3.0-or-later. …`. Wie in Stufe 2 darf nur diese Zeile abweichen; 
 - **Format:** `quests` (28 Felder), `questText`, `questByItem`, `tokens`, `questClosedBy`,
   `questEligibilityUnknown`, `questEligibilityVersion` (= 1, Pflicht).
 - **Liest das Addon:** alles bis auf Feld 27 (`maxRep`). Feld 11 (`exclusiveGroup`) und 25 (`providedItem`) werden
-  entschlüsselt, aber nicht benutzt.
+  entschlüsselt, aber nicht benutzt. *Format 2:* alle drei weg (25 Felder); das gestellte Item lesen die Generatoren
+  aus der Momentaufnahme (`inputs.quest_items(data, snap)`).
 - **Stand nach P3:** `gen/quests.py` erzeugt `Quests.lua` und `Journey.lua` byte-genau (bis auf die erste Zeile), mit
   drei benannten Ausnahmen in `overrides/quests.json` (151 nach `journey`, 2299 nach `quests`, Item 2173 nicht in
   `questByItem`). Regeln im [README](README.md#questslua-und-journeylua-genquestspy) und im Kopf von
@@ -461,7 +472,8 @@ Licensed GPL-3.0-or-later. …`. Wie in Stufe 2 darf nur diese Zeile abweichen; 
 - **Format:** `events`, `phases`, `phaseByFaction`, `phaseHonor`, `roleNotes`.
 - **Liest das Addon:** bei `events` Name, Holiday, Händler, Quests und Mobs; `every`, `length` und `phase` nicht.
   **`phases` und `roleNotes` stecken hinter Zugriffsfunktionen, die niemand aufruft. `phaseByFaction` und
-  `phaseHonor` liest niemand.**
+  `phaseHonor` liest niemand.** *Format 2:* nur noch `events` mit Name, Holiday, Händler, Quests, Mobs;
+  `overrides/phases.json` und `roleNotes` sind weg, ebenso `LG:Phases`/`LG:RoleNote`.
 - **Stand nach P7:** `gen/events.py` erzeugt die Datei byte-genau (bis auf die erste Zeile). Die Auswahl ist eine Regel:
   jedes Event mit Quests, Händlern oder Mobs (32 von 67, keine zu viel). `every`/`length`/`holiday` aus `game_event`;
   Name = `description` ohne Leerzeichen am Ende und ohne „ - <Monat> <Jahr>“, dazu ohne einen letzten Teil, der mit
@@ -478,7 +490,7 @@ Licensed GPL-3.0-or-later. …`. Wie in Stufe 2 darf nur diese Zeile abweichen; 
 - **Format:** `attunes` (11 Felder), `attuneOrder`, `attuneSteps`, `classChains`, `attuneForever` (leer),
   `attuneVersion`.
 - **Liest das Addon:** alles. **`attuneVersion` ist die Versionskennung beim Abgleich in der Gilde** (Guild.lua).
-  Sie kommt aus `overrides/version.json` und bleibt „1.8.0-ec4f596“ (Entscheidungen 6).
+  Sie kommt aus `overrides/version.json`; seit Paket E „con-1-ec4f596“ (Entscheidungen 6).
 - **Stand nach P7:** `gen/attunements.py` erzeugt die Datei byte-genau (bis auf die erste Zeile):
   - `attuneSteps` (11 von 11): Vorgänger-Abschluss (`PrevQuestId` > 0, `NextQuestId`) ab den Zielquests bzw. den
     Quests, die ein Zielitem belohnen und die die Seite annehmen kann; nach Stufe (längster Weg), dann ID. Die
@@ -557,7 +569,11 @@ Licensed GPL-3.0-or-later. …`. Wie in Stufe 2 darf nur diese Zeile abweichen; 
   `GENERATORS` nach `items` und vor `core`. Der Generator von `Services.lua` (P6) steht davor und liest die
   Locale-Dateien nicht (niemand liest sie).
 
-### Locale/zhCN.lua ✅ (umgesetzt in P9, zusammen mit deDE)
+### Locale/zhCN.lua ✅ (umgesetzt in P9, zusammen mit deDE; mit Paket E entfernt)
+
+*Paket E:* Die Datei, ihr Teil in `gen/locale.py`, die chinesischen Locales in `build_db.sh`/`export.py` (und damit
+der bekannte Ladefehler) und die Meldung im Wächter sind weg; auf einem chinesischen Client zeigt das Addon die
+englischen Namen (geprüft im Harness). Was folgt, ist der Stand bis dahin.
 
 - **Stand nach P9:** byte-genau (10 994 Items, 5 118 Mobs, 646 Objekte; Spalten `_loc4`). `quests` und `questText`
   sind leere Blöcke, weil `zh.locales_quest` leer ist (die Datei scheitert beim Laden, siehe oben).
@@ -706,12 +722,11 @@ Stufe 3 ist mit P10 abgeschlossen: Alle 17 Dateien entstehen byte-genau aus clas
 das wöchentlich, und der Wächter meldet neue classic-db-Stände. Offen sind, jeweils als eigenes Paket:
 
 1. **Wechsel auf einen neueren classic-db-Stand** mit eigenem Versionsschema (`LD.version`, `attuneVersion`;
-   Entscheidung 6 und Frage 6), siehe „Offene Punkte für das Update-Paket“ in Abschnitt 1. Der Wächter liefert den
-   Diff dafür (Issue mit Label `classic-db`).
-2. **Chinesische Quests** (Entscheidung 7): `Chinese/locales_quest.sql` tolerant importieren (heute ein bekannter
-   Ladefehler, `build_db.sh` `KNOWN_LOCALE_ERRORS`) und in `Locale/zhCN.lua` liefern.
-3. **`format = 2`** (Frage 4): die Felder und Tabellen aufräumen, die das Addon nicht liest; zusammen mit den Lesern
-   im Addon.
+   Entscheidung 6 und Frage 6; seit Paket E „con-1“, das Update wird „con-2“), siehe „Offene Punkte für das
+   Update-Paket“ in Abschnitt 1. Der Wächter liefert den Diff dafür (Issue mit Label `classic-db`). **Offen.**
+2. ~~**Chinesische Quests**~~ (Entscheidung 7): **entfällt** auf Wunsch des Nutzers (nur Deutsch und Englisch);
+   `Locale/zhCN.lua` ist mit Paket E ganz weg.
+3. ~~**`format = 2`**~~ (Frage 4): **erledigt mit Paket E** (Tabelle bei Frage 4).
 
 ## 7. Wächter
 
@@ -755,16 +770,42 @@ das wöchentlich, und der Wächter meldet neue classic-db-Stände. Offen sind, j
    `rareFlags`, `phases`, `phaseByFaction`, `phaseHonor`, `roleNotes`, Item-Feld 15, Quest-Feld 27, Objekt-Typ,
    `area`/`phase` je Instanz, `spawnCount`, `creatureType`; rund 15 % der Dateigröße): vorerst weiter erzeugen?
    *Empfehlung: ja, bis Stufe 3 steht, damit `--check` byte-genau bleibt. Danach mit `format = 2` aufräumen.*
+
+   **Erledigt mit Paket E (`format = 2`).** Jeder Kandidat gegen alle Leser geprüft (`EldoUI/`, `EldoUI_LootSim/`,
+   `EldoUI_GroupBoard/`, `EldoUI_GuideData/`, `tools/`; auch Feldnummern nach `Split`, Muster mit `[^|]*|`, `pairs(LD)`,
+   `LD[field]`, `LD.counts`):
+
+   | Kandidat | gelesen? | Fundstellen | Entscheidung |
+   |---|---|---|---|
+   | `license` | nein | – | weg |
+   | `counts.services`, `counts.worldDrops` | nein | gelesen werden nur items, mobs, instances, quests, vendors, crafts, events (`Data.lua` `PrintDataStatus`), quests, journey (`Quests.lua` Export) | weg |
+   | `objectLoot` | nein (nur `gen/sources.py`, `gen/instances.py`) | – | weg aus der Datei; `creatures.object_loot()` |
+   | `rareFlags` | nein | – | weg |
+   | `phases`, `roleNotes` | nur in `LG:Phases`/`LG:RoleNote` (`Data.lua`), die niemand aufruft | – | weg, mit den beiden Funktionen |
+   | `phaseByFaction`, `phaseHonor` | nein | – | weg (`phases.json` ganz) |
+   | Item-Feld 15 `spells` | nein | `Data.lua` `BuildItem` liest 1–14, 16–20; `item_overlay.py` Felder 1, 2, 5, 6, 7, 10, 12, 13, 14 | weg; Leser umgestellt (`Data.lua`, `Catalogue.lua`, `QuestDrops/Core.lua`) |
+   | Quest-Feld 27 `maxRep` | nein | – | weg |
+   | Quest-Feld 11 `exclusiveGroup`, 25 `providedItem` (zusätzlich gefunden) | nur entschlüsselt (`Quests.lua` `Build`), nie benutzt; 25 las `gen/inputs.py` | – | weg; Leser umgestellt (`Quests.lua`, `Data.lua`, `Catalogue.lua`, `QuestDrops/Core.lua`, `gen/inputs.py`) |
+   | Objekt-Typ | nein | `Data.lua` `LG:ObjectName` nur der Name | weg |
+   | `area`/`phase` je Instanz | nein | `info.phase` in `Common.lua`/`Attunements/Page.lua` ist `LG:InstanceStep` (Forever-Plan), nicht `inst.phase` | weg aus der Datei |
+   | `spawnCount`, `creatureType` | nur entschlüsselt (`Data.lua` `BuildMob`), nie benutzt | – | weg; `tameFamily` jetzt Feld 7 |
+   | Event `every`, `length`, `phase` (zusätzlich gefunden) | nur kopiert (`Data.lua` `BuildEvent`), nie benutzt | – | weg |
+   | `Locale/zhCN.lua` | nur auf einem zhCN-Client als `LD.L` | `Data.lua` `LocalName` kommt ohne aus | weg (Nutzer: nur Deutsch und Englisch) |
+   | Quest `skill:value` (der Wert) | nur entschlüsselt (`skillValue`), nie benutzt | – | **bleibt** (Teil eines gelesenen Feldes, kein eigenes Feld) |
+
+   Gleichheitsbeweis (format 1 → 2: jeder verbliebene Wert gleich, nichts dazu außer `format`, `version`,
+   `attuneVersion`) im Scratch-Ordner der Paket-Sitzung; Leser-Test `tools/lootguide/test_lootdata_format.lua`.
 5. **Handgepflegte Teile als JSON unter `tools/lootdata/overrides/`**, wie EldoUIs Dateiköpfe es vorsehen?
    *Empfehlung: ja.*
-6. **Versionen:**
+6. **Versionen:** *(Paket E: „con-1“ und „con-1-ec4f596“, siehe Entscheidungen 6)*
    - `LD.version` „1.8.0“ und `attuneVersion` „1.8.0-ec4f596“ bleiben, solange sich der Inhalt nicht ändert. Ab
      dem ersten eigenen Inhalt gilt ein eigenes Schema, z. B. „con-1“ und „con-1-<commit>“.
    - Achtung: `attuneVersion` steuert den Gildenabgleich. Eine andere Version trennt den Abgleich mit
      EldoUI-Spielern.
    - *Empfehlung: so verfahren und im CHANGELOG nennen.*
 7. **Chinesische Quests:** Die Quelle hat sie, nur der Import scheitert an einer Spalte. Nach Stufe 3 tolerant
-   importieren und liefern? *Empfehlung: ja, als kleines Folgepaket.*
+   importieren und liefern? *Empfehlung: ja, als kleines Folgepaket.* **Entfällt** (Nutzer: nur Deutsch und
+   Englisch; `Locale/zhCN.lua` ist weg).
 8. **Wenn das Camp-Clustering (Spawns, Services) oder die Routen nicht byte-genau nachzubauen sind:**
    - Für die Routen: `routeShipped` als Eingabedatei einfrieren. *Empfehlung.*
    - Für Spawns und Services: unser eigenes, dokumentiertes Verfahren nehmen und den einmaligen Diff hinnehmen.

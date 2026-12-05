@@ -31,6 +31,12 @@ The in-game **What's New** page (`/eui whatsnew`) shows the highlights of each v
 
 - The tooltip can be moved: move mode shows its box right away, in the Combat view it opens in, and Tooltip > Position has Move. The tooltip grows away from the screen edge you put it near, and Smart keeps it there while the bags are open unless they cover its spot.
 
+### Loot Guide
+
+#### Improved
+
+- The loot data (EldoUI_LootData) is version con-1 in record format 2, our own: it leaves out what nothing read (the item spell list, the creature spawn count and type, the object type and object loot table, three quest fields, the rare flags, the event schedule, content phases and role notes, the instances' areas and phases, the licence line and two counts), and the Simplified Chinese names are gone (English and German stay). The Loot Guide reads format 2 only; an older loot data folder shows as needing an update. The guild sync of attunements compares con-1-ec4f596, so it no longer matches EldoUI players.
+
 ### Combat
 
 #### Fixed
