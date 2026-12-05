@@ -24,7 +24,8 @@ From the snapshot:
            required_quest_done (Molten Core's quest comes from its window
            entrance, 3528); left out without a trigger.
   loot     of a boss: the LD.loot entry (creatures.LootRule) of its npc and
-           of each also, and the LD.objectLoot entry of its object; an item
+           of each also, and what its object gives (LootRule.object_entry, the rule
+           of creatures.object_loot()); an item
            in several of them takes the best chance (the first of them at a
            tie). Sorted like LD.loot: rounded chance down, then item.
   trash    "item:chance:npc": for each item, the creature of the instance

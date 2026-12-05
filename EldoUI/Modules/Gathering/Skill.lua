@@ -5,7 +5,7 @@
 -- object id first (a node's tooltip in the world carries it, the same on
 -- every client language), then by its English name, then by a name this
 -- account saw once together with the object id, then by the translated
--- names in EldoUI_LootData when it is loaded (German and Chinese). Your
+-- names in EldoUI_LootData when it is loaded (German). Your
 -- own skill comes from the game's skill list (C_SkillInfo). The color is
 -- the game's usual skill-up color for gathering: red below the skill,
 -- orange, yellow, green, then gray when it no longer raises your skill.

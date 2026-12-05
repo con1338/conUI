@@ -68,7 +68,7 @@ from . import common, creatures, loot, overrides as overrides_
 NAME = "world"
 OUTPUTS = ["World.lua"]
 TABLES = ["creature_template", "creature", "creature_spawn_entry", "spawn_group", "spawn_group_entry",
-          "spawn_group_spawn", "item_template"] + loot.TABLES
+          "spawn_group_spawn", "item_template", "quest_template"] + loot.TABLES
 OVERRIDES = os.path.join(overrides_.FOLDER, "world.json")
 
 DROP_CLASSES = creatures.GEAR_CLASSES  # weapon, armor, recipe

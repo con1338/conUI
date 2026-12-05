@@ -477,7 +477,7 @@ local function OverlayMob(npc)
 	local rare = type(rares) == "table" and rares[npc]
 	if type(rare) ~= "table" or type(rare.name) ~= "string" then return end
 	local level = tonumber(rare.level)
-	return { id = npc, name = rare.name, minLevel = level, maxLevel = level, rank = 0, spawns = 0, forever = true,
+	return { id = npc, name = rare.name, minLevel = level, maxLevel = level, rank = 0, forever = true,
 		map = tonumber(rare.map), x = tonumber(rare.x), y = tonumber(rare.y) }
 end
 

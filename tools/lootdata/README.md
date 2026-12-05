@@ -30,8 +30,9 @@ Format 2 lässt weg, was kein Leser nutzte (Durchsicht aller Leser in `EldoUI/`,
 
 `LD.format` ist 2; `EldoUI/Modules/LootGuide/Data.lua` nimmt nur 2 an (eine Datei in format 1 hat den Status „old“).
 Versionen nach eigenem Schema (BAUPLAN, Entscheidungen 6): `LD.version` „con-1“, `attuneVersion` „con-1-ec4f596“,
-`.toc` `Version: con-1`. Den Gleichheitsbeweis (jeder verbliebene Wert gleich, nach Abbildung der Feldpositionen)
-und die Leser prüft `tools/lootguide/test_lootdata_format.lua` an echten Datensätzen.
+`.toc` `Version: con-1`. `tools/lootguide/test_lootdata_format.lua` prüft die umgestellten Leser an bekannten
+Datensätzen der echten Dateien und den Format-Check. Dass jeder verbliebene Wert gleich blieb (format 1 gegen 2, nach
+Abbildung der Feldpositionen), zeigte beim Umbau ein einmaliges Skript; es liegt nicht im Repo.
 
 ## Aufruf
 
@@ -330,7 +331,7 @@ rund 42 bis 52 s, je nach Container (gemessen mit 4 Kernen: 42 s; ein zweiter Co
 Beide Dateien byte-genau, mit drei benannten Ausnahmen (`overrides/quests.json`, unten). Jede der 4 245 Quests von
 classic-db steht nach Regel in genau einer Liste: 2 957 in `LD.quests`, 1 177 in `LD.journey`, 111 in keiner.
 
-**`LD.quests`** (die Quests, mit denen der Loot Guide arbeitet; 28 Felder):
+**`LD.quests`** (die Quests, mit denen der Loot Guide arbeitet; 25 Felder, format 1: 28):
 
 1. **Saaten:** die Quest gibt Ausrüstung (Wahl- oder feste Belohnung mit einem Slot außer keinem, Hemd, Tasche,
    Wappenrock, Munition; jede Qualität), sie hat einen `instanceKey`, oder sie ist eine Event-Quest

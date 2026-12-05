@@ -6,8 +6,8 @@ und Recipes), P5 (Sources), P6 (Spawns und Services), P7 (Instances, Attunements
 Abschnitt 2) und P10 (Abschluss: Workflow, Wächter, Lizenzhinweise, `.toc`). Danach **Paket E (`format = 2`)**:
 Felder und Tabellen, die niemand las, und `Locale/zhCN.lua` sind weg (Frage 4, Tabelle in Abschnitt 8); seitdem ist die
 Referenz unser eigener Stand, nicht mehr EldoUIs (16 Dateien). Die offenen Folgepakete stehen am Ende von Abschnitt 6. Der Plan beschreibt, wie
-`EldoUI_LootData/` (15 Dateien plus `Locale/deDE.lua` und `Locale/zhCN.lua`, zusammen rund 4,6 MB) künftig aus
-cmangos/classic-db entsteht, ohne EldoUIs unveröffentlichten Generator `tools/lootdata/gen_lootdata.py` 1.8.0.
+`EldoUI_LootData/` künftig aus cmangos/classic-db entsteht (bei der Planung 15 Dateien plus `Locale/deDE.lua` und
+`Locale/zhCN.lua`, zusammen rund 4,6 MB; seit Paket E 14 plus `Locale/deDE.lua`, 3,8 MB), ohne EldoUIs unveröffentlichten Generator `tools/lootdata/gen_lootdata.py` 1.8.0.
 
 Alle Zahlen unten stammen aus Probe-Läufen gegen classic-db @ `ec4f596` (dem Stand, den die Dateien nennen). Die
 Probe-Skripte lagen nur im Scratch-Ordner der Planungssitzung. Die wichtigsten Abfragen stehen in Kurzform bei den
@@ -118,7 +118,7 @@ So lief es in der Planungssitzung (Ubuntu 24.04, 4 Kerne, 15 GB RAM). Ein GitHub
 | 7. Instanzen | `for f in Updates/Instances/[0-9]*.sql; do mariadb -uroot cdb < "$f" \|\| exit 1; done` | | 0 Fehler |
 | 8. Deutsch | `create database loc_de`; je Tabelle `create table loc_de.<t> like cdb.<t>` für `locales_item`, `locales_creature`, `locales_gameobject`, `locales_quest`; dann `for f in locales/German/*.sql; do mariadb -uroot --default-character-set=utf8mb4 --force loc_de < "$f"; done` | ~20 s | **`utf8mb4` ist Pflicht**, sonst Mojibake. `--force`, weil `locales_page_text_german.sql` doppelte Schlüssel hat (Tabelle wird nicht gebraucht) |
 | 9. Korrekturen | `mariadb -uroot --default-character-set=utf8mb4 loc_de < locales/OtherLocales_cmangos_fixes.sql` | Sekunden | Ändert fast nur `_loc3` (Deutsch). Erklärt die 4 Quest-Titel. `build_db.sh` wendet die Datei an; ob die Titel damit stimmen, zeigt P9 |
-| 10. Chinesisch | wie Schritt 8 mit `loc_zh` und `locales/Chinese/*.sql` | ~20 s | Getrennte Datenbank, weil Deutsch und Chinesisch dieselben Primärschlüssel einfügen. `locales_quest.sql` scheitert (Spalte fehlt), wie bei EldoUI |
+| 10. Chinesisch (seit Paket E entfallen) | wie Schritt 8 mit `loc_zh` und `locales/Chinese/*.sql` | ~20 s | Getrennte Datenbank, weil Deutsch und Chinesisch dieselben Primärschlüssel einfügen. `locales_quest.sql` scheitert (Spalte fehlt), wie bei EldoUI |
 | 11. Export | `export.py` liest per `mariadb -B -N` oder `pymysql` die rund 35 Tabellen nach `<snap>/<db>.<tabelle>.tsv.gz` und schreibt `meta.json` | geschätzt < 1 min | Escapes von `mariadb -B` (`\t`, `\n`, `\\`, `NULL`) im Leser umkehren. Floats als Text übernehmen, wie die DB sie liefert (`FLOAT`-Spalten, z. B. Loot-Chancen 7.5472) |
 
 Ressourcen in der Planungssitzung:
@@ -139,7 +139,7 @@ mangos-classic.
 - **Dateireihenfolge:** `LC_ALL=C` sortiert drei Paare mit gleicher Nummer anders als eine deutsche oder englische
   Locale (`4583_TDB-…`/`4583_c17249_…`, `4671_…`, `4672_…`; Großbuchstaben vor Kleinbuchstaben). Beide
   Reihenfolgen geben dieselbe Momentaufnahme; `build_db.sh` nimmt `LC_ALL=C`.
-- **Locales:** `build_db.sh` legt in `lootdata_de` und `lootdata_zh` alle sechs Locale-Tabellen an, die die Dateien
+- **Locales** (Stand P0; seit Paket E nur noch `lootdata_de`, der chinesische Ladefehler entfällt): `build_db.sh` legt in `lootdata_de` und `lootdata_zh` alle sechs Locale-Tabellen an, die die Dateien
   füllen (auch `locales_page_text` und `locales_trainer_greeting`). Bekannte Fehler, die es nennt und durchlässt:
   `Chinese/locales_quest.sql` (6 110 Fehler, Spalte fehlt) und `German/locales_page_text_german.sql`
   (2 Fehler, doppelte Schlüssel). Jeder andere Fehler bricht ab. `OtherLocales_cmangos_fixes.sql` ändert nur
@@ -556,7 +556,7 @@ Licensed GPL-3.0-or-later. …`. Wie in Stufe 2 darf nur diese Zeile abweichen; 
 - **Format:** `L.items`, `L.mobs`, `L.objects`, `L.quests`, `L.questText`.
 - **Liest das Addon:** alles, nur auf einem deutschen Client.
 - **Stand nach P9:** `gen/locale.py` erzeugt beide Locale-Dateien byte-genau (bis auf die erste Zeile), ohne Ausnahme.
-  Regeln im [README](README.md#localededelua-und-localezhcnlua-genlocalepy); in Kurzform (die offenen Fragen
+  Regeln im [README](README.md#localededelua-genlocalepy); in Kurzform (die offenen Fragen
   beantwortet):
   - **Auswahl:** die IDs der englischen Dateien mit einem Text (nicht NULL, nicht leer): `LD.items`; `LD.mobs` **und
     `LD.services`** (die 5 118 Mobs sind 4 864 aus `LD.mobs` plus 254 Stadt-Dienste); `LD.objects`; Titel für
@@ -718,8 +718,8 @@ das Paket zu blockieren.
 
 ### Nach Stufe 3: offene Folgepakete
 
-Stufe 3 ist mit P10 abgeschlossen: Alle 17 Dateien entstehen byte-genau aus classic-db `ec4f596`, der Workflow prüft
-das wöchentlich, und der Wächter meldet neue classic-db-Stände. Offen sind, jeweils als eigenes Paket:
+Stufe 3 ist mit P10 abgeschlossen: Alle 17 Dateien entstanden byte-genau aus classic-db `ec4f596` (seit Paket E 16
+Dateien in format 2, Referenz ist der eigene Stand), der Workflow prüft das wöchentlich, und der Wächter meldet neue classic-db-Stände. Offen sind, jeweils als eigenes Paket:
 
 1. **Wechsel auf einen neueren classic-db-Stand** mit eigenem Versionsschema (`LD.version`, `attuneVersion`;
    Entscheidung 6 und Frage 6; seit Paket E „con-1“, das Update wird „con-2“), siehe „Offene Punkte für das

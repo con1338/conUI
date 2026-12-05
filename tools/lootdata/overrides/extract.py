@@ -74,12 +74,20 @@ def instances(data):
     """What gen/instances.py cannot derive: the hand fields, the bosses
     without their loot, and the quest lists as they are. The zone rule puts
     most of those quests there itself; generate.py names each such entry
-    ("no longer needed") and they were taken out after this ran."""
+    ("no longer needed") and they were taken out after this ran. Format 2
+    no longer writes area into Instances.lua: it comes from the
+    instances.json in this folder (the zone rule's input), else from a
+    format 1 file, else it is empty."""
     text = data("Instances.lua")
+    try:
+        with open(os.path.join(HERE, "instances.json"), encoding="utf-8") as fh:
+            kept = json.load(fh)["instances"]
+    except (OSError, ValueError, KeyError):
+        kept = {}
     out = {}
     for key, inst in luaread.assignment(text, "instances").items():
         entry = {k: inst[k] for k in INSTANCE_KEPT if k in inst}
-        entry["area"] = inst.get("area", [])
+        entry["area"] = kept.get(key, {}).get("area", inst.get("area", []))
         entry["bosses"] = [{k: v for k, v in boss.items() if k != "loot"} for boss in inst["bosses"]]
         entry["quests"] = [int(q) for q in inst["quests"].split(",") if q]
         out[key] = entry

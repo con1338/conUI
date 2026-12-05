@@ -74,7 +74,12 @@ class Quests:
 def provided(snap, quests):
     """The items the quests hand out (quest_template.SrcItemId)."""
     rows = snap.by_key("quest_template")
-    return {int(rows[q]["SrcItemId"]) for q in quests if q in rows and int(rows[q]["SrcItemId"] or 0)}
+    out = set()
+    for quest in quests:
+        item = int(rows[quest]["SrcItemId"] or 0) if quest in rows else 0
+        if item:
+            out.add(item)
+    return out
 
 
 def quest_items(data, snap):
