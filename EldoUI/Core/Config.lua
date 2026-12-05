@@ -6588,7 +6588,7 @@ do
 	local fittedLayout -- layoutFit as last applied by the General page
 
 	-- The EldoUI language choices: English (US) and every complete
-	-- translation (Dansk), plus the game's own language when EldoUI has texts
+	-- translation (Deutsch), plus the game's own language when EldoUI has texts
 	-- in it (a German client keeps its German Loot Guide), and a language
 	-- the player picked earlier.
 	-- Names stay in their own language. Returns the choices and their order.
