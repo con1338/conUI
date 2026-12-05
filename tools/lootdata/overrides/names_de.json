@@ -1,0 +1,18 @@
+{
+ "items": {},
+ "mobs": {
+  "6232": {
+   "name": "Arkaner Nullifizierer X-21",
+   "classicdb": "Arkaner 'ifizierer X-21",
+   "why": "classic-db's locales_creature_german.sql lost 'Null' from the name (English Arcane Nullifier X-21, a Gnomeregan mob); the German Wowhead Classic page of npc 6232 has Arkaner Nullifizierer X-21."
+  }
+ },
+ "objects": {},
+ "quests": {
+  "9251": {
+   "name": "Atiesh, der korrumpierte Hohestab",
+   "classicdb": "[Atiesh, the Befouled Greatstaff]",
+   "why": "classic-db's locales_quest_german.sql has the English title in brackets (a placeholder); the German Wowhead Classic page of quest 9251 has Atiesh, der korrumpierte Hohestab."
+  }
+ }
+}

@@ -2255,6 +2255,9 @@ with open(os.path.join(lsnap_dir, "meta.json"), "w", encoding="utf-8") as fh:
     fh.write('{"commit": "%s", "date": "2026-01-02", "source": "cmangos/classic-db"}\n' % COMMIT)
 has_quest_templates(lsnap_dir)
 lsnap = common.Snapshot(lsnap_dir)
+lov = os.path.join(ltmp, "names_de.json")
+write(lov, '{"items": {}, "mobs": {}, "objects": {}, "quests": {}}\n')
+locale_gen.OVERRIDES = lov
 lfiles = locale_gen.generate(lsnap, LDATA.get)
 check("locale: deDE.lua: the ids the English files list (LD.items; LD.mobs and LD.services; LD.objects; LD.quests and "
       "LD.journey; questText only LD.quests) with a text; no NULL or empty text; the text as it is",
@@ -2290,6 +2293,43 @@ write(os.path.join(ldata_dir, "Locale", "deDE.lua"), "old\n")
 result, out_text = quiet(G.main, largv)
 check("main: locale without de.locales_quest is exit 2, nothing written",
       (result, "no table de.locales_quest" in out_text, common.read(ldata_dir, "Locale/deDE.lua")), (2, True, "old\n"))
+
+# overrides/names_de.json: a named correction of a broken German name
+# (the classic-db text it was made for in classicdb)
+check("locale: no correction, no warning", locale_gen.warnings(lsnap, LDATA.get), [])
+write(lov, '{"items": {"1": {"name": "Eins!", "classicdb": "Eins", "why": "a"}}, "mobs": {"10": {"name": "Zehn", '
+           '"classicdb": "de 10", "why": "b"}}, "objects": {}, "quests": {"31": {"name": "J31", "classicdb": '
+           '"Einunddreißig", "why": "c"}}}\n')
+ltext = locale_gen.generate(lsnap, LDATA.get)["Locale/deDE.lua"]
+check("locale: the corrections are written instead of the snapshot's texts (items, mobs, quests)",
+      [line in ltext.split("\n") for line in ('[1]="Eins!",', '[10]="Zehn",', '[31]="J31",', '[11]="de 11",')]
+      + ['[10]="de 10",' in ltext], [True] * 4 + [False])
+check("locale: no warning while classic-db has the texts the corrections were made for",
+      locale_gen.warnings(lsnap, LDATA.get), [])
+write(lov, '{"items": {"4": {"name": "x", "classicdb": "Vier", "why": "a"}}, "mobs": {"10": {"name": "Zehn", '
+           '"classicdb": "de  10", "why": "b"}}, "objects": {}, "quests": {}}\n')
+ltext = locale_gen.generate(lsnap, LDATA.get)["Locale/deDE.lua"]
+check("locale: a correction of an id the English files do not list writes nothing; one made for another "
+      "classic-db text is still applied", ('[4]=' in ltext, '[10]="Zehn",' in ltext.split("\n")), (False, True))
+check("locale: warnings: classic-db changed the text, the id is not listed",
+      locale_gen.warnings(lsnap, LDATA.get),
+      ["overrides/names_de.json: items: 4 is not listed by the English files; the correction is no longer needed",
+       "overrides/names_de.json: mobs: 10 is 'de 10' in classic-db, the correction was made for 'de  10': check "
+       "whether it is still needed"])
+write(lov, '{"items": {}, "mobs": {"10": {"name": "Zehn", "classicdb": "alt", "why": "b"}}, "objects": {}, '
+           '"quests": {}}\n')
+check("locale: the warning goes through generate.warnings()",
+      G.warnings(lsnap, [locale_gen], LDATA.get),
+      ["overrides/names_de.json: mobs: 10 is 'de 10' in classic-db, the correction was made for 'alt': check "
+       "whether it is still needed"])
+write(lov, '{"items": {}, "mobs": {"10": {"name": "Zehn", "classicdb": "de 10"}}, "objects": {}, "quests": {}}\n')
+try:
+    locale_gen.generate(lsnap, LDATA.get)
+    check("locale: names_de.json without why is an error", "no error", "error")
+except common.OverrideError as exc:
+    check("locale: names_de.json without why is an error naming the place",
+          "overrides/names_de.json.mobs.10: key 'why' missing" in str(exc), True)
+locale_gen.OVERRIDES = os.path.join(HERE, "overrides", "names_de.json")
 shutil.rmtree(ltmp)
 
 # ----------------------------------------------------------------------

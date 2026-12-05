@@ -107,7 +107,7 @@ SPECS = {
 # JSON files in this folder that never were part of the Lua files: written by
 # hand from the start (a named exception to a rule with its reason, the
 # version and the commit it is for).
-HAND_KEPT = ["quests.json", "services.json", "spawns.json", "version.json", "world.json"]
+HAND_KEPT = ["names_de.json", "quests.json", "services.json", "spawns.json", "version.json", "world.json"]
 
 
 def jsonable(value):

@@ -25,6 +25,8 @@ addon tell apart):
   WORLD      world.json      notWorldDrop {item: {why}}
   SPAWNS     spawns.json     spawnsOf {npc: {npc, why}}
   SERVICES   services.json   name {npc: {name, snapshotName, why}}
+  NAMES_DE   names_de.json   items, mobs, objects, quests {id: {name, classicdb,
+                             why}}
   INSTANCES  instances.json  instances {key: {name, map, kind, min, max, size,
                              status, aliases, area, bosses, quests, parent?}},
                              instanceOrder [key], groups {key: {name,
@@ -36,7 +38,8 @@ addon tell apart):
                              {quest: {why}}
 
 An override that replaces what the snapshot says also records what the
-snapshot said when it was made (services.json: snapshotName), so the
+snapshot said when it was made (services.json: snapshotName,
+names_de.json: classicdb), so the
 generator warns once classic-db says something else.
 
 Licensed Apache-2.0 like the rest of conUI; the JSON files are data,
@@ -91,6 +94,9 @@ QUESTS = Fields({"toQuests": MapOf(ID, WHY, "a quest id"), "toJourney": MapOf(ID
 WORLD = Fields({"notWorldDrop": MapOf(ID, WHY, "an item id")})
 SPAWNS = Fields({"spawnsOf": MapOf(ID, Fields({"npc": int, "why": str}), "a creature id")})
 SERVICES = Fields({"name": MapOf(ID, Fields({"name": str, "snapshotName": str, "why": str}), "a creature id")})
+NAME_DE = Fields({"name": str, "classicdb": str, "why": str})
+NAMES_DE = Fields({"items": MapOf(ID, NAME_DE, "an item id"), "mobs": MapOf(ID, NAME_DE, "a creature id"),
+                   "objects": MapOf(ID, NAME_DE, "an object id"), "quests": MapOf(ID, NAME_DE, "a quest id")})
 KEY = r"[a-z][a-z0-9_]*"
 BOSS = Fields({"npc": int}, {"also": ListOf(int), "object": int, "rare": bool})
 INSTANCES = Fields({
