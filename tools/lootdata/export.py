@@ -203,15 +203,30 @@ def client_csv(table, build, folder=None, client=None):
     try:
         body = (client or wago.Client()).get(path)
     except wago.WagoError as exc:
-        raise ExportError("wago.tools is not reachable or does not answer (%s). Without wago.tools: put the table "
-                          "of build %s in <folder>/%s.csv and run build_db.sh with LOOTDATA_CLIENT_CSV=<folder> "
-                          "(export.py: --client-csv <folder>); tools/lootdata/README.md" % (exc, build, table))
+        raise ExportError("%s (%s). Without wago.tools: put the table of build %s in <folder>/%s.csv and run "
+                          "build_db.sh with LOOTDATA_CLIENT_CSV=<folder> (export.py: --client-csv <folder>); "
+                          "tools/lootdata/README.md" % (wago_problem(exc), exc, build, table))
     if body is None:
         raise ExportError("wago.tools%s: not found (build %s has no table %s?)" % (path, build, table))
     try:
         return body.decode("utf-8-sig")
     except UnicodeDecodeError as exc:
         raise ExportError("wago.tools%s: not UTF-8 (%s)" % (path, exc))
+
+
+def wago_problem(exc):
+    """What a wago.WagoError means, in words: refused (HTTP 4xx such as 403),
+    rate limit (429), the server's own error (5xx), or not reachable."""
+    status = getattr(exc, "status", None)
+    match = re.search(r"HTTP (\d{3})$", str(exc))
+    code = status or (int(match.group(1)) if match else None)
+    if code == 429:
+        return "wago.tools answers HTTP 429: too many requests, try again later"
+    if code and code >= 500:
+        return "wago.tools answers HTTP %d: an error on its side, try again later" % code
+    if code:
+        return "wago.tools refuses the request with HTTP %d" % code
+    return "wago.tools is not reachable or does not answer"
 
 
 def client_lines(text):

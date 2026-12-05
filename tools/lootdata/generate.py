@@ -192,7 +192,7 @@ def summary_text(commit, files, changed, notes, check):
     """The result as Markdown (--summary): every file with its result."""
     differ = {path: (diff, header_only) for path, diff, header_only in changed}
     lines = ["classic-db `%s`: %d von %d Dateien %s." % (commit[:7], len(changed), len(files),
-                                                        "weichen ab" if check else "geändert"),
+                                                        "weichen ab" if check else "geschrieben"),
              "", "| Datei | Generator | Ergebnis |", "|---|---|---|"]
     for path in sorted(files):
         if path not in differ:
@@ -209,13 +209,17 @@ def summary_text(commit, files, changed, notes, check):
 
 
 def append_summary(path, text):
+    """Append text to the --summary file. -> False when that fails (the run
+    then ends with exit code 2: the summary is part of what was asked)."""
     if not path:
-        return
+        return True
     try:
         with open(path, "a", encoding="utf-8") as fh:
             fh.write(text)
     except OSError as exc:
         print("error: --summary %s: %s" % (path, exc), file=sys.stderr)
+        return False
+    return True
 
 
 def main(argv=None, root=ROOT):
@@ -259,7 +263,6 @@ def main(argv=None, root=ROOT):
               % (type(exc).__name__, exc), file=sys.stderr)
         append_summary(args.summary, "**Fehler (Exit-Code 2):** unerwartet %s: %s\n\n" % (type(exc).__name__, exc))
         return 2
-    append_summary(args.summary, summary_text(snap.commit, files, changed, notes, args.check))
 
     print("classic-db %s: %d of %d files %s." % (snap.commit[:7], len(changed), len(files),
                                                 "differ" if args.check else "changed"))
@@ -281,11 +284,15 @@ def main(argv=None, root=ROOT):
                     fh.write(files[path])
             except OSError as exc:
                 print("error: %s: %s" % (target, exc), file=sys.stderr)
+                append_summary(args.summary, "**Fehler (Exit-Code 2):** %s: %s\n\n" % (target, exc))
                 return 2
     for note in notes:
         print("WARNING: %s" % note)
     if notes:
         print("An input no longer fits the snapshot; see tools/lootdata/README.md.")
+    # After writing: the summary says what is in the folder now.
+    if not append_summary(args.summary, summary_text(snap.commit, files, changed, notes, args.check)):
+        return 2
     return 1 if (notes or (args.check and changed)) else 0
 
 

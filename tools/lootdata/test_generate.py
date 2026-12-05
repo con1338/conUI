@@ -261,6 +261,30 @@ check("--summary: the result", (result, summary_text.splitlines()[:5]), (1, [
 result, text = quiet(G.main, ["--db", os.path.join(tmp, "nope"), "--data", out, "--check", "--summary", summary])
 with open(summary, encoding="utf-8") as fh:
     ok("--summary: an error is appended", "**Fehler (Exit-Code 2):**" in fh.read().split(summary_text, 1)[1])
+check("--summary: the files in order", [line.split("`")[1] for line in G.summary_text(
+    COMMIT, {"b.lua": "", "Core.lua": "", "a/z.lua": ""}, [], [], True).splitlines() if line.startswith("| `")],
+    ["Core.lua", "a/z.lua", "b.lua"])
+check("--summary: the warnings", G.summary_text(COMMIT, {"Core.lua": ""}, [], ["x is off"], True).split("\n\n")[2],
+      "**Warnungen:**\n- x is off")
+saved_run = G.run
+for exc, want in ((OSError("disk"), "**Fehler (Exit-Code 2):** OSError: disk"),
+                  (ZeroDivisionError("odd"), "**Fehler (Exit-Code 2):** unerwartet ZeroDivisionError: odd")):
+    def failing(*_a, _exc=exc, **_k):
+        raise _exc
+    G.run = failing
+    s2 = os.path.join(tmp, "summary-%s.md" % type(exc).__name__)
+    result, text = quiet(G.main, argv + ["--check", "--summary", s2])
+    with open(s2, encoding="utf-8") as fh:
+        check("--summary: %s" % type(exc).__name__, (result, fh.read().strip()), (2, want))
+G.run = saved_run
+wout = os.path.join(tmp, "write-out")
+s3 = os.path.join(tmp, "summary-write.md")
+result, text = quiet(G.main, argv + ["--out", wout, "--summary", s3])
+with open(s3, encoding="utf-8") as fh:
+    check("--summary: writing says written", (result, fh.read().splitlines()[0]),
+          (0, "classic-db `0123456`: 1 von 1 Dateien geschrieben."))
+result, text = quiet(G.main, argv + ["--check", "--summary", tmp])
+check("--summary: a summary that cannot be written is exit 2", (result, "error: --summary" in text), (2, True))
 result, text = quiet(G.main, argv + ["--check", "--lines", "0"])
 ok("--check --lines 0: no diff lines", "@@" not in text and "…" in text)
 check("--check: file untouched", common.read(out, "Core.lua"), before)
@@ -1326,6 +1350,13 @@ except export.ExportError as exc:
     down = str(exc)
 ok("export: wago.tools not reachable names the way out (%s)" % down,
    down and "not reachable" in down and "LOOTDATA_CLIENT_CSV=<folder>" in down and "T.csv" in down)
+ok("export: the wago.tools message names the build", down and "table of build 1.0 in" in down)
+for error, want in ((export.wago.WagoError("https://wago.tools/x: HTTP 403", 403), "refuses the request with HTTP 403"),
+                    (export.wago.WagoError("https://wago.tools/x: HTTP 429"), "HTTP 429: too many requests"),
+                    (export.wago.WagoError("https://wago.tools/x: HTTP 503"), "HTTP 503: an error on its side"),
+                    (export.wago.WagoError("https://wago.tools/x: timed out"), "not reachable")):
+    check("export: wago.tools %s" % want, export.wago_problem(error).endswith(want) or want in export.wago_problem(error),
+          True)
 fetched = os.path.join(etmp, "fetched")
 result, text = quiet(export.run, ["--fetch-client", fetched, "--client-csv", etmp, "--client-build", "1.0"])
 check("export: --fetch-client writes the checked CSV and its build",
@@ -1339,6 +1370,7 @@ with open(os.path.join(etmp, "T.csv"), "w", encoding="utf-8") as fh:
 result, text = quiet(export.run, ["--fetch-client", os.path.join(etmp, "f3"), "--client-csv", etmp,
                                   "--client-build", "1.0"])
 check("export: another hash is exit 2 with what to do", (result, "set CLIENT_SHA256" in text), (2, True))
+ok("export: another hash names the way out for now", "LOOTDATA_CLIENT_CSV=<folder> (build_db.sh)" in text)
 result, text = quiet(export.run, ["--fetch-client", os.path.join(etmp, "f4"), "--client-csv",
                                   os.path.join(etmp, "nope"), "--client-build", "1.0"])
 check("export: --client-csv with a missing file is exit 2", (result, "cannot be read" in text), (2, True))
