@@ -14,7 +14,7 @@ The in-game **What's New** page (`/eui whatsnew`) shows the highlights of each v
 
 #### Improved
 
-- conUI shows its texts in English or German. The Danish pack (EldoUI_Locale_daDK) and the Loot Guide's translations other than German (French, Spanish, Brazilian Portuguese, Russian, Korean and Chinese) are removed; on those clients conUI shows English. If you had picked Dansk, conUI starts in English. When you update, delete the EldoUI_Locale_daDK folder in Interface\AddOns.
+- conUI shows its texts in English or German. The Danish pack (EldoUI_Locale_daDK) and the Loot Guide's translations other than German (French, Spanish, Brazilian Portuguese, Russian, Korean and Chinese) are removed; on those clients conUI shows English. When you update, delete the EldoUI_Locale_daDK folder in Interface\AddOns; once it is gone, conUI starts in English if you had picked Dansk.
 
 ### Unit frames
 

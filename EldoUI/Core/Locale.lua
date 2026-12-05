@@ -272,6 +272,12 @@ function E:SetLanguage(code)
 	if code == nil or code == "" or code == "auto" then code = GetLocale() end
 	if ENGLISH[code] then code = "enUS" end
 	LoadPack(code)
+	-- A picked language that is not the client's and has neither a pack nor
+	-- a table (Dansk saved before its pack was removed) is English, so no
+	-- part of EldoUI treats the session as that language.
+	if code ~= "enUS" and code ~= GetLocale() and registered[code] == nil and not DiscoverPacks()[code] then
+		code = "enUS"
+	end
 	activeCode = code
 	active = code ~= "enUS" and Resolve(code) or nil
 	wipe(produced)

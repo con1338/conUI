@@ -10,8 +10,10 @@
 -- This starts all of EldoUI in the offline game (tools/harness/wow.lua)
 -- with the folders of this repository and "daDK" saved as the language.
 -- Checked: the German pack is found and offered, Danish is not (no pack,
--- no table); the texts are English; the saved choice becomes English at
--- the log-in, so the next session starts in English; no errors. And the
+-- no table); the texts are English and E:GetLanguage() is "enUS" from the
+-- start (Core/Locale.lua, E:SetLanguage), so no Danish date, font or
+-- keyboard rule applies; the saved choice becomes English at the log-in;
+-- German still loads; no errors. And the
 -- other way round, so the first part is not empty: an addon named
 -- EldoUI_Locale_daDK (an empty stand-in) is found as a pack again.
 local ROOT = (arg and arg[0] or ""):match("^(.-)tools/locale/") or "./"
@@ -51,6 +53,7 @@ Check(Has(available, "deDE"), "German can be picked")
 Check(not Has(available, "daDK"), "Danish can't be picked")
 Check(not World.loaded.EldoUI_Locale_daDK, "nothing Danish loaded")
 Check(L["Who"] == "Who" and L["Close"] == "Close", "the texts are English")
+Check(E:GetLanguage() == "enUS", "the session is English from the start (got " .. tostring(E:GetLanguage()) .. ")")
 
 World.phase = "PLAYER_LOGIN"
 World.loggedIn = true
@@ -67,6 +70,14 @@ Check(values.daDK == nil, "the language choices don't offer Dansk")
 Check(EldoUIDB.global.locale.language == "enUS",
 	"the saved Danish choice became English (got " .. tostring(EldoUIDB.global.locale.language) .. ")")
 Check(L["Who"] == "Who", "the texts stay English")
+Check(E:GetLanguage() == "enUS", "and stays English after the log-in (got " .. tostring(E:GetLanguage()) .. ")")
+-- A German client still gets German without a saved choice of its own:
+-- the guard is only for a picked language that is not the client's.
+World.locale = "deDE"
+E:SetLanguage("deDE")
+Check(E:GetLanguage() == "deDE" and L["Close"] ~= "Close", "German still works (" .. tostring(L["Close"]) .. ")")
+World.locale = "enUS"
+E:SetLanguage("enUS")
 
 -- The counter-check: a folder named like a Danish pack is found again.
 World.addons.EldoUI_Locale_daDK = { name = "EldoUI_Locale_daDK", meta = {}, files = {}, demand = true }
