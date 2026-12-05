@@ -1,0 +1,7 @@
+{
+ "notOnForever": {
+  "15754": {
+   "why": "Pattern: Warbear Woolies. Of the 7 620 items a creature's loot can give, it is the only one WoW: Forever's client has in neither Item nor ItemSparse (1.60.1.71139 and 1.60.1.71309; the other 4 448 drop items missing in ItemSparse are all in Item, so Forever keeps them and the server sends name and price). An item the client does not know cannot drop there, so it counts for nothing in Gold.lua. Checked by tools/forever/generate.py (gold_overlay): a warning names any Gold.lua item Forever's Item table lacks."
+  }
+ }
+}

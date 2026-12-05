@@ -13,8 +13,9 @@ the locale table has a text for them (not NULL, not empty; the text as it
 is):
 
   items      the keys of LD.items (Items.lua)
-  mobs       the keys of LD.mobs (Creatures.lua) and of LD.services
-             (Services.lua): the city services are named too
+  mobs       the keys of LD.mobs (Creatures.lua), of LD.services
+             (Services.lua): the city services are named too, and of
+             LD.goldNames (Gold.lua): the creatures of the gold farm guide
   objects    the keys of LD.objects (Creatures.lua)
   quests     the keys of LD.quests (Quests.lua) and LD.journey (Journey.lua)
   questText  the keys of LD.quests only (as LD.questText; two quests have a
@@ -37,7 +38,7 @@ the addon shows the English names of the data and the game's own quest
 titles.
 
 Inputs from other files (data(path)): Items.lua, Creatures.lua,
-Services.lua, Quests.lua, Journey.lua. Their generators come before this
+Services.lua, Quests.lua, Journey.lua, Gold.lua. Their generators come before this
 one; no file reads the locale files.
 
 Licensed Apache-2.0 like the rest of conUI (tools/lootdata/README.md).
@@ -72,7 +73,8 @@ def listed(data):
     quests = set(luaread.assignment(data("Quests.lua"), "quests"))
     return {
         "items": set(luaread.assignment(data("Items.lua"), "items")),
-        "mobs": set(luaread.assignment(creatures, "mobs")) | set(luaread.assignment(data("Services.lua"), "services")),
+        "mobs": (set(luaread.assignment(creatures, "mobs")) | set(luaread.assignment(data("Services.lua"), "services"))
+                 | set(luaread.assignment(data("Gold.lua"), "goldNames"))),
         "objects": set(luaread.assignment(creatures, "objects")),
         "quests": quests | set(luaread.assignment(data("Journey.lua"), "journey")),
         "questText": quests,

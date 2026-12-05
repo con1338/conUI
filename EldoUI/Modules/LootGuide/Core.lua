@@ -760,6 +760,7 @@ function M:OnEnable()
 	if self.OnEnableCheck then self:OnEnableCheck() end
 	if self.HookCheckClicks then self:HookCheckClicks() end
 	if self.OnEnableMaps then self:OnEnableMaps() end
+	if self.OnEnableGold then self:OnEnableGold() end
 	self:Fire("settings")
 end
 

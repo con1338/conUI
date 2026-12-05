@@ -118,6 +118,7 @@ Data\ForeverQuestStarters.lua
 Data\PvPRewards.lua
 Data\ForeverFactions.lua
 Data\ForeverDungeons.lua
+Data\ForeverGold.lua
 Data\ClassicDungeonEncounters.lua
 Data\LevelXP.lua
 Core\DungeonMaps.lua
@@ -344,6 +345,7 @@ Modules\LootGuide\Core.lua
 Modules\LootGuide\Data.lua
 Modules\LootGuide\Player.lua
 Modules\LootGuide\Rank.lua
+Modules\LootGuide\Gold.lua
 Modules\LootGuide\Forever.lua
 Modules\LootGuide\Places.lua
 Modules\LootGuide\Quests.lua

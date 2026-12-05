@@ -96,6 +96,7 @@ python3 tools/forever/test_generate.py                           # Tests, ohne N
 | `world_places` | `EldoUI/Data/WorldPlaceFactions.lua` | FactionTemplate | welche Seite eine Fraktionsvorlage hat |
 | `item_overlay` | `EldoUI/Data/ItemOverlay.lua` | ItemSparse, Item (gegen `EldoUI_LootData/Items.lua`) | Forevers Werte, wo sie von den Classic-Werten der Loot-Daten abweichen |
 | `quest_starters` | `EldoUI/Data/ForeverQuestStarters.lua` | ItemSparse, QuestV2 | Gegenstände, die eine Quest beginnen |
+| `gold_overlay` | `EldoUI/Data/ForeverGold.lua` | ItemSparse, Item, ItemDisenchantLoot (gegen `EldoUI_LootData/Gold.lua`) | Forevers Händlerpreis und Bindung der Gold-Farm-Items, wo sie abweichen; die Entzauberungs-Bänder mit nötiger Fertigkeit (bei 1.60.1.71139 überall 0) |
 | `item_limit_groups` | `EldoUI/Data/ItemLimitGroups.lua` | ItemSparse, ItemLimitCategory | Items, von denen man nur eins einer Gruppe tragen kann (zwei gleiche Ringe, ein Teil von „Artisan's Tier“) |
 | `quest_lines` | `EldoUI/Data/QuestLines.lua` | QuestLine, QuestLineXQuest | Forevers Questreihen mit Namen und Quests in ihrer Reihenfolge |
 
@@ -169,8 +170,9 @@ noch in keiner Datei stehen. Scheitert ein Generator an dem Build oder warnt er,
   Forever-Build ändert sie nicht. Was Forever an einem Item ändert, steht in `EldoUI/Data/ItemOverlay.lua`
   (`item_overlay`, der Unterschied *Forever − `Items.lua`*). Daher die Reihenfolge: Nach jedem neuen
   `EldoUI_LootData/Items.lua` muss `python3 tools/forever/generate.py --only item_overlay` neu laufen, erst die
-  Loot-Daten, dann Forever. Der Workflow `.github/workflows/lootdata.yml` prüft das mit
-  `--only item_overlay --check` nach jedem Neubau mit.
+  Loot-Daten, dann Forever; ebenso nach jedem neuen `EldoUI_LootData/Gold.lua` `--only gold_overlay` (*Forever −
+  `Gold.lua`*, `EldoUI/Data/ForeverGold.lua`). Der Workflow `.github/workflows/lootdata.yml` prüft beides mit
+  `--only item_overlay,gold_overlay --check` nach jedem Neubau mit.
 - Eine neue Datendatei oder ein neuer Hook braucht keine Pflege: `refs.py` liest Code und Daten bei jedem Lauf neu.
   Ein neuer *Typ* von Datendatei gehört in `DATA` in `refs.py`, eine neue Tabelle in `TABLES` in
   `watch_forever.py`. Ein Test prüft, dass jede Datei aus `DATA` existiert.

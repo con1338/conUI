@@ -62,7 +62,8 @@ Check(LG:LoadData() and LG:HasData(), "EldoUI_LootData is loaded")
 World.RunTimers(3)
 local LD = rawget(_G, "EldoUI_LootData")
 Is(LD and LD.format, 2, "LD.format")
-Is(LD and LD.version, "con-2", "LD.version")
+Is(LD and LD.version, "con-3", "LD.version")
+-- con-3 only adds Gold.lua: the attunement data and so the guild sync's key stay those of con-2.
 Is(LD and LD.attuneVersion, "con-2-" .. tostring(LD and LD.commit):sub(1, 7), "LD.attuneVersion")
 
 ---------------------------------------------------------------------------
@@ -231,6 +232,54 @@ Check(instance and instance.name and instance.area == nil and instance.phase == 
 Check(LD.L == nil, "an English client has no LD.L")
 
 ---------------------------------------------------------------------------
+-- Gold.lua (con-3): its own format number, records that read back, and every
+-- reference, item, name and spawn it names is there
+---------------------------------------------------------------------------
+Is(LD.goldFormat, 1, "LD.goldFormat")
+local goldCount = 0
+for _ in pairs(LD.goldMobs or {}) do goldCount = goldCount + 1 end
+Check(goldCount > 2800 and goldCount == LD.counts.goldMobs, "LD.counts.goldMobs is the number of LD.goldMobs (" .. goldCount .. ")")
+-- Deathstrike Tarantula: level 40-41, no coins, 20 spawns in the Swamp of Sorrows, 375 s, hostile to both sides
+Check((LD.goldMobs[769] or ""):find("^40:41:0|0|0:%-10598:%-3581:20:375:17|hh|") ~= nil, "goldMobs[769]")
+Check((LD.goldMobs[5615] or ""):find("^43:44:0|236.5|1:") ~= nil, "goldMobs[5615]: coins 236.5")
+Check((LD.goldRefs[60139] or ""):find("q2a30:") ~= nil, "goldRefs[60139]: a lump of green armor, band 30")
+local badRecord, badRef, badItem, mobs = nil, nil, nil, LD.mobs
+local function Drops(text)
+	for part in text:gmatch("[^,]+") do
+		local ref = part:match("^r(%d+):[%d.e-]+$")
+		local itemID = part:match("^(%d+):[%d.e-]+$")
+		local lump = part:match("^q[0-5][awoAWO]%d+:[%d.e-]+:[%d.e-]+$")
+		if ref then
+			if not LD.goldRefs[tonumber(ref)] then badRef = ref end
+		elseif itemID then
+			if not LD.goldItems[tonumber(itemID)] then badItem = itemID end
+		elseif not lump then
+			badRecord = part
+		end
+	end
+end
+for npc, text in pairs(LD.goldMobs) do
+	local head, drops = text:match("^(%d+:%d+:[01]|[%d.]+|%d+:%-?%d+:%-?%d+:[%d.]+:%d+:%d+|[hnf][hnf])|(.*)$")
+	if not head then badRecord = npc else Drops(drops) end
+end
+for _, text in pairs(LD.goldRefs) do Drops(text) end
+Is(badRecord, nil, "every goldMobs record and drop has the documented form")
+Is(badRef, nil, "every reference a drop names is in goldRefs")
+Is(badItem, nil, "every item a drop names is in goldItems")
+local badName, badSpawn
+for npc in pairs(LD.goldNames) do if not LD.goldMobs[npc] or mobs[npc] then badName = npc end end
+for npc in pairs(LD.goldSpawns) do if not LD.goldMobs[npc] or LD.spawns[npc] then badSpawn = npc end end
+Is(badName, nil, "goldNames: only gold mobs LD.mobs lacks")
+Is(badSpawn, nil, "goldSpawns: only gold mobs LD.spawns lacks")
+Check((LD.goldItems[4337] or ""):find("^%d+:1:%d+:o:0$") ~= nil, "goldItems[4337] Thick Spider's Silk: white, unbound")
+-- The sums read it in the real game start (no saved prices: vendor prices and the hint).
+local gold = LG.Gold and LG.Gold:RankNow({ level = 42 })
+Check(gold and #gold.entries > 100 and gold.noScan, "LG.Gold ranks the mobs of level 42 from Gold.lua, without a scan")
+Is(LG.Gold and LG.Gold:ScanState().state, "none", "LG.Gold: no saved prices")
+Check(E.ForeverGold and type(E.ForeverGold.disenchant) == "table" and #E.ForeverGold.disenchant > 40,
+	"Data/ForeverGold.lua: Forever's disenchant bands are loaded")
+
+---------------------------------------------------------------------------
 -- The format check: 2 is read, 1 is "old"
 ---------------------------------------------------------------------------
 LG:ForgetData()
@@ -242,7 +291,7 @@ LG:ForgetData()
 LD.format = 2
 Check(LG:LoadData() and LG:HasData(), "format 2: loaded again")
 Is((LG:DataStatus()), "loaded", "format 2: status loaded")
-Is(LG:DataStatusText(true), "EldoUI_LootData con-2", "the footer names the version")
+Is(LG:DataStatusText(true), "EldoUI_LootData con-3", "the footer names the version")
 
 local errors = {}
 for _, entry in ipairs(World.errors) do errors[#errors + 1] = ("[%s] %s"):format(entry.phase, entry.message:match("^[^\n]*")) end

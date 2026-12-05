@@ -1,0 +1,898 @@
+-- EldoUI Loot Guide: the gold farm guide's sums (package 2 of
+-- tools/goldguide/BAUPLAN.md). No page here; package 3 shows them.
+--
+--   LG.Gold:Rank(opts, fn)        the ranked mobs, fn(result); worked out a
+--                                 chunk per frame and never in combat, then
+--                                 kept until prices, realm, faction, level,
+--                                 the enchanters or the options change
+--   LG.Gold:RankNow(opts)         the same at once (tests)
+--   LG.Gold:Explain(npc, opts)    the sums behind one mob, for its tooltip
+--   LG.Gold:ScanState()           whether this market has prices and when the
+--                                 last full scan ran
+--   LG.Gold:Invalidate()          forget every sum (new data)
+--   LG.Gold:SourceText(source)    the words for a price source
+--
+-- opts (all optional): level (the player's), lo and hi (mob level, the mean
+-- of its two; default level - 4 to level + 3), allLevels, where ("world" or
+-- "instance"), elite (default off), side ("Horde" or "Alliance", default the
+-- player's), disenchant (default on), minCamp. For tests also cut (the house
+-- cut) and factors ({ [quality] = x }: fixed lump factors instead of the
+-- ones from your scan).
+--
+-- The data is EldoUI_LootData/Gold.lua (tools/lootdata/gen/gold.py) with
+-- WoW: Forever's sell prices, bindings and disenchant bands from
+-- Data/ForeverGold.lua. Prices come only from your own auction scans
+-- (Auction module): no other source. Everything here is kept in memory only.
+local _, E = ...
+local LG = E.LootGuide
+local L = E.L
+
+local G = {}
+LG.Gold = G
+
+local floor, max, min, huge = math.floor, math.max, math.min, math.huge
+
+-- The time model (BAUPLAN 1.2): a fight against a mob of your level, the
+-- level effect, elites, rest, looting, walking.
+G.FIGHT = 20             -- seconds against a mob of your level
+G.PER_LEVEL = 0.08       -- a fight takes 8 % longer per level the mob is above you
+G.MIN_FIGHT = 0.5        -- and never less than half
+G.ELITE = 3              -- elites: about three times the health
+G.REST = 0.25            -- eating and drinking: a quarter of the fight time
+G.LOOT = 5               -- seconds to loot
+G.RUN = 7                -- yards per second on foot
+G.MIN_WALK = 10          -- yards at least between two kills
+G.SOLO_WALK = 120        -- yards for a camp of one spawn
+G.MIN_CAMP = 4           -- spawns a camp needs to rank (a single spawn is no farm)
+G.TOP = 0.15             -- "Top spots": up to 15 % below the best
+G.GOOD = 0.35            -- "Good spots": up to 35 % below the best
+-- Prices (BAUPLAN 1.3, the user's decisions 1 and 2)
+G.USUAL_DAYS = 3         -- days with a price for the median (the Auction module's MIN_USUAL_DAYS)
+G.OLD = 14 * 86400       -- a price older than this is shown as old
+G.UNSURE_SHARE = 0.5     -- an item with only 1-2 days of prices is at most half of a kill's worth
+G.ONE_ITEM = 0.6         -- a kill whose worth is more than 60 % one item is marked
+G.CUT = 0.05             -- the house cut when the Auction module cannot say (the faction house's)
+-- The lump factor of a quality: the lower quartile of (net auction price /
+-- vendor price) over the items of that quality in your scan. Listings are
+-- offers, not sales: the lower quartile is the careful value a sale more
+-- likely reaches. Below FACTOR_ITEMS items the quartile hangs on one or two
+-- items (with 10 it lies between the 3rd and the 4th cheapest), so the
+-- factor stays 1 (vendor price). It is never below 1: the vendor pays that.
+G.FACTOR_QUANTILE = 0.25
+G.FACTOR_ITEMS = 10
+G.CHUNK = 250            -- mobs per frame while ranking
+G.PRICE_DELAY = 5        -- seconds new prices are gathered before the sums are dropped
+G.ENCHANTING = 333       -- skill line
+
+local OPEN_WORLD = { [0] = true, [1] = true }
+local ARMOR, WEAPON = 4, 2
+
+---------------------------------------------------------------------------
+-- Data
+---------------------------------------------------------------------------
+local function Data()
+	local _, _, LD = LG:DataStatus()
+	if type(LD) == "table" and LD.goldFormat == 1 and type(LD.goldMobs) == "table" and type(LD.goldItems) == "table"
+		and type(LD.goldRefs) == "table" then return LD end
+end
+
+local headers, refFlats, instanceMaps = {}, {}, nil
+local results = {}           -- rank key -> result
+local state                  -- the price state of the current sums
+local version = 0            -- raised when prices, enchanters or data change
+
+-- npc -> { npc, minLevel, maxLevel, level, rank, coins, map, x, y, spawns,
+-- respawn, walk, horde, alliance, at (where its drops start in the record) }
+local function Header(LD, npc)
+	local mob = headers[npc]
+	if mob ~= nil then return mob or nil end
+	local text = LD.goldMobs[npc]
+	local lo, hi, rank, coins, map, x, y, n, respawn, walk, sides, at
+	if type(text) == "string" then
+		lo, hi, rank, coins, map, x, y, n, respawn, walk, sides, at = text:match(
+			"^(%d+):(%d+):(%d+)|([%d.]+)|(%d+):(%-?%d+):(%-?%d+):([%d.]+):(%d+):(%d+)|(%a%a)|()")
+	end
+	if not lo then
+		headers[npc] = false
+		return nil
+	end
+	lo, hi = tonumber(lo), tonumber(hi)
+	mob = { npc = npc, minLevel = lo, maxLevel = hi, level = (lo + hi) / 2, rank = tonumber(rank),
+		coins = tonumber(coins), map = tonumber(map), x = tonumber(x), y = tonumber(y), spawns = tonumber(n),
+		respawn = tonumber(respawn), walk = tonumber(walk), horde = sides:sub(1, 1), alliance = sides:sub(2, 2),
+		at = at }
+	headers[npc] = mob
+	return mob
+end
+
+-- A drops text, parsed into three flat arrays: items { id, ev, ... }, refs
+-- { ref, times, ... } and lumps { key, ev, copper, ... }. A prefix this
+-- file does not know belongs to a later goldFormat 1 addition (skinning,
+-- ...): skipped.
+local function Parse(text)
+	local items, refs, lumps = {}, {}, {}
+	for kind, a, b, c in text:gmatch("(%a?)(%w+):([^:,]+):?([^,]*)") do
+		if kind == "" then
+			items[#items + 1] = tonumber(a)
+			items[#items + 1] = tonumber(b)
+		elseif kind == "r" then
+			refs[#refs + 1] = tonumber(a)
+			refs[#refs + 1] = tonumber(b)
+		elseif kind == "q" then
+			lumps[#lumps + 1] = "q" .. a
+			lumps[#lumps + 1] = tonumber(b)
+			lumps[#lumps + 1] = tonumber(c)
+		end
+	end
+	return { items = items, refs = refs, lumps = lumps }
+end
+
+-- A reference table: its parsed drops and every item it gives with the
+-- tables it rolls (items: id -> ev). Cached; a loop adds nothing.
+local EMPTY_REF = { drops = Parse(""), items = {} }
+local function Ref(LD, ref, busy)
+	local info = refFlats[ref]
+	if info then return info end
+	busy = busy or {}
+	if busy[ref] then return EMPTY_REF end
+	busy[ref] = true
+	local text = LD.goldRefs[ref]
+	local drops = Parse(type(text) == "string" and text or "")
+	local items = {}
+	local list = drops.items
+	for i = 1, #list, 2 do items[list[i]] = (items[list[i]] or 0) + list[i + 1] end
+	list = drops.refs
+	for i = 1, #list, 2 do
+		for id, ev in pairs(Ref(LD, list[i], busy).items) do items[id] = (items[id] or 0) + ev * list[i + 1] end
+	end
+	busy[ref] = nil
+	info = { drops = drops, items = items }
+	refFlats[ref] = info
+	return info
+end
+
+-- item -> { sell, quality, level, kind ("a" | "w" | "o"), bound } with
+-- WoW: Forever's sell price, binding and quality where they differ.
+local itemCache = {}
+local function Item(LD, id)
+	local item = itemCache[id]
+	if item ~= nil then return item or nil end
+	local text = LD.goldItems[id]
+	local sell, quality, level, kind, bound
+	if type(text) == "string" then sell, quality, level, kind, bound = text:match("^(%d+):(%d+):(%d+):(%a):(%d)$") end
+	if not sell then
+		itemCache[id] = false
+		return nil
+	end
+	item = { sell = tonumber(sell), quality = tonumber(quality), level = tonumber(level), kind = kind,
+		bound = bound == "1" }
+	local forever = E.ForeverGold and E.ForeverGold.items and E.ForeverGold.items[id]
+	if type(forever) == "string" then
+		local fsell, fbound, fquality = forever:match("^(%d+):(%d):(%d)$")
+		if fsell then item.sell, item.bound, item.quality = tonumber(fsell), fbound == "1", tonumber(fquality) end
+	end
+	itemCache[id] = item
+	return item
+end
+
+local function InstanceMaps(LD)
+	if instanceMaps then return instanceMaps end
+	instanceMaps = {}
+	for _, instance in pairs(type(LD.instances) == "table" and LD.instances or {}) do
+		if type(instance) == "table" and type(instance.map) == "number" then instanceMaps[instance.map] = true end
+	end
+	return instanceMaps
+end
+
+---------------------------------------------------------------------------
+-- Prices: the Auction module (or a stand-in, G:SetPriceSource)
+---------------------------------------------------------------------------
+local function AuctionSource()
+	local A = E.modules and E.modules.Auction
+	if not A then return nil end
+	return {
+		info = function(id) return A.GetPriceInfo and A:GetPriceInfo(id) end,
+		any = function() return A.HasPrices and A:HasPrices() or false end,
+		cut = function() return A.HouseCut and A.HouseCut() end,
+		market = function() return A.RealmKey and A.RealmKey() end,
+		lastScan = function() return A.LastFullScanInfo and A:LastFullScanInfo() end,
+		disenchant = function(quality, level, isWeapon)
+			return A.DisenchantResultsFor and A:DisenchantResultsFor(quality, level, isWeapon)
+		end,
+	}
+end
+
+local priceSource
+function G:SetPriceSource(source)
+	priceSource = source
+	self:Invalidate()
+end
+
+local function Prices()
+	return priceSource or AuctionSource() or {}
+end
+
+local function Now()
+	return (priceSource and priceSource.now and priceSource.now()) or time()
+end
+
+-- The current character's Enchanting skill, live from the game (nil without it).
+local function MyEnchanting()
+	if not (GetProfessions and GetProfessionInfo) then return nil end
+	local indexes = { E.PlainCall(GetProfessions) }
+	for slot = 1, 6 do
+		local index = indexes[slot]
+		if type(index) == "number" then
+			local _, _, rank, _, _, _, line = E.PlainCall(GetProfessionInfo, index)
+			if line == G.ENCHANTING and type(rank) == "number" then return rank end
+		end
+	end
+end
+
+-- The Enchanting skills of your characters on this realm and faction (the
+-- ones you can mail to): best, and the current character's own (nil
+-- without Enchanting). The current character's comes live from the game;
+-- the others' from the saved profession list (record.profs), which the
+-- Characters module keeps: a twink counts once it logged in with that
+-- module on.
+function G:EnchantingSkills()
+	local out = { mine = MyEnchanting() }
+	out.best = out.mine
+	local store = E.Characters
+	if not (store and store.Keys and store.Get) then return out end
+	local ok, keys = pcall(store.Keys, store, "faction", true)
+	if not ok or type(keys) ~= "table" then return out end
+	for _, key in ipairs(keys) do
+		local record = key ~= E.charKey and store:Get(key)
+		local profs = record and type(record.profs) == "table" and record.profs
+		for _, entry in pairs(profs or {}) do
+			if type(entry) == "table" and entry.line == G.ENCHANTING and type(entry.rank) == "number" then
+				out.best = max(out.best or 0, entry.rank)
+			end
+		end
+	end
+	return out
+end
+
+-- The Enchanting skill an item needs: from Forever's disenchant bands
+-- (ItemDisenchantLoot.SkillRequired), or nil when no band holds it (it
+-- cannot be disenchanted there). Without the bands any skill will do.
+function G.SkillNeeded(quality, level, kind)
+	local bands = E.ForeverGold and E.ForeverGold.disenchant
+	if type(bands) ~= "table" then return 0 end
+	local class = kind == "w" and WEAPON or ARMOR
+	for _, band in ipairs(bands) do
+		if band[1] == class and band[2] == quality and level >= band[3] and level <= band[4] then return band[5] end
+	end
+	return nil
+end
+
+---------------------------------------------------------------------------
+-- The price state: item values, lump factors, disenchanting
+---------------------------------------------------------------------------
+local function Key(opts, skills)
+	local prices = Prices()
+	local market = prices.market and prices.market() or "?"
+	local factors = ""
+	if type(opts.factors) == "table" then
+		for q = 0, 5 do factors = factors .. tostring(opts.factors[q] or "-") .. "," end
+	end
+	return table.concat({ tostring(market), version, tostring(opts.cut or ""), factors,
+		tostring(opts.disenchant ~= false), tostring(skills.best), tostring(skills.mine) }, "|")
+end
+
+local function Skills(opts)
+	return opts.disenchant ~= false and G:EnchantingSkills() or {}
+end
+
+-- Which price an item gets from the market, before the vendor floor:
+-- price, source ("usual" | "unsure"), days, at.
+local function MarketPrice(prices, id)
+	local info = prices.info and prices.info(id)
+	if type(info) ~= "table" or type(info.last) ~= "number" then return nil end
+	local days = tonumber(info.days) or 0
+	if days >= G.USUAL_DAYS and type(info.usual) == "number" then return info.usual, "usual", days, info.at end
+	return info.last, "unsure", days, info.at
+end
+
+local function NewState(opts, skills, key)
+	local prices = Prices()
+	local any = prices.any and prices.any() or false
+	local cut = opts.cut or (prices.cut and prices.cut()) or G.CUT
+	return { key = key, any = any, cut = cut, prices = prices, items = {}, lumps = {}, de = {},
+		skills = skills, fixed = type(opts.factors) == "table" and opts.factors or nil, now = Now() }
+end
+
+-- What disenchanting gives, per copy: chance x amount x the material's net
+-- price (your scan), or 0 without a price for any of them. Only prices of at
+-- least USUAL_DAYS days count: one odd offer for a shard would otherwise lift
+-- every item and lump of its band on every mob. A material with only 1-2
+-- days of prices counts nothing and is noted in st.deUnsure.
+local function DisenchantValue(st, quality, level, kind)
+	local key = quality .. kind .. level
+	local value = st.de[key]
+	if value then return value end
+	value = 0
+	local results = st.any and st.prices.disenchant and st.prices.disenchant(quality, level, kind == "w")
+	for _, result in ipairs(type(results) == "table" and results or {}) do
+		local price, source = MarketPrice(st.prices, result[1])
+		if price and source == "usual" then
+			value = value + result[2] * result[3] * price * (1 - st.cut)
+		elseif price then
+			st.deUnsure = true
+		end
+	end
+	st.de[key] = value
+	return value
+end
+
+-- May an item (or lump) count as disenchanted? A green, blue or purple
+-- armor or weapon inside a Forever band; a character of yours on this realm
+-- and faction with the skill; an item bound on pickup only when the current
+-- character itself can do it (it cannot be mailed).
+local function CanDisenchant(st, quality, level, kind, bound)
+	if quality < 2 or quality > 4 or kind == "o" then return false end
+	local need = G.SkillNeeded(quality, level, kind)
+	if not need then return false end
+	local skill = st.skills.best
+	if bound then skill = st.skills.mine end
+	return type(skill) == "number" and skill >= need
+end
+
+-- An item's worth per copy: { value, vendor, source, days, at, de }.
+-- source: "grey", "bound", "vendor" (no auction price), "usual", "unsure",
+-- "disenchant"; "none" for an item Gold.lua does not know.
+local function ItemWorth(st, LD, id)
+	local worth = st.items[id]
+	if worth then return worth end
+	local item = Item(LD, id)
+	if not item then
+		worth = { value = 0, vendor = 0, source = "none" }
+	elseif item.quality == 0 then
+		worth = { value = item.sell, vendor = item.sell, source = "grey" }
+	else
+		local price, source, days, at
+		if not item.bound and st.any then price, source, days, at = MarketPrice(st.prices, id) end
+		if price then
+			local net = price * (1 - st.cut)
+			worth = { value = max(item.sell, net), vendor = item.sell, source = source, days = days, at = at,
+				net = net }
+		else
+			worth = { value = item.sell, vendor = item.sell, source = item.bound and "bound" or "vendor" }
+		end
+		if CanDisenchant(st, item.quality, item.level, item.kind, item.bound) then
+			local de = DisenchantValue(st, item.quality, item.level, item.kind)
+			if de > worth.value then
+				worth.value, worth.source, worth.de = de, "disenchant", de
+			end
+		end
+	end
+	st.items[id] = worth
+	return worth
+end
+
+-- The lump factor of each quality from your scan (see FACTOR_QUANTILE):
+-- { [quality] = { factor, items } }.
+local function Factors(st, LD)
+	if st.factors then return st.factors end
+	local out = {}
+	if st.fixed then
+		for q = 0, 5 do out[q] = { factor = st.fixed[q] or 1, items = 0, fixed = true } end
+		st.factors = out
+		return out
+	end
+	local ratios = {}
+	if st.any then
+		for id in pairs(LD.goldItems) do
+			local item = Item(LD, id)
+			if item and item.quality >= 1 and item.sell > 0 and not item.bound then
+				local price = MarketPrice(st.prices, id)
+				if price then
+					local list = ratios[item.quality] or {}
+					ratios[item.quality] = list
+					list[#list + 1] = price * (1 - st.cut) / item.sell
+				end
+			end
+		end
+	end
+	for q = 0, 5 do
+		local list = ratios[q] or {}
+		local factor = 1
+		if q >= 1 and #list >= G.FACTOR_ITEMS then
+			table.sort(list)
+			local at = (#list - 1) * G.FACTOR_QUANTILE + 1
+			local low = floor(at)
+			local high = min(low + 1, #list)
+			factor = list[low] + (list[high] - list[low]) * (at - low)
+		end
+		out[q] = { factor = max(1, factor), items = #list }
+	end
+	st.factors = out
+	return out
+end
+
+-- A lump's worth: vendor copper x the factor of its quality (1 for grey
+-- and bound items), or what disenchanting its copies gives when that is more.
+local function LumpWorth(st, LD, key)
+	local worth = st.lumps[key]
+	if worth then return worth end
+	local quality, kind, level = key:match("^q(%d)(%a)(%d+)$")
+	quality, level = tonumber(quality) or 0, tonumber(level) or 0
+	local bound = kind and kind:upper() == kind
+	kind = kind and kind:lower() or "o"
+	local factors = Factors(st, LD)
+	local factor, items = 1, 0
+	if quality >= 1 and not bound then factor, items = factors[quality].factor, factors[quality].items end
+	worth = { quality = quality, kind = kind, level = level, bound = bound, factor = factor, factorItems = items,
+		fixed = factors[quality] and factors[quality].fixed, de = 0 }
+	if level > 0 and CanDisenchant(st, quality, level, kind, bound) then
+		worth.de = DisenchantValue(st, quality, level, kind)
+	end
+	st.lumps[key] = worth
+	return worth
+end
+
+local function State(opts)
+	local skills = Skills(opts)
+	local key = Key(opts, skills)
+	if not (state and state.key == key) then
+		state = NewState(opts, skills, key)
+		wipe(results)   -- lists of another state are never asked for again
+	end
+	return state
+end
+
+-- Add the lumps of a drops table and of the tables it rolls into `totals`
+-- (key -> worth per kill), times `scale`: each lump the more of vendor x
+-- factor and disenchanting, per table. With `detail`, also key -> { ev,
+-- copper, de } for the tooltip.
+local function AddLumps(st, LD, drops, scale, totals, detail, busy)
+	local lumps = drops.lumps
+	for i = 1, #lumps, 3 do
+		local key, ev, copper = lumps[i], lumps[i + 1], lumps[i + 2]
+		local worth = LumpWorth(st, LD, key)
+		local byVendor, byDe = copper * worth.factor, ev * worth.de
+		totals[key] = (totals[key] or 0) + (byVendor > byDe and byVendor or byDe) * scale
+		if detail then
+			local had = detail[key] or { ev = 0, copper = 0 }
+			detail[key] = had
+			had.ev, had.copper = had.ev + ev * scale, had.copper + copper * scale
+			if byDe > byVendor then had.de = true end
+		end
+	end
+	local refs = drops.refs
+	for i = 1, #refs, 2 do
+		local ref = refs[i]
+		if not busy[ref] then
+			busy[ref] = true
+			AddLumps(st, LD, Ref(LD, ref).drops, scale * refs[i + 1], totals, detail, busy)
+			busy[ref] = nil
+		end
+	end
+end
+
+local scratchItems, scratchLumps = {}, {}
+
+-- The worth of one kill: total, coins, items (sum), lumps (sum), unsure (how
+-- many items have only 1-2 days of prices), top (the share of the most
+-- valuable part: one item, or one lump key). The ranking and the tooltip
+-- both come here, so their numbers are the same. With `parts`, also the
+-- list of every item and lump (most valuable first) and noPrice (single
+-- items without an auction price).
+local function KillWorth(st, LD, mob, parts)
+	local drops = Parse(LD.goldMobs[mob.npc]:sub(mob.at))
+	local items = parts and {} or scratchItems
+	local totals = parts and {} or scratchLumps
+	local detail = parts and {} or nil
+	local list = drops.items
+	for i = 1, #list, 2 do items[list[i]] = (items[list[i]] or 0) + list[i + 1] end
+	list = drops.refs
+	for i = 1, #list, 2 do
+		for id, ev in pairs(Ref(LD, list[i]).items) do items[id] = (items[id] or 0) + ev * list[i + 1] end
+	end
+	AddLumps(st, LD, drops, 1, totals, detail, {})
+	local itemSum, lumpSum, top = 0, 0, 0
+	local unsure
+	for id, ev in pairs(items) do
+		local worth = ItemWorth(st, LD, id)
+		itemSum = itemSum + ev * worth.value
+		if worth.source == "unsure" then
+			unsure = unsure or {}
+			unsure[#unsure + 1] = id
+		end
+	end
+	for _, value in pairs(totals) do
+		lumpSum = lumpSum + value
+		if value > top then top = value end
+	end
+	local total = mob.coins + itemSum + lumpSum
+	-- An item with only 1-2 days of prices counts at most for half of a
+	-- kill's worth: never more than everything else together (and never
+	-- below its vendor price). In id order, so the sums never depend on
+	-- the order of a table.
+	local capped = {}
+	if unsure then
+		table.sort(unsure)
+		for _, id in ipairs(unsure) do
+			local worth = ItemWorth(st, LD, id)
+			local part = items[id] * worth.value
+			local cap = max(items[id] * worth.vendor, min(part, (total - part) * G.UNSURE_SHARE / (1 - G.UNSURE_SHARE)))
+			if cap < part then
+				total = total - part + cap
+				capped[id] = cap
+			end
+		end
+	end
+	for id, ev in pairs(items) do
+		local value = capped[id] or ev * ItemWorth(st, LD, id).value
+		if value > top then top = value end
+	end
+	local result = { total = total, coins = mob.coins, items = itemSum, lumps = lumpSum,
+		unsure = unsure and #unsure or 0, top = total > 0 and top / total or 0 }
+	if parts then
+		local noPrice = 0
+		for id, ev in pairs(items) do
+			local worth = ItemWorth(st, LD, id)
+			if worth.source == "vendor" then noPrice = noPrice + 1 end
+			parts[#parts + 1] = { kind = "item", id = id, ev = ev, value = worth.value,
+				total = capped[id] or ev * worth.value, capped = capped[id] and true or nil, source = worth.source,
+				days = worth.days, at = worth.at, vendor = worth.vendor, net = worth.net }
+		end
+		for key, value in pairs(totals) do
+			local worth, lump = LumpWorth(st, LD, key), detail[key]
+			parts[#parts + 1] = { kind = "lump", key = key, ev = lump.ev, copper = lump.copper, total = value,
+				quality = worth.quality, lumpKind = worth.kind, band = worth.level, bound = worth.bound,
+				factor = worth.factor, factorItems = worth.factorItems, fixed = worth.fixed,
+				disenchant = lump.de or nil }
+		end
+		table.sort(parts, function(a, b)
+			if a.total ~= b.total then return a.total > b.total end
+			return tostring(a.id or a.key) < tostring(b.id or b.key)
+		end)
+		result.noPrice = noPrice
+	else
+		wipe(scratchItems)
+		wipe(scratchLumps)
+	end
+	return result
+end
+
+-- Kills per hour (BAUPLAN 1.2): { kph, tempo, cap, limit, fight, cycle, walk }.
+local function Kills(mob, level)
+	local fight = G.FIGHT * max(G.MIN_FIGHT, 1 + G.PER_LEVEL * (mob.level - level))
+	if mob.rank == 1 then fight = fight * G.ELITE end
+	local walk = mob.spawns > 1 and mob.walk or G.SOLO_WALK
+	local cycle = fight * (1 + G.REST) + G.LOOT + max(G.MIN_WALK, walk) / G.RUN
+	local tempo = 3600 / cycle
+	local cap = mob.respawn > 0 and mob.spawns * 3600 / mob.respawn or huge
+	return min(tempo, cap), tempo, cap, fight, cycle, walk
+end
+
+function G.KillsPerHour(mob, level)
+	local kph, tempo, cap, fight, cycle, walk = Kills(mob, level)
+	return { kph = kph, tempo = tempo, cap = cap, limit = cap < tempo and "respawn" or "tempo", fight = fight,
+		cycle = cycle, walk = walk }
+end
+
+---------------------------------------------------------------------------
+-- Options and filters
+---------------------------------------------------------------------------
+local function PlayerLevel()
+	local level = LG.Player and LG:Player() and LG:Player().level
+	if type(level) ~= "number" then level = E.PlainCall and E.PlainCall(UnitLevel, "player") end
+	return type(level) == "number" and level or 1
+end
+
+local function PlayerSide()
+	local side = E.PlainCall and E.PlainCall(UnitFactionGroup, "player")
+	return side == "Alliance" and "Alliance" or "Horde"
+end
+
+-- opts with every default filled in.
+function G:Options(opts)
+	opts = opts or {}
+	local out = {}
+	for k, v in pairs(opts) do out[k] = v end
+	out.level = tonumber(out.level) or PlayerLevel()
+	out.lo = tonumber(out.lo) or out.level - 4
+	out.hi = tonumber(out.hi) or out.level + 3
+	out.where = out.where == "instance" and "instance" or "world"
+	out.elite = out.elite == true
+	out.side = out.side == "Alliance" and "Alliance" or (out.side == "Horde" and "Horde" or PlayerSide())
+	out.minCamp = tonumber(out.minCamp) or G.MIN_CAMP
+	return out
+end
+
+-- Does a mob pass the filters?
+function G.Passes(LD, mob, opts)
+	if mob.rank ~= 0 and not (mob.rank == 1 and opts.elite) then return false end
+	local seen = opts.side == "Alliance" and mob.alliance or mob.horde
+	if seen ~= "h" and seen ~= "n" then return false end
+	if not opts.allLevels and (mob.level < opts.lo or mob.level > opts.hi) then return false end
+	if opts.where == "world" then
+		if not OPEN_WORLD[mob.map] then return false end
+	elseif not InstanceMaps(LD)[mob.map] then
+		return false
+	end
+	return mob.spawns >= opts.minCamp
+end
+
+local function RankKey(st, opts)
+	return table.concat({ st.key, opts.level, opts.lo, opts.hi, tostring(opts.allLevels), opts.where,
+		tostring(opts.elite), opts.side, opts.minCamp }, "|")
+end
+
+-- A ranked mob: npc, mob (its record: minLevel, maxLevel, level, rank, map,
+-- x, y, spawns, respawn, walk, coins), perKill, unsure, oneItem, kph, tempo,
+-- cap, limit ("tempo" | "respawn"), fight, cycle, gph, group.
+local function Entry(st, LD, mob, opts)
+	local worth = KillWorth(st, LD, mob)
+	local perKill, unsure, top = worth.total, worth.unsure, worth.top
+	local kph, tempo, cap, fight, cycle = Kills(mob, opts.level)
+	return { npc = mob.npc, mob = mob, perKill = perKill, unsure = unsure, oneItem = top > G.ONE_ITEM or nil,
+		kph = kph, tempo = tempo, cap = cap, limit = cap < tempo and "respawn" or "tempo", fight = fight,
+		cycle = cycle, gph = perKill * kph }
+end
+
+local function Finish(st, list, opts, key)
+	table.sort(list, function(a, b)
+		if a.gph ~= b.gph then return a.gph > b.gph end
+		return a.npc < b.npc
+	end)
+	local best = list[1] and list[1].gph or 0
+	for _, entry in ipairs(list) do
+		if best > 0 and entry.gph >= best * (1 - G.TOP) then
+			entry.group = "top"
+		elseif best > 0 and entry.gph >= best * (1 - G.GOOD) then
+			entry.group = "good"
+		end
+	end
+	return { key = key, entries = list, options = opts, noScan = not st.any, factors = Factors(st, Data()),
+		cut = st.cut, enchanting = st.skills.best, at = st.now }
+end
+
+---------------------------------------------------------------------------
+-- Ranking
+---------------------------------------------------------------------------
+function G:RankNow(opts)
+	local LD = Data()
+	if not LD then return nil end
+	opts = self:Options(opts)
+	local st = State(opts)
+	local key = RankKey(st, opts)
+	if results[key] then return results[key] end
+	local list = {}
+	for npc in pairs(LD.goldMobs) do
+		local mob = Header(LD, npc)
+		if mob and G.Passes(LD, mob, opts) then list[#list + 1] = Entry(st, LD, mob, opts) end
+	end
+	local result = Finish(st, list, opts, key)
+	results[key] = result
+	return result
+end
+
+-- Ranking a chunk per frame: requests wait in a queue and run one after
+-- another, in the order asked, in a single chain of timers (never more than
+-- CHUNK mobs in one frame, whatever is asked meanwhile). Asking again for
+-- options already queued adds the callback to that request; every callback
+-- gets the result for the options it asked for. New prices or data while a
+-- request runs start it over with the new sums; in combat the chain waits.
+local queue = {}
+local scheduled = false
+local Step
+
+local function Schedule(delay)
+	if scheduled then return end
+	scheduled = true
+	C_Timer.After(delay or 0, Step)
+end
+
+local function Serve(callbacks, result)
+	for _, fn in ipairs(callbacks) do
+		local ok, err = pcall(fn, result)
+		if not ok then geterrorhandler()(err) end
+	end
+end
+
+function Step()
+	scheduled = false
+	local current = queue[1]
+	if not current then return end
+	if InCombatLockdown() then
+		Schedule(1)
+		return
+	end
+	local LD = Data()
+	if not LD then
+		local waiting = queue
+		queue = {}
+		for _, request in ipairs(waiting) do Serve(request.callbacks, nil) end
+		return
+	end
+	local st = State(current.opts)
+	local key = RankKey(st, current.opts)
+	if current.key ~= key or current.version ~= version or not current.ids then
+		if results[key] then
+			table.remove(queue, 1)
+			Serve(current.callbacks, results[key])
+			if queue[1] then Schedule(0) end
+			return
+		end
+		current.key, current.version, current.next, current.list = key, version, 1, {}
+		current.ids = {}
+		for npc in pairs(LD.goldMobs) do current.ids[#current.ids + 1] = npc end
+		table.sort(current.ids)
+	end
+	local ids, done = current.ids, 0
+	while current.next <= #ids and done < G.CHUNK do
+		local mob = Header(LD, ids[current.next])
+		if mob and G.Passes(LD, mob, current.opts) then current.list[#current.list + 1] = Entry(st, LD, mob, current.opts) end
+		current.next = current.next + 1
+		done = done + 1
+	end
+	if current.next <= #ids then
+		Schedule(0)
+		return
+	end
+	local result = Finish(st, current.list, current.opts, key)
+	results[key] = result
+	table.remove(queue, 1)
+	Serve(current.callbacks, result)
+	if queue[1] then Schedule(0) end
+end
+
+-- The ranked mobs: fn(result) now when they are known, else after a few
+-- frames (fn(nil) when the loot data goes away meanwhile). result = {
+-- entries = { { npc, gph, perKill, kph, group, ... } }, noScan, factors,
+-- cut, enchanting, options }. Returns the result when known.
+function G:Rank(opts, fn)
+	local LD = Data()
+	if not LD then return nil end
+	opts = self:Options(opts)
+	local key = RankKey(State(opts), opts)
+	if results[key] then
+		if fn then fn(results[key]) end
+		return results[key]
+	end
+	for _, request in ipairs(queue) do
+		if request.key == key then
+			if fn then request.callbacks[#request.callbacks + 1] = fn end
+			return nil
+		end
+	end
+	queue[#queue + 1] = { opts = opts, key = key, version = version, callbacks = { fn } }
+	Schedule(0)
+	return nil
+end
+
+function G:Status()
+	local current = queue[1]
+	if current then return "working", current.ids and current.next - 1 or 0, current.ids and #current.ids or 0 end
+	return next(results) and "ready" or "none"
+end
+
+-- The sums behind one mob: the entry, the per-kill parts (most valuable
+-- first; items with their price source, days and time, lumps with their
+-- factor and how many items of your scan made it), the time model.
+function G:Explain(npc, opts)
+	local LD = Data()
+	local mob = LD and Header(LD, npc)
+	if not mob then return nil end
+	opts = self:Options(opts)
+	local st = State(opts)
+	local parts = {}
+	local worth = KillWorth(st, LD, mob, parts)
+	local entry = Entry(st, LD, mob, opts)
+	entry.parts, entry.items, entry.lumps, entry.noPrice = parts, worth.items, worth.lumps, worth.noPrice
+	entry.coins, entry.walk = mob.coins, G.KillsPerHour(mob, opts.level).walk
+	-- The tooltip's sums and the ranking's are the same numbers.
+	entry.perKill, entry.gph = worth.total, worth.total * entry.kph
+	entry.share = worth.top
+	entry.noScan = not st.any
+	entry.model = { fight = G.FIGHT, perLevel = G.PER_LEVEL, elite = mob.rank == 1 and G.ELITE or nil, rest = G.REST,
+		loot = G.LOOT, run = G.RUN }
+	entry.cut = st.cut
+	entry.deUnsure = st.deUnsure
+	-- The age of the oldest auction price among the three most valuable drops.
+	local oldest, counted = nil, 0
+	for _, part in ipairs(parts) do
+		if counted >= 3 then break end
+		counted = counted + 1
+		if part.at and (not oldest or part.at < oldest) then oldest = part.at end
+	end
+	entry.priceAt = oldest
+	entry.priceOld = oldest and st.now - oldest > G.OLD or nil
+	return entry
+end
+
+-- { state = "none" | "prices", market, at, items, partial, deUnsure }:
+-- whether this realm and faction has saved prices, the last full scan, and
+-- whether the current sums left out a disenchant material with only 1-2
+-- days of prices.
+function G:ScanState()
+	local prices = Prices()
+	local any = prices.any and prices.any() or false
+	local scan = prices.lastScan and prices.lastScan()
+	return { state = any and "prices" or "none", market = prices.market and prices.market() or nil,
+		at = type(scan) == "table" and scan.at or nil, items = type(scan) == "table" and scan.items or nil,
+		partial = type(scan) == "table" and scan.partial or nil, deUnsure = state and state.deUnsure or nil }
+end
+
+local SOURCES = {
+	usual = function() return L["auction, median of 14 days"] end,
+	unsure = function() return L["auction, unsure"] end,
+	vendor = function() return L["no auction price"] end,
+	grey = function() return L["grey: vendor price"] end,
+	bound = function() return L["bound: vendor price"] end,
+	disenchant = function() return L["Disenchant"] end,
+	lump = function() return L["vendor price"] end,
+	noScan = function()
+		return L["No auction scan yet: the values are vendor prices. A full scan at the auction house makes them more accurate."]
+	end,
+	top = function() return L["Top spots"] end,
+	deDays = function() return L["Disenchant value from 3 days of prices"] end,
+	good = function() return L["Good spots"] end,
+}
+
+-- The words for a price source (Explain's parts: usual, unsure, vendor,
+-- grey, bound, disenchant; lump), a group (top, good), the hint without a
+-- scan (noScan) or the note that disenchanting waits for 3 days of material
+-- prices (deDays; Explain's and ScanState's deUnsure).
+function G:SourceText(source)
+	local text = SOURCES[source]
+	return text and text() or nil
+end
+
+---------------------------------------------------------------------------
+-- Keeping the sums fresh
+---------------------------------------------------------------------------
+-- New data: forget everything, decoded records included.
+function G:Invalidate()
+	version = version + 1
+	state, instanceMaps = nil, nil
+	wipe(results)
+	wipe(headers)
+	wipe(refFlats)
+	wipe(itemCache)
+end
+
+-- Prices, enchanters: the sums go, the decoded records stay.
+local function PricesChanged()
+	version = version + 1
+	state = nil
+	wipe(results)
+end
+G.PricesChanged = PricesChanged
+
+local pricesPending = false
+local function OnPrice()
+	if pricesPending then return end
+	pricesPending = true
+	C_Timer.After(G.PRICE_DELAY, function()
+		pricesPending = false
+		PricesChanged()
+	end)
+end
+G.OnPrice = OnPrice
+
+function LG:OnEnableGold()
+	local A = E.modules and E.modules.Auction
+	if A and A.RegisterPriceListener then A:RegisterPriceListener(G, OnPrice) end
+	-- The level (the fight time and the level filter) is part of each rank key;
+	-- a new level drops the old lists.
+	self:Listen("PLAYER_LEVEL_UP", "gold", function() wipe(results) end)
+	-- A new profession rank changes what disenchanting counts. The skills are
+	-- part of each sum's key, so a list made before they change is not reused;
+	-- the Characters module saves them a moment after the game reports them,
+	-- and its "Updated" (professions) drops the sums once more.
+	self:Listen("SKILL_LINES_CHANGED", "gold", function() PricesChanged() end)
+	local store = E.Characters
+	if store and store.RegisterCallback then
+		store.RegisterCallback(G, "Updated", function(_, _, section)
+			if section == "professions" or section == "login" or section == "skip" then PricesChanged() end
+		end)
+	end
+	self:On("gold", function(changed)
+		if changed.data then G:Invalidate() end
+	end)
+end

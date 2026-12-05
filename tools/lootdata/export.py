@@ -96,19 +96,29 @@ LOCALE_TABLES = ["locales_creature", "locales_gameobject", "locales_item", "loca
 DATABASES = {"world": WORLD_TABLES, "de": LOCALE_TABLES}
 
 # Client tables (DBC/DB2) the loot data needs and classic-db does not have:
-# CreatureSpellData (a tamed beast's pet spells, LD.tameSpells). The Classic
+# CreatureSpellData (a tamed beast's pet spells, LD.tameSpells) and
+# FactionTemplate (how each side's players see a creature's faction,
+# LD.goldMobs; creature_template.Faction is a FactionTemplate ID). The Classic
 # Era client; any build since 1.13 has the same rows for classic-db's beasts.
-CLIENT_TABLES = ["CreatureSpellData"]
+# For FactionTemplate, WoW: Forever 1.60.1.71309 has all 264 IDs classic-db's
+# creatures use; 4 of them differ from Classic Era (Forever adds enemies of
+# its own factions and the centaur clans to each other), and none of the 4
+# changes how Horde or Alliance see a creature (tools/lootdata/README.md).
+CLIENT_TABLES = ["CreatureSpellData", "FactionTemplate"]
 CLIENT_PRODUCT = "wow_classic_era"
 CLIENT_BUILD = "1.15.9.70576"
 CLIENT_HEADERS = {
     "CreatureSpellData": "ID,Spells_0,Spells_1,Spells_2,Spells_3,Availability_0,Availability_1,Availability_2,"
                          "Availability_3",
+    "FactionTemplate": "ID,Faction,Flags,FactionGroup,FriendGroup,EnemyGroup,Enemies_0,Enemies_1,Enemies_2,Enemies_3,"
+                       "Enemies_4,Enemies_5,Enemies_6,Enemies_7,Friend_0,Friend_1,Friend_2,Friend_3,Friend_4,Friend_5,"
+                       "Friend_6,Friend_7",
 }
 # sha256 of client_rows_text() per (table, build). Change it only after
 # looking at the new rows (module docstring).
 CLIENT_SHA256 = {
     ("CreatureSpellData", "1.15.9.70576"): "2d8bbbc2476251e97cbbc7a245d32da6ffb3f93a2ca63d6143a5ba12a40a4ed1",
+    ("FactionTemplate", "1.15.9.70576"): "9dfeedd9b266ff0fd900af7e2974b48cbec545b55a3692d317aeba3511c81151",
 }
 NUMBER = re.compile(r"-?[0-9]+")
 

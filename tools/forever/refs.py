@@ -23,6 +23,7 @@ DATA = {
         ("EldoUI/Data/ItemLimitGroups.lua", "keys"),
         ("EldoUI/Data/ForeverQuestStarters.lua", "keys"),
         ("EldoUI/Data/Forever.lua", "keys:items"),
+        ("EldoUI/Data/ForeverGold.lua", "keys:items"),
     ],
     "quests": [
         ("EldoUI_LootData/Quests.lua", "keys"),

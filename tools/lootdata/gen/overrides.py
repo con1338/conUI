@@ -23,6 +23,7 @@ addon tell apart):
   QUESTS     quests.json     toQuests {quest: {why}}, toJourney {quest: {why}},
                              notQuestByItem {item: {why}}
   WORLD      world.json      notWorldDrop {item: {why}}
+  GOLD       gold.json       notOnForever {item: {why}}
   SPAWNS     spawns.json     spawnsOf {npc: {npc, why}}
   SERVICES   services.json   name {npc: {name, snapshotName, why}}
   NAMES_DE   names_de.json   items, mobs, objects, quests {id: {name, classicdb,
@@ -92,6 +93,7 @@ WHY = Fields({"why": str})
 QUESTS = Fields({"toQuests": MapOf(ID, WHY, "a quest id"), "toJourney": MapOf(ID, WHY, "a quest id"),
                  "notQuestByItem": MapOf(ID, WHY, "an item id")})
 WORLD = Fields({"notWorldDrop": MapOf(ID, WHY, "an item id")})
+GOLD = Fields({"notOnForever": MapOf(ID, WHY, "an item id")})
 SPAWNS = Fields({"spawnsOf": MapOf(ID, Fields({"npc": int, "why": str}), "a creature id")})
 SERVICES = Fields({"name": MapOf(ID, Fields({"name": str, "snapshotName": str, "why": str}), "a creature id")})
 NAME_DE = Fields({"name": str, "classicdb": str, "why": str})

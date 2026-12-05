@@ -1,29 +1,33 @@
 # EldoUI_LootData
 
-Loot tables, drop chances, creatures, spawn camps, instances and quests for
-conUI's Loot Guide, as a separate load-on-demand addon folder.
+Loot tables, drop chances, creatures, spawn camps, instances, quests and the
+gold farm data for conUI's Loot Guide, as a separate load-on-demand addon
+folder.
 
 **Licence: GPL-3.0-or-later** (see `LICENSE`). This folder is derived from
 [CMaNGOS classic-db](https://github.com/cmangos/classic-db) (GPL-3.0). The
 pet abilities of tameable beasts (`LD.tameSpells`) come from the client
-table CreatureSpellData of World of Warcraft Classic Era (Blizzard's data,
-build 1.15.9.70576, read from wago.tools), not from classic-db. The rest of
+table CreatureSpellData, and how each side sees a creature in `Gold.lua`
+(`LD.goldMobs`) from the client table FactionTemplate, both of World of
+Warcraft Classic Era (Blizzard's data, build 1.15.9.70576, read from
+wago.tools), not from classic-db. Only values derived from them are in this
+folder, not the tables. The rest of
 conUI is Apache-2.0 and does not include this data; a release zip that
 ships both folders side by side is an aggregate (GPLv3 section 5).
 
 - Source: cmangos/classic-db, commit `be949c535ef82983399367c4db31bbe9b49bbfdc` (2026-12-04),
-  data version `con-2`
+  data version `con-3`
 - Generator: `tools/lootdata/generate.py` in the conUI repository
   (<https://github.com/con1338/conUI>). The corresponding source of this
   data is the folder `tools/lootdata/` together with `tools/forever/wago.py`
-  (it fetches the client table) and that table itself: the code (Python and
+  (it fetches the client tables) and those tables themselves: the code (Python and
   shell) is Apache-2.0, our own code; the hand-kept inputs in
   `tools/lootdata/overrides/*.json` are GPL-3.0-or-later like this folder.
   Regenerate in two steps, from a clean classic-db checkout at the commit
   above (tool: MariaDB 10.11, built and checked with 10.11.14 from Ubuntu
   24.04; `tools/lootdata/README.md` has the details). The first step needs
-  the network to wago.tools for CreatureSpellData, or the table as a CSV
-  file with `LOOTDATA_CLIENT_CSV=<folder>`:
+  the network to wago.tools for CreatureSpellData and FactionTemplate, or
+  the tables as CSV files with `LOOTDATA_CLIENT_CSV=<folder>`:
 
   ```sh
   tools/lootdata/build_db.sh <classic-db checkout> <snapshot folder>
@@ -38,7 +42,10 @@ ships both folders side by side is an aggregate (GPLv3 section 5).
   `tools/lootdata/README.md` lists what went. Since `con-2` they come from
   a newer classic-db commit (be949c5 instead of ec4f596, the commit
   EldoUI's files named), and Engineering devices no longer count as
-  farming spots.
+  farming spots. `con-3` adds `Gold.lua` at the same commit and changes no
+  other file but `Core.lua` (the count), `Locale/deDE.lua` (the names of
+  its new creatures) and the `.toc`; `attuneVersion` stays `con-2-be949c5`,
+  the attunement data is the same.
 - Values are Classic-era emulator values. **WoW: Forever may differ.**
 - Blizzard owns World of Warcraft and its names; classic-db's own copyright
   note (`COPYRIGHT.md` in that repository) applies to the game content.
@@ -62,7 +69,8 @@ ships both folders side by side is an aggregate (GPLv3 section 5).
 | `Attunements.lua` | attunements and keys: goals, every quest each needs in stage order, class quest chains |
 | `Services.lua` | city services: trainers, weapon masters, bankers, auctioneers, flight masters, innkeepers, repair vendors and stable masters with their spawns (Map Notes) |
 | `Routes.lua` | dungeon packs (grouped spawns, patrol paths, bosses) and one suggested route per dungeon |
-| `Locale/deDE.lua` | German item, creature, object and quest names and quest objective texts (loaded only on a German client) |
+| `Gold.lua` | the gold farm guide (`LD.goldFormat = 1`): for 2 843 creatures one side or the other can attack (no rares, bosses of rank 3, creatures with NPC flags, critters or guards; nothing that only lives during an event), coins, the largest camp (copies expected there, respawn, walk), how Horde and Alliance see them and every drop as expected copies per kill, world drops lumped by quality, armor or weapon, binding and disenchant band; sell price, quality, item level, kind and binding of 5 155 items; names and spawns of the 896 creatures `Creatures.lua` lacks. 966 KB. The guide (`EldoUI/Modules/LootGuide/Gold.lua`) prices them with your own auction scans only |
+| `Locale/deDE.lua` | German item, creature (also those of `Gold.lua`), object and quest names and quest objective texts (loaded only on a German client) |
 
 Languages: English (the data) and German (`Locale/deDE.lua`: item,
 creature, object and quest names and quest objective texts). Every other
@@ -72,6 +80,10 @@ game's own title once the game knows that quest.
 All files fill one global table, `EldoUI_LootData` (`version`, `format`,
 `commit`, `build`). The record formats are documented in
 `tools/lootdata/README.md`; the Loot Guide reads format 2 only (an older
-folder shows as "needs an update"). The folder is loaded on demand by the Loot Guide
+folder shows as "needs an update"), and the gold farm guide reads
+`goldFormat` 1 only. The 17 files take 4.8 MB on disk. Gold.lua alone
+loads in about 7-8 ms into 1.7 MB of Lua memory; the whole folder went from
+48 to 61-74 ms and from 9.1 to 10.9 MB (Lua 5.1 in a container, best of
+three; the times depend on the machine, the ratio counts). The folder is loaded on demand by the Loot Guide
 (out of combat, a few seconds after login or on first use); nothing in it
 runs code beyond filling tables, and it has no saved variables.
