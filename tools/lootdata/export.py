@@ -203,7 +203,9 @@ def client_csv(table, build, folder=None, client=None):
     try:
         body = (client or wago.Client()).get(path)
     except wago.WagoError as exc:
-        raise ExportError("wago.tools: %s" % exc)
+        raise ExportError("wago.tools is not reachable or does not answer (%s). Without wago.tools: put the table "
+                          "of build %s in <folder>/%s.csv and run build_db.sh with LOOTDATA_CLIENT_CSV=<folder> "
+                          "(export.py: --client-csv <folder>); tools/lootdata/README.md" % (exc, build, table))
     if body is None:
         raise ExportError("wago.tools%s: not found (build %s has no table %s?)" % (path, build, table))
     try:
@@ -254,7 +256,8 @@ def check_client(table, build, text):
     if digest != expected:
         raise ExportError("%s (build %s): sha256 %s, expected %s. wago.tools re-exported the table or it is not "
                           "the one for this build. Look at the rows; if they are right, set CLIENT_SHA256[(%r, %r)] "
-                          "in tools/lootdata/export.py to the new hash on purpose."
+                          "in tools/lootdata/export.py to the new hash on purpose. Until then, a CSV with the old "
+                          "rows goes in with LOOTDATA_CLIENT_CSV=<folder> (build_db.sh)."
                           % (table, build, digest, expected, table, build))
     return header, rows
 

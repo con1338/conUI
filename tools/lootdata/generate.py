@@ -6,11 +6,14 @@
   python3 tools/lootdata/generate.py --db /tmp/lootsnap --check       # compare only; exit 1 on a difference
   python3 tools/lootdata/generate.py --db /tmp/lootsnap --check --lines 50  # more diff lines per file
   python3 tools/lootdata/generate.py --db /tmp/lootsnap --only core --out /tmp/out
+  python3 tools/lootdata/generate.py --db /tmp/lootsnap --check --summary "$GITHUB_STEP_SUMMARY"
 
 --data is the folder the other files are read from (default
 EldoUI_LootData), --out the one written to and compared with (default: the
 --data folder). So --out /tmp/out writes there and reads the rest from
-EldoUI_LootData.
+EldoUI_LootData. --summary <file> appends the result as Markdown to the file
+(a table with every file, the warnings or the error; the lootdata workflow
+passes its job summary).
 
 Exit codes: 0 nothing differs or the files are written; 1 a file differs
 (--check) or a generator warns (the files are still written): a hand-kept
@@ -185,6 +188,36 @@ def differences(out, files):
     return found
 
 
+def summary_text(commit, files, changed, notes, check):
+    """The result as Markdown (--summary): every file with its result."""
+    differ = {path: (diff, header_only) for path, diff, header_only in changed}
+    lines = ["classic-db `%s`: %d von %d Dateien %s." % (commit[:7], len(changed), len(files),
+                                                        "weichen ab" if check else "geändert"),
+             "", "| Datei | Generator | Ergebnis |", "|---|---|---|"]
+    for path in sorted(files):
+        if path not in differ:
+            result = "gleich"
+        else:
+            diff, header_only = differ[path]
+            added = sum(1 for line in diff[2:] if line.startswith("+"))
+            removed = sum(1 for line in diff[2:] if line.startswith("-"))
+            result = "**+%d −%d Zeilen**%s" % (added, removed, ", nur die erste Zeile" if header_only else "")
+        lines.append("| `%s` | %s | %s |" % (path, generator_for(path), result))
+    if notes:
+        lines += ["", "**Warnungen:**"] + ["- %s" % note for note in notes]
+    return "\n".join(lines) + "\n\n"
+
+
+def append_summary(path, text):
+    if not path:
+        return
+    try:
+        with open(path, "a", encoding="utf-8") as fh:
+            fh.write(text)
+    except OSError as exc:
+        print("error: --summary %s: %s" % (path, exc), file=sys.stderr)
+
+
 def main(argv=None, root=ROOT):
     parser = argparse.ArgumentParser(description="Rebuild EldoUI_LootData/ from a classic-db snapshot.")
     parser.add_argument("--db", required=True, help="snapshot folder (tools/lootdata/build_db.sh)")
@@ -193,6 +226,7 @@ def main(argv=None, root=ROOT):
     parser.add_argument("--data", help="data folder the other files are read from (default: EldoUI_LootData)")
     parser.add_argument("--out", help="folder to write to and compare with (default: the --data folder)")
     parser.add_argument("--lines", type=int, default=20, help="with --check: diff lines shown per file")
+    parser.add_argument("--summary", help="append the result as Markdown to this file (a job summary)")
     args = parser.parse_args(argv)
     try:
         modules = pick(args.only)
@@ -212,16 +246,20 @@ def main(argv=None, root=ROOT):
         # The generators' own errors (luaread.LuaError is a ValueError too).
         print("error: %s" % exc, file=sys.stderr)
         print("Nothing written.", file=sys.stderr)
+        append_summary(args.summary, "**Fehler (Exit-Code 2):** %s\n\n" % exc)
         return 2
     except OSError as exc:
         print("error: %s: %s" % (type(exc).__name__, exc), file=sys.stderr)
         print("Nothing written.", file=sys.stderr)
+        append_summary(args.summary, "**Fehler (Exit-Code 2):** %s: %s\n\n" % (type(exc).__name__, exc))
         return 2
     except Exception as exc:  # noqa: BLE001 - anything else is a bug or a broken input: exit 2, not 1
         traceback.print_exc()
         print("error: unexpected %s: %s. Nothing written; exit code 2 (an error, not a difference)."
               % (type(exc).__name__, exc), file=sys.stderr)
+        append_summary(args.summary, "**Fehler (Exit-Code 2):** unerwartet %s: %s\n\n" % (type(exc).__name__, exc))
         return 2
+    append_summary(args.summary, summary_text(snap.commit, files, changed, notes, args.check))
 
     print("classic-db %s: %d of %d files %s." % (snap.commit[:7], len(changed), len(files),
                                                 "differ" if args.check else "changed"))

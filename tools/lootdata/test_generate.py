@@ -251,6 +251,16 @@ result, text = quiet(G.main, argv + ["--check"])
 check("--check: EldoUI's first line", result, 1)
 ok("--check: says only the first line", "+1 -1 lines, only the first line" in text)
 before = common.read(out, "Core.lua")
+summary = os.path.join(tmp, "summary.md")
+result, text = quiet(G.main, argv + ["--check", "--summary", summary])
+with open(summary, encoding="utf-8") as fh:
+    summary_text = fh.read()
+check("--summary: the result", (result, summary_text.splitlines()[:5]), (1, [
+    "classic-db `0123456`: 1 von 1 Dateien weichen ab.", "", "| Datei | Generator | Ergebnis |", "|---|---|---|",
+    "| `Core.lua` | core | **+1 −1 Zeilen**, nur die erste Zeile |"]))
+result, text = quiet(G.main, ["--db", os.path.join(tmp, "nope"), "--data", out, "--check", "--summary", summary])
+with open(summary, encoding="utf-8") as fh:
+    ok("--summary: an error is appended", "**Fehler (Exit-Code 2):**" in fh.read().split(summary_text, 1)[1])
 result, text = quiet(G.main, argv + ["--check", "--lines", "0"])
 ok("--check --lines 0: no diff lines", "@@" not in text and "…" in text)
 check("--check: file untouched", common.read(out, "Core.lua"), before)
@@ -1302,6 +1312,20 @@ check("export: from wago.tools, BOM dropped", export.client_csv("T", "1.0", clie
 check("export: the build in the request", fake.paths, ["/db2/T/csv?build=1.0"])
 raises("export: a table wago.tools does not have", export.ExportError, export.client_csv, "T", "1.0", None,
        FakeWago(None))
+
+
+class DownWago:
+    def get(self, path):
+        raise export.wago.WagoError("https://wago.tools%s: [Errno 111] Connection refused" % path)
+
+
+try:
+    export.client_csv("T", "1.0", None, DownWago())
+    down = None
+except export.ExportError as exc:
+    down = str(exc)
+ok("export: wago.tools not reachable names the way out (%s)" % down,
+   down and "not reachable" in down and "LOOTDATA_CLIENT_CSV=<folder>" in down and "T.csv" in down)
 fetched = os.path.join(etmp, "fetched")
 result, text = quiet(export.run, ["--fetch-client", fetched, "--client-csv", etmp, "--client-build", "1.0"])
 check("export: --fetch-client writes the checked CSV and its build",
