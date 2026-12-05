@@ -106,8 +106,8 @@ end
 -- The game's death messages
 ---------------------------------------------------------------------------
 -- The fields of each HARDCORE_CAUSEOFDEATH_* string, in argument order
--- (%1$s, %2$s, ...). Some translations move the arguments around in the
--- text (ptBR names the killer first), so each capture is read by the
+-- (%1$s, %2$s, ...). A translation may move the arguments around in the
+-- text (name the killer first), so each capture is read by the
 -- position number it carries, not by where it sits in the line.
 M.CAUSES = {
 	{ key = "CREATURE", fields = { "link", "name", "killer", "zone", "level" } },

@@ -895,7 +895,7 @@ end
 ---------------------------------------------------------------------------
 local function MasterName(trainer)
 	local locale = GetLocale and GetLocale() or "enUS"
-	if locale == "enGB" then locale = "enUS" elseif locale == "esMX" then locale = "esES" end
+	if locale == "enGB" then locale = "enUS" end
 	return trainer.names[locale] or trainer.names.enUS or L["Weapon Master"]
 end
 

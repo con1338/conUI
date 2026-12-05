@@ -2,7 +2,7 @@
 -- guesses. After each guess the tiles turn: green is the right letter in
 -- the right place, gold is a letter of the word in another place, and gray
 -- is a letter the word does not have. One daily word a day, the same for
--- everyone, in US English or in Danish; free play deals a new word every
+-- everyone, in US English; free play deals a new word every
 -- game. Any five letters count as a guess.
 -- Written from scratch for EldoUI, with its own word lists (WordsData.lua).
 local _, E = ...
@@ -25,16 +25,10 @@ local NEXT_WAIT = 1.6       -- the end shows this long before the game ends
 local MODES = {
 	{ key = "daily", title = "English", lang = "en", daily = true },
 	{ key = "free", title = "English free play", lang = "en" },
-	{ key = "dadaily", title = "Danish", lang = "da", daily = true },
-	{ key = "dafree", title = "Danish free play", lang = "da" },
 }
 local ROWS = {
 	en = { "QWERTYUIOP", "ASDFGHJKL", "ZXCVBNM" },
-	da = { "QWERTYUIOPÅ", "ASDFGHJKLÆØ", "ZXCVBNM" },
 }
--- The Danish letters, both ways (string.upper leaves them as they are).
-local UPPER = { ["æ"] = "Æ", ["ø"] = "Ø", ["å"] = "Å" }
-local LOWER = { ["Æ"] = "æ", ["Ø"] = "ø", ["Å"] = "å" }
 
 local Words = {}
 Words.__index = Words
@@ -43,15 +37,15 @@ local function ModeOf(mode)
 	return mode and mode.lang and mode or MODES[1]
 end
 
--- The letters of a word, one string each (a Danish letter is two bytes).
+-- The letters of a word, one string each (UTF-8 safe).
 local function Split(word)
 	local out = {}
 	for ch in word:gmatch("[%z\1-\127\194-\244][\128-\191]*") do out[#out + 1] = ch end
 	return out
 end
 
-local function Upper(ch) return UPPER[ch] or ch:upper() end
-local function Lower(ch) return LOWER[ch] or ch:lower() end
+local function Upper(ch) return ch:upper() end
+local function Lower(ch) return ch:lower() end
 
 local function Today()
 	local stamp = date and date("%Y%m%d")
@@ -319,8 +313,6 @@ end
 local function Letter(key)
 	if type(key) ~= "string" then return nil end
 	if key:match("^%a$") then return key:upper() end
-	if UPPER[key] then return UPPER[key] end
-	if LOWER[key] then return key end
 	return nil
 end
 
@@ -334,8 +326,6 @@ function Words:Key(key)
 	end
 	local ch = Letter(key)
 	if ch then
-		-- Danish letters only in the Danish modes.
-		if LOWER[ch] and self.mode.lang ~= "da" then return false end
 		self:Type(ch)
 		return true
 	end
@@ -491,7 +481,7 @@ end
 
 M:RegisterGame({
 	key = "words", order = 210, group = "quiz",
-	title = "Daily Word", desc = "Find the hidden five-letter word in six guesses, in English or in Danish.",
+	title = "Daily Word", desc = "Find the hidden five-letter word in six guesses, in English.",
 	controls = Key("Type letters, Enter guesses, Backspace erases; the keys below work with a click."),
 	icon = "Interface\\Icons\\INV_Misc_Book_09",
 	modes = MODES, lower = true, unit = "guesses", typing = true,

@@ -17,8 +17,7 @@ local U = M.util
 E:RegisterPrivate("professionCap", { told = {} })
 
 local TOP_CAP, EARLY = 300, 5
--- The rank that lifts each cap, by the game's own rank name (the client
--- has no Danish names for them, like the profession names).
+-- The rank that lifts each cap, by its English rank name (not translated).
 local NEXT_RANK = { [75] = "Journeyman", [150] = "Expert", [225] = "Artisan" }
 
 local function Plain(value)

@@ -1,9 +1,8 @@
 -- EldoUI Flight Games: Word Hunt. Words of the game's world hide in a
 -- grid of letters: across, down or slanting, and some backwards. Click the
 -- first letter of a word and then its last (or use the arrow keys and
--- Space). Find them all as fast as you can; English and Danish lists.
--- Written from scratch for EldoUI; the Danish list keeps the game's own
--- names of places in English, the way Danish players say them.
+-- Space). Find them all as fast as you can; an English list.
+-- Written from scratch for EldoUI.
 local _, E = ...
 local M = E.FlightGames
 local Key = E.Key
@@ -15,8 +14,6 @@ local SIDE = 168                -- the word list beside the grid
 local MODES = {
 	{ key = "en", title = "English", lang = "en", size = 10, cell = 34, words = 8 },
 	{ key = "enbig", title = "English, large", lang = "en", size = 13, cell = 30, words = 11 },
-	{ key = "da", title = "Danish", lang = "da", size = 10, cell = 34, words = 8 },
-	{ key = "dabig", title = "Danish, large", lang = "da", size = 13, cell = 30, words = 11 },
 }
 local WORDS = {
 	en = "STORMWIND IRONFORGE DARNASSUS ORGRIMMAR UNDERCITY GADGETZAN ASHENVALE DUSKWOOD WESTFALL REDRIDGE "
@@ -26,17 +23,11 @@ local WORDS = {
 		.. "NAGA SATYR FURBOLG TROGG BASILISK SCORPID WYVERN GRYPHON SWORD SHIELD MANA RAGE ENERGY TOTEM POTION "
 		.. "ELIXIR RUNE GOLD COPPER SILVER TALENT QUEST DUNGEON RAID LOOT AUCTION TAVERN DEADMINES STOCKADE "
 		.. "GNOMEREGAN MARAUDON STRATHOLME ULDAMAN RAGEFIRE HEARTH FLIGHT ZEPPELIN",
-	da = "STORMWIND IRONFORGE DARNASSUS ORGRIMMAR UNDERCITY TANARIS FERALAS MULGORE DUROTAR BARRENS AZSHARA "
-		.. "FELWOOD DUSKWOOD WESTFALL SVÆRD SKJOLD HJELM STAV ØKSE BUE PIL GULD SØLV KOBBER DRAGE ULV BJØRN "
-		.. "EDDERKOP ROTTE SLANGE ØRN GRIF HEST VILDSVIN FLAGERMUS SKORPION KRO KISTE TASKE RUNE TOTEM ELIKSIR "
-		.. "SKAT SKOV BJERG HULE BRO TÅRN BÅD SKIB HAVN ØRKEN SUMP STRAND MØLLE SMEDJE VAGT RIDDER HEKS "
-		.. "TROLDMAND KONGE DRONNING BYTTE FÆSTNING GRAV KLOSTER KRYPT TEMPEL LANTERNE",
 }
 -- The filler letters: the whole alphabet, common letters more often, so
 -- no letter gives a word away by being rare.
 local ALPHABET = {
 	en = "EEEEEAAAARRRIIIOOOTTTNNNSSSLLLCCUUDDPPMMHHGGBBFFYYWWKKVXZJQ",
-	da = "EEEEERRRRNNNTTTAAADDDIIISSSLLLGGOOKKMMVVUUBBFFHHPPJYÆÆØØÅÅCWZQX",
 }
 local DIRS8 = { { 1, 0 }, { 0, 1 }, { 1, 1 }, { 1, -1 }, { -1, 0 }, { 0, -1 }, { -1, -1 }, { -1, 1 } }
 local KEY_DIRS = { UP = { 0, -1 }, W = { 0, -1 }, DOWN = { 0, 1 }, S = { 0, 1 }, LEFT = { -1, 0 }, A = { -1, 0 }, RIGHT = { 1, 0 }, D = { 1, 0 } }
@@ -51,7 +42,7 @@ local function ModeOf(mode)
 	return mode and mode.lang and mode or MODES[1]
 end
 
--- A word as a list of letters (Danish letters are two bytes).
+-- A word as a list of letters (UTF-8 safe).
 local function Chars(text)
 	local out = {}
 	for ch in text:gmatch(CHAR) do out[#out + 1] = ch end

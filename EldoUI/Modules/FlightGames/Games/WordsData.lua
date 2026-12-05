@@ -1,6 +1,6 @@
 -- EldoUI Flight Games: the word lists of Daily Word, written from scratch
--- for EldoUI: common five-letter words in US English and in Danish. Each
--- day picks one word per language; free play picks any of them.
+-- for EldoUI: common five-letter words in US English. Each day picks one
+-- word; free play picks any of them.
 local _, E = ...
 local M = E.FlightGames
 
@@ -62,43 +62,5 @@ M.WordsData = {
 		"weave wedge weird whale wheat wheel where while whirl white whole widow width wield windy witch " ..
 		"woken woman world worry worse worst worth wound woven wrath wreck wrist write wrong wrote yacht " ..
 		"yearn yeast yield young youth zebra zesty"
-	),
-	da = (
-		"abort agent aksel aktie alarm album alder alter andel anden andre angst ankel anker ansat april " ..
-		"arena armen arter atlas avler bager bakke balje banan bande barre basar basis bedre bedst begge " ..
-		"bejle bevis biler binde bjerg blade blank blege blind blink blive bluse blæse blæst bolig bonde " ..
-		"borde brand brede brise brist brite broen brugt bruse brøde brøle bunke burde butik bygge bælte " ..
-		"bævre bøger bølge cykel dagen dalen damen damer dampe danse dansk datid debat delta denne dette " ..
-		"digte disse dolke drage drama dreng drift drink druer drøne dufte dukke dunke dvæle dværg dybde " ..
-		"dyden dyner dynge dåsen dække egern egnet eksil emner enden enkel enorm ensom etage evige fabel " ..
-		"facon fakta falde fange farve faste fatte feber fejle fejre femte fersk fiber figur filme finde " ..
-		"fiske fjeld fjern fjols flade flage flirt flise flora flyve flåde fløde fløjl folde forbi forme " ..
-		"forår fotos frisk fryse frøen frøer fugle fulde fuldt fyret fyrre fælde færge fødte følge først " ..
-		"gabet galde galge gamle gange garde gaven gavne gemme genre gifte gilde glade glans glemt glide " ..
-		"glose glæde gløde grave grene grime grise grove grube grund grøde grøft gulve gumme gynge gæste " ..
-		"gøgle haler haven havet havre hegne hekse helst hende hente heste hilse hinde hjelm hjort hjælp " ..
-		"holde hoppe horde hotel huske hvalp hvede hvide hvile hyrde hytte hårde hædre hælde hænge hæren " ..
-		"hævne hørte igler indre irske jagte jakke jamre jorde jubel juice jævne kabel kaffe kager kalde " ..
-		"kamel kampe kanal kande kanon kappe karse kaste katte kerne kigge kilde kiste kjole klage klang " ..
-		"klare klemt klima klint kloak klode klogt klæbe knage knald knibe knive knude kokke kolde komet " ..
-		"komme konge korps kraft krage krans krone kugle kulde kunne kunst kurve kvast kævle lager lampe " ..
-		"lande lange larve laser leder lempe lever lidet liget lilla linde linje liste lodde lomme lotus " ..
-		"lunde lunte lykke lyset længe lærke læser løber løgne løven mager magre malet manke marts maske " ..
-		"masse megen melon messe meter midte minut moden modig molbo morse mosen motor musik myter måler " ..
-		"månen mødre mørke nakke natur nedre negle nisse noder norne nævne nøgen nøgle odder ofret oktav " ..
-		"olive onkel opera orden orgel ovale padde pakke palme panik papir parre parti pasta peber pigen " ..
-		"pilen pilot pinde pirat plade plane plast pleje plove plump poesi pokal posen prins prise prøve " ..
-		"puder pudse pulje pumpe pynte pæren pølse rabat racer radio rakte rampe rasle ravne regel regne " ..
-		"rejse rende reven rimer rimet risen rodet roser rotte rumle runde ruste ryste række rødme sagde " ..
-		"sagen salat salme salte samle sande sauna savne scene sejle sejre senge sidde sidst sikre silke " ..
-		"sinde skabe skade skaft skakt skala skarp skibe skind skole skove skrig skrue skudt skule skyer " ..
-		"skære skøre slags slank slave slibe slugt slæde smede smile smukt smøre snart snavs sneen snegl " ..
-		"snyde sokke solen sorte sovne spade spand spejl spids spild spire spise spøge stald stand stang " ..
-		"start stave stavn stede stege stejl stige stime stjal stole storm straf strøm stuen stump styre " ..
-		"stærk støbe sukke sulte summe svamp svane svare svede sværd svært synge tabel tante tavle telte " ..
-		"tiger timer tinde titel tjære tolke tomat tosse trane trave trold trone tryne træde trøst tunge " ..
-		"tvivl tårne tænde tæppe tørre tøsen uglen ulven under unger union vakle valse vande vante varme " ..
-		"vaske vejen vejre vende vifte vilje vinde vinge virke vogne vokse vrede vågen vække værdi værft " ..
-		"værre åbent ånden ånder åndet åsted ægget ærter ødsle øksen økser ørken ørred østen"
 	),
 }
