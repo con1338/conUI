@@ -40,7 +40,8 @@ The in-game **What's New** page (`/eui whatsnew`) shows the highlights of each v
 
 #### Improved
 
-- The loot data (EldoUI_LootData) is version con-1 in record format 2, our own: it leaves out what nothing read (the item spell list, the creature spawn count and type, the object type and object loot table, three quest fields, the rare flags, the event schedule, content phases and role notes, the instances' areas and phases, the licence line and two counts), and the Simplified Chinese names are gone (English and German stay). The Loot Guide reads format 2 only; an older loot data folder shows as needing an update. The guild sync of attunements compares con-1-ec4f596, so it no longer matches EldoUI players.
+- The loot data (EldoUI_LootData) is version con-1 in record format 2, our own: it leaves out what nothing read (the item spell list, the creature spawn count and type, the object type and object loot table, three quest fields, the rare flags, the event schedule, content phases and role notes, the instances' areas and phases, the licence line and two counts), and the Simplified Chinese names are gone (English and German stay). The Loot Guide reads format 2 only; an older loot data folder shows as needing an update. The guild sync of attunements compares the loot data's own version, so it no longer matches EldoUI players.
+- The loot data is version con-2, from classic-db be949c5 (2026-12-04) instead of ec4f596 (2026-09-22): new spawn camps for about 150 creatures, most of them in Teldrassil, Ashenvale, Azshara, Winterspring, Stonetalon Mountains and Durotar, the Blood Red Key drops at 10 % instead of 4 %, and the druid Aquatic Form chains lead night elves and tauren to their own Trial of the Lake. Engineering target dummies and the Compact Harvest Reaper no longer count as farming spots for cloth, bars and parts. The guild sync of attunements compares con-2-be949c5.
 
 ### Combat
 
