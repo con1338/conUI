@@ -11,6 +11,12 @@
 --                                 last full scan ran
 --   LG.Gold:Invalidate()          forget every sum (new data)
 --   LG.Gold:SourceText(source)    the words for a price source
+--   LG.Gold:HasData()             whether the loot data has Gold.lua in a
+--                                 format this file reads
+--   LG.Gold:Mob(npc)              name, levels and rank of a ranked mob,
+--                                 also one LD.mobs lacks (the creature page)
+-- When the sums are dropped (new prices, data, level, enchanters) the bus
+-- gets "gold" (LG:Fire), so an open page ranks again.
 --
 -- opts (all optional): level (the player's), lo and hi (mob level, the mean
 -- of its two; default level - 4 to level + 3), allLevels, where ("world" or
@@ -76,6 +82,15 @@ local function Data()
 		and type(LD.goldRefs) == "table" then return LD end
 end
 
+function G:HasData()
+	return Data() ~= nil
+end
+
+-- The sums were dropped: an open page ranks again.
+local function Changed()
+	if LG.Fire then LG:Fire("gold") end
+end
+
 local headers, refFlats, instanceMaps = {}, {}, nil
 local results = {}           -- rank key -> result
 local state                  -- the price state of the current sums
@@ -103,6 +118,22 @@ local function Header(LD, npc)
 		at = at }
 	headers[npc] = mob
 	return mob
+end
+
+-- A ranked mob for the creature page: { npc, name, minLevel, maxLevel,
+-- rank, gold = true }. The name is LD.mobs' (LG:Mob) or, for a creature
+-- only Gold.lua has, LD.goldNames' through the language pack (L.mobs has
+-- their keys too). A way of its own: LG:Mob and its readers stay as they are.
+function G:Mob(npc)
+	npc = tonumber(npc)
+	local LD = Data()
+	local mob = LD and npc and Header(LD, npc)
+	if not mob then return nil end
+	local known = LG.Mob and LG:Mob(npc)
+	local english = type(LD.goldNames) == "table" and LD.goldNames[npc] or nil
+	local name = known and known.name or (LG.DataName and LG:DataName("mob", npc, english)) or english
+	return { npc = npc, name = name, minLevel = mob.minLevel, maxLevel = mob.maxLevel, rank = mob.rank, gold = true,
+		known = known ~= nil }
 end
 
 -- A drops text, parsed into three flat arrays: items { id, ev, ... }, refs
@@ -854,6 +885,7 @@ function G:Invalidate()
 	wipe(headers)
 	wipe(refFlats)
 	wipe(itemCache)
+	Changed()
 end
 
 -- Prices, enchanters: the sums go, the decoded records stay.
@@ -861,6 +893,7 @@ local function PricesChanged()
 	version = version + 1
 	state = nil
 	wipe(results)
+	Changed()
 end
 G.PricesChanged = PricesChanged
 
@@ -880,7 +913,10 @@ function LG:OnEnableGold()
 	if A and A.RegisterPriceListener then A:RegisterPriceListener(G, OnPrice) end
 	-- The level (the fight time and the level filter) is part of each rank key;
 	-- a new level drops the old lists.
-	self:Listen("PLAYER_LEVEL_UP", "gold", function() wipe(results) end)
+	self:Listen("PLAYER_LEVEL_UP", "gold", function()
+		wipe(results)
+		Changed()
+	end)
 	-- A new profession rank changes what disenchanting counts. The skills are
 	-- part of each sum's key, so a list made before they change is not reused;
 	-- the Characters module saves them a moment after the game reports them,

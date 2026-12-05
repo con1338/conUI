@@ -656,6 +656,13 @@ local function UpdateEmpty(page)
 	end
 end
 
+-- A page that finished work of its own later (the gold farm guide's
+-- ranking) asks for its empty state again.
+function LG:UpdatePageEmpty(key)
+	if not (window and current and current == key) then return end
+	UpdateEmpty(LG:GetPage(key))
+end
+
 local function ShowPage(key, arg)
 	local page = key and LG:GetPage(key)
 	for _, other in ipairs(LG:Pages(true, true)) do
