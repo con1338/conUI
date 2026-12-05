@@ -159,14 +159,13 @@ local function Store()
 	return E.GetGlobal and E:GetGlobal("keymap") or nil
 end
 
--- The guess from the game's language (and EldoUI's language for Danish).
+-- The guess from the game's language: German and British clients get their
+-- keyboards, every other client the US one. The other layouts (Nordic,
+-- French) are there to choose.
 function E:KeyboardLanguageGuess()
 	local locale = type(GetLocale) == "function" and GetLocale() or "enUS"
 	if locale == "enGB" then return "uk" end
 	if locale == "deDE" then return "de" end
-	if locale == "frFR" then return "fr" end
-	local language = self.GetLanguage and self:GetLanguage() or nil
-	if language == "daDK" then return "nordic" end
 	return "us"
 end
 

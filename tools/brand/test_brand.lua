@@ -98,11 +98,10 @@ E.GetLanguage = nil
 Check(L["It comes with EldoUI: put it next to the EldoUI folder."], "It comes with conUI: put it next to the EldoUI folder.",
 	"the product and its folder in one text")
 
--- French joins the article to the name.
-function E:GetLanguage() return "frFR" end
-Check(L["la mise à jour d'EldoUI"], "la mise à jour de conUI", "French d'")
-Check(L["pour cet EldoUI"], "pour ce conUI", "French cet")
-Check(L["viennent d'EldoUI_LootData."], "viennent d'EldoUI_LootData.", "French d' before a kept name")
+-- The words before the name stay as they are (no other language's article
+-- rules apply).
+function E:GetLanguage() return "deDE" end
+Check(L["Das EldoUI-Profil, des EldoUIs Rahmen"], "Das conUI-Profil, des conUIs Rahmen", "German words before the name")
 E.GetLanguage = nil
 
 -- Texts about EldoUI itself keep its name, in every language.

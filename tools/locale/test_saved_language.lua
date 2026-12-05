@@ -13,9 +13,11 @@
 -- no table); the texts are English and E:GetLanguage() is "enUS" from the
 -- start (Core/Locale.lua, E:SetLanguage), so no Danish date, font or
 -- keyboard rule applies; the saved choice becomes English at the log-in;
--- German still loads; no errors. And the
--- other way round, so the first part is not empty: an addon named
--- EldoUI_Locale_daDK (an empty stand-in) is found as a pack again.
+-- German still loads; no errors. And an old EldoUI_Locale_daDK folder
+-- left in the AddOns folder (an empty stand-in, also one that names its
+-- language in its TOC) is not taken for a pack either: conUI offers English
+-- and German only (E.localeNames). The German pack is found in the same
+-- scan, so the check is not empty.
 local ROOT = (arg and arg[0] or ""):match("^(.-)tools/locale/") or "./"
 
 local passed, failed = 0, 0
@@ -79,12 +81,21 @@ Check(E:GetLanguage() == "deDE" and L["Close"] ~= "Close", "German still works (
 World.locale = "enUS"
 E:SetLanguage("enUS")
 
--- The counter-check: a folder named like a Danish pack is found again.
+-- An old Danish folder still in the AddOns folder is no pack.
 World.addons.EldoUI_Locale_daDK = { name = "EldoUI_Locale_daDK", meta = {}, files = {}, demand = true }
 table.insert(World.addonList, "EldoUI_Locale_daDK")
+World.addons.EldoUI_OldLanguages = { name = "EldoUI_OldLanguages", meta = { ["X-EldoUI-Locale"] = "daDK, frFR" }, files = {}, demand = true }
+table.insert(World.addonList, "EldoUI_OldLanguages")
 packs = E:LocalePacks(true)
-Check(packs.daDK == "EldoUI_Locale_daDK", "a folder EldoUI_Locale_daDK counts as a pack (the check above can fail)")
-Check(Has(E:AvailableLanguages(), "daDK"), "and its language can be picked")
+Check(packs.deDE == "EldoUI_Locale_deDE", "the German pack is found in the same scan")
+Check(packs.daDK == nil and packs.frFR == nil, "an old EldoUI_Locale_daDK folder or a TOC naming daDK is no pack")
+Check(not Has(E:AvailableLanguages(), "daDK"), "and Danish still can't be picked")
+values = E:LanguageChoices()
+Check(values.daDK == nil and values.deDE == "Deutsch", "the choices stay English and Deutsch")
+E:SetLanguage("daDK")
+Check(E:GetLanguage() == "enUS", "a saved daDK with the old folder present is English (got " .. tostring(E:GetLanguage()) .. ")")
+Check(not World.loaded.EldoUI_Locale_daDK, "the old Danish folder is not loaded")
+E:SetLanguage("enUS")
 
 local errors = {}
 for _, entry in ipairs(World.errors) do errors[#errors + 1] = ("[%s] %s"):format(entry.phase, entry.message:match("^[^\n]*")) end

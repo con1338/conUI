@@ -23,9 +23,9 @@
 --     E:Translate(text)). Strings looked up later (prints, pages built at
 --     login) follow the language override below.
 --
--- Counts use E:Plural(n, "%d item", "%d items"):format(n) (Russian has
--- three forms for whole numbers, Chinese one); search fields compare
--- E:FoldText(text) (case and accents folded, Cyrillic too, CJK as it is).
+-- Counts use E:Plural(n, "%d item", "%d items"):format(n); search fields
+-- compare E:FoldText(text) (case and accents folded, Cyrillic too, CJK as
+-- it is: names of other players can be written in them).
 --
 -- Translators keep every %s / %d placeholder and every {token} (Fanfare
 -- texts such as "LEVEL {level}!") exactly as they are; only the words
@@ -53,10 +53,10 @@ local ENGLISH = { enUS = true, enGB = true }
 local LOCALES_ADDON = "EldoUI_Locales"
 
 -- Names the language dropdown shows, in the language itself.
+-- conUI offers English and German only; a language pack is found for a
+-- code listed here (DiscoverPacks).
 E.localeNames = {
-	enUS = "English", deDE = "Deutsch", frFR = "Français", esES = "Español (EU)",
-	esMX = "Español (AL)", itIT = "Italiano", ptBR = "Português", ruRU = "Русский",
-	koKR = "한국어", zhCN = "简体中文", zhTW = "繁體中文", daDK = "Dansk",
+	enUS = "English", deDE = "Deutsch",
 }
 
 -- The flag beside each language in the language dropdown: its cell on the
@@ -64,9 +64,7 @@ E.localeNames = {
 -- top pixel on the 1024 px sheet; cells are 32 px). Only the picture is
 -- read; the emoji list itself does not load for it.
 E.localeFlags = {
-	enUS = { 2, 448, 864 }, daDK = { 2, 864, 672 }, deDE = { 2, 768, 672 }, frFR = { 2, 416, 704 },
-	esES = { 2, 160, 704 }, esMX = { 2, 0, 800 }, itIT = { 2, 544, 736 }, ptBR = { 2, 896, 640 },
-	ruRU = { 2, 64, 832 }, koKR = { 2, 928, 736 }, zhCN = { 2, 416, 672 }, zhTW = { 2, 256, 864 },
+	enUS = { 2, 448, 864 }, deDE = { 2, 768, 672 },
 }
 local FLAG_ADDON = "EldoUI_Emoji"
 local FLAG_SHEET = "Interface\\AddOns\\EldoUI_Emoji\\Sheets\\emoji%d"
@@ -179,8 +177,8 @@ end
 
 -- A word the game shows too (Yes, Cancel, Bank, Dead): the game's own
 -- wording while EldoUI speaks the client's language, else EldoUI's text, so
--- a window never mixes two languages (Danish text with English buttons, or
--- English text with German ones).
+-- a window never mixes two languages (English text with German buttons, or
+-- German text with English ones).
 --   button:SetText(E:GameText(CANCEL, L["Cancel"]))
 function E:GameText(gameText, ownText)
 	local client = GetLocale()
@@ -200,8 +198,10 @@ end
 -- language loads when the language is set.
 local packs              -- code -> addon name, filled on first use
 
+-- Only a language conUI offers (E.localeNames) counts: an old pack of
+-- another language left in the AddOns folder is not offered.
 local function AddPack(code, addon)
-	if type(code) == "string" and code:match("^%a%a%a%a$") and not ENGLISH[code] and not packs[code] then
+	if type(code) == "string" and E.localeNames[code] and not ENGLISH[code] and not packs[code] then
 		packs[code] = addon
 	end
 end
@@ -406,48 +406,20 @@ function E:LocaleReport()
 		tracking and (", %d missing so far"):format(#self:MissingTranslations()) or "")
 end
 
--- Plurals. Languages count differently: English has one form for 1
--- and one for the rest, Russian has four (1 предмет, 2 предмета,
--- 5 предметов, 1,5 предмета), Chinese and Korean have one. Code passes
--- both English forms and formats the result itself:
+-- Plurals. English and German have one form for 1 and one for the rest.
+-- Code passes both English forms and formats the result itself:
 --   E:Plural(count, "%d item", "%d items"):format(count)
 -- The English plural ("%d items") is the key. Its translation is a plain
 -- string (one form for every number) or a table of CLDR forms:
---   ["%d items"] = { one = "%d предмет", few = "%d предмета", many = "%d предметов", other = "%d предмета" },
+--   ["%d items"] = { one = "%d Gegenstand", other = "%d Gegenstände" },
 -- A translation of the singular key ("%d item") is used for "one".
--- The rules below are the CLDR cardinal rules of the languages EldoUI
--- offers; another language uses C_Intl.SelectPlural when it is the
--- client's own, else the English rule.
-local PLURAL_RULES = {}
-local function OneIfOne(n) return n == 1 and "one" or "other" end
-local function OneIfBelowTwo(n) return n < 2 and "one" or "other" end
-local function OnlyOther() return "other" end
-local function Russian(n)
-	if n ~= math.floor(n) then return "other" end
-	local ten, hundred = n % 10, n % 100
-	if ten == 1 and hundred ~= 11 then return "one" end
-	if ten >= 2 and ten <= 4 and (hundred < 12 or hundred > 14) then return "few" end
-	return "many"
-end
-for _, code in ipairs({ "enUS", "enGB", "deDE", "esES", "esMX", "itIT", "daDK" }) do PLURAL_RULES[code] = OneIfOne end
-PLURAL_RULES.frFR, PLURAL_RULES.ptBR = OneIfBelowTwo, OneIfBelowTwo
-PLURAL_RULES.ruRU = Russian
-PLURAL_RULES.koKR, PLURAL_RULES.zhCN, PLURAL_RULES.zhTW = OnlyOther, OnlyOther, OnlyOther
 
--- The CLDR plural form ("one", "few", "many", "other", ...) of a count in
--- a language (default: the language in use).
+-- The CLDR plural form ("one" or "other") of a count. English and German
+-- share the rule (CLDR: "one" for exactly 1), and any other code gets it
+-- too. `code` is accepted for callers that name a language.
 function E:PluralCategory(n, code)
-	code = code or activeCode
 	if type(n) ~= "number" or (issecretvalue and issecretvalue(n)) then return "other" end
-	n = math.abs(n)
-	local rule = PLURAL_RULES[code]
-	if rule then return rule(n) end
-	if C_Intl and C_Intl.SelectPlural and code == GetLocale() then
-		local cardinal = Enum and Enum.PluralType and Enum.PluralType.Cardinal or 0
-		local ok, form = pcall(C_Intl.SelectPlural, n, cardinal)
-		if ok and type(form) == "string" and form ~= "" then return form end
-	end
-	return OneIfOne(n)
+	return math.abs(n) == 1 and "one" or "other"
 end
 
 -- The text for `n` things in the language in use (format it yourself).
