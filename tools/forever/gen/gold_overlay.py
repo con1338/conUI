@@ -3,9 +3,10 @@ guide (EldoUI/Modules/LootGuide/Gold.lua), against the Classic values of
 EldoUI_LootData/Gold.lua (tools/goldguide/BAUPLAN.md 2.2).
 
 items: for every item of Gold.lua's LD.goldItems that Forever's ItemSparse
-has, its sell price and whether it is bound ("sell:bound", bound 1 when
-Bonding is 1, bound on pickup, or 4, a quest item), when either differs from
-Gold.lua. An item ItemSparse lacks keeps Gold.lua's values: Forever's client
+has, its sell price, whether it is bound and its quality ("sell:bound:quality",
+bound 1 when Bonding is 1, bound on pickup, or 4, a quest item;
+OverallQualityID), when any of them differs from Gold.lua. The quality decides
+grey (vendor price), the lump factor and disenchanting. An item ItemSparse lacks keeps Gold.lua's values: Forever's client
 has 32 011 items in Item but only 19 403 in ItemSparse, and every drop item
 but one is in Item (the server sends name and price); the one is left out of
 Gold.lua by tools/lootdata/overrides/gold.json. warnings() names an item of
@@ -39,7 +40,7 @@ _ITEM = re.compile(r'^\[(\d+)\]="(\d+):(\d+):(\d+):([awo]):([01])",?$')
 
 
 def gold_items(text):
-    """{itemID: (sell, bound)} of Gold.lua's LD.goldItems. ValueError when
+    """{itemID: (sell, bound, quality)} of Gold.lua's LD.goldItems. ValueError when
     the block is missing or a line is not an item: a changed format must not
     give an empty overlay."""
     start = text.find("\nLD.goldItems = {\n")
@@ -52,20 +53,20 @@ def gold_items(text):
         match = _ITEM.match(line)
         if not match:
             raise ValueError("%s: LD.goldItems line %r is not an item" % (GOLD, line[:80]))
-        out[int(match.group(1))] = (int(match.group(2)), int(match.group(6)))
+        out[int(match.group(1))] = (int(match.group(2)), int(match.group(6)), int(match.group(3)))
     raise ValueError("%s: LD.goldItems is not closed" % GOLD)
 
 
 def overlay(tables, classic):
-    """{itemID: (sell, bound)} where Forever's ItemSparse differs."""
+    """{itemID: (sell, bound, quality)} where Forever's ItemSparse differs."""
     sparse = tables.by_id("ItemSparse")
     out = {}
-    for item_id, (sell, bound) in sorted(classic.items()):
+    for item_id, values in sorted(classic.items()):
         row = sparse.get(item_id)
         if row is None:
             continue
-        mine = (num(row["SellPrice"]), 1 if num(row["Bonding"]) in (1, 4) else 0)
-        if mine != (sell, bound):
+        mine = (num(row["SellPrice"]), 1 if num(row["Bonding"]) in (1, 4) else 0, num(row["OverallQualityID"]))
+        if mine != values:
             out[item_id] = mine
     return out
 
@@ -88,11 +89,12 @@ def generate(tables, root):
         "",
         "E.ForeverGold = {",
         "\tbuild = %s," % common.lua(tables.build),
-        "\t-- itemID = \"sell:bound\" where Forever differs (sell price in copper; bound 1: on pickup or a quest item)",
+        "\t-- itemID = \"sell:bound:quality\" where Forever differs (sell price in copper; bound 1: on pickup or a quest "
+        "item)",
         "\titems = {",
     ]
-    for item_id, (sell, bound) in sorted(overlay(tables, classic).items()):
-        out.append("\t\t[%d] = \"%d:%d\"," % (item_id, sell, bound))
+    for item_id, (sell, bound, quality) in sorted(overlay(tables, classic).items()):
+        out.append("\t\t[%d] = \"%d:%d:%d\"," % (item_id, sell, bound, quality))
     out += [
         "\t},",
         "\t-- Disenchant bands: { class (2 weapon, 4 armor), quality, lowest item level, highest, Enchanting skill }",

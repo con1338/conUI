@@ -8,27 +8,33 @@ farmed, for the gold farm guide (tools/goldguide/BAUPLAN.md, package 1).
   LD.goldNames   npc  = "name"                    (only creatures LD.mobs lacks)
   LD.goldSpawns  npc  = "map|x,y,z,count;..."     (only creatures LD.spawns lacks)
 
-Which creatures (SELECTION): every creature with a spawn (creatures.spawn_guids)
-that one side can attack and that gives something: rank 0 (normal) or 1
+Which creatures: every creature that lives somewhere in the mean (Presence:
+expected copies above 0, so not one that only comes with an event or a quest
+wave) that one side can attack and that gives something: rank 0 (normal) or 1
 (elite); no NpcFlags (vendors, quest givers, trainers ...); not a critter
 (CreatureType 8); not unattackable or unselectable (UnitFlags 0x2, 0x100,
 0x2000000); not a member of the Alliance or the Horde (FactionTemplate
 FactionGroup & 6: guards, towns); not friendly to both sides; and with coins
-(MaxLootGold) or at least one drop that counts (below). Rares and bosses
-(rank 2, 3, 4) never rank: one spawn, long and often random respawns.
+(MaxLootGold) or at least one drop that counts (below). Rank 2, 3 and 4
+(rares, world bosses, most dungeon bosses) are left out: one spawn, long and
+often random respawns; dungeon bosses of rank 1 stay (the guide drops them by
+"elites off" or the camp size).
 
 minLevel, maxLevel, rank: creature_template. coins: the mean of MinLootGold
 and MaxLootGold in copper (the server rolls evenly between them).
 
 The camp (the time model of the guide, BAUPLAN 1.2): the open world counts
-when at least half of the creature's spawns are on map 0 or 1; then only
-those spawns, else all of them. Of these, the spawns on the map with the most
-(camps.pick_map) form camps by the rule of Spawns.lua (camps.kmeans, merge);
-the camp is the largest (the first of the largest in camp order). map, x, y:
-its map and centre (whole yards); spawns: how many it has; respawn: the mean
-of (spawntimesecsmin + spawntimesecsmax) / 2 over them, whole seconds; walk:
-the mean distance (whole yards, in the plane) from each spawn to the nearest
-other one of the camp, 0 for a camp of one.
+when at least half of the creature's expected copies are on map 0 or 1; then
+only those points, else all of them. Of these, the points on the map with
+the most (camps.pick_map) form camps by the rule of Spawns.lua (camps.kmeans,
+merge); the camp is the one with the most expected copies (the first of them
+in camp order). map, x, y: its map and the centre of its points (whole
+yards); spawns: the expected copies (two decimals); respawn: their weighted
+mean of (spawntimesecsmin + spawntimesecsmax) / 2 (a spawn group's
+RespawnOverride first), whole seconds; walk: the mean distance (whole yards,
+in the plane: slopes are walked on paths anyway) from each point to the
+nearest other one of the camp, 0 for a camp of one. goldSpawns keep the rule
+of LD.spawns (every point that can show the creature, for the map).
 
 sides: how a player of the Horde, then of the Alliance sees the creature,
 one letter each: h hostile, n neutral (yellow, can be attacked), f friendly.
@@ -65,9 +71,12 @@ loop) adds nothing.
 Which drops are single and which lumped: in a creature's own table an item
 with ev >= SINGLE (0.1 % per kill) is single, anything below goes into the
 lump of its kind. A reference table outside 60000-60999 lists its items
-singly; a world drop table (60000-60999, loot.WORLD_REFS) is lumps only.
-Left out: an item worth nothing (sell price 0 and no disenchant) and the
-items of overrides/gold.json notOnForever (named, with the reason).
+singly; a world drop table (60000-60999, loot.WORLD_REFS) is lumps only; a reference that gives nothing
+is left out with every entry naming it.
+Left out: a bound or grey item without a sell price that cannot be
+disenchanted (unbound ones stay: the guide counts them with a scan price
+only) and the items of overrides/gold.json notOnForever (named, with the
+reason).
 
 goldItems: every item a drop names singly or that sits in a lump (so the
 addon can work out the auction factor of a lump from your scan, and later
@@ -85,8 +94,9 @@ from . import camps, common, creatures, loot, luaread, overrides as overrides_
 NAME = "gold"
 OUTPUTS = ["Gold.lua"]
 TABLES = ["creature_template", "creature", "creature_loot_template", "reference_loot_template", "conditions",
-          "item_template", "client.FactionTemplate", "de.locales_creature", "creature_spawn_entry", "spawn_group",
-          "spawn_group_entry", "spawn_group_spawn"]
+          "item_template", "client.FactionTemplate", "creature_spawn_entry", "spawn_group", "spawn_group_entry",
+          "spawn_group_spawn", "pool_template", "pool_creature", "pool_creature_template", "pool_pool", "game_event",
+          "game_event_creature"]
 OVERRIDES = os.path.join(overrides_.FOLDER, "gold.json")
 FORMAT = 1
 
@@ -259,32 +269,202 @@ class Drops:
 # ----------------------------------------------------------------------
 # Camps
 # ----------------------------------------------------------------------
-def open_world(guids, maps):
-    """At least half of the spawns on map 0 or 1."""
-    on = sum(1 for g in guids if maps.get(g) in OPEN_WORLD)
-    return on > 0 and on * 2 >= len(guids)
+DAY = 1440                    # minutes: an event that comes back at least daily counts with its share of the time
 
 
-def camp(guids, where, respawn, world):
-    """(map, x, y, spawns, respawn, walk) of the largest camp, or None."""
-    spawns = [(g,) + where[g] for g in sorted(guids) if g in where and (not world or where[g][0] in OPEN_WORLD)]
+class Presence:
+    """How many of a creature live at each spawn point in the mean, from the
+    rules of the CMaNGOS classic core (mangos-classic src/game):
+
+    - which creature: a point with its own id (creature.id) is that creature
+      (Globals/ObjectMgr.cpp LoadCreatures: creature_spawn_entry is read only
+      for id 0); a point with id 0 takes one of its creature_spawn_entry rows
+      evenly (ObjectMgr.h GetRandomEntry: irand(0, size - 1)), so each counts
+      1/n; else, in a spawn group, one of the group's spawn_group_entry rows:
+      the ones with a Chance their Chance, the others the rest of 100 evenly
+      (Maps/SpawnGroup.cpp GetEligibleEntry; MinCount and MaxCount of an
+      entry are left out).
+    - how often alive: a spawn group (type 0) keeps at most MaxCount of its
+      points alive (0: the count of its points, or the sum of the entries'
+      MaxCount when every entry has a Chance; ObjectMgr.cpp
+      LoadSpawnGroups), so each point min(1, MaxCount / points), times
+      spawn_group_spawn.Chance / 100 where set; a group with a WorldState
+      spawns only when a quest or script sets it: 0. A pool (pool_creature,
+      pool_creature_template) keeps max_limit of its members: with
+      max_limit 1 a member with a chance has that chance, the others share
+      the rest evenly; with more, max_limit / members each, at most 1;
+      max_limit 0 spawns nothing (Pools/PoolManager.cpp SpawnObject: limit
+      minus spawned). A pool inside a mother pool (pool_pool) is alive only
+      as often as the mother picks it.
+    - events (game_event_creature): a point of a positive event lives only
+      while the event runs. An event that comes back at least daily on its
+      own (schedule_type 1, occurence <= 1440 minutes, not linked to another
+      event) counts with length / occurence ("Nights": 720 / 1440); every
+      other one (holidays, invasions every 3 days, manual events such as the
+      AQ war or the Scourge invasion) counts 0. A negative event removes the
+      point while it runs: 1 minus that share for a daily one, else 1.
+
+    weights[npc] = {guid: expected copies of npc there}; respawn[guid] the
+    mean respawn in seconds (a spawn group's RespawnOverride wins)."""
+
+    def __init__(self, snap):
+        rows = snap.rows("creature")
+        self.maps = {int_(r, "guid"): int_(r, "map") for r in rows}
+        own = {int_(r, "guid"): int_(r, "id") for r in rows}
+        self.respawn = {int_(r, "guid"): (int_(r, "spawntimesecsmin") + int_(r, "spawntimesecsmax")) / 2
+                        for r in rows}
+        by_id = {}
+        for guid, npc in own.items():
+            by_id.setdefault(npc, []).append(guid)
+        spawn_entry = {}
+        for r in snap.rows("creature_spawn_entry"):
+            spawn_entry.setdefault(int_(r, "guid"), []).append(int_(r, "entry"))
+        # spawn groups of creatures
+        groups = {int_(r, "Id"): r for r in snap.rows("spawn_group") if int_(r, "Type") == 0}
+        members, member_chance = {}, {}
+        for r in snap.rows("spawn_group_spawn"):
+            gid = int_(r, "Id")
+            if gid in groups and int_(r, "Guid") in own:
+                members.setdefault(gid, []).append(int_(r, "Guid"))
+                member_chance[int_(r, "Guid")] = int_(r, "Chance")
+        entries = {}
+        for r in snap.rows("spawn_group_entry"):
+            if int_(r, "Id") in groups:
+                entries.setdefault(int_(r, "Id"), []).append((int_(r, "Entry"), int_(r, "Chance"), int_(r, "MaxCount")))
+        # pools
+        limits = {int_(r, "entry"): int_(r, "max_limit") for r in snap.rows("pool_template")}
+        pool_members = {}
+        guid_pool = {}
+        for r in snap.rows("pool_creature"):
+            guid_pool[int_(r, "guid")] = (int_(r, "pool_entry"), float(r["chance"]))
+        for r in snap.rows("pool_creature_template"):
+            for guid in by_id.get(int_(r, "id"), []):
+                guid_pool[guid] = (int_(r, "pool_entry"), float(r["chance"]))
+        for guid, (pool, chance) in guid_pool.items():
+            pool_members.setdefault(pool, []).append(chance)
+        mothers = {}
+        for r in snap.rows("pool_pool"):
+            mothers[int_(r, "pool_id")] = (int_(r, "mother_pool"), float(r["chance"]))
+            pool_members.setdefault(int_(r, "mother_pool"), []).append(float(r["chance"]))
+        events = {int_(r, "entry"): r for r in snap.rows("game_event")}
+        guid_events = {}
+        for r in snap.rows("game_event_creature"):
+            guid_events.setdefault(int_(r, "guid"), []).append(int_(r, "event"))
+        self.events = events
+
+        def pool_share(pool, chance, busy=()):
+            limit = limits.get(pool, 0)
+            share_list = pool_members.get(pool, [])
+            if limit <= 0:
+                share = 0.0
+            elif limit == 1:
+                explicit = sum(c for c in share_list if c)
+                equal = sum(1 for c in share_list if not c)
+                share = chance / 100 if chance else max(0.0, 1 - explicit / 100) / equal if equal else 0.0
+            else:
+                share = min(1.0, limit / len(share_list)) if share_list else 0.0
+            if pool in mothers and pool not in busy:
+                mother, own_chance = mothers[pool]
+                share *= pool_share(mother, own_chance, busy + (pool,))
+            return share
+
+        self.group_respawn = {}
+        guid_group = {}
+        for gid, guids in members.items():
+            for guid in guids:
+                guid_group[guid] = gid
+        self.weights = {}
+        for guid, npc_here in sorted(own.items()):
+            picks = {}
+            if npc_here:
+                picks[npc_here] = 1.0
+            elif guid in spawn_entry:
+                listed = spawn_entry[guid]
+                for npc in listed:
+                    picks[npc] = picks.get(npc, 0.0) + 1.0 / len(listed)
+            elif guid in guid_group and entries.get(guid_group[guid]):
+                listed = entries[guid_group[guid]]
+                explicit = sum(c for _e, c, _m in listed if c)
+                equal = [e for e, c, _m in listed if not c]
+                for npc, chance, _m in listed:
+                    share = chance / 100 if chance else max(0.0, 1 - explicit / 100) / len(equal)
+                    picks[npc] = picks.get(npc, 0.0) + share
+            if not picks:
+                continue
+            alive = 1.0
+            gid = guid_group.get(guid)
+            if gid is not None:
+                group = groups[gid]
+                if int_(group, "WorldState"):
+                    alive = 0.0
+                else:
+                    most = int_(group, "MaxCount")
+                    if most == 0:
+                        listed = entries.get(gid, [])
+                        if listed and all(c for _e, c, _m in listed):
+                            most = min(sum(m for _e, _c, m in listed), len(members[gid]))
+                        else:
+                            most = len(members[gid])
+                    alive *= min(1.0, most / len(members[gid]))
+                    if member_chance.get(guid):
+                        alive *= member_chance[guid] / 100
+                    if int_(group, "RespawnOverrideMin") or int_(group, "RespawnOverrideMax"):
+                        self.group_respawn[guid] = (int_(group, "RespawnOverrideMin")
+                                                    + int_(group, "RespawnOverrideMax")) / 2
+            if guid in guid_pool:
+                alive *= pool_share(*guid_pool[guid])
+            for event in guid_events.get(guid, []):
+                share = self.event_share(abs(event))
+                alive *= share if event > 0 else 1 - share
+            if alive <= 0:
+                continue
+            for npc, pick in picks.items():
+                if pick > 0:
+                    self.weights.setdefault(npc, {})[guid] = pick * alive
+        self.respawn.update(self.group_respawn)
+
+    def event_share(self, entry):
+        """The share of the time an event runs, if it comes back at least daily on its own; else 0."""
+        row = self.events.get(entry)
+        if row is None or int_(row, "schedule_type") != 1 or int_(row, "linkedTo"):
+            return 0.0
+        every, length = int_(row, "occurence"), int_(row, "length")
+        if every <= 0 or every > DAY or length <= 0:
+            return 0.0
+        return min(1.0, length / every)
+
+
+def open_world(weights, maps):
+    """At least half of the copies (expected) on map 0 or 1."""
+    total = sum(weights.values())
+    on = sum(w for g, w in weights.items() if maps.get(g) in OPEN_WORLD)
+    return on > 0 and on * 2 >= total
+
+
+def camp(weights, where, respawn, world):
+    """(map, x, y, spawns, respawn, walk) of the largest camp, or None.
+    spawns: the expected copies there (two decimals); respawn their mean."""
+    spawns = [(g,) + where[g] for g in sorted(weights) if g in where and (not world or where[g][0] in OPEN_WORLD)]
     if not spawns:
         return None
     on = camps.pick_map([s[1:] for s in spawns])
     points = [s[2:] for s in spawns if s[1] == on]
     ids = [s[0] for s in spawns if s[1] == on]
     groups = camps.merge(camps.kmeans(points, camps.starts(points, min(camps.MAX_CAMPS, len(points)))))
-    best = max(groups, key=len)
+    members_of = [set(map(id, g)) for g in groups]
+    masses = [sum(weights[g] for g, p in zip(ids, points) if id(p) in m) for m in members_of]
+    pick = max(range(len(groups)), key=lambda i: (masses[i], -i))
+    best = groups[pick]
     n = len(best)
-    members = set(map(id, best))
-    chosen = [g for g, p in zip(ids, points) if id(p) in members]
+    chosen = [g for g, p in zip(ids, points) if id(p) in members_of[pick]]
     if n > 1:
         walk = sum(min(math.dist(a[:2], b[:2]) for b in best if b is not a) for a in best) / n
     else:
         walk = 0.0
-    seconds = sum(respawn[g] for g in chosen) / len(chosen)
+    mass = masses[pick]
+    seconds = sum(respawn[g] * weights[g] for g in chosen) / mass
     cx, cy = (sum(p[0] for p in best) / n, sum(p[1] for p in best) / n)
-    return on, round(cx), round(cy), n, round(seconds), round(walk)
+    return on, round(cx), round(cy), round(mass, 2), round(seconds), round(walk)
 
 
 # ----------------------------------------------------------------------
@@ -307,22 +487,31 @@ class Gold:
         self.factions = Factions(snap)
         self.drops = Drops(snap, self.skip)
         self.templates = {int_(r, "Entry"): r for r in snap.rows("creature_template")}
-        self.guids, self.maps = creatures.spawn_guids(snap)
+        self.guids, _maps = creatures.spawn_guids(snap)   # LD.spawns' rule, for goldSpawns
+        self.presence = Presence(snap)
         self.where = camps.positions(snap, "creature")
-        self.respawn = {int_(r, "guid"): (int_(r, "spawntimesecsmin") + int_(r, "spawntimesecsmax")) / 2
-                        for r in snap.rows("creature")}
-        self.mobs, self.refs, self.used = {}, {}, set()
+        self.mobs, self.refs, self.used, self.ref_cache = {}, {}, set(), {}
         self.unknown_factions = set()
         self._build()
         self.known_mobs = set(luaread.assignment(data("Creatures.lua"), "mobs"))
         self.known_spawns = set(luaread.assignment(data("Spawns.lua"), "spawns"))
 
     def counts(self, row):
-        """Does an item count at all (worth something at the vendor or as disenchant)?"""
-        return row is not None and (int_(row, "SellPrice") > 0 or disenchantable(row))
+        """Does an item count at all? Worth something at the vendor, or as
+        disenchant, or unbound and not grey: at the auction house (the guide
+        never values it below the vendor price, so without a scan price it
+        adds nothing). Bound items and grey ones without a sell price go."""
+        if row is None:
+            return False
+        if int_(row, "SellPrice") > 0 or disenchantable(row):
+            return True
+        _kind, bound = item_kind(row)
+        return not bound and int_(row, "Quality") >= 1
 
-    def entries(self, items, refs, lump_all, used):
-        """The drops text parts of one table; the items it names go into used."""
+    def entries(self, items, refs, lump_all, used, inner):
+        """The drops text parts of one table; the items it names go into
+        used, the references into inner. A reference that gives nothing (all
+        its tables empty) is left out."""
         parts, lumps = [], {}
         for item in sorted(items):
             row = self.items.get(item)
@@ -337,28 +526,47 @@ class Gold:
             else:
                 parts.append("%d:%s" % (item, number(ev)))
         for ref in sorted(refs):
-            parts.append("r%d:%s" % (ref, number(refs[ref])))
+            if self.ref_text(ref):
+                parts.append("r%d:%s" % (ref, number(refs[ref])))
+                inner.add(ref)
         for key in sorted(lumps):
             ev, copper = lumps[key]
             parts.append("%s:%s:%s" % (key, number(ev), number(copper)))
         return parts
 
-    def walk_ref(self, ref):
-        if ref in self.refs:
-            return
-        self.refs[ref] = None  # a loop adds nothing more
+    def ref_text(self, ref):
+        """The drops text of a reference table ("" when it gives nothing);
+        worked out once, a loop gives nothing."""
+        if ref in self.ref_cache:
+            return self.ref_cache[ref][0]
+        self.ref_cache[ref] = ("", set(), set())
         items, refs = self.drops.table("reference", ref)
-        self.refs[ref] = ",".join(self.entries(items, refs, ref in loot.WORLD_REFS, self.used))
-        for inner in sorted(refs):
-            self.walk_ref(inner)
+        used, inner = set(), set()
+        text = ",".join(self.entries(items, refs, ref in loot.WORLD_REFS, used, inner))
+        self.ref_cache[ref] = (text, used, inner)
+        return text
+
+    def written_refs(self, roots):
+        """Every reference the written creatures reach, and the items in them."""
+        todo, seen = list(roots), set()
+        while todo:
+            ref = todo.pop()
+            if ref in seen:
+                continue
+            seen.add(ref)
+            text, used, inner = self.ref_cache[ref]
+            self.refs[ref] = text
+            self.used |= used
+            todo.extend(inner)
+        return seen
 
     def selected(self, npc, row):
         if int_(row, "Rank") not in RANKS:
             return None
         if int_(row, "NpcFlags") or int_(row, "CreatureType") == CRITTER or int_(row, "UnitFlags") & NOT_ATTACKABLE:
             return None
-        if not self.guids.get(npc):
-            return None
+        if not self.presence.weights.get(npc):
+            return None   # no spawn, or one that only lives during an event or a quest
         template = int_(row, "Faction")
         if not self.factions.known(template):
             self.unknown_factions.add(template)
@@ -369,6 +577,7 @@ class Gold:
         return sides
 
     def _build(self):
+        roots = set()
         for npc in sorted(self.templates):
             row = self.templates[npc]
             sides = self.selected(npc, row)
@@ -376,21 +585,21 @@ class Gold:
                 continue
             loot_id = int_(row, "LootId")
             items, refs = self.drops.table("creature", loot_id) if loot_id else ({}, {})
-            used = set()
-            parts = self.entries(items, refs, False, used)
+            used, inner = set(), set()
+            parts = self.entries(items, refs, False, used, inner)
             coins = (int_(row, "MinLootGold") + int_(row, "MaxLootGold")) / 2
             if not parts and not coins:
                 continue
-            guids = self.guids[npc]
-            where = camp(guids, self.where, self.respawn, open_world(guids, self.maps))
+            weights = self.presence.weights[npc]
+            where = camp(weights, self.where, self.presence.respawn, open_world(weights, self.presence.maps))
             if where is None:
                 continue
             self.used |= used
-            for ref in sorted(refs):
-                self.walk_ref(ref)
+            roots |= inner
             self.mobs[npc] = "%d:%d:%d|%s|%s|%s|%s" % (
                 int_(row, "MinLevel"), int_(row, "MaxLevel"), int_(row, "Rank"), common.lua_number(coins),
-                ":".join(str(v) for v in where), sides, ",".join(parts))
+                ":".join(common.lua_number(v) for v in where), sides, ",".join(parts))
+        self.written_refs(roots)
 
     def item_text(self, item):
         row = self.items[item]
@@ -447,7 +656,7 @@ def generate(snap, data, overrides_path=None):
     lines = [common.header(snap.commit), "", "local LD = EldoUI_LootData", "if not LD then return end",
              common.lua_assign("goldFormat", FORMAT)]
     lines += _block("goldMobs", g.mobs)
-    lines += _block("goldRefs", {ref: text for ref, text in g.refs.items() if text is not None})
+    lines += _block("goldRefs", g.refs)
     lines += _block("goldItems", {item: g.item_text(item) for item in g.used})
     lines += _block("goldNames", g.names())
     lines += _block("goldSpawns", g.spawns())

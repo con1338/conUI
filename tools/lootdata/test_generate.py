@@ -3599,8 +3599,8 @@ def gitem(entry, cls=7, quality=1, level=30, sell=10, bonding=0):
             "SellPrice": sell, "bonding": bonding}
 
 
-def gspawn(guid, npc, map_, x, y, respawn=(300, 300)):
-    return {"guid": guid, "id": npc, "map": map_, "position_x": x, "position_y": y, "position_z": 0,
+def gspawn(guid, npc, map_, x, y, respawn=(300, 300), z=0):
+    return {"guid": guid, "id": npc, "map": map_, "position_x": x, "position_y": y, "position_z": z,
             "spawntimesecsmin": respawn[0], "spawntimesecsmax": respawn[1]}
 
 
@@ -3611,6 +3611,11 @@ def faction(entry, fid=0, group=0, friend_group=0, enemy_group=0, enemies=(), fr
     for i, f in enumerate(friends):
         row["Friend_%d" % i] = f
     return row
+
+
+def square(first, npc, map_=0, x=0, y=0, n=4, respawn=(300, 300)):
+    """n spawns 10 yards apart in a row (one camp)."""
+    return [gspawn(first + i, npc, map_, x + 10 * i, y, respawn) for i in range(n)]
 
 
 GOLD_MOBS = [
@@ -3625,6 +3630,17 @@ GOLD_MOBS = [
     gmob(9, loot=1003),                                  # nothing worth anything
     gmob(10, loot=1002, CreatureType=8),                 # a critter
     gmob(11, loot=1002, UnitFlags=0x2000000),            # not selectable
+    gmob(12, loot=1002),                                 # exactly half its spawns in the open world
+    gmob(13, loot=1002), gmob(14, loot=1002),            # share their spawn points (creature_spawn_entry)
+    gmob(15, loot=1002), gmob(16, loot=1002),            # a spawn group with two random entries
+    gmob(17, loot=1002),                                 # only in a spawn group with a world state (a quest wave)
+    gmob(18, loot=1002),                                 # a pool keeping 1 of 4
+    gmob(19, loot=1002),                                 # a pool with max_limit 0: never spawns
+    gmob(20, loot=1002),                                 # only during a holiday
+    gmob(21, loot=1002),                                 # only at night (a daily event, half the time)
+    gmob(22, loot=1002),                                 # gone at night
+    gmob(23, loot=1002),                                 # gone during a holiday: always counts
+    gmob(24, loot=1002),                                 # a child pool in a mother pool
 ]
 GOLD_LOOT = [
     lrow(1001, 10, "50", maxcount=3),                    # 1 to 3: 0.5 x 2 = 1
@@ -3635,24 +3651,36 @@ GOLD_LOOT = [
     lrow(1001, 0, "50", ref=500, maxcount=2),            # rolled 0.5 x 2 = 1 time per kill
     lrow(1001, 0, "10", ref=60001),                      # the world drop table, 0.1 per kill
     lrow(1001, 17, "0.05"),                              # below 0.1 % per kill: a lump
+    lrow(1001, 29, "0.1"),                               # exactly 0.1 % per kill: single
     lrow(1001, 18, "10"),                                # grey without a sell price: worth nothing
+    lrow(1001, 19, "50"),                                # white, unbound, sell price 0: kept (auction)
+    lrow(1001, 26, "50"),                                # green armor, sell price 0: kept (disenchant)
+    lrow(1001, 27, "50"),                                # a quest item without a sell price: worth nothing
+    lrow(1001, 30, "50"),                                # bound green armor, sell price 0: kept (disenchant on hand)
+    lrow(1001, 0, "100", ref=502),                       # a reference that gives nothing: left out
     lrow(1002, 10, "100"),
     lrow(1003, 18, "100"),
 ]
 GOLD_REFS = [
-    lrow(500, 20, "25"),
+    lrow(500, 20, "25"), lrow(500, 0, "100", ref=501),   # a reference that rolls another one
+    lrow(501, 28, "50"),
+    lrow(502, 18, "100"),
     lrow(60001, 21, "0", 1), lrow(60001, 22, "0", 1), lrow(60001, 23, "0", 1), lrow(60001, 24, "0", 1),
     lrow(60001, 25, "0", 1),
 ]
 GOLD_ITEMS = [
     gitem(10, sell=25), gitem(11, cls=12, sell=0, bonding=4), gitem(12, sell=99), gitem(13, sell=5),
     gitem(14, sell=6), gitem(15, sell=7), gitem(16, sell=8), gitem(17, cls=4, quality=2, level=30, sell=100),
-    gitem(18, cls=15, quality=0, sell=0), gitem(20, quality=1, sell=40),
+    gitem(18, cls=15, quality=0, sell=0), gitem(19, sell=0), gitem(20, quality=1, sell=40),
     gitem(21, cls=2, quality=2, level=42, sell=400),                 # green weapon, can be disenchanted
     gitem(22, cls=4, quality=2, level=42, sell=300, bonding=1),      # green armor, bound on pickup
     gitem(23, cls=4, quality=3, level=40, sell=1000),                # blue armor
     gitem(24, cls=4, quality=4, level=38, sell=5000),                # epic armor below 40: its own band (39)
     gitem(25, cls=7, quality=0, level=40, sell=9),                   # grey trade goods: no band
+    gitem(26, cls=4, quality=2, level=30, sell=0),                   # green armor without a sell price
+    gitem(27, cls=12, quality=1, sell=0, bonding=4),                 # a quest item
+    gitem(28, sell=3), gitem(29, sell=2),
+    gitem(30, cls=4, quality=2, level=30, sell=0, bonding=1),        # bound green armor without a sell price
 ]
 GOLD_FACTIONS = [
     faction(1, fid=1, group=3),                          # Alliance player (human)
@@ -3663,10 +3691,20 @@ GOLD_FACTIONS = [
     faction(7, fid=28),                                  # neutral creature
     faction(100, fid=500, enemies=(2,), friends=(1,)),   # the Horde's enemy, the Alliance's friend
 ]
-GOLD_SPAWNS = ([gspawn(1, 1, 0, 0, 0), gspawn(2, 1, 0, 10, 0, (200, 400)), gspawn(3, 1, 0, 0, 20),
-                gspawn(4, 1, 0, 10, 20), gspawn(5, 1, 0, 1000, 1000, (7200, 7200))]
-               + [gspawn(10 + i, 4, 36, 30 * i, 0, (600, 600)) for i in range(3)] + [gspawn(20, 4, 0, 5, 5)]
-               + [gspawn(30, 5, 1, 7, 9)] + [gspawn(40 + n, n, 0, 0, 0) for n in (2, 3, 6, 7, 9, 10, 11)])
+GOLD_SPAWNS = (
+    # creature 1: four spawns, one 50 yards higher (the walk is in the plane: 10 yards), and a far one with 7200 s
+    [gspawn(1, 1, 0, 0, 0), gspawn(2, 1, 0, 10, 0, (200, 400), z=50), gspawn(3, 1, 0, 0, 20),
+     gspawn(4, 1, 0, 10, 20), gspawn(5, 1, 0, 1000, 1000, (7200, 7200))]
+    + [gspawn(10 + i, 4, 36, 30 * i, 0, (600, 600)) for i in range(3)] + [gspawn(20, 4, 0, 5, 5)]
+    + [gspawn(30, 5, 1, 7, 9)] + [gspawn(40 + n, n, 0, 0, 0) for n in (2, 3, 6, 7, 9, 10, 11)]
+    # creature 12: 2 spawns on map 1 and 4 shared points (half each) on map 36: exactly half its copies in the open
+    # world (by points, map 36 would have more)
+    + square(60, 12, 1, 2000, 0, 2) + square(62, 0, 36, 2000, 0, 4)
+    + square(100, 0, 0, 3000, 0, 8) + [gspawn(108, 13, 0, 3080, 0)]        # id 0: 13 or 14; 108 is 13's own
+    + square(120, 0, 0, 4000, 0, 6) + square(130, 0, 0, 5000, 0, 2)
+    + square(140, 18, 0, 6000, 0, 4) + square(150, 19, 0, 7000, 0, 4)
+    + square(160, 20, 0, 8000, 0, 4) + square(170, 21, 0, 9000, 0, 4) + square(180, 22, 0, 10000, 0, 4)
+    + square(190, 23, 0, 11000, 0, 4) + square(200, 24, 0, 12000, 0, 4))
 gtmp = tempfile.mkdtemp(prefix="lootdata-gold-")
 gold_snap = os.path.join(gtmp, "snap")
 os.makedirs(gold_snap)
@@ -3677,50 +3715,107 @@ write_table(gold_snap, "world.conditions", COND_COLUMNS, [cond(9, 12, 8)])
 write_table(gold_snap, "world.item_template", GI_COLUMNS, GOLD_ITEMS)
 write_table(gold_snap, "client.FactionTemplate", FT_COLUMNS, GOLD_FACTIONS)
 write_table(gold_snap, "world.creature", GS_COLUMNS, GOLD_SPAWNS)
-write_table(gold_snap, "world.creature_spawn_entry", ["guid", "entry"], [])
-write_table(gold_snap, "world.spawn_group", ["Id", "Type"], [])
-write_table(gold_snap, "world.spawn_group_entry", ["Id", "Entry"], [])
-write_table(gold_snap, "world.spawn_group_spawn", ["Id", "Guid"], [])
+write_table(gold_snap, "world.creature_spawn_entry", ["guid", "entry"],
+            [{"guid": g, "entry": e} for g in range(100, 108) for e in (13, 14)] + [{"guid": 108, "entry": 14}]
+            + [{"guid": g, "entry": e} for g in range(62, 66) for e in (12, 23)])
+write_table(gold_snap, "world.spawn_group", ["Id", "Type", "MaxCount", "WorldState", "RespawnOverrideMin",
+                                             "RespawnOverrideMax"],
+            [{"Id": 1, "Type": 0, "MaxCount": 3, "RespawnOverrideMin": 500, "RespawnOverrideMax": 700},
+             {"Id": 2, "Type": 0, "MaxCount": 0, "WorldState": 9901}, {"Id": 3, "Type": 1, "MaxCount": 0}])
+write_table(gold_snap, "world.spawn_group_spawn", ["Id", "Guid", "Chance"],
+            [{"Id": 1, "Guid": g} for g in range(120, 126)] + [{"Id": 2, "Guid": g} for g in (130, 131)])
+write_table(gold_snap, "world.spawn_group_entry", ["Id", "Entry", "MinCount", "MaxCount", "Chance"],
+            [{"Id": 1, "Entry": 15, "Chance": 30}, {"Id": 1, "Entry": 16}, {"Id": 2, "Entry": 17}])
+write_table(gold_snap, "world.pool_template", ["entry", "max_limit"],
+            [{"entry": 1, "max_limit": 1}, {"entry": 2, "max_limit": 0}, {"entry": 3, "max_limit": 2},
+             {"entry": 4, "max_limit": 1}, {"entry": 5, "max_limit": 1}])
+write_table(gold_snap, "world.pool_creature", ["guid", "pool_entry", "chance"],
+            [{"guid": g, "pool_entry": 3, "chance": 0} for g in range(200, 204)])
+write_table(gold_snap, "world.pool_creature_template", ["id", "pool_entry", "chance"],
+            [{"id": 18, "pool_entry": 1, "chance": 0}, {"id": 19, "pool_entry": 2, "chance": 0}])
+# pool 3 (2 of its 4 members) sits in mother pool 4 with pool 5: pool 4 keeps one of them, pool 3 with chance 25
+write_table(gold_snap, "world.pool_pool", ["pool_id", "mother_pool", "chance"],
+            [{"pool_id": 3, "mother_pool": 4, "chance": 25}, {"pool_id": 5, "mother_pool": 4, "chance": 0}])
+write_table(gold_snap, "world.game_event", ["entry", "schedule_type", "occurence", "length", "holiday", "linkedTo"],
+            [{"entry": 2, "schedule_type": 1, "occurence": 525600, "length": 27360, "holiday": 141},
+             {"entry": 27, "schedule_type": 1, "occurence": 1440, "length": 720}])
+write_table(gold_snap, "world.game_event_creature", ["guid", "event"],
+            [{"guid": g, "event": 2} for g in range(160, 164)] + [{"guid": g, "event": 27} for g in range(170, 174)]
+            + [{"guid": g, "event": -27} for g in range(180, 184)] + [{"guid": g, "event": -2} for g in range(190, 194)])
 with open(os.path.join(gold_snap, "meta.json"), "w", encoding="utf-8") as fh:
     fh.write('{"commit": "%s", "date": "2026-01-02", "source": "cmangos/classic-db"}\n' % COMMIT)
 GOLD_DATA = {"Creatures.lua": 'LD.mobs = {\n[1]="a",\n}\n', "Spawns.lua": 'LD.spawns = {\n[1]="0|5,10,0,4",\n}\n'}
 gold_override = os.path.join(gtmp, "gold.json")
 write(gold_override, '{"notOnForever": {"15": {"why": "test"}}}\n')
 gsnap_obj = common.Snapshot(gold_snap)
+gold_gen._CACHE.clear()
 gfile = gold_gen.generate(gsnap_obj, GOLD_DATA.get, gold_override)["Gold.lua"]
 gold_lines = gfile.split("\n")
-check("gold: the file", gold_lines, [
-    common.header(COMMIT), "", "local LD = EldoUI_LootData", "if not LD then return end", "LD.goldFormat = 1",
-    gold_gen.HEADS["goldMobs"], "LD.goldMobs = {",
-    # coins 15.5; camp: 4 spawns on map 0 around (5, 10), respawn (300+300+300+300)/4 = 300 (the far one with
-    # 7200 is a camp of its own), walk 10; drops: 10 (1 per kill), 13 and 14 (0.2: 15 is not on Forever),
-    # r500 (0.5 x maxcount 2), r60001 (0.1), the lump of 17 (0.0005 copies, 0.05 copper)
-    '[1]="40:41:0|15.5|0:5:10:4:300:10|hh|10:1,13:.2,14:.2,r500:1,r60001:.1,q2a30:.0005:.05",',
-    # not in the open world (3 of 4 spawns in map 36): the camp in the instance
-    '[4]="30:30:0|0|36:30:0:3:600:30|hf|10:1",',
-    '[5]="40:41:1|50|1:7:9:1:300:0|nn|",',
-    "}",
+mob_lines = gold_lines[gold_lines.index("LD.goldMobs = {") + 1:gold_lines.index(gold_gen.HEADS["goldRefs"]) - 1]
+gm = {int(line[1:line.index("]")]): line for line in mob_lines}
+# coins 15.5; camp: 4 spawns on map 0 around (5, 10), respawn 300 (the far one with 7200 is a camp of its own),
+# walk 10 in the plane (in 3D the higher spawn would make it 20); drops: 10 (1 per kill), 13 and 14 (0.2: 15 is not on
+# Forever), 19 (0.5, sell price 0, unbound), 26 (0.5, green armor with sell price 0), 29 (exactly 0.1 %: single), 30
+# (bound green armor without a sell price: only disenchanting gives something),
+# r500 (0.5 x maxcount 2), r60001 (0.1), the lump of 17 (0.0005 copies, 0.05 copper); no 11, 12, 18, 27, r502
+check("gold: creature 1", gm.get(1),
+      '[1]="40:41:0|15.5|0:5:10:4:300:10|hh|10:1,13:.2,14:.2,19:.5,26:.5,29:.001,30:.5,r500:1,r60001:.1,'
+      'q2a30:.0005:.05",')
+check("gold: not in the open world (3 of 4 spawns in map 36): the camp in the instance", gm.get(4),
+      '[4]="30:30:0|0|36:30:0:3:600:30|hf|10:1",')
+check("gold: neutral, coins only, an elite", gm.get(5), '[5]="40:41:1|50|1:7:9:1:300:0|nn|",')
+check("gold: exactly half the copies in the open world counts as open world", gm.get(12, "").split("|")[2],
+      "1:2005:0:2:300:10")
+check("gold: points with id 0 shared by two creatures count half for each; a point with its own id only for it",
+      (gm.get(13, "").split("|")[2], gm.get(14, "").split("|")[2]), ("0:3040:0:5:300:10", "0:3035:0:4:300:10"))
+# group 1: 6 points, at most 3 alive (0.5), entry 15 with chance 30, 16 the other 70: 6 x 0.5 x 0.3 = 0.9, 6 x 0.5 x 0.7
+# = 2.1; the group's respawn override 600
+check("gold: a spawn group: at most MaxCount alive, the entries by their chance; its respawn override",
+      (gm.get(15, "").split("|")[2], gm.get(16, "").split("|")[2]), ("0:4025:0:0.9:600:10", "0:4025:0:2.1:600:10"))
+check("gold: only in a spawn group with a world state (a quest wave): left out", 17 in gm, False)
+check("gold: a pool keeping 1 of 4: a quarter each", gm.get(18, "").split("|")[2], "0:6015:0:1:300:10")
+check("gold: a pool with max_limit 0 never spawns: left out", 19 in gm, False)
+check("gold: only during a holiday: left out", 20 in gm, False)
+check("gold: only at night (720 of 1440 minutes): half", gm.get(21, "").split("|")[2], "0:9015:0:2:300:10")
+check("gold: gone at night: the other half", gm.get(22, "").split("|")[2], "0:10015:0:2:300:10")
+check("gold: gone during a holiday: always counts", gm.get(23, "").split("|")[2], "0:11015:0:4:300:10")
+# pool 3 keeps 2 of 4 (0.5 each); the mother keeps 1 of its 2 pools, pool 3 with chance 25: 4 x 0.5 x 0.25 = 0.5
+check("gold: a child pool in a mother pool", gm.get(24, "").split("|")[2], "0:12015:0:0.5:300:10")
+check("gold: the other creatures left out", sorted(set(gm) & {2, 3, 6, 7, 8, 9, 10, 11}), [])
+check("gold: the rest of the file", gold_lines[gold_lines.index(gold_gen.HEADS["goldRefs"]):], [
     gold_gen.HEADS["goldRefs"], "LD.goldRefs = {",
-    '[500]="20:.25",',
+    '[500]="20:.25,r501:1",',
+    '[501]="28:.5",',
     # the world drop table: lumps only, five items of a group at 0.2 each
     '[60001]="q0o0:.2:1.8,q2A45:.2:60,q2w45:.2:80,q3a40:.2:200,q4a39:.2:1000",',
     "}",
     gold_gen.HEADS["goldItems"], "LD.goldItems = {",
     '[10]="25:1:30:o:0",', '[13]="5:1:30:o:0",', '[14]="6:1:30:o:0",', '[17]="100:2:30:a:0",',
-    '[20]="40:1:30:o:0",', '[21]="400:2:42:w:0",', '[22]="300:2:42:a:1",', '[23]="1000:3:40:a:0",',
-    '[24]="5000:4:38:a:0",', '[25]="9:0:40:o:0",',
+    '[19]="0:1:30:o:0",', '[20]="40:1:30:o:0",', '[21]="400:2:42:w:0",', '[22]="300:2:42:a:1",',
+    '[23]="1000:3:40:a:0",', '[24]="5000:4:38:a:0",', '[25]="9:0:40:o:0",', '[26]="0:2:30:a:0",',
+    '[28]="3:1:30:o:0",', '[29]="2:1:30:o:0",', '[30]="0:2:30:a:1",',
     "}",
-    gold_gen.HEADS["goldNames"], "LD.goldNames = {", '[4]="Half \\"Friend\\"",', '[5]="Mob 5",', "}",
-    gold_gen.HEADS["goldSpawns"], "LD.goldSpawns = {", '[4]="36|30,0,0,3",', '[5]="1|7,9,0,1",', "}", ""])
+    gold_gen.HEADS["goldNames"], "LD.goldNames = {", '[4]="Half \\"Friend\\"",', '[5]="Mob 5",', '[12]="Mob 12",',
+    '[13]="Mob 13",', '[14]="Mob 14",', '[15]="Mob 15",', '[16]="Mob 16",', '[18]="Mob 18",', '[21]="Mob 21",',
+    '[22]="Mob 22",', '[23]="Mob 23",', '[24]="Mob 24",', "}",
+    # goldSpawns keep the rule of LD.spawns (every point that can show the creature, for the map)
+    gold_gen.HEADS["goldSpawns"], "LD.goldSpawns = {", '[4]="36|30,0,0,3",', '[5]="1|7,9,0,1",',
+    '[12]="36|2015,0,0,4",', '[13]="0|3040,0,0,9",', '[14]="0|3040,0,0,9",', '[15]="0|4025,0,0,6",',
+    '[16]="0|4025,0,0,6",', '[18]="0|6015,0,0,4",', '[21]="0|9015,0,0,4",', '[22]="0|10015,0,0,4",',
+    '[23]="0|11015,0,0,4",', '[24]="0|12015,0,0,4",', "}", ""])
 gg = gold_gen.gold(gsnap_obj, GOLD_DATA.get, gold_override)
 check("gold: sides of every faction template (Horde, Alliance; None for a player faction)",
       [gg.factions.sides(t) for t in (14, 11, 35, 7, 100, 1, 2)], ["hh", None, "ff", "nn", "hf", None, None])
 check("gold: vendor copper per kill of creature 1 (coins apart), references and lumps included",
       round(gg.drops.value("creature", 1001, gg.sell), 6),
-      round(1 * 25 + .2 * 5 + .2 * 6 + 1 * .25 * 40 + .1 * (.2 * 9 + .2 * 400 + .2 * 300 + .2 * 1000 + .2 * 5000)
-            + .0005 * 100, 6))
+      round(1 * 25 + .2 * 5 + .2 * 6 + .001 * 2 + 1 * (.25 * 40 + .5 * 3)
+            + .1 * (.2 * 9 + .2 * 400 + .2 * 300 + .2 * 1000 + .2 * 5000) + .0005 * 100, 6))
+check("gold: event share", [gg.presence.event_share(e) for e in (2, 27, 99)], [0.0, 0.5, 0.0])
 check("gold: disenchant bands", [gold_gen.band(v) for v in (4, 5, 15, 16, 36, 39, 40, 41, 65, 66, 80, 81)],
       [0, 15, 15, 20, 39, 39, 40, 45, 65, 80, 80, 0])
+check("gold: disenchant fields: lump keys by quality, kind, binding and band; only armor and weapons of quality 2-4",
+      [gold_gen.lump_key(gg.items[i]) for i in (17, 21, 22, 23, 24, 25, 10, 26)],
+      ["q2a30", "q2w45", "q2A45", "q3a40", "q4a39", "q0o0", "q1o0", "q2a30"])
 check("gold: numbers", [gold_gen.number(v) for v in (1, 0.2, 0.00012345, 1234.5678, 15.5, 2e-6)],
       ["1", ".2", ".0001234", "1235", "15.5", "2e-6"])
 check("gold: warnings: none", gold_gen.warnings(gsnap_obj, GOLD_DATA.get, gold_override), [])
@@ -3736,6 +3831,8 @@ check("gold: the order in GENERATORS: after creatures and spawns, before locale 
       + [G.GENERATORS.index(gold_gen) < G.GENERATORS.index(m) for m in (locale_gen, core)], [True] * 4)
 ok("gold: reads the client table FactionTemplate (export.py fetches it)",
    "client.FactionTemplate" in gold_gen.TABLES and "FactionTemplate" in export.CLIENT_TABLES)
+ok("gold: every snapshot table it reads is exported",
+   all(t in export.WORLD_TABLES for t in gold_gen.TABLES if "." not in t))
 
 # through main: written, then the same bytes again
 gold_data = os.path.join(gtmp, "data")

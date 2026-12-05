@@ -422,6 +422,7 @@ gold_text = "\n".join([
     '[13]="7:1:30:o:1",',         # Forever: a quest item (bonding 4) is bound too: the same
     '[14]="9:0:10:o:0",',         # not in ItemSparse: keeps Gold.lua's values
     '[15]="9:0:10:o:0",',         # in neither table: a warning
+    '[16]="5:2:20:a:0",',         # Forever: grey
     "}",
     "LD.goldNames = {",
     "}",
@@ -430,18 +431,22 @@ gold_text = "\n".join([
 with open(os.path.join(root, "EldoUI_LootData", "Gold.lua"), "w", encoding="utf-8") as fh:
     fh.write(gold_text)
 check("gold overlay: Gold.lua's items", gold_overlay.gold_items(gold_text),
-      {10: (25, 0), 11: (100, 0), 12: (50, 0), 13: (7, 1), 14: (9, 0), 15: (9, 0)})
-gold_sparse = [item(10, "Same", SellPrice=25, Bonding=0), item(11, "Dearer", SellPrice=80, Bonding=2),
-               item(12, "Now bound", SellPrice=50, Bonding=1), item(13, "Quest", SellPrice=7, Bonding=4)]
-gold_data = {"ItemSparse": gold_sparse, "Item": [{"ID": i} for i in (10, 11, 12, 13, 14)],
+      {10: (25, 0, 1), 11: (100, 0, 2), 12: (50, 0, 2), 13: (7, 1, 1), 14: (9, 0, 0), 15: (9, 0, 0), 16: (5, 0, 2)})
+gold_sparse = [item(10, "Same", SellPrice=25, Bonding=0, OverallQualityID=1),
+               item(11, "Dearer", SellPrice=80, Bonding=2, OverallQualityID=2),
+               item(12, "Now bound", SellPrice=50, Bonding=1, OverallQualityID=2),
+               item(13, "Quest", SellPrice=7, Bonding=4, OverallQualityID=1),
+               item(16, "Now grey", SellPrice=5, Bonding=0, OverallQualityID=0)]
+gold_data = {"ItemSparse": gold_sparse, "Item": [{"ID": i} for i in (10, 11, 12, 13, 14, 16)],
              "ItemDisenchantLoot": [
                  {"ID": 4, "Subclass": -1, "Quality": 2, "MinLevel": 5, "MaxLevel": 15, "SkillRequired": 0,
                   "ExpansionID": -2, "Class": 4},
                  {"ID": 38, "Subclass": -1, "Quality": 4, "MinLevel": 40, "MaxLevel": 45, "SkillRequired": 225,
                   "ExpansionID": -2, "Class": 2}]}
 gold_file = gold_overlay.generate(tables(gold_data), root)["EldoUI/Data/ForeverGold.lua"]
-check("gold overlay: only the items whose sell price or binding differs",
-      re.findall(r'\[(\d+)\] = "(\d+):(\d)"', gold_file), [("11", "80", "0"), ("12", "50", "1")])
+check("gold overlay: only the items whose sell price, binding or quality differs",
+      re.findall(r'\[(\d+)\] = "(\d+):(\d):(\d)"', gold_file),
+      [("11", "80", "0", "2"), ("12", "50", "1", "2"), ("16", "5", "0", "0")])
 check("gold overlay: the disenchant bands, by class, quality and level",
       re.findall(r"\{ (\d+), (\d+), (\d+), (\d+), (\d+) \}", gold_file),
       [("2", "4", "40", "45", "225"), ("4", "2", "5", "15", "0")])
