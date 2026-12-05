@@ -36,8 +36,8 @@
 -- or with a function returning that table, so the strings of languages
 -- nobody uses are never built. A language comes as a language pack: a
 -- load-on-demand addon named EldoUI_Locale_<code>, or one with
--- "## X-EldoUI-Locale: <code>" in its TOC (see E:LocalePacks). Danish ships
--- as EldoUI_Locale_daDK. Only the pack of the chosen language loads, so a
+-- "## X-EldoUI-Locale: <code>" in its TOC (see E:LocalePacks). German ships
+-- as EldoUI_Locale_deDE. Only the pack of the chosen language loads, so a
 -- player who keeps English never loads a translation. A separate addon
 -- named EldoUI_Locales is loaded too when it is installed and the language
 -- is not English. A file in EldoUI's own TOC (after this one) can register
@@ -193,8 +193,8 @@ end
 
 -- Language packs: separate (usually load-on-demand) addons that bring one
 -- or more languages. A pack is found by its folder name
--- (EldoUI_Locale_<code>, e.g. EldoUI_Locale_daDK) or by a line in its TOC:
---   ## X-EldoUI-Locale: daDK
+-- (EldoUI_Locale_<code>, e.g. EldoUI_Locale_deDE) or by a line in its TOC:
+--   ## X-EldoUI-Locale: deDE
 -- (several codes separated by commas or spaces). Found packs show in the
 -- language dropdown before they are loaded; the one for the chosen
 -- language loads when the language is set.
