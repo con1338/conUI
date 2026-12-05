@@ -3,7 +3,8 @@
 `EldoUI_LootData/` entsteht hier aus [cmangos/classic-db](https://github.com/cmangos/classic-db), ohne EldoUIs
 unveröffentlichten Generator. Der Plan mit allen Regeln und Arbeitspaketen steht in [`BAUPLAN.md`](BAUPLAN.md).
 Stand: Stufe 3 ist abgeschlossen, Pakete P0 bis P10 (P10: Workflow, Wächter, Lizenzhinweise; siehe
-„Workflow und Wächter“ unten), danach **Paket E: `format = 2`** (unten). Erzeugt werden alle 16 Dateien:
+„Workflow und Wächter“ unten), danach **Paket E: `format = 2`** (unten) und **Paket F: classic-db `be949c5`**
+(2026-12-04, Version „con-2“; der Ablauf steht im BAUPLAN unter „So geht das nächste Update“). Erzeugt werden alle 16 Dateien:
 `Attunements.lua`, `Instances.lua`, `Quests.lua`, `Journey.lua`, `Vendors.lua`, `Recipes.lua`, `World.lua`,
 `Creatures.lua`, `Events.lua`, `Spawns.lua`, `Services.lua`, `Sources.lua`, `Items.lua`, `Routes.lua`,
 `Locale/deDE.lua` und `Core.lua`.
@@ -30,7 +31,7 @@ Format 2 lässt weg, was kein Leser nutzte (Durchsicht aller Leser in `EldoUI/`,
 
 `LD.format` ist 2; `EldoUI/Modules/LootGuide/Data.lua` nimmt nur 2 an (eine Datei in format 1 hat den Status „old“).
 Versionen nach eigenem Schema (BAUPLAN, Entscheidungen 6): `LD.version` „con-1“, `attuneVersion` „con-1-ec4f596“,
-`.toc` `Version: con-1`. `tools/lootguide/test_lootdata_format.lua` prüft die umgestellten Leser an bekannten
+`.toc` `Version: con-1` (seit Paket F „con-2“, „con-2-be949c5“). `tools/lootguide/test_lootdata_format.lua` prüft die umgestellten Leser an bekannten
 Datensätzen der echten Dateien und den Format-Check. Dass jeder verbliebene Wert gleich blieb (format 1 gegen 2, nach
 Abbildung der Feldpositionen), zeigte beim Umbau ein einmaliges Skript; es liegt nicht im Repo.
 
@@ -232,7 +233,7 @@ kurzen Kommentar, auch wenn HEAD gleich dem neuen `LD.commit` ist.
 
 Lokal: ohne Schalter ein Trockenlauf, der den Issue-Text ausgibt (`--build` baut dazu); `--report <datei>` schreibt
 den Bericht, `--from-report <datei>` ohne `--issues` zeigt, was der Issue-Job schreiben würde. Kein automatischer PR:
-Ein neuer Stand braucht einen Blick ins Spiel (BAUPLAN, „Offene Punkte für das Update-Paket“). Exit-Code 0
+Ein neuer Stand braucht einen Blick ins Spiel (BAUPLAN, „So geht das nächste Update“). Exit-Code 0
 erledigt, 1 ein Problem (classic-db oder GitHub nicht erreichbar, HEAD älter als `LD.commit`, Bau oder Generator
 gescheitert, ein kaputter Bericht).
 
@@ -795,7 +796,8 @@ Alle fünf Abschnitte von format 1 waren byte-genau, mit einer benannten Ausnahm
 format 2 weggefallen). Format 2 schreibt vier Abschnitte (ohne `LD.objectLoot`).
 
 **`LD.mobs`** `npcID = "name|minLevel|maxLevel|rank|instanceKey|displayID|tameFamily"`,
-leere Felder am Ende fallen weg. Welche Kreaturen (alle 4 864, keine zu viel):
+leere Felder am Ende fallen weg. Welche Kreaturen (bei `ec4f596` alle 4 864 von EldoUI außer Advanced Target
+Dummy 2674, keine zu viel; bei `be949c5` 4 863):
 
 1. Questgeber und -ender (`n…`) von `LD.quests` und `LD.journey`, dazu die Ziele, die `LD.quests` töten lässt
    (`reqTargets`). Ziele von Journey-Quests zählen nicht (85 fehlen deshalb).
@@ -807,8 +809,16 @@ leere Felder am Ende fallen weg. Welche Kreaturen (alle 4 864, keine zu viel):
    kleinere ID zuerst). Chancen unter 2 % zählen nur, wenn weniger als 30 Kreaturen das Item fallen lassen.
    Daher stehen Stoffhändler-Wachen (Leinenstoff 100 %), Elementare (Elementarluft), Qiraji-Offiziere (Tränke) und
    Murlocs (Questkarten) drin, aber nicht jeder Kobold mit Questdrop.
+   **Keine Farmquelle** ist eine Kreatur, die ein Ingenieurs-Gerät beschwört (`devices()`: ein Item der Klasse 7,
+   Unterklasse 3, mit einem Zauber, dessen Beschwörungs-Effekt sie nennt) und die keinen Spawn hat; sie fällt vor der
+   Auswahl der 6 heraus. Ein Geräte-Wesen mit Spawn in der Welt zählt (bei beiden Ständen hat keines einen).
+   Das sind Target Dummy 2673, Advanced Target Dummy 2674, Compact Harvest Reaper 2676 und Masterwork Target Dummy
+   12426: ohne Spawn, ein Spieler stellt sie auf, Loot erst seit classic-db 4876 („creator loot“; 2674 schon
+   vorher). Ohne die Regel verdrängten sie bei `be949c5` Murphy West (1483, Leinenstoff) und Mechano-Frostwalker
+   (6227, Kupfermodulator). Paket F, Begründung unten unter „Bekannte Eigenheiten“.
 
-Eine Kreatur, die keine dieser Regeln nennt, hat auch keinen `LD.loot`-Eintrag (321 hätten Loot).
+Eine Kreatur, die keine dieser Regeln nennt, hat auch keinen `LD.loot`-Eintrag (bei `ec4f596` hätten 321 Loot, bei
+`be949c5` 322: dazu Masterwork Target Dummy 12426).
 
 **Felder:** Name, `MinLevel`, `MaxLevel`, `Rank`, `DisplayId1` aus `creature_template`; tameFamily = `Family` eines
 zähmbaren Tiers (format 1 hatte davor noch spawnCount und `CreatureType`). **instanceKey:** (1) die Instanz, deren Bosse oder Trash die Kreatur nennen; sonst (2) die Instanz auf der
@@ -908,7 +918,7 @@ lesen (BAUPLAN, Abhängigkeiten).
   die chinesischen Locales werden nicht mehr geladen; `deDE` kommt aus einer eigenen Datenbank und bleibt gleich.)
 - `LD.build` ist das Datum des classic-db-Commits (`git log -1 --format=%cs`).
 - `LD.version` folgt unserem Schema „con-<n>“, `attuneVersion` „con-<n>-<commit>“ (BAUPLAN, Entscheidungen 6;
-  seit format 2 „con-1“). Beides sind Texte; nichts wertet sie als Zahl aus. `<n>` steigt, wenn sich der Inhalt
+  format 2 „con-1“, seit Paket F „con-2“). Beides sind Texte; nichts wertet sie als Zahl aus. `<n>` steigt, wenn sich der Inhalt
   ändert.
   `overrides/version.json` hält Version, `attuneVersion` und den Commit fest, für den sie gelten; eine
   Momentaufnahme eines anderen Commits gibt eine `WARNING` („LD.version und attuneVersion prüfen“). `attunements`
@@ -920,6 +930,15 @@ lesen (BAUPLAN, Abhängigkeiten).
   weniger). **Weniger als 30 Droppern** ist eine Schwelle mit Spielraum: das größte Item, dessen Chancen unter 2 %
   zählen müssen, hat 24 Dropper (Narain's Scrying Goggles, Flamewaker Priest/Healer mit 1 %), das kleinste, bei dem
   sie nicht zählen dürfen, 45 (Purple Lotus, Firebloom); jede Grenze von 25 bis 45 gibt dasselbe.
+- `LD.mobs`, **Ingenieurs-Geräte keine Farmquelle** (Paket F; statt einer benannten Ausnahme, weil die Regel die
+  Ursache trifft und künftige Geräte mitnimmt). Geprüft gegen die Alternativen, je bei `ec4f596` und `be949c5`:
+  „Farmquelle nur mit Spawn“ wirft bei `ec4f596` 131 echte Farmquellen hinaus (beschworene Quest-Gegner wie
+  Myzrael 2755, Lord Kragaru 12369, Prince Skaldrenox 15203) und nimmt 21 andere auf; verworfen; „nicht von einem Item
+  beschworen“ wirft auch Dig Rat (3444, vom Quest-Item Unconscious Dig Rat, Klasse 15) hinaus. Die Geräte-Regel
+  nimmt bei `ec4f596` nur 2674 heraus, bei `be949c5` die vier Geräte und holt 1483 und 6227 zurück; sonst ändert
+  sie nichts. Von den 12 Kreaturen, die Geräte beschwören, haben nur diese vier Loot und keine einen Spawn; die
+  Regel greift nur ohne Spawn, weil ihr Grund ist, dass ein Spieler das Gerät hinstellt. Beschwörungs-Effekte:
+  `SUMMON_EFFECTS` (28, 41, 42, 56, 73, 74, 87–90, 93, 97, 112; nicht 104–107, die Objekte beschwören).
 - `LD.mobs`, Regel 3: dass Tiere mit NPC-Flags nicht zählen, belegt nur Crag Stalker (4126, Questgeber-Flag). Ziele
   von `LD.quests` (Regel 1) braucht `LD.mobs` (212 Kreaturen kämen sonst nirgends her), für `LD.objects` ändern sie
   nichts. Event-Mobs und -Händler (Events.lua) tragen nichts Eigenes bei und werden nicht gelesen.
@@ -1035,7 +1054,18 @@ lesen (BAUPLAN, Abhängigkeiten).
   - `spawns`: von `spawnsOf` nur borgen, wenn die Kreatur keine eigenen Spawns hat (Balnazzar hat keine; hätte er
     welche, warnt `generate.py` ohnehin).
 - **Regeln mit nur einem Beleg** (bei `ec4f596`; der Code bleibt, wie er ist, aber ein neuer classic-db-Stand kann
-  sie widerlegen):
+  sie widerlegen). **Geprüft bei `be949c5` (Paket F): keine widerlegt, keine bekam einen zweiten Beleg.** Die
+  Tabellen, an denen sie hängen, änderten sich kaum (`npc_trainer`, `npc_vendor` bis auf eine Zeile, Quest-Belohnungen,
+  Locales, `game_event` und die Spawns der Dienste gleich). In `creature_template` änderten sich: `ExtraFlags` (598
+  Kreaturen, nicht gelesen), `SkinningLootId` (23, nicht gelesen), `SpellList` (11, nicht gelesen), **`LootId`** (die
+  drei Geräte 2673, 2676, 12426; gelesen, der Anlass der Geräte-Regel), `StaticFlags1` (3), `DamageMultiplier`,
+  `DamageVariance`, `MechanicImmuneMask` (je 1, 7846), `EquipmentTemplateId` (1; alle nicht gelesen), **`NpcFlags`**
+  (Tamed Kodo 11627, 1 → 0; gelesen von Regel 3, `services`, `routes`, ändert nichts: kein zähmbares Tier, kein Dienst),
+  **`MovementType`** (Gahz'ranka 15114) und **`UnitFlags`** (15140; beide gelesen von `routes`, `Routes.lua` gleich),
+  dazu die neue Spalte `ImmunityFlags` (nicht gelesen). Nachgemessen: `Q1_MIN` trennt weiter für jeden Wert über 0,06 % bis 1 %, `OPEN_WORLD` 3 oder 4,
+  `FARM_FEW` 25 bis 45; ohne Rang 2 in `RARE_RANKS` fehlt weiter Sister Hatelash; Gleichstände der Karten weiter 18,
+  nur General Rajaxx mit Instanz. `World.lua`, `Vendors.lua`, `Recipes.lua`, `Services.lua`, `Events.lua`,
+  `Instances.lua`, `Routes.lua` und `Items.lua` sind bis auf die erste Zeile gleich geblieben.
 
   | Regel | einziger Beleg | bei neuen Daten prüfen |
   |---|---|---|

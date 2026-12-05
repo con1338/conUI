@@ -11,7 +11,8 @@ build 1.15.9.70576, read from wago.tools), not from classic-db. The rest of
 conUI is Apache-2.0 and does not include this data; a release zip that
 ships both folders side by side is an aggregate (GPLv3 section 5).
 
-- Source: cmangos/classic-db, commit `ec4f596146be6467ea93c57397858e329e2db852` (2026-09-22)
+- Source: cmangos/classic-db, commit `be949c535ef82983399367c4db31bbe9b49bbfdc` (2026-12-04),
+  data version `con-2`
 - Generator: `tools/lootdata/generate.py` in the conUI repository
   (<https://github.com/con1338/conUI>). The corresponding source of this
   data is the folder `tools/lootdata/` together with `tools/forever/wago.py`
@@ -34,7 +35,10 @@ ships both folders side by side is an aggregate (GPLv3 section 5).
   except the first line of each file, which names the generator. Since
   record format 2 (`LD.format = 2`, version `con-1`) the files leave out
   the fields and tables nothing read and the Simplified Chinese names;
-  `tools/lootdata/README.md` lists what went.
+  `tools/lootdata/README.md` lists what went. Since `con-2` they come from
+  a newer classic-db commit (be949c5 instead of ec4f596, the commit
+  EldoUI's files named), and Engineering devices no longer count as
+  farming spots.
 - Values are Classic-era emulator values. **WoW: Forever may differ.**
 - Blizzard owns World of Warcraft and its names; classic-db's own copyright
   note (`COPYRIGHT.md` in that repository) applies to the game content.

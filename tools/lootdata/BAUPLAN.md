@@ -5,7 +5,9 @@ Abschnitt „Befunde aus P0“), P1 (Items), P2 (Dropchancen und Creatures), P3 
 und Recipes), P5 (Sources), P6 (Spawns und Services), P7 (Instances, Attunements, Events), P8 (Routes), P9 (Locales;
 Abschnitt 2) und P10 (Abschluss: Workflow, Wächter, Lizenzhinweise, `.toc`). Danach **Paket E (`format = 2`)**:
 Felder und Tabellen, die niemand las, und `Locale/zhCN.lua` sind weg (Frage 4, Tabelle in Abschnitt 8); seitdem ist die
-Referenz unser eigener Stand, nicht mehr EldoUIs (16 Dateien). Die offenen Folgepakete stehen am Ende von Abschnitt 6. Der Plan beschreibt, wie
+Referenz unser eigener Stand, nicht mehr EldoUIs (16 Dateien). Danach **Paket F**: Wechsel auf classic-db `be949c5`
+(2026-12-04), Version „con-2“ (Ergebnis bei „Offene Punkte für das Update-Paket“ in Abschnitt 1, Anleitung „So geht
+das nächste Update“ am Ende von Abschnitt 6). Die offenen Folgepakete stehen am Ende von Abschnitt 6. Der Plan beschreibt, wie
 `EldoUI_LootData/` künftig aus cmangos/classic-db entsteht (bei der Planung 15 Dateien plus `Locale/deDE.lua` und
 `Locale/zhCN.lua`, zusammen rund 4,6 MB; seit Paket E 14 plus `Locale/deDE.lua`, 3,8 MB), ohne EldoUIs unveröffentlichten Generator `tools/lootdata/gen_lootdata.py` 1.8.0.
 
@@ -47,7 +49,8 @@ Vom Nutzer am 2026-12-04 zu den Fragen in Abschnitt 8 entschieden; sie gelten f�
 6. `LD.version` „1.8.0“ und `attuneVersion` „1.8.0-ec4f596“ **bleiben**, solange sich der Inhalt nicht ändert
    (`attuneVersion` steuert den Gildenabgleich mit EldoUI-Spielern). *Paket E:* Der Inhalt hat sich geändert, also
    eigenes Schema: `LD.version` „con-1“, `attuneVersion` „con-1-ec4f596“, `.toc` `Version: con-1`. Der Nutzer spielt
-   allein; der Gildenabgleich mit EldoUI-Spielern ist ihm unwichtig.
+   allein; der Gildenabgleich mit EldoUI-Spielern ist ihm unwichtig. *Paket F:* classic-db `be949c5`, also
+   „con-2“ und „con-2-be949c5“.
 7. **Chinesische Quests:** später, als Folgepaket. *Entfällt (Nutzer, Paket E):* Außer Deutsch und Englisch wird keine
    Sprache gebraucht; `Locale/zhCN.lua` ist weg.
 8. Sind Camp-Clustering oder Routen nicht byte-genau nachzubauen: nicht still entscheiden, sondern **benannte
@@ -156,6 +159,10 @@ mangos-classic.
 - **Was später doch wirken könnte:** Ein neuer classic-db-Stand kann Core-Updates verlangen, die Spalten
   umbenennen, die wir lesen. `export.py` exportiert dann trotzdem; der Generator bricht mit Exit-Code 2 ab
   (`KeyError`). Beim Wechsel auf einen neuen Commit also `db_version` ansehen.
+- *Paket F (`be949c5`):* classic-db bringt `z2837` und `z2839` jetzt selbst mit (`Updates/4891_z2837_…`,
+  `4892_z2839_…`); `db_version` verlangt danach `required_z2839_01_mangos_creature_immunity_flags`. mangos-classic
+  `255ab4b` (2026-12-05) hat nichts Neueres in `sql/updates/mangos`; es fehlt also kein Core-Update. `z2839` legt
+  `creature_template.ImmunityFlags` an (Vorgabe 0): die Momentaufnahme hat eine Spalte mehr, gelesen wird sie nicht.
 
 ### Abstand zum neuesten classic-db-Commit
 
@@ -170,7 +177,15 @@ Ein Update lohnt sich: Spawns, Dropchancen, Events und Routen ändern sich spür
 `ec4f596` byte-genau nachgebaut ist. Sonst lässt sich ein Fehler im Generator nicht von einer Änderung der Quelle
 unterscheiden.
 
-**Offene Punkte für das Update-Paket** (neuer classic-db-Commit):
+*Paket F, gemessen:* bis `be949c5` (2026-12-04) sind es 115 Commits: 53 neue und 2 umbenannte Update-Dateien, 3
+geänderte ältere, 24 geänderte Instanz-Dateien, 5 neue russische Locale-Dateien; `Full_DB/` und `locales/German/`
+gleich. In den
+Loot-Daten kommt davon weniger an als gedacht: 7 von 16 Dateien ändern sich inhaltlich (`Spawns.lua` 148 Kreaturen,
+sonst wenige Zeilen), Events und Routen gar nicht (die längeren Feiertage ändern nur `end_time`, die Instanz-Dateien
+vor allem Pfade, Spawngruppen und Skripte). Jede Änderung wurde in der Paket-Sitzung einer Update-Datei zugeordnet
+(Skripte im Scratch-Ordner, nicht im Repo); die Commit-Nachrichten von Paket F fassen das nach Dateien zusammen.
+
+**Offene Punkte für das Update-Paket** (neuer classic-db-Commit; **erledigt mit Paket F**, Ergebnis je Punkt):
 
 - **Farmquellen ohne Spawn** (Prüfung von PR A, L3): Im neuesten classic-db würden Ingenieurs-Kreaturen zu
   Farmquellen in `LD.mobs`: Target Dummy 2673, Masterwork Target Dummy 12426, Compact Harvest Reaper 2676. EldoUIs
@@ -178,9 +193,23 @@ unterscheiden.
   Vorschlag: keine neue allgemeine Regel, sondern eine **benannte Ausnahme in den Overrides** (z. B.
   `creatures.json` `notFarmed {npc: why}`), damit `ec4f596` byte-genau bleibt; im Spiel ansehen, bevor entschieden
   wird.
-- Die Regeln mit nur einem Beleg (README, „Bekannte Eigenheiten“) mit den neuen Daten prüfen.
+  *Ergebnis:* bestätigt; die Geräte bekamen mit `4876_TDB-0017_dummy_loot_CREATOR_LOOT.sql` Loot und verdrängten
+  Murphy West (1483, Leinenstoff) und Mechano-Frostwalker (6227, Kupfermodulator) aus den besten 6. Entschieden für
+  eine **enge allgemeine Regel** statt einer Ausnahme (byte-gleich mit EldoUI bindet seit Paket E nicht mehr, und
+  `creatures.json` gibt es nicht mehr): Kreaturen ohne Spawn, die ein Ingenieurs-Gerät (Item-Klasse 7/3) beschwört,
+  sind keine Farmquelle. Sie entfernt bei `ec4f596` nur 2674, bei `be949c5` 2673, 2674, 2676, 12426 und holt 1483 und 6227
+  zurück; die Alternativen „nur mit Spawn“ (131 echte Farmquellen weg) und „von keinem Item beschworen“ (Dig Rat weg)
+  sind verworfen. Einzelheiten im README, „Creatures.lua“ und „Bekannte Eigenheiten“.
+- Die Regeln mit nur einem Beleg (README, „Bekannte Eigenheiten“) mit den neuen Daten prüfen. *Ergebnis:* keine
+  widerlegt, keine mit zweitem Beleg; die Spielräume der Schwellen sind gleich (README).
 - `overrides/version.json` und `snapshotCount` in `overrides/creatures.json` melden sich beim ersten Lauf mit dem
-  neuen Commit (`WARNING`); beides bewusst nachziehen.
+  neuen Commit (`WARNING`); beides bewusst nachziehen. *Ergebnis:* nur `version.json` meldete sich (`creatures.json`
+  ist seit Paket E weg); nachgezogen auf „con-2“. Sonst keine Warnung; die Hand-Daten (578 Verweise auf NPCs,
+  Quests, Items, Objekte in `overrides/*.json`) zeigen alle auf Vorhandenes, geändert haben sich bei 7 davon nur
+  Felder, die kein Generator liest.
+- *Ladereihenfolge:* `4834_beast_lore_cls.sql` und `4835_charm_cls.sql` heißen jetzt `9997_4834_…` und
+  `9998_4835_…` und laufen nach `4894_…`, vor `9999_…`; `build_db.sh` (`LC_ALL=C ls`) lädt sie so wie
+  `InstallFullDB.sh`. Keine Änderung nötig, kein neuer Ladefehler (nur der bekannte in den deutschen Seitentexten).
 
 ## 2. Je Ausgabedatei
 
@@ -587,7 +616,7 @@ englischen Namen (geprüft im Harness). Was folgt, ist der Stand bis dahin.
 | Ziele der Zugänge `attunes` (ohne `doorQuest`), `attuneOrder`, `attuneForever`; benannte Ausnahmen der Klassenketten (`notClassChain`, 4) | Attunements.lua | 13 Ziele | `overrides/attunements.json` (P7 ✅) | Quests, Items, Fraktion und Instanz existieren (`WARNING`); jedes Ziel steht genau einmal in der Reihenfolge, `links` zeigen auf Ziele, `kind`/`group`/`side`/`flags` aus der erlaubten Menge (Exit-Code 2); `notClassChain` noch nötig |
 | Phasen `phases`, `phaseByFaction`, `phaseHonor`, Event-`phase` | Events.lua | 6 Phasen, 3 Fraktionen, 12 Events | `overrides/phases.json` (P7 ✅) | Event steht in `LD.events`, Fraktion kommt in classic-db vor (`WARNING`); jede genannte Phase steht in `phases` (Exit-Code 2) |
 | Notizen `itemNotes`, `roleNotes` | Items.lua, Events.lua | 5 + 5 Texte | `overrides/notes.json` | Item existiert |
-| Benannte Ausnahmen zu Creatures (bisher spawnCount von Balnazzar) | Creatures.lua | 1 | `overrides/creatures.json` (von Hand, mit Begründung; `extract.HAND_KEPT`) | Kreatur steht in `LD.mobs`; Ausnahme noch nötig |
+| ~~Benannte Ausnahmen zu Creatures (spawnCount von Balnazzar)~~ | Creatures.lua | 0 | `overrides/creatures.json` **ist seit Paket E weg** (spawnCount entfiel mit format 2); `Creatures.lua` hat keine benannte Ausnahme mehr, die Geräte-Regel von Paket F ist eine allgemeine Regel | – |
 | Benannte Ausnahmen der Weltdrops (Rezepte, die die Regel zu Weltdrops macht, EldoUI nicht) | World.lua | 11 | `overrides/world.json` (`notWorldDrop`, von Hand, mit Begründung; `extract.HAND_KEPT`) | Item existiert; die Regel braucht die Ausnahme noch |
 | Instanzen: Namen, Karte, Art, Stufen, Größe, Status, Aliase, Eltern, Gebiet, Phase, Boss-Reihenfolge mit `rare`/`also`/`object`, Flügel, die Quests, die die Zonenregel nicht stellt (229), `instanceOrder`, `groups` | Instances.lua | 33 Instanzen, 272 Bosse, 4 Gruppen | `overrides/instances.json` (P7 ✅) | Karte, Boss-NPCs, Objekte und Quests existieren; jeder Boss (Rang 3 oder Kredit von `instance_encounters`) mit Loot ist genannt; Hand-Quest noch nötig (`WARNING`); Aliase eindeutig, Reihenfolge vollständig, Flügel und `parent` passen, keine Quest doppelt, `kind`/`status` aus der erlaubten Menge, `phase` steht in `phases.json` (Exit-Code 2) |
 | Benannte Ausnahmen zu Spawns und Services (P6: Waffenmeister kommen aus dem Untertitel, keine Liste) | Spawns.lua, Services.lua | 1 + 1 | `overrides/spawns.json` (`spawnsOf`), `overrides/services.json` (`name`), von Hand mit Begründung (`extract.HAND_KEPT`) | Kreatur steht in der Tabelle; die Ausnahme ist noch nötig |
@@ -723,10 +752,43 @@ Dateien in format 2, Referenz ist der eigene Stand), der Workflow prüft das wö
 
 1. **Wechsel auf einen neueren classic-db-Stand** mit eigenem Versionsschema (`LD.version`, `attuneVersion`;
    Entscheidung 6 und Frage 6; seit Paket E „con-1“, das Update wird „con-2“), siehe „Offene Punkte für das
-   Update-Paket“ in Abschnitt 1. Der Wächter liefert den Diff dafür (Issue mit Label `classic-db`). **Offen.**
+   Update-Paket“ in Abschnitt 1. Der Wächter liefert den Diff dafür (Issue mit Label `classic-db`). **Erledigt mit
+   Paket F** (classic-db `be949c5`, „con-2“); das nächste Update geht wie unten beschrieben.
 2. ~~**Chinesische Quests**~~ (Entscheidung 7): **entfällt** auf Wunsch des Nutzers (nur Deutsch und Englisch);
    `Locale/zhCN.lua` ist mit Paket E ganz weg.
 3. ~~**`format = 2`**~~ (Frage 4): **erledigt mit Paket E** (Tabelle bei Frage 4).
+
+### So geht das nächste Update
+
+So lief Paket F; die Schritte gelten für jeden neuen classic-db-Stand, den der Wächter meldet.
+
+1. **Aufsetzen:** `apt-get install mariadb-server lua5.1 lua-check`, classic-db mit Historie klonen
+   (`GIT_LFS_SKIP_SMUDGE=1`), außerhalb des Repos; je ein `git worktree` für `LD.commit` und den Ziel-Commit.
+2. **Ausgangsstand:** `build_db.sh <alt> <snap-alt>`, dann `generate.py --db <snap-alt> --check`: 0 Abweichungen,
+   sonst zuerst das klären.
+3. **Ziel-Commit festhalten** (Hash, Datum) und `build_db.sh` zweimal bauen: die Momentaufnahmen müssen byte-gleich
+   sein. Dabei ansehen: umbenannte Update-Dateien (Ladereihenfolge), `db_version` gegen `sql/updates/mangos` in
+   mangos-classic (eine umbenannte oder entfernte Spalte, die wir lesen, gibt Exit-Code 2), neue Ladefehler (nur
+   `KNOWN_LOCALE_ERRORS` darf durch).
+4. **Erzeugen in einen Scratch-Ordner** (`--data` auf eine Kopie von `EldoUI_LootData/`) und jede Änderung
+   erklären: die Momentaufnahmen Tabelle für Tabelle vergleichen (nach Schlüssel), jede geänderte Ausgabezeile einer
+   geänderten Eingabezeile und diese einer Update-Datei zuordnen. Guids stehen nicht immer als Zahl in der Datei:
+   `SET @CGUID := <n>` mit `@CGUID+<k>` auflösen, und Folgen wie in 4852 (`SET @MOVID=@CGUID; SET @CGUID=@CGUID+1`,
+   dazwischen auch feste `SET @MOVID=<n>`) der Reihe nach mitzählen; Instanz-Dateien setzen `@CGUID` je Instanz
+   (Zul'Gurub 3090000). Eine Änderung
+   ohne Quelle ist ein Generatorfehler. Warnungen einzeln ansehen; `overrides/version.json` meldet sich immer.
+5. **Hand-Daten und Regeln:** prüfen, dass `overrides/*.json` auf Vorhandenes zeigt, und die Regeln mit nur einem
+   Beleg (README) samt den Spielräumen der Schwellen nachmessen.
+6. **Version:** `overrides/version.json` (`con-<n+1>`, `attuneVersion` mit 7 Zeichen des Commits), `.toc`
+   `Version` und `X-Data-Source` (`tools/ci/check_toc.py` prüft beide gegen `Core.lua`); dann
+   `generate.py --db <snap-neu>` ins Repo, `--check` neu 0, gegen den alten Stand ≠ 0. Der Test von
+   `test_watch_lootdata.py` zum letzten Wechsel nennt den Commit fest und muss mitwandern.
+7. **Forever-Overlay:** `tools/forever/generate.py --only item_overlay` (lootdata vor forever); jede Änderung muss
+   aus `Items.lua` folgen; danach `tools/forever/generate.py --check`.
+8. **Tests:** `test_generate.py`, `test_watch_lootdata.py`, `lua5.1 tools/lootguide/test_lootdata_format.lua`
+   (prüft die Version), `tools/ci/check_all.sh`, Harness mit und ohne `--locale deDE`. Der Wächter schließt das
+   Issue des alten `LD.commit` beim nächsten Lauf selbst.
+9. **Doku und Spiel:** CHANGELOG, die beiden READMEs, dieser Plan; eine kurze Liste für den Blick ins Spiel.
 
 ## 7. Wächter
 
@@ -797,7 +859,7 @@ Dateien in format 2, Referenz ist der eigene Stand), der Workflow prüft das wö
    `attuneVersion`) im Scratch-Ordner der Paket-Sitzung; Leser-Test `tools/lootguide/test_lootdata_format.lua`.
 5. **Handgepflegte Teile als JSON unter `tools/lootdata/overrides/`**, wie EldoUIs Dateiköpfe es vorsehen?
    *Empfehlung: ja.*
-6. **Versionen:** *(Paket E: „con-1“ und „con-1-ec4f596“, siehe Entscheidungen 6)*
+6. **Versionen:** *(Paket E: „con-1“ und „con-1-ec4f596“, Paket F: „con-2“ und „con-2-be949c5“; siehe Entscheidungen 6)*
    - `LD.version` „1.8.0“ und `attuneVersion` „1.8.0-ec4f596“ bleiben, solange sich der Inhalt nicht ändert. Ab
      dem ersten eigenen Inhalt gilt ein eigenes Schema, z. B. „con-1“ und „con-1-<commit>“.
    - Achtung: `attuneVersion` steuert den Gildenabgleich. Eine andere Version trennt den Abgleich mit

@@ -1,6 +1,6 @@
 {
- "attuneVersion": "con-1-ec4f596",
- "commit": "ec4f596146be6467ea93c57397858e329e2db852",
- "version": "con-1",
- "why": "conUI's own versions (BAUPLAN.md, Entscheidungen 6 and question 6): con-<n> counts our releases of the data, attuneVersion adds the classic-db commit. con-1 is format 2 (the fields nothing read are gone). attuneVersion keys the guild sync of attunement progress; only players with the same value compare. Raise <n> when the content changes (a new classic-db commit or a change of the rules) and set the commit here."
+ "attuneVersion": "con-2-be949c5",
+ "commit": "be949c535ef82983399367c4db31bbe9b49bbfdc",
+ "version": "con-2",
+ "why": "conUI's own versions (BAUPLAN.md, Entscheidungen 6 and question 6): con-<n> counts our releases of the data, attuneVersion adds the classic-db commit. con-1 is format 2 (the fields nothing read are gone) at ec4f596; con-2 is classic-db be949c5 (2026-12-04). attuneVersion keys the guild sync of attunement progress; only players with the same value compare. Raise <n> when the content changes (a new classic-db commit or a change of the rules) and set the commit here."
 }

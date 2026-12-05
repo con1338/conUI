@@ -465,8 +465,8 @@ def render(report, limit=MAX_LIST):
             if header_only:
                 lines += ["", "Nur die erste Zeile: " + listing(["`%s`" % code(p) for p in header_only], limit)]
             if check["warnings"]:
-                lines += ["", "Warnungen des Generators (beim Wechsel erwartet, z. B. `overrides/version.json` oder "
-                          "`snapshotCount`; die anderen ansehen):"]
+                lines += ["", "Warnungen des Generators (beim Wechsel erwartet: `overrides/version.json`; "
+                          "die anderen ansehen):"]
                 lines += ["- %s" % clean(w, 300) for w in check["warnings"][:limit]]
                 if len(check["warnings"]) > limit:
                     lines.append("- … %d weitere" % (len(check["warnings"]) - limit))
@@ -474,7 +474,7 @@ def render(report, limit=MAX_LIST):
         "",
         "**Was tun**",
         "- Nicht automatisch übernehmen: Ein neuer Stand braucht einen Blick ins Spiel. Der Wechsel ist ein eigenes "
-        "Paket (`tools/lootdata/BAUPLAN.md`, „Offene Punkte für das Update-Paket“).",
+        "Paket (`tools/lootdata/BAUPLAN.md`, „So geht das nächste Update“).",
         "- Lokal: classic-db am neuen Commit holen, `tools/lootdata/build_db.sh <checkout> <snap>`, dann "
         "`python3 tools/lootdata/generate.py --db <snap> --check --lines 50`.",
         "- Danach (neues `Items.lua`): `python3 tools/forever/generate.py --only item_overlay`.",
