@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """The texts of conUI's code that a language pack translates, read from the
-code itself: the key list without EldoUI's Danish pack.
+code itself: the key list of the German pack (tools/locale/deDE.py).
 
-  python3 tools/locale/keys.py            # how many, and how they compare with the Danish list
+  python3 tools/locale/keys.py            # how many, by rule
   python3 tools/locale/keys.py --list     # every key, one per line (JSON strings)
 
 EldoUI's rules for texts (EldoUI/Core/Locale.lua) say where a key stands:
@@ -16,12 +16,13 @@ EldoUI's rules for texts (EldoUI/Core/Locale.lua) say where a key stands:
   local table (values = MODES with local MODES = { ... });
 * E:Plural(n, "%d item", "%d items"): the second text is the key, a plural;
 * every text on a line marked "-- no-L (translated where shown)";
-* the Loot Guide's own language tables (Modules/LootGuide/Locale/deDE.lua).
+* the Loot Guide's own language tables (Modules/LootGuide/Locale/deDE.lua);
+* SHOWN below: a few names the code shows as they are, kept by hand.
 
 EldoUI's own key tools (tools/locale_keys.py, tools/locale_scan.py) are not
-published; this one follows the same written rules. tools/locale/deDE.py
-uses it with --keys code, and `keys.py` shows how close it is to the Danish
-list while that list is still kept.
+published; this one follows the same written rules. When it still followed
+EldoUI's Danish pack (removed since), it found 21,944 of that pack's 21,965
+keys; tools/locale/test_keys.py guards what it finds now.
 """
 import argparse
 import collections
@@ -46,7 +47,8 @@ SIMPLE = {
     "AddCommand": re.compile(r":AddCommand\(\s*" + S + r"\s*,\s*" + S),
     "ConfigPage": re.compile(r":RegisterConfigPage\(\s*" + S + r"\s*,\s*" + S),
 }
-PLURAL = re.compile(r":Plural\((?:[^,()]|\([^()]*\))*,\s*" + S + r"\s*,\s*" + S + r"\s*\)")
+# The count may hold calls two deep: E:Plural(math.floor(Seconds() / 60), ...)
+PLURAL = re.compile(r":Plural\((?:[^,()]|\((?:[^()]|\([^()]*\))*\))*,\s*" + S + r"\s*,\s*" + S + r"\s*\)")
 VALUES = re.compile(r"\bvalues\s*=\s*(\{|[A-Za-z_][A-Za-z0-9_]*\b)")
 VALUE_TEXT = re.compile(r"=\s*" + S + r"|[{,;]\s*" + S + r"\s*(?=[,;}])")
 NO_L = "-- no-L (translated where shown)"
@@ -77,14 +79,24 @@ def is_text(key):
 
 
 # Rules that name a key on purpose: a format such as "%d h", "(%d)" or
-# "10 x 10" is a key there too (German writes "%d Std."), a lone "!" or "12"
-# is not. The looser rules (values, no-L) keep to texts with words.
+# "10 x 10" is a key there too (German writes "%d Std."), and so is a single
+# letter (the compass's E.Key("E") is "O" in German, the X and Y of a
+# position slider); a lone "!" or "12" is not. The looser rules (values,
+# no-L) keep to texts with words.
 EXACT = {"L", "Translate", "Key", "field", "AddCommand", "ConfigPage", "Plural"}
 FORMAT = re.compile(r"%[-+ #0-9.]*[sdfgixXc%]")
 
 
 def is_format(key):
     return bool(FORMAT.search(key) or re.search(r"\d.*[A-Za-z]|[A-Za-z].*\d", key))
+
+
+# Names the code shows as they are, which the rules take for names: the
+# choices of QoL > Screenshot format (Modules/QoL/Tweaks.lua,
+# values = { png = "PNG", jpg = "JPG", tga = "TGA" }). The German pack has
+# them (the same text), so the key list keeps them.
+SHOWN = {"JPG": "EldoUI/Modules/QoL/Tweaks.lua", "PNG": "EldoUI/Modules/QoL/Tweaks.lua",
+         "TGA": "EldoUI/Modules/QoL/Tweaks.lua"}
 
 NAME_LIKE = re.compile(r"^[\w\\/.:-]+$")
 
@@ -173,7 +185,7 @@ def code_keys(root=ROOT):
         with open(path, encoding="utf-8", errors="replace") as fh:
             text = fh.read()
         for key, plural, rule in scan_text(text):
-            if not (is_text(key) or (rule in EXACT and is_format(key))):
+            if not (is_text(key) or (rule in EXACT and (is_format(key) or re.search(r"[A-Za-z]", key)))):
                 continue
             entry = keys.setdefault(key, {"plural": False, "files": [], "rules": []})
             entry["plural"] = entry["plural"] or plural
@@ -181,6 +193,13 @@ def code_keys(root=ROOT):
                 entry["files"].append(rel)
             if rule not in entry["rules"]:
                 entry["rules"].append(rule)
+    for key, rel in SHOWN.items():
+        if os.path.exists(os.path.join(root, rel)):
+            entry = keys.setdefault(key, {"plural": False, "files": [], "rules": []})
+            if rel not in entry["files"]:
+                entry["files"].append(rel)
+            if "shown" not in entry["rules"]:
+                entry["rules"].append("shown")
     table = os.path.join(root, LOOTGUIDE_TABLE)
     if os.path.exists(table):
         with open(table, encoding="utf-8", errors="replace") as fh:
@@ -220,18 +239,6 @@ def main():
     rules = collections.Counter(r for e in keys.values() for r in e["rules"])
     print("%d keys in the code (%d plural)" % (len(keys), sum(1 for e in keys.values() if e["plural"])))
     print("  by rule: " + ", ".join("%s %d" % kv for kv in rules.most_common()))
-    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-    import deDE  # noqa: E402 (needs lua5.1 for the Danish files)
-    try:
-        da = deDE.danish_sections()
-    except (OSError, KeyError):
-        print("no Danish pack to compare with")
-        return 0
-    danish = {k for s in da for k in da[s]}
-    both = danish & set(keys)
-    print("Danish list: %d keys, %d of them found here (%.1f %%)" % (len(danish), len(both),
-                                                                     100.0 * len(both) / max(1, len(danish))))
-    print("only in the Danish list: %d; only here: %d" % (len(danish - set(keys)), len(set(keys) - danish)))
     return 0
 
 

@@ -1114,6 +1114,7 @@ E:RegisterLocale("deDE", function() return {
 	["Custom color"] = "Eigene Farbe",
 	["Custom colors"] = "Eigene Farben",
 	["Custom file ID or path..."] = "Eigene Datei-ID oder eigener Pfad...",
+	["Custom groups"] = "Eigene Gruppen",
 	["Custom scale"] = "Eigene Skalierung",
 	["Custom sound"] = "Eigener Ton",
 	["Custom tags"] = "Eigene Tags",
