@@ -1,0 +1,586 @@
+# Bauplan: Gold-Farm-Guide im Loot Guide
+
+Stand: 2026-12-05. **Nur Plan, noch keine Umsetzung.** Der Plan geht dem Nutzer zur Entscheidung (Abschnitt 6, „Offene
+Fragen“) und wird danach in Paketen umgesetzt (je Paket: Untersitzung, Prüfung, Gegenprüfung, PR).
+
+Wunsch des Nutzers (Horde, PvE, EU, deutscher Client, Stufe 42, spielt allein): Der Guide zeigt, **welche Stellen sich
+gerade lohnen, um Gold zu farmen**. Zuerst Mobs und ihre Drops, als Zusatz eventuell Angeln; Kürschnern, Kräuter und
+Erz vorerst nicht. Alle Stufen, mit Filter auf die eigene Stufe. Preise **nur aus dem eigenen Auktionshaus-Scan**,
+keine externen Preisseiten, keine mitgelieferten Preise.
+
+Alle Zahlen unten sind gemessen: classic-db @ `be949c5` (der Stand von `EldoUI_LootData`, Version „con-2“), gebaut mit
+`tools/lootdata/build_db.sh` (36 s im Container), dazu Client-Tabellen von wago.tools (WoW: Forever 1.60.1.71309 und
+Classic Era 1.15.9.70576). Die Mess-Skripte liegen in [`proto/`](proto/) (Abschnitt 5, „So nachrechnen“). Was sich
+nicht messen ließ, steht als **offen** da.
+
+## Kurzfassung
+
+- **Rechnung:** Gold pro Kill = Münzen (Mittel aus `MinLootGold`/`MaxLootGold`) + Σ erwartete Menge × Wert jedes
+  Drops. Wert = Auktionspreis aus dem eigenen Scan (abzüglich Auktionshaus-Anteil), höchstens bis hinunter zum
+  Händlerpreis; Graues und Seelengebundenes immer Händlerpreis, Questdrops nie. Gold pro Stunde = Gold pro Kill ×
+  Kills pro Stunde; die Kills kommen aus einem einfachen, erklärbaren Zeitmodell (Kampfzeit nach Stufe und Rang, Rast,
+  Looten, Laufweg im Lager) mit einer Obergrenze aus Lagergröße und Respawn.
+- **Daten:** `EldoUI_LootData` hat dafür heute fast nichts: keine Münzen, keine Händlerpreise, keinen Respawn, keine
+  Welt-Drops in `LD.loot`, kein Graues und kaum Handelswaren; nur 123 der 251 Kandidaten der Stufe 38–48 haben
+  überhaupt einen `LD.loot`-Eintrag. Vorschlag: **eine neue Datei `Gold.lua`** aus einem neuen Generator
+  `gen/gold.py`, rund **880 KB** (kompakt, Welt-Drops pauschal je Qualität) statt 2,2 MB (jedes Item einzeln). Heute
+  sind es 3,8 MB; Ladezeit +10 ms, Lua-Speicher +1,4 MB (gemessen mit Lua 5.1). `LD.format` bleibt 2.
+- **Prototyp Stufe 38–48** (offene Welt, Spieler 42, ohne Elite, Lager ab 4 Spawns): **Variante A** (nur Münzen und
+  Händlerpreise) 8,9 bis 12,6 g/h in den Top 15, vorn Todesstoßtaranteln (Sümpfe des Elends), Basilisken und
+  Eisenfellbären (Feralas), Wüstenläufer (Tanaris) und Skullsplitter-Trolle (Schlingendorntal). **Variante B** (mit
+  **erfundenen** Auktionspreisen) 14,6 bis 20,4 g/h; Elementar-Verbannte (Elementarfeuer, -erde), Spinnen (Spinnenseide)
+  und Mobs mit Mustern rücken nach vorn. Das passt zu bekannten Farmstellen dieser Stufe (mit Vorsicht, Abschnitt 5).
+- **Die Rangliste ist empfindlich:** Die Top 15 liegen in A nur 30 % auseinander; eine andere Kampfzeit oder ein anderer
+  Stufeneffekt tauscht 4 bis 10 der 15 Plätze. Der Guide soll darum **Gruppen** zeigen („sehr gut / gut“), die Annahmen
+  im Tooltip offenlegen und eigene Messungen der Farming-Leiste daneben stellen.
+- **Angeln:** classic-db hat Fang-Tabellen für 135 Gebiete und die Fertigkeit für 65; der Händlerwert liegt bei 10 bis
+  24 Kupfer pro Wurf (rund 0,25 bis 0,7 g/h bei 300 Würfen). Ohne Auktionspreise für Fisch lohnt es nicht; mit Scan ist
+  eine Schätzung je Zone möglich. Empfehlung: als letztes, kleines Paket.
+- **6 Pakete** (Abschnitt 6), **9 offene Fragen** mit Empfehlung, **8 Risiken**.
+
+## 1. Die Rechnung
+
+### 1.1 Gold pro Kill
+
+**Münzen.** `creature_template` hat die Spalten `MinLootGold` und `MaxLootGold` (Kupfer; geprüft in `meta.json` der
+Momentaufnahme). 2 869 der 10 384 Kreaturen haben Münzen. Der Server würfelt gleichverteilt zwischen beiden Werten;
+der Guide nimmt das Mittel. Tiere geben keine Münzen (73 Tiere unter den Kandidaten 38–48, keines mit Münzen); bei
+Humanoiden der Stufe 38–48 machen Münzen 29 % des Werts pro Kill aus (Händlerpreise).
+
+**Drops.** Für jede Zeile der Loot-Tabelle die **erwartete Menge pro Kill** (nicht „mindestens einmal“ wie in
+`gen/loot.py`, denn Gold zählt jede Kopie):
+
+- Gruppe 0: Chance × mittlere Anzahl (`mincountOrRef` bis `maxcount`, Mittel). Gruppe > 0: genau eine Zeile je Wurf;
+  Zeilen mit eigener Chance behalten sie, die Zeilen mit Chance 0 teilen sich den Rest von 100 gleich (dieselbe Regel
+  wie Regel 2 in `gen/loot.py`). Die erwartete Menge ist die Chance der Zeile × Anzahl.
+- Referenz (`mincountOrRef < 0`) mit Chance p und `maxcount` n: p × n × erwartete Menge der Referenztabelle (rekursiv).
+- **Questdrops** (negative Chance) zählen **nicht**: sie fallen nur mit der Quest und sind nicht verkäuflich.
+- **Bedingungen:** Zeilen, die nur mit aktivem Event fallen (`loot.Conditions.is_event`, dieselbe Regel wie heute),
+  zählen nicht. Alle anderen Bedingungen ändern keine Chance (wie heute).
+
+**Welt-Drops 60000–60999.** Heute fallen sie nach Regel 1 aus `LD.loot` heraus; für Gold zählen sie **mit**, denn sie
+sind ein großer Teil des Werts. Gemessen:
+
+| | |
+|---|---|
+| Tabellen | 294 (`reference_loot_template` 60000–60999) |
+| Zeilen | 29 905: grau 322, weiß 1 785, **grün 24 600**, blau 2 685, episch 513 |
+| Kreaturen der Auswahl (unten) mit Verweis darauf | 3 279 von 3 538 |
+| Anteil am Wert pro Kill, Kandidaten 38–48, Händlerpreise | **39,7 %** (grau 19,6, grün 17,0, blau 1,6, weiß 1,3, episch 0,2) |
+| je Item gespeichert | 29 904 Einträge, 430 KB |
+| pauschal je Qualität gespeichert | 294 Einträge, 38 KB (unten) |
+
+Die übrige Zusammensetzung (Variante A, 251 Kandidaten, Summe aller Werte pro Kill): eigene graue Drops 21,3 %, Münzen
+18,8 %, eigene weiße Drops (Handelswaren, Stoff) 17,5 %, eigene grüne Drops 2,7 %.
+
+**Pauschal statt je Item.** Ein Welt-Drop hat pro Kill eine winzige erwartete Menge: 72 380 Einträge grüner Items in
+den Kreatur-Tabellen selbst liegen unter 0,1 % pro Kill und bringen zusammen über alle Mobs nur 4 g Händlerwert. Je
+Item einen Auktionspreis nachzuschlagen, ändert das Ergebnis kaum, kostet aber 1,3 MB. Vorschlag (Frage 1):
+
+- Ein Item mit erwarteter Menge ≥ 0,1 % pro Kill steht einzeln drin (Kreatur-Tabelle und Referenzen außer
+  60000–60999).
+- Alles darunter und **jede Welt-Drop-Tabelle** steht **pauschal je Qualität**: Summe aus erwarteter Menge ×
+  Händlerpreis (`q2:<Kupfer>`).
+- Zur Laufzeit wird ein pauschaler Händlerwert mit einem **Qualitätsfaktor aus dem eigenen Scan** bewertet: Median über
+  alle Items dieser Qualität mit Scan-Preis von (Netto-Auktionspreis ÷ Händlerpreis), getrennt nach Itemstufe in
+  10er-Bändern. Ohne Scan ist der Faktor 1 (Händlerpreis). Das ist erklärbar („grüne Welt-Drops: Händlerwert × 2,7,
+  aus 412 grünen Items deines Scans“) und braucht keine fremden Preise.
+
+**Wert eines Items** (Frage 2):
+
+| Item | Wert |
+|---|---|
+| grau (Qualität 0) | Händlerpreis |
+| seelengebunden beim Aufheben (`bonding` 1) oder Quest-Item (`bonding` 4) | Händlerpreis (oft 0) |
+| sonst, mit Scan-Preis | max(Händlerpreis, Auktionspreis × (1 − Auktionshaus-Anteil)) |
+| sonst, ohne Scan-Preis | Händlerpreis, im Eintrag als „ohne Auktionspreis“ gezählt |
+
+Der Auktionshaus-Anteil steht schon im Auktions-Modul (`FACTION_CUT` 5 %, `NEUTRAL_CUT` 15 %, `M.HouseCut()`). Der
+Händlerpreis ist die Untergrenze, weil man jedes Item verkaufen kann. Entzauberungswerte
+(`Auction:GetDisenchantValue`) zählen nicht (der Nutzer hat keinen Beruf genannt; Frage 8).
+
+### 1.2 Vom Wert pro Kill zum Wert pro Stunde
+
+Ein Modell, das sich in einem Tooltip erklären lässt. Je Mob das **größte Lager** (dieselbe Lager-Regel wie
+`gen/camps.py`: k-means mit höchstens 3 Gruppen, Zusammenlegen unter 80 Yards):
+
+```
+Kampfzeit  = 20 s × max(0,5; 1 + 0,08 × (Mobstufe − Spielerstufe)) × (3 bei Elite)
+Zyklus     = Kampfzeit × 1,25 (Rast) + 5 s (Looten) + max(10 Yards; Abstand zum nächsten Spawn) ÷ 7 Yards/s
+Tempo      = 3600 ÷ Zyklus                      (Kills pro Stunde, wenn immer ein Mob da ist)
+Respawn    = Spawns im Lager × 3600 ÷ mittlerer Respawn der Spawns im Lager
+Kills/h    = min(Tempo, Respawn)
+Gold/h     = Gold pro Kill × Kills/h
+```
+
+Begründung der Annahmen:
+
+| Annahme | Wert | Begründung |
+|---|---|---|
+| Kampfzeit gleich starker Mob | 20 s | Grobe Größe für eine Klasse ohne Gruppe in Grün/Blau auf Stufe 40; bewusst eine runde Zahl, die die Farming-Leiste später eicht (unten) |
+| Stufeneffekt | 8 % je Stufe, mindestens 50 % | Höhere Mobs halten länger und treffen öfter; graue Mobs sterben schnell, aber nicht in null Sekunden |
+| Elite | × 3 | Elite haben grob dreifache Lebenspunkte; Elite sind standardmäßig aus (Frage 3) |
+| Rast | 25 % der Kampfzeit | Essen/Trinken nach einigen Kämpfen |
+| Looten | 5 s | Leiche anklicken, Fenster, Laufen |
+| Laufweg | mittlerer Abstand zum nächsten Spawn desselben Mobs im Lager, mindestens 10 Yards, 7 Yards/s | Normale Laufgeschwindigkeit ohne Reittier; Mobs dazwischen zählen nicht (Risiko 4) |
+| Respawn | `creature.spawntimesecsmin`/`max` (Mittel) | classic-db hat **keine** Spalte `spawntimesecs`, sondern diese beiden. Häufigste Werte: 300 s (27 890 von 66 537 Spawns), 7 200 s (6 818), 275 s (5 989), 120 s (3 166) |
+| Raren, Bosse | nicht in der Rangliste | Rang 2, 3, 4: Einzelspawns mit langen, oft zufälligen Respawns; sie haben die Welt-Seite |
+| Lager unter 4 Spawns | nicht in der Rangliste | Ein Einzelspawn ist kein Farmplatz; ohne die Grenze stand in Variante B ein Einzelmob (Schlammwühler, 1 Spawn, 10 Kills/h) auf Platz 1 |
+
+**Wie empfindlich die Rangliste ist** (gemessen mit `proto/analyse.py`; „gleich“ = wie viele der 15 Mobs der
+Basis-Rangliste auch nach der Änderung in den Top 15 stehen; Verschiebung = Median der Rangänderung dieser 15):
+
+| Änderung | A: gleich / Verschiebung | B: gleich / Verschiebung |
+|---|---|---|
+| Kampfzeit 10 s statt 20 | 10/15, 5 | 6/15, 44 |
+| Kampfzeit 30 s | 11/15, 2 | 12/15, 3 |
+| Stufeneffekt 0 % statt 8 % | 8/15, 7 | 5/15, 15 |
+| Stufeneffekt 15 % | 8/15, 3 | 10/15, 5 |
+| Rast 0 % statt 25 % | 13/15, 1 | 8/15, 6 |
+| Rast 50 % | 14/15, 1 | 14/15, 3 |
+| ohne Respawn-Grenze | 11/15, 3 | 13/15, 3 |
+| Lager ab 1 Spawn statt 4 | 15/15, 0 | 14/15, 1 |
+| Lager ab 8 Spawns | 15/15, 0 | 14/15, 1 |
+| gar kein Zeitmodell (nur Gold pro Kill) | 6/15, 26 | 4/15, 24 |
+
+Lesart: Ohne Zeitmodell kippt die Liste (Mobs mit hohem Wert pro Kill, aber zu hoher Stufe oder kleinem Lager). Mit
+Modell hängt die Reihenfolge innerhalb der Top 15 vor allem an Kampfzeit und Stufeneffekt; die Werte liegen eng
+(A: 12,6 bis 8,9 g/h). Folge für die Oberfläche: **Gruppen statt Plätze** (z. B. „Spitze“ = bis 15 % unter dem
+Besten, „gut“ = bis 35 %), die Annahmen im Tooltip, und die eigene Messung daneben.
+
+**Eichen mit der Farming-Leiste.** `EldoUI/Modules/Farming.lua` speichert jede Sitzung je Zone
+(`FarmSessions.zones[zone] = { t, d = Sekunden, g = Münzen, v = Itemwert, x, i, k = geplünderte Leichen, c }`). Daraus
+lassen sich je Zone messen: Kills pro Stunde (`k × 3600 ÷ d`) und Gold pro Stunde (`(g + v) × 3600 ÷ d`). Pro Mob gibt
+es keine Messung (eine Sitzung mischt Mobs), wohl aber pro Zone. Vorschlag (Paket 5):
+
+1. **Daneben stellen:** Im Eintrag „Deine Sitzungen in dieser Zone: 11 g/h, 96 Kills/h (3 Sitzungen)“.
+2. **Eichen:** ein persönlicher Tempo-Faktor = Median über Sitzungen mit mindestens 10 Kills von (gemessene Kills/h ÷
+   Modell-Tempo der Zone bei der Spielerstufe der Sitzung). Er ersetzt die 20 s Kampfzeit, sobald 3 solche Sitzungen
+   da sind; vorher gilt das Modell. Offen: Die Sitzung speichert die Spielerstufe nicht (nur `c` = Charakter); Paket 5
+   müsste `lv` dazuschreiben (eine kleine Änderung an `Farming.lua`).
+3. **Drops prüfen:** `MobInfo` zählt Kills und beobachtete Drops je Mob (`LG:Seen(npc, itemID)`). Weicht ein häufiger
+   Drop deutlich von classic-db ab (etwa Faktor 2 bei mindestens 50 Kills), zeigt der Eintrag einen Hinweis; das ist
+   der einzige Weg, Forever-Abweichungen bei Drops zu sehen (Risiko 1).
+
+### 1.3 Preise
+
+**Was die Preisdatenbank hat** (`EldoUI/Modules/Auction.lua`, Abschnitt „Saved data“):
+`prices["<Realm> - <Fraktion>"][itemID] = { l = letzter Preis, m = niedrigster der behaltenen Tage, t = Zeit des
+letzten Preises, d = { [Tag] = Tagestief } }`. Behalten werden 14 Tage (`HISTORY_DAYS`). Ein Preis ist immer der
+**niedrigste Stückpreis** einer Suche oder eines Vollscans. `M:GetUsualPrice(link, itemID)` gibt schon den **Median der
+Tagestiefs** der letzten 14 Tage, wenn es mindestens 3 Tage gibt (`MIN_USUAL_DAYS`). **Mengen und Angebotszahlen speichert
+die Datenbank nicht** (der Vollscan liest die Menge je Auktion nur, um den Stückpreis zu rechnen).
+
+Vorschlag (Frage 2):
+
+| Lage | Wert | Anzeige |
+|---|---|---|
+| ≥ 3 Tage mit Preis | `GetUsualPrice` (Median der Tagestiefs, 14 Tage) | normal |
+| 1–2 Tage | `l` (letzter Preis) | „unsicher (1 Tag)“ |
+| Preis älter als 14 Tage | wie oben, aber grau | „Preis vom 12.11.“ |
+| kein Preis | Händlerpreis | zählt in „ohne Auktionspreis: 3 von 8 Drops“ |
+| gar kein Scan für diesen Realm und diese Fraktion | nur Händlerpreise | Hinweis oben auf der Seite: „Noch kein Auktionsscan: die Werte sind Händlerpreise. Ein Vollscan im Auktionshaus macht sie genauer.“ |
+
+**Alter:** je Eintrag das Alter des ältesten verwendeten Preises unter den drei wertvollsten Drops (aus `t`), als
+„heute / vor 3 Tagen / vor 2 Wochen“; dazu oben das Datum des letzten Vollscans (`fullScanInfo[realm].at`).
+
+**Ausreißer und Liquidität.** Weil die Datenbank keine Mengen hat, lässt sich ein einziges überteuertes Angebot nicht
+erkennen. Der Median der Tagestiefs dämpft das: ein Ausreißer an einem Tag wirkt nicht. Ein Item, das nur ein einziges
+Mal zu einem hohen Preis gesehen wurde, bleibt aber ein Risiko. Drei Schutzstufen, die ohne neue Daten gehen:
+
+1. Der Median der Tagestiefs statt des letzten Preises (oben).
+2. Ein Item zählt höchstens mit 50 % des Werts pro Kill, wenn es nur 1–2 Tage Preis hat („unsicher“); die Zeile zeigt
+   das.
+3. Der Tooltip zeigt je Drop den Anteil am Wert; ein einzelner Drop über 60 % wird markiert („hängt an einem Item“).
+
+Optional (Frage 9, eigenes kleines Paket): Der Vollscan schreibt je Tag auch die **Zahl der Angebote** und die **Menge**
+mit (`d[Tag] = { Preis, n, q }` oder eine zweite Tabelle). Das ändert das Speicherformat des Auktions-Moduls und
+braucht dort eigene Tests; die Liquidität ließe sich dann zeigen („12 Angebote, 140 Stück“).
+
+### 1.4 Filter
+
+| Filter | Standard | Regel |
+|---|---|---|
+| Stufe | Spielerstufe −4 bis +3 (bei 42: 38–45) | Mittel aus `MinLevel`/`MaxLevel` im Band; Schalter „alle Stufen“; ein Eintrag über der eigenen Stufe bleibt sichtbar, mit Stufe in Orange/Rot |
+| Offene Welt / Instanz | offene Welt | offene Welt = die meisten Spawns auf Karte 0 oder 1 (wie im Prototyp); Instanz = Karte einer Instanz aus `LD.instances` |
+| Elite | aus | Rang 1 zählt nur mit „Elite an“ (mit Faktor 3 in der Kampfzeit) |
+| Fraktion | eigene Fraktion | unten |
+
+**Fraktion aus den Daten.** classic-db hat keine Fraktionstabelle; `creature_template.Faction` ist eine
+**FactionTemplate**-ID der Client-Tabelle. Mit der Client-Tabelle `FactionTemplate` (454 Zeilen bei Forever; jede
+`Faction` aus classic-db ist darin) gilt dieselbe Regel wie im Spielclient:
+
+- **feindlich** für die Horde: die Fraktion des Horde-Spielertemplates (ID 2, `FactionGroup` 5) steht in `Enemies`
+  oder `EnemyGroup & 5`;
+- **freundlich**: in `Friend` oder `FriendGroup & 5`;
+- **neutral**: weder noch (gelbe Mobs, angreifbar);
+- **Spielerseite**: `FactionGroup & 6` (Mitglied von Allianz oder Horde: Wachen, Städte, Dorfbewohner) — fällt immer
+  heraus.
+
+Über alle 10 384 Kreaturen: feindlich 4 400, neutral 946, freundlich 1 352, Spielerseite 3 686, unbekannt 0. Dazu
+fallen weg: Kreaturen mit `NpcFlags` (Händler, Questgeber), Kleintiere (`CreatureType` 8) und nicht angreifbare oder
+nicht wählbare (`UnitFlags` 0x2, 0x100, 0x2000000). Der Generator speichert die Einstufung **für beide Seiten**
+(Horde und Allianz), damit das Addon für jeden Charakter passt. Ruf (etwa „feindlich“ bei Blutsegelbukanieren nach
+Ruf-Quests) ändert die Einstufung im Spiel; das bleibt außen vor (Risiko 6).
+
+## 2. Die Daten
+
+### 2.1 Was fehlt in `EldoUI_LootData`
+
+| Was | Heute | Für Gold nötig |
+|---|---|---|
+| Kreaturen | `LD.mobs` 4 863: eine Auswahl (Quest-NPCs, Farmquellen für Quest-Items, Instanzen, Raren, zähmbare Tiere …) | jede angreifbare Kreatur mit Spawn und Loot oder Münzen: **3 538**, davon 2 468 schon in `LD.mobs`, **1 070 neu**; 2 730 davon mit Spawn in der offenen Welt |
+| Drops | `LD.loot` für 2 066 Kreaturen; ohne Welt-Drops, ohne Graues, weiße Items nur als Quest-Item, Handelswaren meist nicht | jeder verkäufliche Drop mit erwarteter Menge; Welt-Drops; Graues |
+| Kandidaten 38–48 (Prototyp) | 175 von 251 in `LD.mobs`, nur **123** mit `LD.loot` | alle 251 |
+| Münzen | fehlen | `MinLootGold`/`MaxLootGold` |
+| Händlerpreise | fehlen (`LD.price` in `Vendors.lua` ist der **Kaufpreis** von Händler-Items) | `SellPrice` jedes Drops |
+| Bindung | `LD.items` Feld 10, aber nur für Items in `LD.items` | für jeden Drop |
+| Respawn | fehlt | `spawntimesecsmin/max` je Mob (Mittel des Lagers) |
+| Spawns | `LD.spawns` für die Kreaturen von `LD.mobs` | auch für die 1 070 neuen |
+| Fraktion | fehlt | Einstufung je Seite (oben) |
+| deutsche Namen | `L.mobs` für `LD.mobs` und `LD.services` | auch die 1 070 neuen; Item-Namen der Drops kommen zur Laufzeit aus dem Spiel (unten) |
+
+**Neue Datei statt Umbau.** `LD.mobs`, `LD.loot` und `Sources.lua` folgen festen Regeln, auf denen andere Seiten
+stehen (die Farmquellen-Auswahl, `Sources.lua` nennt die besten 8 Quellen je Item). 1 070 Kreaturen und alle Welt-Drops
+dort hinein zu nehmen, würde `Sources.lua`, `Items.lua` und die Locale verschieben und Seiten ändern, die nichts mit
+Gold zu tun haben. Vorschlag: **neue Datei `EldoUI_LootData/Gold.lua`** aus einem neuen Generator `gen/gold.py`, die
+die bestehenden Dateien nicht ändert, mit zwei kleinen, abgeleiteten Erweiterungen:
+
+```lua
+LD.goldFormat = 1
+LD.goldMobs   = { [npc] = "coins|respawn|side|item:ev,...,q2:copper,r60012:ev" }   -- side: Horde/Allianz je ein Zeichen h/n/f/p
+LD.goldRefs   = { [ref] = "item:ev,...,q2:copper,r<ref>:ev" }                      -- Referenzen; 60000–60999 nur pauschal
+LD.sell       = { [item] = copper | "copperb" }                                   -- b: seelengebunden/Quest (nur Händlerpreis)
+LD.goldNames  = { [npc] = "name|minLevel|maxLevel|rank" }                        -- nur die Kreaturen, die LD.mobs nicht hat
+LD.goldSpawns = { [npc] = "map|x,y,z,count;..." }                                 -- dieselbe Form wie LD.spawns, nur die neuen
+```
+
+Erweiterungen: `Locale/deDE.lua` `L.mobs` nimmt nach Regel auch die Schlüssel von `LD.goldNames` (37 KB);
+`Core.lua` zählt `goldMobs`. `LD.spawns` bleibt, wie es ist; `LG:SpawnPoints` liest für Gold-Mobs ohne `LD.spawns`
+`LD.goldSpawns`.
+
+**Größe** (gemessen mit `proto/size.py`, Entwurf der Datei mit allen 3 538 Kreaturen):
+
+| Teil | je Item | kompakt (Vorschlag) |
+|---|---|---|
+| `goldMobs` | 1 615 KB, 133 885 Einträge | 708 KB, 56 623 Einträge |
+| `goldRefs` | 430 KB, 479 Tabellen, 32 216 Einträge (Welt-Drops 29 904) | 38 KB, 479 Tabellen, 2 606 Einträge (Welt-Drops 294) |
+| `sell` | 101 KB, 5 944 Preise | 58 KB, 3 272 Preise |
+| `goldSpawns` | 56 KB, 1 070 Kreaturen | 56 KB |
+| `goldNames` | 41 KB, 1 070 Kreaturen | 41 KB |
+| **Gold.lua** | **2 190 KB** | **880 KB** |
+| `Locale/deDE.lua` dazu | 36 KB | 36 KB |
+
+**Wirkung auf Ladezeit und Speicher** (Lua 5.1 im Container, `proto/load.lua`, je drei Läufe; der Spielclient ist
+anders schnell, das Verhältnis zählt):
+
+| | Bytes | Laden | Lua-Speicher |
+|---|---|---|---|
+| heute, 15 Dateien ohne Locale | 3,8 MB (mit Locale) | 39–51 ms | 6,7 MB |
+| Gold.lua je Item | +2,2 MB | +13–21 ms | +2,8 MB |
+| **Gold.lua kompakt** | **+0,9 MB** | **+7–11 ms** | **+1,4 MB** |
+
+Der Ordner lädt bei Bedarf (außer Kampf, einige Sekunden nach dem Login), daher spürt man +10 ms nicht. Weitere
+Einsparung, wenn nötig: nur Spawns in der offenen Welt und in Instanzen bis Stufe 60 (2 730 statt 3 538 Kreaturen,
+nicht gemessen) oder die Einträge unter 1 Kupfer Händlerwert pro Kill weglassen (nicht gemessen).
+
+### 2.2 Händlerpreise: classic-db oder Forevers `ItemSparse`
+
+Vergleich aller Items (Spalten `item_template.SellPrice` und `ItemSparse.SellPrice`, Forever 1.60.1.71309):
+
+| | |
+|---|---|
+| Items classic-db / Forever / gemeinsam | 17 718 / 19 403 / 12 590 |
+| gemeinsam, `SellPrice` verschieden | 655 (fast alle „Monster - …“-Waffen, die man nicht bekommt) |
+| gemeinsam, Bindung verschieden | 268 |
+| **Drop-Items** (alles, was eine Kreatur-Tabelle geben kann) | 6 804 |
+| davon `SellPrice` verschieden | **19** (12 bei Forever niedriger, z. B. Naxxramas-Beute auf rund ein Viertel; 6 bei Forever 0; 1 höher) |
+| davon **nicht in Forevers `ItemSparse`** | **4 447**, vor allem grüne und blaue Rüstung und Waffen (2 504 grüne Rüstungsteile) |
+
+Die Classic-Era-Tabelle (1.15.9.70576) hat 24 442 Items und enthält die fehlenden (Stichprobe 15269). Ob Forever diese
+Items **entfernt** hat oder sie nur nicht in der Client-Tabelle führt (vom Server nachgeladen), ist **offen**; das
+lässt sich nur im Spiel prüfen (`GetItemInfo` auf einige IDs, Risiko 2).
+
+Vorschlag: der Generator nimmt `item_template.SellPrice` und ersetzt ihn durch Forevers Wert, wo Forever das Item führt
+und anders bepreist (wie das Item-Overlay `EldoUI/Data/ItemOverlay.lua`, nur für Preise: eine Datei
+`EldoUI/Data/ForeverSellPrices.lua` aus `tools/forever/generate.py`, oder direkt beim Lesen von `LD.sell`). Zur Laufzeit
+gilt zuerst `GetItemInfo` (11. Wert), wenn das Item im Cache ist; das ist der Preis, den das Spiel wirklich zahlt.
+
+### 2.3 Was zur Laufzeit gerechnet wird und was im Generator
+
+| Generator (fest) | Laufzeit (braucht Preise oder Spieler) |
+|---|---|
+| erwartete Mengen je Item, Referenzen, Welt-Drops pauschal | Wert jedes Items (Scan, Händler, Bindung) |
+| Münzen (Mittel), Respawn (Mittel je Lager), Lager | Qualitätsfaktoren der Pauschalen aus dem Scan |
+| Fraktions-Einstufung je Seite | Filter (Stufe, Welt/Instanz, Elite, Seite) |
+| Spawns, Namen, Händlerpreise, Bindung | Kampfzeit nach Spielerstufe, Gold/h, Gruppen, Sortierung |
+| — | Eichung aus Farming-Sitzungen, MobInfo-Hinweise |
+
+Item-Namen der Drops stehen nicht in `Gold.lua` (die meisten Handelswaren und grauen Items fehlen in `LD.items`); die
+Seite zeigt nur die drei wertvollsten Drops je Eintrag und holt deren Namen und Symbole aus dem Spiel
+(`C_Item.GetItemInfo`, mit `Item:ContinueOnItemLoad` für nicht geladene Items).
+
+### 2.4 Format und Version
+
+- **Kein Format 3.** `Gold.lua` ändert keinen bestehenden Datensatz; die heutigen Leser bleiben gleich. `LD.format`
+  bleibt 2. Die neue Datei trägt ein eigenes `LD.goldFormat = 1`; die Gold-Seite liest nur diese Fassung und zeigt
+  sonst „Loot-Daten zu alt“.
+- **Version** `con-3` (`overrides/version.json`, `.toc`, README des Ordners); `attuneVersion` bleibt (Gilden-Abgleich
+  unberührt).
+- `generate.py --check` vergleicht auch `Gold.lua`; der Workflow und der Wächter brauchen nichts Neues außer der
+  Client-Tabelle `FactionTemplate` (unten).
+- **Client-Tabelle:** `FactionTemplate` kommt wie `CreatureSpellData` über `export.py` in die Momentaufnahme
+  (`client.FactionTemplate.tsv.gz`, Classic Era `CLIENT_BUILD`, sha256 in `CLIENT_SHA256`). Lizenzhinweis im README des
+  Ordners wie bei `CreatureSpellData`.
+
+## 3. Die Oberfläche
+
+**Eigene Seite „Gold farmen“** (`LG:RegisterPage("gold", …)`, Datei `UI/Pages/Gold.lua`), nicht ein Abschnitt der
+Welt-Seite: Die Welt-Seite ist nach Zone gegliedert, der Gold-Guide ist eine Rangliste über Zonen hinweg. Später kann
+die Welt-Seite je Mob ein kleines „≈ 9 g/h“ zeigen (nicht Teil der Pakete).
+
+```
+┌ Gold farmen ────────────────────────────────────────────────────────────────────────┐
+│ Stufe [38–45 ▾]  [Offene Welt ▾]  [ ] Elite   Preise: Vollscan vor 2 Tagen (Horde)  │
+│ Spitze ───────────────────────────────────────────────────────────────────────────── │
+│ ◉ Todesstoßtarantel        Sümpfe des Elends  40–41   16 s/Kill   ≈ 20 g/h   [Karte]│
+│   Dicke Spinnenseide · Schattenseide · Tropfender Spinnenunterkiefer    Preise: 2 T. │
+│ ◉ Schurke der Wüstenläufer Tanaris            43–44   18 s/Kill   ≈ 18 g/h   [Karte]│
+│   Muster: Feste Skorpidgamaschen · Magiestoff · Münzen 2 s 36           Preise: heute│
+│ Gut ──────────────────────────────────────────────────────────────────────────────── │
+│ …                                                                                   │
+│ Deine Sitzungen in Tanaris: 15 g/h, 102 Kills/h (3)                                 │
+└─────────────────────────────────────────────────────────────────────────────────────┘
+```
+
+Ein Eintrag: Porträt, Name, Zone (aus der Lager-Position über die Karten-API, wie die Welt-Seite), Stufe (farbig zur
+eigenen Stufe), Gold pro Kill, **≈ Gold pro Stunde** (gerundet auf ganze Gold), die drei wertvollsten Drops (Symbol,
+Name), Preisalter, ein Hinweis „ohne Auktionspreis: 3 von 8“. Gruppen „Spitze“ und „gut“ statt Platznummern (1.2).
+
+**Klick:** Karte = Lager-Markierung wie bei den Raren (`LG:CycleCamps("npc", id, title)`, jeder Klick das nächste
+Lager); Klick auf den Namen = Kreatur-Seite. Für die 1 070 Kreaturen ohne `LD.mobs`-Eintrag braucht die Kreatur-Seite
+einen Weg über `LD.goldNames` (Name, Stufe, Rang) und `LD.goldMobs` (Drops mit Wert statt Chance).
+
+**Tooltip = die Rechnung**, Beispiel:
+
+```
+Todesstoßtarantel – so ist gerechnet
+  Münzen                          0 s 00
+  Dicke Spinnenseide  0,27 × 15 s 4 s 02   (Auktion, Median 14 Tage, −5 %)
+  Schattenseide       …
+  grüne Welt-Drops    Händler 0 s 61 × 2,7  (Faktor aus 412 Items deines Scans)
+  = 16 s 68 pro Kill
+  Kills/h ≈ 122: Kampf 20 s (Stufe 40–41 gegen 42), Rast 25 %, Looten 5 s, Weg 17 Yards
+           Lager: 20 Spawns, Respawn 6 min 15 s → höchstens 192/h
+  ≈ 20 g 40 s pro Stunde. Classic-Werte; WoW: Forever kann abweichen.
+```
+
+**Leistung.** Gemessen (`proto/bench.lua`, Lua 5.1): alle 3 538 Mobs der kompakten Datei bewerten und sortieren
+**rund 48 ms**; mit Stufenfilter sind es wenige hundert Mobs. Vorschlag:
+
+- Rechnen nur, wenn die Seite offen ist, nie im Kampf; in Häppchen über mehrere Frames (wie der Vollscan schreibt).
+- Zwischenspeicher je Sitzung: Wert pro Kill je Mob (hängt nur an Preisen) und die Werte der Referenzen; verworfen,
+  wenn das Auktions-Modul neue Preise meldet (`Auction:RegisterPriceListener`, gesammelt, höchstens alle 5 s) oder sich
+  Realm/Fraktion ändert. Kills/h hängen an der Spielerstufe: neu bei `PLAYER_LEVEL_UP`.
+- Nichts davon wird gespeichert (keine neuen SavedVariables außer den Filtereinstellungen in `LG:UI()`).
+
+**Deutsche Texte.** Jeder neue Text (Seitentitel, Filter, Tooltip-Zeilen, Hinweise, Gruppen) bekommt seine deutsche
+Fassung im Sprachpaket (`tools/locale/deDE.py check` muss grün sein); die Mob-Namen kommen aus `Locale/deDE.lua`.
+
+## 4. Angeln (Zusatz)
+
+**Datenlage** (gemessen, `proto/fishing.py`):
+
+| Quelle | Inhalt |
+|---|---|
+| `fishing_loot_template` | 135 Gebiete (Zonen und Unterzonen, Schlüssel = AreaTable-ID), 155 Zeilen; fast alle verweisen auf wenige gemeinsame Referenztabellen je Stufe |
+| `skill_fishing_base_level` | 65 Gebiete mit nötiger Fertigkeit (z. B. Tanaris 205, Östliche Pestländer 330); 9 davon (Instanzen) ohne Fang-Tabelle |
+| Fischschwärme (`gameobject_template` Typ 25) | 33 Arten, 24 mit Spawn, 1 471 Spawns; Loot über `gameobject_loot_template`; aktiv ist nur ein Teil (Pools: `pool_gameobject` 20 081 Zeilen, `pool_template` 4 090) |
+| conUI heute | `Fishing.lua`: Fanglog je Zone und Stelle, Würfe und Fänge je Sitzung, Fertigkeitsanstiege; `Gathering`: gefundene Schwärme als Kartenpunkte. In `EldoUI_LootData` nichts zum Angeln |
+
+**Wert pro Wurf** zu Händlerpreisen: Zonen mit Fertigkeit 330 (Östliche Pestländer, Winterquell, Silithus, Brennende
+Steppe) 23,9 Kupfer (Plattenpanzerfisch, erhebliche Heiltränke), Küste von Azshara 17,2, Tanaris 9,5, Zonen mit 205
+(Hinterland, Teufelswald, Un'Goro) 8,3.
+
+**Gold pro Stunde Angeln** lässt sich schätzen als Würfe/h × Wert pro Wurf × Fangquote:
+
+- Würfe pro Stunde: ein Wurf dauert bis zum Platschen (bis rund 20 s) plus Looten. **Offen**, wie viele es sind;
+  `Fishing.lua` misst es je Sitzung (`casts`, `started`) und liefert damit den eigenen Wert. Ohne Messung eine runde
+  Annahme (300 Würfe/h).
+- Fangquote: unter der nötigen Fertigkeit entkommt der Fisch öfter; die genaue Formel steht nicht in classic-db
+  (**offen**). Der Guide zeigt Zonen unter der eigenen Fertigkeit gesondert.
+- Mit 300 Würfen sind es zu Händlerpreisen 0,25 bis 0,7 g/h, weit unter den Mobs (9 bis 12 g/h). Lohnend wird Angeln
+  erst mit Auktionspreisen für Fisch (Steinschuppenaal, Plattenpanzerfisch, Öliger Schwarzmaul) und mit Schwärmen.
+
+**Empfehlung:** als eigenes, letztes Paket (6), wenn der Nutzer es will (Frage 7): Fang-Tabellen und Fertigkeit je
+Gebiet in `Gold.lua` (`LD.goldFish`, wenige KB), auf der Gold-Seite ein Reiter „Angeln“ mit Zonen nach Wert pro Wurf ×
+eigenen Würfen pro Stunde aus dem Fanglog. Schwärme erst danach (die Pool-Regeln begrenzen, wie viele gleichzeitig da
+sind; das ist schwer ehrlich zu schätzen).
+
+## 5. Prototyp
+
+**So nachrechnen** (alles außerhalb des Repos, die Skripte in `proto/`):
+
+```sh
+# Momentaufnahme wie in tools/lootdata/README.md (classic-db @ be949c5)
+GIT_LFS_SKIP_SMUDGE=1 git clone --depth 1 https://github.com/cmangos/classic-db <scratch>/classic-db
+git -C <scratch>/classic-db fetch --depth 1 origin be949c535ef82983399367c4db31bbe9b49bbfdc
+git -C <scratch>/classic-db checkout be949c535ef82983399367c4db31bbe9b49bbfdc
+tools/lootdata/build_db.sh <scratch>/classic-db <scratch>/snap
+# Client-Tabellen (wago.tools, nur lesen)
+python3 tools/goldguide/proto/fetch_client.py <scratch>/client
+# Rangliste, Empfindlichkeit, Größe, Angeln
+python3 tools/goldguide/proto/gold_proto.py <scratch>/snap <scratch>/client tools/lootdata 42 38 48
+export GOLD_SNAP=<scratch>/snap GOLD_WAGO=<scratch>/client GOLD_OUT=<scratch>/out
+python3 tools/goldguide/proto/analyse.py
+python3 tools/goldguide/proto/size.py
+python3 tools/goldguide/proto/fishing.py
+lua5.1 tools/goldguide/proto/load.lua <scratch>/out/Gold_compact.lua
+lua5.1 tools/goldguide/proto/bench.lua <scratch>/out/Gold_compact.lua
+```
+
+Die Skripte sind Messwerkzeuge für diesen Plan, nicht die Regel des Addons; Paket 1 und 2 schreiben die Regel neu,
+mit Tests. Rechenzeit der Rangliste in Python: rund 4 s.
+
+**Einstellungen:** Spieler 42, Mobstufe (Mittel) 38–48, offene Welt, ohne Elite, ohne Raren und Bosse, Lager ab 4
+Spawns, Horde (feindlich oder neutral, ohne Spielerseite). 251 Kandidaten. Die Zone kommt im Prototyp aus den Rechtecken
+von `UiMapAssignment` und ist dort, wo sich Zonen-Rechtecke überlappen, ungenau (Sterndeuter der Vilebranch stand als
+„Arathihochland“ statt Hinterland da); das Addon nimmt die Karten-API wie die Welt-Seite.
+
+**Variante A: nur Münzen und Händlerpreise** (der Grundwert ohne Scan):
+
+| # | Mob (ID) | Zone | Stufe | Gold/Kill (Münzen) | Kills/h (Lager, Respawn) | Gold/h | wertvollste Drops je Kill |
+|---|---|---|---|---|---|---|---|
+| 1 | Todesstoßtarantel (769) | Sümpfe des Elends | 40–41 | 10 s 27 (0) | 122 (20, 375 s) | **12 g 55** | Tropfender Spinnenunterkiefer 2 s 86, Dicke Spinnenseide 1 s 51 |
+| 2 | Eisenkieferbasilisk (1551) | Schlingendorntal | 43–44 | 11 s 60 (0) | 96 (8, 300 s) | **11 g 13** | Großer Basiliskenschwanz 2 s 59, Matschiges Basiliskenauge 2 s 51 |
+| 3 | Grauer Eisenfellbär (5272) | Feralas | 44–45 | 12 s 45 (0) | 86 (15, 300 s) | **10 g 67** | Bärenkiefer 3 s 36, Bärenflanke 1 s 97 |
+| 4 | Eisenfellbär (5268) | Feralas | 41–42 | 11 s 03 (0) | 95 (34, 300 s) | **10 g 49** | Bärenkiefer 3 s 81, Bärenflanke 2 s 14 |
+| 5 | Wutklauenbär (8956) | Teufelswald | 47–48 | 12 s 63 (0) | 76 (28, 300 s) | **9 g 61** | Bärenkiefer 2 s 85, Großer Bärenknochen 2 s 23 |
+| 6 | Schurke der Wüstenläufer (5615) | Tanaris | 43–44 | 9 s 72 (2 s 36) | 98 (12, 300 s) | **9 g 57** | Magiestoff 0 s 90, Muster: Feste Skorpidgamaschen 0 s 86 |
+| 7 | Akkordminenarbeiter der Venture Co. (674) | Schlingendorntal | 40–41 | 7 s 86 (2 s 08) | 120 (17, 300 s) | **9 g 40** | Seidenstoff 0 s 87, Formel: Handschuhe – Hochentwickelter Bergbau 0 s 44 |
+| 8 | Rumpelnder Verbannter (2592) | Arathihochland | 38–39 | 7 s 05 (0) | 132 (16, 400 s) | **9 g 28** | Lebloser Stein 2 s 10, Gezacktes Steinstück 1 s 50 |
+| 9 | Kopfjäger der Skullsplitter (781) | Schlingendorntal | 43–44 | 9 s 05 (2 s 33) | 103 (10, 300 s) | **9 g 27** | Magiestoff 0 s 85, Helm der Skullsplitter 0 s 74 |
+| 10 | Jäger der Skullsplitter (669) | Schlingendorntal | 41–42 | 8 s 04 (2 s 25) | 115 (12, 300 s) | **9 g 25** | Magiestoff 0 s 84, Fläschchen Mojo 0 s 23 |
+| 11 | Berserker der Skullsplitter (783) | Schlingendorntal | 43–44 | 9 s 05 (2 s 34) | 101 (17, 300 s) | **9 g 14** | Magiestoff 0 s 85, Helm der Skullsplitter 0 s 74 |
+| 12 | Späher der Skullsplitter (782) | Schlingendorntal | 41–42 | 7 s 94 (2 s 18) | 115 (20, 300 s) | **9 g 10** | Magiestoff 0 s 87, Fläschchen Mojo 0 s 23 |
+| 13 | Fransenfederhimmelsstürmer (5305) | Feralas | 45–46 | 10 s 47 (0) | 86 (17, 300 s) | **9 g 00** | Rasiermesserscharfer Schnabel 2 s 94, Hohler Flügelknochen 2 s 08 |
+| 14 | Dieb der Wüstenläufer (5616) | Tanaris | 40–41 | 8 s 32 (2 s 02) | 108 (9, 300 s) | **8 g 98** | Magiestoff 0 s 93, Muster: Feste Skorpidhandschuhe 0 s 69 |
+| 15 | Hexendoktor der Skullsplitter (670) | Schlingendorntal | 41–42 | 7 s 78 (2 s 08) | 114 (19, 300 s) | **8 g 88** | Magiestoff 0 s 85, Fläschchen Mojo 0 s 24 |
+
+**Variante B: mit einer erfundenen Preisliste.** ⚠️ **Die Preise sind erfunden** (`FAKE` in `proto/gold_proto.py`,
+keine Marktdaten, keine externe Seite): Stoffe (Seide 3 s, Magiestoff 6 s, Runenstoff 12 s, Schattenseide 25 s, Dicke
+Spinnenseide 20 s), Erze (Eisen 6 s, Mithril 15 s, Echtsilber 50 s), Tränke (Großer Heiltrank 15 s, Überragender 30 s,
+Großer/Überragender Manatrank 15/40 s), Verzauberungsmaterial (Visionenstaub 30 s, Traumstaub 50 s, große mystische
+und geringe Nether-Essenz 60 s, große glänzende Splitter 80 s, kleine strahlende 1 g), Elementare (Elementarerde 20 s,
+-feuer 30 s, -luft 25 s, -wasser 20 s, Kerne/Herzen/Odem/Kugeln und Untoten-Ichor 15 s, Essenzen 1 g 50 s), Edelsteine
+(Aquamarin 40 s, Sternrubin 1 g, Citrin 30 s), Mojo 3/6 s; grüne Welt-Drops pauschal **Händlerpreis × 3**, blaue × 4;
+seelengebundene und graue Items Händlerpreis.
+
+| # | Mob (ID) | Zone | Stufe | Gold/Kill (Münzen) | Kills/h (Lager, Respawn) | Gold/h | wertvollste Drops je Kill |
+|---|---|---|---|---|---|---|---|
+| 1 | Todesstoßtarantel (769) | Sümpfe des Elends | 40–41 | 16 s 68 (0) | 122 (20, 375 s) | **20 g 40** | Dicke Spinnenseide 4 s 02, Tropfender Spinnenunterkiefer 2 s 86 |
+| 2 | Schurke der Wüstenläufer (5615) | Tanaris | 43–44 | 18 s 09 (2 s 36) | 98 (12, 300 s) | **17 g 81** | Muster: Feste Skorpidgamaschen 2 s 58, Muster: Feste Skorpidstiefel 2 s 32 |
+| 3 | Kopfjäger der Skullsplitter (781) | Schlingendorntal | 43–44 | 15 s 86 (2 s 33) | 103 (10, 300 s) | **16 g 25** | Helm der Skullsplitter 2 s 22, Magiestoff 2 s 03 |
+| 4 | Berserker der Skullsplitter (783) | Schlingendorntal | 43–44 | 15 s 65 (2 s 34) | 101 (17, 300 s) | **15 g 83** | Helm der Skullsplitter 2 s 22, Magiestoff 2 s 03 |
+| 5 | Lord der Staubspeier (2719) | Sengende Schlucht | 44–45 | 20 s 39 (0 s 98) | 77 (7, 329 s) | **15 g 63** | Schwerfällige Ogeraxt 8 s 64, Magiestoff 2 s 32 |
+| 6 | Dieb der Wüstenläufer (5616) | Tanaris | 40–41 | 14 s 37 (2 s 02) | 108 (9, 300 s) | **15 g 51** | Magiestoff 2 s 23, Muster: Feste Skorpidhandschuhe 2 s 06 |
+| 7 | Sengende Lavaspinne (5857) | Sengende Schlucht | 45–47 | 19 s 29 (0) | 79 (11, 500 s) | **15 g 27** | Dicke Spinnenseide 4 s 63, Schattenseide 3 s 14 |
+| 8 | Sklavenhändler der Dunkeleisenzwerge (5844) | Sengende Schlucht | 45–46 | 16 s 38 (2 s 75) | 93 (32, 488 s) | **15 g 16** | Magiestoff 4 s 12, Rezept: Elixier der großen Feuermacht 0 s 83 |
+| 9 | Brennender Verbannter (2760) | Vorgebirge des Hügellands | 38–39 | 11 s 99 (0) | 126 (14, 400 s) | **15 g 10** | Elementarfeuer 4 s 77, Brennendes Pech 2 s 80 |
+| 10 | Akkordminenarbeiter der Venture Co. (674) | Schlingendorntal | 40–41 | 12 s 51 (2 s 08) | 120 (17, 300 s) | **14 g 97** | Seidenstoff 1 s 74, Formel: Handschuhe – Hochentwickelter Bergbau 1 s 32 |
+| 11 | Auftragsmörder des Syndikats (2246) | Alteracgebirge | 38–39 | 11 s 31 (1 s 92) | 132 (11, 300 s) | **14 g 92** | Seidenstoff 1 s 77, Kapuzenmantel 1 s 55 |
+| 12 | Jäger der Skullsplitter (669) | Schlingendorntal | 41–42 | 12 s 88 (2 s 25) | 115 (12, 300 s) | **14 g 82** | Magiestoff 2 s 02, Rezept: Wildrankentrank 0 s 48 |
+| 13 | Schattenmagier der Wüstenläufer (5617) | Tanaris | 42–43 | 14 s 71 (2 s 37) | 101 (9, 300 s) | **14 g 82** | Magiestoff 2 s 14, Muster: Feste Skorpidarmschienen 1 s 77 |
+| 14 | Rumpelnder Verbannter (2592) | Arathihochland | 38–39 | 11 s 13 (0) | 132 (16, 400 s) | **14 g 65** | Elementarerde 2 s 22, Lebloser Stein 2 s 10 |
+| 15 | Späher der Skullsplitter (782) | Schlingendorntal | 41–42 | 12 s 74 (2 s 18) | 115 (20, 300 s) | **14 g 61** | Magiestoff 2 s 09, Seidenstoff 0 s 42 |
+
+**Was B gegenüber A verschiebt:** Tiere mit nur grauen Drops (Bären, Basilisken, Fransenfeder) fallen aus den Top 15;
+Mobs mit Handelswaren (Spinnenseide, Elementarfeuer und -erde, Magiestoff) und mit Mustern/Rezepten rücken nach vorn.
+Neu sind Sengende Schlucht (Staubspeier-Oger, Lavaspinnen, Dunkeleisen-Sklavenhändler), der Brennende Verbannte und die
+Syndikats-Mörder. Gleich bleibt: Todesstoßtaranteln vorn, Wüstenläufer und Skullsplitter in der Spitze.
+
+**Plausibel?** Mit Vorsicht, als Gegencheck aus dem allgemeinen Spielwissen über Classic, nicht aus Daten: Die
+Skullsplitter- und Venture-Co.-Lager im Schlingendorntal und die Wüstenläufer in Tanaris gelten als Magiestoff-Farmen
+dieser Stufen; die Verbannten (Elementarerde im Arathihochland, Elementarfeuer im Vorgebirge) und Spinnen für
+Spinnenseide/Schattenseide (Sümpfe des Elends) als Handelswaren-Farmen. Das passt. Was fehlt: Kürschnern (Bären,
+Basilisken, Raptoren wären mit Leder deutlich mehr wert) und Gruppen-/Elite-Stellen; beides ist gewollt ausgelassen.
+Ob die Stellen auf Forever genauso stehen und dieselben Respawns haben, ist **offen** (Risiken 1, 3).
+
+Weitere Zahlen aus dem Prototyp: Mit „Elite an“ kommt nur ein Elite-Mob in die Top 15 (Kriegshetzer des Anubisath,
+Silithus). 14 der 15 Mobs beider Varianten stehen schon in `LD.mobs`; die Drops, auf die es ankommt (Graues, Stoff,
+Welt-Drops), fehlen dort aber.
+
+## 6. Pakete, offene Fragen, Risiken
+
+### 6.1 Pakete
+
+Reihenfolge so, dass jedes Paket für sich prüfbar ist und das nächste darauf steht.
+
+| # | Inhalt | Dateien | Tests | Annahme (fertig, wenn …) | Größe |
+|---|---|---|---|---|---|
+| 1 | **Daten im Generator:** Client-Tabelle `FactionTemplate` in die Momentaufnahme; `gen/gold.py` schreibt `Gold.lua` (Abschnitt 2.1, kompakt oder je Item nach Frage 1); `L.mobs` um `LD.goldNames`; Zählung in `Core.lua`; Version `con-3`; Händlerpreise mit Forever-Abgleich (2.2) | `tools/lootdata/export.py`, `build_db.sh` (nur Liste der Client-Tabellen), `gen/gold.py`, `gen/locale.py`, `gen/core.py`, `generate.py` (`GENERATORS`), `overrides/version.json`, `EldoUI_LootData/Gold.lua`, `.toc`, `Locale/deDE.lua`, `Core.lua`, beide READMEs; ggf. `tools/forever/gen/` | `test_generate.py` mit Fixture (Gruppen, Chance 0, Referenzen mit `maxcount`, Welt-Drop-Pauschale, Questdrop, Event-Bedingung, Fraktionen, Münzen, Respawn); `--check` byte-gleich bei zweitem Lauf; Größe im Bericht | `--check` grün, alle bestehenden Dateien bis auf `Core.lua`/`deDE.lua`/`.toc` unverändert, Gold.lua ≤ 1 MB (kompakt), Stichproben gegen den Prototyp gleich | groß |
+| 2 | **Rechnung und Tests:** Modul `LootGuide/Gold.lua` (Wert pro Kill, Preiswahl 1.3, Qualitätsfaktoren, Kills/h 1.2, Gruppen, Filter 1.4, Zwischenspeicher); kein UI | `EldoUI/Modules/LootGuide/Gold.lua`, `.toc`/Ladeliste | `tools/lootguide/test_gold.lua` (Lua 5.1, Stub-Daten und Stub-Preis-DB): Händler/Auktion/grau/gebunden, Netto-Anteil, „unsicher“, kein Scan, Pauschale mit Faktor, Kills/h-Grenzen, Filter Horde/Allianz, Leistung (≤ 100 ms für alle Mobs im Test-Lua) | Tests grün, `luacheck` sauber, Ergebnisse auf echten Daten mit fester Preisliste gleich dem Prototyp (±1 %) | mittel |
+| 3 | **Seite im Loot Guide:** „Gold farmen“ mit Filtern, Einträgen, Tooltip, Karte, Kreatur-Seite für Gold-Mobs; deutsche Texte | `UI/Pages/Gold.lua`, `Places.lua` (Spawns aus `LD.goldSpawns`), Kreatur-Seite, `EldoUI_Locale_deDE` | Lua-Tests der Lese-Wege (Spawn-Fallback, Namen), `tools/locale/deDE.py check`, Harness-Screenshot | Seite zeigt die Rangliste ohne Scan (Hinweis) und mit Scan; Karte und Kreatur-Seite gehen für alte und neue Mobs; kein Rechnen im Kampf | mittel–groß |
+| 4 | *(optional, Frage 9)* **Angebotszahl im Vollscan:** `n`/`q` je Tag im Auktions-Modul, Anzeige der Liquidität | `EldoUI/Modules/Auction.lua` | Tests des Speicherformats (alte Daten bleiben lesbar), Größe der SavedVariables | alte Preisdaten unverändert lesbar | klein–mittel |
+| 5 | **Eichen und daneben stellen:** Farming-Sitzungen je Zone neben der Schätzung; persönlicher Tempo-Faktor; `lv` in neuen Sitzungen; MobInfo-Hinweis bei abweichenden Drops | `Farming.lua` (ein Feld), `LootGuide/Gold.lua`, `UI/Pages/Gold.lua` | Tests: Faktor erst ab 3 Sitzungen, alte Sitzungen ohne `lv` zählen nicht für den Faktor | Schätzung und Messung stehen nebeneinander; Faktor nachvollziehbar im Tooltip | klein–mittel |
+| 6 | *(optional, Frage 7)* **Angeln:** `LD.goldFish` (Fang-Tabellen, Fertigkeit je Gebiet), Reiter „Angeln“ mit Wert pro Wurf × eigenen Würfen/h aus dem Fanglog | `gen/gold.py`, `Gold.lua`, `UI/Pages/Gold.lua`, `Fishing.lua` (nur lesen) | Generator-Fixture; Lua-Tests der Rechnung | Zonen sortiert nach Wert pro Stunde mit eigener Wurfzahl; Hinweis bei fehlender Fertigkeit | klein–mittel |
+
+### 6.2 Offene Fragen an den Nutzer
+
+1. **Welt-Drops pauschal oder je Item?**
+   *Empfehlung: pauschal je Qualität mit Faktor aus dem eigenen Scan.* Folgen: pauschal 880 KB statt 2,2 MB, +1,4 MB
+   statt +2,8 MB Speicher; ein seltener wertvoller Welt-Drop (ein blaues Schwert für 50 g) geht im Mittel seiner
+   Qualität auf und steht nicht einzeln im Tooltip. Je Item: genauer bei solchen Ausreißern, aber jeder Welt-Drop
+   bräuchte einen eigenen Scan-Preis, den man für die meisten grünen Items nie hat.
+2. **Welcher Preiswert?**
+   *Empfehlung: Median der Tagestiefs (14 Tage, ab 3 Tagen), sonst letzter Preis mit „unsicher“; netto nach
+   Auktionshaus-Anteil; nie unter dem Händlerpreis.* Folgen: ruhig und robust gegen einen Ausreißertag, reagiert aber
+   2–3 Tage verzögert auf Preisstürze. Alternative „letzter Preis“: aktueller, aber springt mit jedem Einzelangebot;
+   „niedrigster der 14 Tage“: vorsichtig, unterschätzt oft.
+3. **Elite standardmäßig an oder aus?**
+   *Empfehlung: aus.* Folgen: Der Nutzer spielt allein; Elite brauchen meist eine Gruppe. „An“ zeigte im Prototyp nur
+   einen Elite-Mob in den Top 15, mit grober Faktor-3-Schätzung.
+4. **Einträge je Mob oder je Lager?**
+   *Empfehlung: je Mob (wie im Prototyp), Lager später.* Folgen: je Mob ist mit den heutigen Lager-Daten machbar; in
+   gemischten Lagern (Trolle verschiedener Arten nebeneinander) unterschätzt das Modell die Kills/h, weil es nur
+   Spawns derselben Art zählt. Je Lager bräuchte eine neue Lager-Regel über Arten hinweg.
+5. **Stufenfilter-Standard?**
+   *Empfehlung: Spielerstufe −4 bis +3, Schalter „alle Stufen“.* Folgen: bei 42 zeigt der Guide 38–45; Mobs über
+   +3 sind allein langsam (die Kampfzeit steigt) und meist nicht lohnend; der Schalter zeigt sie trotzdem.
+6. **Kürschnern als Schalter?** (der Nutzer hat es vorerst ausgeschlossen)
+   *Empfehlung: nicht jetzt, aber im Datenformat vorsehen.* Folgen: Tiere (Bären, Basilisken) sind ohne Leder
+   unterschätzt; `skinning_loot_template` ist in der Momentaufnahme schon da, ein späteres Paket bräuchte rund
+   +100 KB (nicht gemessen).
+7. **Angeln aufnehmen?**
+   *Empfehlung: ja, als letztes Paket (6), erst ohne Schwärme.* Folgen: wenig Daten, wenig Aufwand; ohne
+   Auktionspreise für Fisch zeigt es nur kleine Werte.
+8. **Grüne Items: Auktion oder Entzauberungswert?**
+   *Empfehlung: nur Auktion (bzw. Händler).* Folgen: Ein Verzauberer könnte grüne Items höher bewerten
+   (`Auction:GetDisenchantValue` gibt es schon); als späterer Schalter möglich, wenn der Nutzer Verzauberer ist.
+9. **Angebotszahl im Vollscan speichern (Paket 4)?**
+   *Empfehlung: erst nach Paket 3 entscheiden.* Folgen: ohne sie bleibt ein Rest-Risiko durch einzelne überteuerte
+   Angebote (die Schutzstufen in 1.3 dämpfen es); mit ihr ändert sich das Speicherformat des Auktions-Moduls.
+
+### 6.3 Risiken
+
+1. **Drops auf Forever ≠ classic-db.** Die Chancen sind Classic-Werte (der Hinweis steht in jeder Datei). Wo Forever
+   Drops geändert hat, lenkt die Rangliste falsch. Gegenmittel: MobInfo-Vergleich (Paket 5), Hinweis im Tooltip.
+2. **Items, die es auf Forever nicht gibt.** 4 447 der 6 804 Drop-Items fehlen in Forevers `ItemSparse` (vor allem
+   grüne/blaue Ausrüstung, also Welt-Drops). Fehlen sie im Spiel ganz, ist der pauschale Welt-Drop-Wert zu hoch.
+   Vor Paket 1 im Spiel prüfen (`GetItemInfo` auf eine Stichprobe von 20 IDs); falls sie fehlen, gehören sie im
+   Generator heraus.
+3. **Respawn und Spawns auf Forever.** classic-db-Respawns (meist 5 min) können auf Forever anders sein (dynamischer
+   Respawn, andere Lager). Die Respawn-Grenze bestimmt im Prototyp bei 2 der Top 15 in A und 4 in B die Kills/h. Gegenmittel: die eigene
+   Messung daneben (Paket 5).
+4. **Ein Modell, das Spieler auf eine Stelle lenkt, die im Spiel anders ist.** Andere Spieler im Lager, Patrouillen,
+   Mobs anderer Arten im Weg, Wege ohne Reittier: nichts davon steht in den Daten. Gegenmittel: Gruppen statt Plätze,
+   „≈“ vor jedem Wert, Annahmen im Tooltip, „Classic-Werte; Forever kann abweichen“.
+5. **Größe der Daten.** +0,9 MB (kompakt) bzw. +2,2 MB (je Item). Bei „je Item“ wächst der Speicher des Ordners um
+   rund 40 %.
+6. **Fraktion.** Die Einstufung ist die Standard-Reaktion der FactionTemplate-Tabelle; Ruf (Blutsegel, Dunkelmond,
+   Holzschlundfeste) und PvP-Flaggen ändern sie im Spiel. Spielerseite (Wachen, Städte) fällt immer heraus.
+7. **Preisqualität.** Kein Scan → nur Händlerpreise; alter Scan → alte Preise; ein einzelnes überteuertes Angebot
+   (ohne Angebotszahl nicht erkennbar). Gegenmittel in 1.3, optional Paket 4.
+8. **Zone und Karte.** Die Zone eines Lagers kommt im Spiel aus der Karten-API (wie heute auf der Welt-Seite); Forever
+   hat Karten, die Classic nicht hat (Mount Hyjal, Zephras-Insel, Riverglades u. a. in `UiMap`). Ob classic-db-Spawns
+   dort liegen und erreichbar sind, ist **offen**.
