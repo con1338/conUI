@@ -17,6 +17,7 @@ import http.server
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -90,6 +91,25 @@ code, out = L.run([sys.executable, "-c", "import os; print(os.environ.get('GITHU
 check("run: the subprocess sees no token", out.strip(), "None None")
 os.environ.clear()
 os.environ.update(saved_env)
+
+# ----------------------------------------------------------------------
+# build_db.sh's private server may not touch files (M1): a static check of
+# the script, since the tests run no MariaDB
+# ----------------------------------------------------------------------
+with open(os.path.join(HERE, "build_db.sh"), encoding="utf-8") as fh:
+    build_sh = fh.read()
+server_cmd = re.search(r"^\s*mariadbd --no-defaults (?:.*\\\n)*.*&\s*$", build_sh, re.M)
+client_cmd = re.search(r"^\s*CLIENT=\((mariadb [^)]*)\)\s*$", build_sh, re.M)
+ok("build_db.sh: the mariadbd command is there", server_cmd)
+ok("build_db.sh: the private server's client command is there", client_cmd)
+server_text = server_cmd.group(0) if server_cmd else ""
+priv = re.search(r'--secure-file-priv="?\$WORK/(\w+)"?', server_text)
+ok("build_db.sh: mariadbd has --secure-file-priv on a folder of its own under $WORK", priv)
+ok("build_db.sh: that folder is made empty before the server starts",
+   priv and re.search(r'mkdir -m 700 "\$WORK/%s"' % priv.group(1), build_sh[:server_cmd.start()]))
+ok("build_db.sh: mariadbd has --local-infile=0", re.search(r"(^|\s)--local-infile=0(\s|$)", server_text))
+ok("build_db.sh: the client has --local-infile=0",
+   client_cmd and "--local-infile=0" in client_cmd.group(1).split())
 
 # ----------------------------------------------------------------------
 # SQL
