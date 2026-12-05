@@ -118,6 +118,7 @@ Data\ForeverQuestStarters.lua
 Data\PvPRewards.lua
 Data\ForeverFactions.lua
 Data\ForeverDungeons.lua
+Data\ForeverGold.lua
 Data\ClassicDungeonEncounters.lua
 Data\LevelXP.lua
 Core\DungeonMaps.lua

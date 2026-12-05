@@ -1,9 +1,9 @@
 ## Interface: 16001
 ## Title: |cff33aaffcon|rUI Loot Data
-## Notes: Loot tables, drop chances, creatures, spawns, quests and the pet abilities of tameable beasts for conUI's Loot Guide and Training. Classic values from CMaNGOS classic-db; WoW: Forever may differ.
+## Notes: Loot tables, drop chances, creatures, spawns, quests, the pet abilities of tameable beasts and the gold farm data for conUI's Loot Guide and Training. Classic values from CMaNGOS classic-db; WoW: Forever may differ.
 ## Author: conUI
 ## X-Credits: Eldodeldo (original loot data and its generator); data from CMaNGOS classic-db
-## Version: con-2
+## Version: con-3
 ## Group: EldoUI
 ## Category: User Interface
 ## IconTexture: Interface\AddOns\EldoUI\Media\Textures\EldoIcon.tga
@@ -28,4 +28,5 @@ Events.lua
 Attunements.lua
 Services.lua
 Routes.lua
+Gold.lua
 Locale\deDE.lua

@@ -33,7 +33,7 @@ from gen import loot as loot_gen, luaread, overrides as overrides_gen  # noqa: E
 from gen import quests as quests_gen, recipes as recipes_gen, sources as sources_gen, vendors as vendors_gen  # noqa: E402
 from gen import camps as camps_gen, services as services_gen, spawns as spawns_gen, world as world_gen  # noqa: E402
 from gen import attunements as attunements_gen, events as events_gen, instances as instances_gen  # noqa: E402
-from gen import inputs as inputs_gen, routes as routes_gen  # noqa: E402
+from gen import gold as gold_gen, inputs as inputs_gen, routes as routes_gen  # noqa: E402
 
 FIXTURE = os.path.join(HERE, "fixtures", "snapshot")
 COMMIT = "0123456789abcdef0123456789abcdef01234567"
@@ -180,7 +180,7 @@ raises("luaread: broken", luaread.LuaError, luaread.value, "{1,")
 # ----------------------------------------------------------------------
 # core and generate.py on a stand-in data folder
 # ----------------------------------------------------------------------
-COUNTS = {"crafts": 1, "events": 2, "instances": 1, "items": 3, "journey": 1, "mobs": 2, "quests": 1,
+COUNTS = {"crafts": 1, "events": 2, "goldMobs": 1, "instances": 1, "items": 3, "journey": 1, "mobs": 2, "quests": 1,
           "vendors": 1}
 ENTRY = {"instances": 'deadmines{n}={{name="The Deadmines"}},', "events": '[{n}]={{name="E{n}"}},'}
 
@@ -230,7 +230,7 @@ check("generate: generator_for", (G.generator_for("Core.lua"), G.generator_for("
       ("core", "items", "quests", "sources", "spawns", "locale", "routes"))
 check("generate: the order of GENERATORS", [m.NAME for m in G.GENERATORS],
       ["attunements", "instances", "quests", "vendors", "recipes", "world", "creatures", "events", "spawns",
-       "services", "sources", "items", "routes", "locale", "core"])
+       "services", "sources", "items", "routes", "gold", "locale", "core"])
 
 # The core fixture has only item_template; items has its own tests below.
 argv = ["--db", FIXTURE, "--data", out, "--only", "core"]
@@ -2235,6 +2235,7 @@ LDATA = {
     "Services.lua": 'LD.services = {\n[11]="t|1|0|1,2,3,1|N|S",\n}\n',
     "Quests.lua": 'LD.quests = {\n[30]="Q",\n}\n',
     "Journey.lua": 'LD.journey = {\n[31]="J",\n}\n',
+    "Gold.lua": 'LD.goldNames = {\n[12]="Gold mob",\n}\n',
 }
 ltmp = tempfile.mkdtemp(prefix="lootdata-locale-")
 lsnap_dir = os.path.join(ltmp, "snap")
@@ -2259,21 +2260,21 @@ lov = os.path.join(ltmp, "names_de.json")
 write(lov, '{"items": {}, "mobs": {}, "objects": {}, "quests": {}}\n')
 locale_gen.OVERRIDES = lov
 lfiles = locale_gen.generate(lsnap, LDATA.get)
-check("locale: deDE.lua: the ids the English files list (LD.items; LD.mobs and LD.services; LD.objects; LD.quests and "
-      "LD.journey; questText only LD.quests) with a text; no NULL or empty text; the text as it is",
+check("locale: deDE.lua: the ids the English files list (LD.items; LD.mobs, LD.services and LD.goldNames; LD.objects; "
+      "LD.quests and LD.journey; questText only LD.quests) with a text; no NULL or empty text; the text as it is",
       lfiles["Locale/deDE.lua"], "\n".join([
           common.header(COMMIT), "", 'if GetLocale() ~= "deDE" then return end', "local LD = EldoUI_LootData",
           "if not LD then return end", "LD.L = {}",
           "LD.L.items = {", '[1]="Eins",', "}",
-          "LD.L.mobs = {", '[10]="de 10",', '[11]="de 11",', "}",
+          "LD.L.mobs = {", '[10]="de 10",', '[11]="de 11",', '[12]="de 12",', "}",
           "LD.L.objects = {", '[20]="de 20",', "}",
           "LD.L.quests = {", '[30]="Dreißig",', '[31]="Einunddreißig",', "}",
           "LD.L.questText = {", '[30]="Sagt \\"Hallo\\"\\nund geht. ",', "}", ""]))
 check("locale: only German (format 2: no Locale/zhCN.lua); the snapshot needs no zh tables",
       (locale_gen.OUTPUTS, [t for t in locale_gen.TABLES if not t.startswith("de.")]), (["Locale/deDE.lua"], []))
-check("locale: the order in GENERATORS: after items (and every file it reads), before core",
-      [G.GENERATORS.index(m) < G.GENERATORS.index(locale_gen) for m in (items_gen, creatures_gen, quests_gen)]
-      + [G.GENERATORS.index(locale_gen) < G.GENERATORS.index(core)], [True] * 4)
+check("locale: the order in GENERATORS: after items and gold (and every file it reads), before core",
+      [G.GENERATORS.index(m) < G.GENERATORS.index(locale_gen) for m in (items_gen, creatures_gen, quests_gen, gold_gen)]
+      + [G.GENERATORS.index(locale_gen) < G.GENERATORS.index(core)], [True] * 5)
 
 # through main: the file written (Locale/ made); a missing input or table is exit 2, nothing written
 ldata_dir = os.path.join(ltmp, "data")
@@ -3574,6 +3575,189 @@ check("main: routes without creature_movement is exit 2, nothing written",
       (result, "no table world.creature_movement" in out_text, common.read(rdata_dir, "Routes.lua") == rtext),
       (2, True, True))
 shutil.rmtree(rtmp)
+
+# ----------------------------------------------------------------------
+# gold: Gold.lua from a small snapshot built here (the gold farm guide)
+# ----------------------------------------------------------------------
+GT_COLUMNS = ["Entry", "Name", "MinLevel", "MaxLevel", "Rank", "NpcFlags", "CreatureType", "UnitFlags", "Faction",
+              "LootId", "MinLootGold", "MaxLootGold"]
+FT_COLUMNS = (["ID", "Faction", "Flags", "FactionGroup", "FriendGroup", "EnemyGroup"]
+              + ["Enemies_%d" % i for i in range(8)] + ["Friend_%d" % i for i in range(8)])
+GI_COLUMNS = ["entry", "name", "class", "Quality", "ItemLevel", "SellPrice", "bonding"]
+GS_COLUMNS = ["guid", "id", "map", "position_x", "position_y", "position_z", "spawntimesecsmin", "spawntimesecsmax"]
+
+
+def gmob(entry, faction=14, loot=0, gold=(0, 0), rank=0, **kw):
+    row = {"Entry": entry, "Name": "Mob %d" % entry, "MinLevel": 40, "MaxLevel": 41, "Rank": rank, "Faction": faction,
+           "LootId": loot, "MinLootGold": gold[0], "MaxLootGold": gold[1]}
+    row.update(kw)
+    return row
+
+
+def gitem(entry, cls=7, quality=1, level=30, sell=10, bonding=0):
+    return {"entry": entry, "name": "Item %d" % entry, "class": cls, "Quality": quality, "ItemLevel": level,
+            "SellPrice": sell, "bonding": bonding}
+
+
+def gspawn(guid, npc, map_, x, y, respawn=(300, 300)):
+    return {"guid": guid, "id": npc, "map": map_, "position_x": x, "position_y": y, "position_z": 0,
+            "spawntimesecsmin": respawn[0], "spawntimesecsmax": respawn[1]}
+
+
+def faction(entry, fid=0, group=0, friend_group=0, enemy_group=0, enemies=(), friends=()):
+    row = {"ID": entry, "Faction": fid, "FactionGroup": group, "FriendGroup": friend_group, "EnemyGroup": enemy_group}
+    for i, f in enumerate(enemies):
+        row["Enemies_%d" % i] = f
+    for i, f in enumerate(friends):
+        row["Friend_%d" % i] = f
+    return row
+
+
+GOLD_MOBS = [
+    gmob(1, loot=1001, gold=(10, 21)),                   # hostile to both, coins 15.5, the loot cases
+    gmob(2, faction=11, loot=1002),                      # a Stormwind guard: player side, left out
+    gmob(3, faction=35, loot=1002),                      # friendly to both: left out
+    gmob(4, faction=100, loot=1002, MinLevel=30, MaxLevel=30, Name='Half "Friend"'),  # hostile to Horde only
+    gmob(5, faction=7, gold=(50, 50), rank=1),           # neutral, coins only, elite
+    gmob(6, loot=1002, NpcFlags=2),                      # a quest giver
+    gmob(7, loot=1002, rank=3),                          # a boss
+    gmob(8, loot=1002),                                  # no spawn
+    gmob(9, loot=1003),                                  # nothing worth anything
+    gmob(10, loot=1002, CreatureType=8),                 # a critter
+    gmob(11, loot=1002, UnitFlags=0x2000000),            # not selectable
+]
+GOLD_LOOT = [
+    lrow(1001, 10, "50", maxcount=3),                    # 1 to 3: 0.5 x 2 = 1
+    lrow(1001, 11, "-100"),                              # a quest drop counts nothing
+    lrow(1001, 12, "30", condition=9),                   # only with an event: nothing
+    lrow(1001, 13, "20", 1), lrow(1001, 14, "0", 1), lrow(1001, 15, "0", 1),
+    lrow(1001, 16, "-40", 1),                            # group 1: 100 - 20 - 40 = 40 shared: 20 each
+    lrow(1001, 0, "50", ref=500, maxcount=2),            # rolled 0.5 x 2 = 1 time per kill
+    lrow(1001, 0, "10", ref=60001),                      # the world drop table, 0.1 per kill
+    lrow(1001, 17, "0.05"),                              # below 0.1 % per kill: a lump
+    lrow(1001, 18, "10"),                                # grey without a sell price: worth nothing
+    lrow(1002, 10, "100"),
+    lrow(1003, 18, "100"),
+]
+GOLD_REFS = [
+    lrow(500, 20, "25"),
+    lrow(60001, 21, "0", 1), lrow(60001, 22, "0", 1), lrow(60001, 23, "0", 1), lrow(60001, 24, "0", 1),
+    lrow(60001, 25, "0", 1),
+]
+GOLD_ITEMS = [
+    gitem(10, sell=25), gitem(11, cls=12, sell=0, bonding=4), gitem(12, sell=99), gitem(13, sell=5),
+    gitem(14, sell=6), gitem(15, sell=7), gitem(16, sell=8), gitem(17, cls=4, quality=2, level=30, sell=100),
+    gitem(18, cls=15, quality=0, sell=0), gitem(20, quality=1, sell=40),
+    gitem(21, cls=2, quality=2, level=42, sell=400),                 # green weapon, can be disenchanted
+    gitem(22, cls=4, quality=2, level=42, sell=300, bonding=1),      # green armor, bound on pickup
+    gitem(23, cls=4, quality=3, level=40, sell=1000),                # blue armor
+    gitem(24, cls=4, quality=4, level=38, sell=5000),                # epic armor below 40: its own band (39)
+    gitem(25, cls=7, quality=0, level=40, sell=9),                   # grey trade goods: no band
+]
+GOLD_FACTIONS = [
+    faction(1, fid=1, group=3),                          # Alliance player (human)
+    faction(2, fid=2, group=5),                          # Horde player (orc)
+    faction(14, fid=16, group=8, enemy_group=7),         # monster: hostile to every player
+    faction(11, fid=72, group=3, friend_group=2, enemy_group=8),   # Stormwind: player side
+    faction(35, fid=35, friend_group=7),                 # friendly to all
+    faction(7, fid=28),                                  # neutral creature
+    faction(100, fid=500, enemies=(2,), friends=(1,)),   # the Horde's enemy, the Alliance's friend
+]
+GOLD_SPAWNS = ([gspawn(1, 1, 0, 0, 0), gspawn(2, 1, 0, 10, 0, (200, 400)), gspawn(3, 1, 0, 0, 20),
+                gspawn(4, 1, 0, 10, 20), gspawn(5, 1, 0, 1000, 1000, (7200, 7200))]
+               + [gspawn(10 + i, 4, 36, 30 * i, 0, (600, 600)) for i in range(3)] + [gspawn(20, 4, 0, 5, 5)]
+               + [gspawn(30, 5, 1, 7, 9)] + [gspawn(40 + n, n, 0, 0, 0) for n in (2, 3, 6, 7, 9, 10, 11)])
+gtmp = tempfile.mkdtemp(prefix="lootdata-gold-")
+gold_snap = os.path.join(gtmp, "snap")
+os.makedirs(gold_snap)
+write_table(gold_snap, "world.creature_template", GT_COLUMNS, GOLD_MOBS)
+write_table(gold_snap, "world.creature_loot_template", LOOT_ROWS, GOLD_LOOT)
+write_table(gold_snap, "world.reference_loot_template", LOOT_ROWS, GOLD_REFS)
+write_table(gold_snap, "world.conditions", COND_COLUMNS, [cond(9, 12, 8)])
+write_table(gold_snap, "world.item_template", GI_COLUMNS, GOLD_ITEMS)
+write_table(gold_snap, "client.FactionTemplate", FT_COLUMNS, GOLD_FACTIONS)
+write_table(gold_snap, "world.creature", GS_COLUMNS, GOLD_SPAWNS)
+write_table(gold_snap, "world.creature_spawn_entry", ["guid", "entry"], [])
+write_table(gold_snap, "world.spawn_group", ["Id", "Type"], [])
+write_table(gold_snap, "world.spawn_group_entry", ["Id", "Entry"], [])
+write_table(gold_snap, "world.spawn_group_spawn", ["Id", "Guid"], [])
+with open(os.path.join(gold_snap, "meta.json"), "w", encoding="utf-8") as fh:
+    fh.write('{"commit": "%s", "date": "2026-01-02", "source": "cmangos/classic-db"}\n' % COMMIT)
+GOLD_DATA = {"Creatures.lua": 'LD.mobs = {\n[1]="a",\n}\n', "Spawns.lua": 'LD.spawns = {\n[1]="0|5,10,0,4",\n}\n'}
+gold_override = os.path.join(gtmp, "gold.json")
+write(gold_override, '{"notOnForever": {"15": {"why": "test"}}}\n')
+gsnap_obj = common.Snapshot(gold_snap)
+gfile = gold_gen.generate(gsnap_obj, GOLD_DATA.get, gold_override)["Gold.lua"]
+gold_lines = gfile.split("\n")
+check("gold: the file", gold_lines, [
+    common.header(COMMIT), "", "local LD = EldoUI_LootData", "if not LD then return end", "LD.goldFormat = 1",
+    gold_gen.HEADS["goldMobs"], "LD.goldMobs = {",
+    # coins 15.5; camp: 4 spawns on map 0 around (5, 10), respawn (300+300+300+300)/4 = 300 (the far one with
+    # 7200 is a camp of its own), walk 10; drops: 10 (1 per kill), 13 and 14 (0.2: 15 is not on Forever),
+    # r500 (0.5 x maxcount 2), r60001 (0.1), the lump of 17 (0.0005 copies, 0.05 copper)
+    '[1]="40:41:0|15.5|0:5:10:4:300:10|hh|10:1,13:.2,14:.2,r500:1,r60001:.1,q2a30:.0005:.05",',
+    # not in the open world (3 of 4 spawns in map 36): the camp in the instance
+    '[4]="30:30:0|0|36:30:0:3:600:30|hf|10:1",',
+    '[5]="40:41:1|50|1:7:9:1:300:0|nn|",',
+    "}",
+    gold_gen.HEADS["goldRefs"], "LD.goldRefs = {",
+    '[500]="20:.25",',
+    # the world drop table: lumps only, five items of a group at 0.2 each
+    '[60001]="q0o0:.2:1.8,q2A45:.2:60,q2w45:.2:80,q3a40:.2:200,q4a39:.2:1000",',
+    "}",
+    gold_gen.HEADS["goldItems"], "LD.goldItems = {",
+    '[10]="25:1:30:o:0",', '[13]="5:1:30:o:0",', '[14]="6:1:30:o:0",', '[17]="100:2:30:a:0",',
+    '[20]="40:1:30:o:0",', '[21]="400:2:42:w:0",', '[22]="300:2:42:a:1",', '[23]="1000:3:40:a:0",',
+    '[24]="5000:4:38:a:0",', '[25]="9:0:40:o:0",',
+    "}",
+    gold_gen.HEADS["goldNames"], "LD.goldNames = {", '[4]="Half \\"Friend\\"",', '[5]="Mob 5",', "}",
+    gold_gen.HEADS["goldSpawns"], "LD.goldSpawns = {", '[4]="36|30,0,0,3",', '[5]="1|7,9,0,1",', "}", ""])
+gg = gold_gen.gold(gsnap_obj, GOLD_DATA.get, gold_override)
+check("gold: sides of every faction template (Horde, Alliance; None for a player faction)",
+      [gg.factions.sides(t) for t in (14, 11, 35, 7, 100, 1, 2)], ["hh", None, "ff", "nn", "hf", None, None])
+check("gold: vendor copper per kill of creature 1 (coins apart), references and lumps included",
+      round(gg.drops.value("creature", 1001, gg.sell), 6),
+      round(1 * 25 + .2 * 5 + .2 * 6 + 1 * .25 * 40 + .1 * (.2 * 9 + .2 * 400 + .2 * 300 + .2 * 1000 + .2 * 5000)
+            + .0005 * 100, 6))
+check("gold: disenchant bands", [gold_gen.band(v) for v in (4, 5, 15, 16, 36, 39, 40, 41, 65, 66, 80, 81)],
+      [0, 15, 15, 20, 39, 39, 40, 45, 65, 80, 80, 0])
+check("gold: numbers", [gold_gen.number(v) for v in (1, 0.2, 0.00012345, 1234.5678, 15.5, 2e-6)],
+      ["1", ".2", ".0001234", "1235", "15.5", "2e-6"])
+check("gold: warnings: none", gold_gen.warnings(gsnap_obj, GOLD_DATA.get, gold_override), [])
+write(gold_override, '{"notOnForever": {"15": {"why": "test"}, "99": {"why": "gone"}}}\n')
+gold_gen._CACHE.clear()
+check("gold: warnings: an override item no creature drops",
+      gold_gen.warnings(gsnap_obj, GOLD_DATA.get, gold_override),
+      ["overrides/gold.json: notOnForever: item 99 drops nowhere any more; the entry is no longer needed"])
+write(gold_override, '{"notOnForever": {"15": {"why": "test"}}}\n')
+gold_gen._CACHE.clear()
+check("gold: the order in GENERATORS: after creatures and spawns, before locale and core",
+      [G.GENERATORS.index(m) < G.GENERATORS.index(gold_gen) for m in (creatures_gen, spawns_gen)]
+      + [G.GENERATORS.index(gold_gen) < G.GENERATORS.index(m) for m in (locale_gen, core)], [True] * 4)
+ok("gold: reads the client table FactionTemplate (export.py fetches it)",
+   "client.FactionTemplate" in gold_gen.TABLES and "FactionTemplate" in export.CLIENT_TABLES)
+
+# through main: written, then the same bytes again
+gold_data = os.path.join(gtmp, "data")
+os.makedirs(gold_data)
+for name, body in GOLD_DATA.items():
+    write(os.path.join(gold_data, name), body)
+REPO_GOLD_OVERRIDES = gold_gen.OVERRIDES
+gold_gen.OVERRIDES = gold_override
+gold_gen._CACHE.clear()
+result, out_text = quiet(G.main, ["--db", gold_snap, "--data", gold_data, "--only", "gold"])
+check("main: gold on the fixture", (result, common.read(gold_data, "Gold.lua")), (0, gfile))
+gold_gen._CACHE.clear()
+result, out_text = quiet(G.main, ["--db", gold_snap, "--data", gold_data, "--only", "gold", "--check"])
+check("main: gold a second time: the same bytes", (result, "0 of 1 files differ" in out_text), (0, True))
+os.remove(os.path.join(gold_snap, "client.FactionTemplate.tsv"))
+gold_gen._CACHE.clear()
+result, out_text = quiet(G.main, ["--db", gold_snap, "--data", gold_data, "--only", "gold"])
+check("main: gold without client.FactionTemplate is exit 2",
+      (result, "no table client.FactionTemplate" in out_text), (2, True))
+gold_gen.OVERRIDES = REPO_GOLD_OVERRIDES
+gold_gen._CACHE.clear()
+shutil.rmtree(gtmp)
 
 # ----------------------------------------------------------------------
 # The repository: Core.lua is what core makes of the other files

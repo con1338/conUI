@@ -33,6 +33,7 @@ FORMAT = 2
 COUNTS = {
     "crafts": ("Recipes.lua", "crafts"),
     "events": ("Events.lua", "events"),
+    "goldMobs": ("Gold.lua", "goldMobs"),
     "instances": ("Instances.lua", "instances"),
     "items": ("Items.lua", "items"),
     "journey": ("Journey.lua", "journey"),

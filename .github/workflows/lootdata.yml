@@ -14,20 +14,22 @@
 #      runner, apt removes the preinstalled MySQL 8 packages to make room
 #      (mariadb-server-core conflicts with mysql-server-8.0);
 #   3. build_db.sh: dump, updates, instances, locales, then the snapshot;
-#   4. generate.py --db <snapshot> --check: every one of the 16 files;
-#   5. tools/forever/generate.py --only item_overlay --check: the Forever
-#      overlay is the difference Forever − Items.lua, so it follows the
-#      loot data (tools/lootdata/BAUPLAN.md, section 7).
+#   4. generate.py --db <snapshot> --check: every one of the 17 files;
+#   5. tools/forever/generate.py --only item_overlay,gold_overlay --check:
+#      the Forever overlays are the difference Forever − Items.lua and
+#      Forever − Gold.lua, so they follow the loot data
+#      (tools/lootdata/BAUPLAN.md, section 7).
 #
 # The job summary shows the commit, the time of each step and the result
 # per file (or the end of build_db.sh's log); the snapshot is kept as an
 # artifact for 7 days (about 13 MB). Nothing of it goes into the
 # repository. A difference, a warning or an error makes the run red.
 #
-# Network: build_db.sh fetches the client table CreatureSpellData from
-# wago.tools (tools/forever/wago.py) and checks its sha256. If wago.tools
-# does not answer, refuses or the table has other rows, the run goes red at
-# the step "Datenbank bauen" with a message that says which; the way out is
+# Network: build_db.sh fetches the client tables CreatureSpellData and
+# FactionTemplate from wago.tools (tools/forever/wago.py) and checks their
+# sha256. If wago.tools does not answer, refuses or a table has other
+# rows, the run goes red at the step "Datenbank bauen" with a message that
+# says which; the way out is
 # a local build with LOOTDATA_CLIENT_CSV=<folder> (tools/lootdata/README.md),
 # or setting the new hash in tools/lootdata/export.py on purpose after a
 # look at the rows. Step 5 also reads wago.tools (the Forever client).
@@ -47,9 +49,9 @@
 # No pull request: a new state needs a look in the game.
 #
 # Pull requests that touch what the check reads (tools/lootdata/, the
-# Forever generator and wago.py, EldoUI_LootData/, ItemOverlay.lua or this
-# file) run the check, not the watcher, so a change shows here before it
-# is merged.
+# Forever generator and wago.py, EldoUI_LootData/, ItemOverlay.lua,
+# ForeverGold.lua or this file) run the check, not the watcher, so a
+# change shows here before it is merged.
 #
 # GitHub runs scheduled workflows only from the default branch (main).
 # Start it by hand under Actions > Loot-Daten > Run workflow.
@@ -67,6 +69,7 @@ on:
       - "tools/forever/gen/**"
       - "EldoUI_LootData/**"
       - "EldoUI/Data/ItemOverlay.lua"
+      - "EldoUI/Data/ForeverGold.lua"
       - ".github/workflows/lootdata.yml"
 
 permissions:
@@ -143,12 +146,12 @@ jobs:
           trap 'rc=$?; echo "| generate.py --check | $((SECONDS - t0)) s | $rc |" >> "$WORK/times.md"' EXIT
           python3 -I tools/lootdata/generate.py --db "$WORK/snap" --check --summary "$WORK/check.md"
 
-      - name: Forever-Overlay prüfen (item_overlay --check)
+      - name: Forever-Overlays prüfen (item_overlay, gold_overlay --check)
         if: ${{ !cancelled() && steps.commit.outputs.commit != '' }}
         run: |
           t0=$SECONDS
-          trap 'rc=$?; echo "| item_overlay --check | $((SECONDS - t0)) s | $rc |" >> "$WORK/times.md"' EXIT
-          python3 tools/forever/generate.py --only item_overlay --check --cache "$WORK/wago" 2>&1 \
+          trap 'rc=$?; echo "| Overlays --check | $((SECONDS - t0)) s | $rc |" >> "$WORK/times.md"' EXIT
+          python3 tools/forever/generate.py --only item_overlay,gold_overlay --check --cache "$WORK/wago" 2>&1 \
             | tee "$WORK/overlay.log"
 
       - name: Zusammenfassung
@@ -177,7 +180,7 @@ jobs:
               fi
             fi
             if [ -f "$WORK/overlay.log" ]; then
-              echo "**Forever-Overlay** (\`tools/forever/generate.py --only item_overlay --check\`):"
+              echo "**Forever-Overlays** (\`tools/forever/generate.py --only item_overlay,gold_overlay --check\`):"
               echo
               echo '```'
               tail -n 15 "$WORK/overlay.log"
