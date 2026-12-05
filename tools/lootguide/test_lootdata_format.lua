@@ -100,11 +100,49 @@ end
 Is(inFaction, 5, "the catalogue's faction 529: item 13482 at standing 5 (faction:rank)")
 
 local drops = E.QuestDrops:BuildIndex()
-local found
-for _, entry in ipairs(drops and drops[100] or {}) do
-	if entry.item == 1307 and entry.quest == 123 then found = entry end
+local function Drop(index, npc, item, quest)
+	for _, entry in ipairs(index and index[npc] or {}) do
+		if entry.item == item and entry.quest == quest then return entry end
+	end
 end
-Check(found ~= nil, "quest drops: npc 100 drops item 1307, which starts quest 123 (Items.lua startsQuest)")
+Check(Drop(drops, 100, 1307, 123) ~= nil, "quest drops: npc 100 drops item 1307, which starts quest 123")
+-- In the data every startsQuest item is also an i<item> starter of its
+-- quest, so each way gets a record of its own here: an item only its
+-- startsQuest (Items.lua field 16) ties to a quest, and an item only a
+-- quest's starts (Quests.lua field 12, Journey.lua field 7) names.
+LD.items[990001] = "Test Letter|1|12|0|0|1|0|||1|||||U|991001"
+LD.items[990002] = "Test Note|1|12|0|0|1|0|||1"
+LD.items[990003] = "Test Map|1|12|0|0|1|0|||1"
+LD.quests[991002] = "Test Quest|1|1|||12||||||i990002|n100"
+LD.journey[991003] = "Test Journey|1|1|||12|i990003|n100"
+LD.sources[990001], LD.sources[990002], LD.sources[990003] = "n100:50", "n100:40", "n100:30"
+E.QuestDrops:ForgetIndex()
+drops = E.QuestDrops:BuildIndex()
+Check(Drop(drops, 100, 990001, 991001) ~= nil, "quest drops: an item's startsQuest alone (Items.lua field 16)")
+Check(Drop(drops, 100, 990002, 991002) ~= nil, "quest drops: an i<item> starter of LD.quests alone (field 12)")
+Check(Drop(drops, 100, 990003, 991003) ~= nil, "quest drops: an i<item> starter of LD.journey alone (field 7)")
+LD.items[990001], LD.items[990002], LD.items[990003] = nil, nil, nil
+LD.quests[991002], LD.journey[991003] = nil, nil
+LD.sources[990001], LD.sources[990002], LD.sources[990003] = nil, nil, nil
+E.QuestDrops:ForgetIndex()
+LG:ClearDataCaches()
+
+-- A WoW: Forever faction reward whose Classic record names a faction keeps
+-- the Classic one (Catalogue.lua reads the Classic faction:rank, field 17).
+E.foreverFactions = E.foreverFactions or {}
+E.foreverFactions.items = E.foreverFactions.items or {}
+local savedForever = { E.foreverFactions.items[13482], E.foreverFactions.items[1132] }
+-- "name|quality|class|subclass|slot|itemLevel|reqLevel|classMask|side|set|faction:standing"
+E.foreverFactions.items[13482] = "Recipe: Transmute Air to Fire|2|9|6|0|55|0||||999001:5"
+E.foreverFactions.items[1132] = "Horn of the Timber Wolf|3|15|0|0|40|40||||999001:6"
+LG:ClearCatalogIndexes()
+local foreverIndex = LG.CatalogueItemIndex()
+local listedForever = {}
+for _, entry in ipairs(foreverIndex.factions[999001] or {}) do listedForever[entry.itemID] = entry.standing end
+Is(listedForever[1132], 6, "a Forever faction reward whose Classic record has no faction: listed")
+Is(listedForever[13482], nil, "a Forever faction reward whose Classic record has one keeps the Classic faction (field 17)")
+E.foreverFactions.items[13482], E.foreverFactions.items[1132] = savedForever[1], savedForever[2]
+LG:ClearCatalogIndexes()
 
 ---------------------------------------------------------------------------
 -- Creatures.lua: tameFamily is field 7; objects are only the name
@@ -145,6 +183,11 @@ if mightstone then
 	Is(mightstone.type, 81, "quest 8418: type (field 21)")
 	Check(mightstone.exclusiveGroup == nil and mightstone.providedItem == nil, "quest 8418: no exclusiveGroup, providedItem")
 end
+local sharptalon = LG:Quest(2)            -- Sharptalon's Claw: starts i16305, ends n12696
+Check(sharptalon and sharptalon.starts[1] and sharptalon.starts[1].kind == "item" and sharptalon.starts[1].id == 16305,
+	"quest 2: starts i16305 (field 12)")
+Check(sharptalon and sharptalon.ends[1] and sharptalon.ends[1].kind == "npc" and sharptalon.ends[1].id == 12696,
+	"quest 2: ends n12696 (field 13)")
 Is(LG:Quest(4322) and LG:Quest(4322).nextInChain, 6402, "quest 4322 Jail Break!: nextInChain (field 11)")
 local disharmony = LG:Quest(3907)
 local target = disharmony and disharmony.reqTargets[1]

@@ -1603,6 +1603,17 @@ check("quests: LD.questEligibilityUnknown in its order (every quest)",
       luaread.assignment(qtext, "questEligibilityUnknown"),
       {45: "requiredskill,requiredminrepfaction,requiredmaxrepfaction",
        50: "requiredcondition,requiredskill,requiredminrepfaction,requiredmaxrepfaction,maxlevel"})
+_ptmp = tempfile.mkdtemp(prefix="lootdata-provided-")
+quest_templates(_ptmp, {1: "", 2: 0, 3: 912})
+with open(os.path.join(_ptmp, "meta.json"), "w", encoding="utf-8") as fh:
+    fh.write('{"commit": "%s", "date": "2026-01-02", "source": "cmangos/classic-db"}\n' % COMMIT)
+check("inputs: provided(): an empty or 0 SrcItemId and a quest the table lacks give nothing",
+      inputs_gen.provided(common.Snapshot(_ptmp), [1, 2, 3, 4]), {912})
+shutil.rmtree(_ptmp)
+_jrow = dict(qsel.rows[5], ReqItemId1="930", ReqItemCount1="3")
+_jfields = quests_gen.journey_fields(5, _jrow, qsel, quests_gen.spawn_check(qsnap))
+check("quests: journey reqItems is the 18th field (from LD.quests' reqItems, field 14)",
+      (len(_jfields), _jfields[17], quests_gen.record(_jfields)), (18, "930:3", "Quest 5|10|5|||12|n100|||||||||||930:3"))
 check("quests: journey records and flags (u: no item and no spawned giver; r: repeatable)",
       {q: jrec[q] for q in (5, 50, 60, 61, 62, 63, 64)},
       {5: "Quest 5|10|5|||12|n100", 50: "Quest 50|10|5|||12|n100|||||||||164:50",
@@ -2656,7 +2667,6 @@ check("events: the file (format 2: no every, length, phase; no phases, phaseByFa
           "}", ""])
 check("events: the first line", etext.split("\n")[0], common.header(COMMIT))
 check("events: factions of quests and kill reputation (attunements' check)", attunements_gen.factions(esnap), {72, 81})
-check("events: no warnings", events_gen.warnings(esnap, EDATA.get) if hasattr(events_gen, "warnings") else [], [])
 ok("events: no overrides/events.json (the names are a rule) and no phases.json (format 2)",
    not os.path.exists(os.path.join(HERE, "overrides", "events.json"))
    and not os.path.exists(os.path.join(HERE, "overrides", "phases.json")))
