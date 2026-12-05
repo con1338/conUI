@@ -11,6 +11,9 @@
 -- raid sources (open the Journal), quest rewards (dungeon quests open the
 -- Journal; others show the giver, zone and a Map button, dimmed when not
 -- for you), vendors and crafts, "no known source" and the Classic footnote.
+-- LootData names the best 8 drops; hidden drops as good as the weakest of
+-- them are listed too (LG:MoreDrops), and a line names how many are left
+-- and the best chance any of them can have.
 --
 -- Detail page (hidden page "detail"): a quest outside dungeons
 -- ({ quest = id }) or a creature with its drops ({ npc = id }).
@@ -126,6 +129,16 @@ local function ChanceText(entry, itemID)
 	return #bits > 0 and ("  " .. table.concat(bits, "  ")) or ""
 end
 
+-- The line under an item's sources for the drops it does not list
+-- (LG:MoreDrops): how many, and the best chance any of them can have.
+function P.MoreDropsText(count, best)
+	if best then
+		return E:Plural(count, "%d more source with a chance of at most %s is not listed.",
+			"%d more sources with a chance of at most %s each are not listed."):format(count, Kit.ChanceText(best))
+	end
+	return E:Plural(count, "%d more source is not listed.", "%d more sources are not listed."):format(count)
+end
+
 local function DrawItem(page)
 	local itemID = page.itemID
 	local side = page.side
@@ -161,6 +174,16 @@ local function DrawItem(page)
 	sources = sources or {}
 	local pill, color = SourcePill(sources)
 	page.pill:SetLabel(pill, unpack(color))
+	-- Hidden drops as good as the weakest listed one join the list; the
+	-- line under it names how many are left and their best chance.
+	local ties, rest, best = LG:MoreDrops(itemID)
+	if ties and #ties > 0 then
+		local all = {}
+		for _, entry in ipairs(sources) do all[#all + 1] = entry end
+		for _, entry in ipairs(ties) do all[#all + 1] = entry end
+		sources = all
+	end
+	if ties then more = rest end
 
 	-- Drops from open-world mobs and objects.
 	local open, inside, quests, other, worldDrop = {}, {}, {}, {}, nil
@@ -262,7 +285,7 @@ local function DrawItem(page)
 			or L["No known source. Install EldoUI_LootData for Classic drop tables and quest rewards."], 12, "secondary")
 	end
 	if (more or 0) > 0 then
-		P.FlowText(flow, E:Plural(more, "%d more source with a small chance is not listed.", "%d more sources with small chances are not listed."):format(more), 11, "secondary")
+		P.FlowText(flow, P.MoreDropsText(more, best), 11, "secondary")
 	end
 	local note = LG:ItemNote(itemID)
 	if note then

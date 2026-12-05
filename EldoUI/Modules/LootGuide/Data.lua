@@ -1037,6 +1037,23 @@ local function UnlistedQuestSources(seen, listed)
 	return ids
 end
 
+-- One drop of LD.sources ("n<npc>:<chance>" or "o<object>:<chance>").
+local function DropEntry(kind, id, chance)
+	local value, questOnly = Chance(chance)
+	local entry = { kind = kind == "n" and "npc" or "object", id = id, chance = value, questOnly = questOnly }
+	if kind == "n" then
+		local mob = LG:Mob(id)
+		if mob then
+			entry.name, entry.instance, entry.rank = mob.name, mob.instance, mob.rank
+			entry.minLevel, entry.maxLevel = mob.minLevel, mob.maxLevel
+		end
+		entry.event = LG:EventFor("npc", id)
+	else
+		entry.name = LG:ObjectName(id)
+	end
+	return entry
+end
+
 local function BuildSources(itemID)
 	local list, more = {}, 0
 	local packed = LD and LD.sources and LD.sources[itemID]
@@ -1049,19 +1066,7 @@ local function BuildSources(itemID)
 	for _, part in ipairs(Split(type(packed) == "string" and packed or "", ",")) do
 		local kind, ident, chance = part:match("^([no])(%d+):(.+)$")
 		if kind then
-			local value, questOnly = Chance(chance)
-			local entry = { kind = kind == "n" and "npc" or "object", id = tonumber(ident), chance = value, questOnly = questOnly }
-			if kind == "n" then
-				local mob = LG:Mob(entry.id)
-				if mob then
-					entry.name, entry.instance, entry.rank = mob.name, mob.instance, mob.rank
-					entry.minLevel, entry.maxLevel = mob.minLevel, mob.maxLevel
-				end
-				entry.event = LG:EventFor("npc", entry.id)
-			else
-				entry.name = LG:ObjectName(entry.id)
-			end
-			list[#list + 1] = entry
+			list[#list + 1] = DropEntry(kind, tonumber(ident), chance)
 		elseif part:sub(1, 1) == "+" then
 			more = tonumber(part:sub(2)) or 0
 		elseif part == "w" then
@@ -1152,6 +1157,54 @@ function LG:ItemSources(itemID)
 	if not itemID then return end
 	local entry = Cached("sources", itemID, BuildSources)
 	if entry then return entry.list, entry.more end
+end
+
+-- The drops LD.sources leaves out ("+<n>": it names the best 8 by chance,
+-- on a tie by id). LD.loot lists every creature drop, so the hidden
+-- creatures are found there; hidden objects are not (their table is not
+-- shipped). Returns
+--   ties   the hidden creatures that drop the item as often as the weakest
+--          listed drop, best first like LD.sources (by id). The item page
+--          lists them: a tie is as good a source, and only the id cut it.
+--   rest   how many hidden sources are left after the ties
+--   best   the highest chance any of the rest can have: the best of the
+--          rest when all are known creatures, otherwise the weakest listed
+--          chance (LD.sources sorts best first, so no hidden object beats it)
+-- or nothing when the item has no hidden drops.
+function LG:MoreDrops(itemID)
+	itemID = tonumber(itemID)
+	local list, more = self:ItemSources(itemID)
+	if not list or (more or 0) <= 0 then return end
+	local listed, weakest = {}, nil
+	for _, entry in ipairs(list) do
+		if (entry.kind == "npc" or entry.kind == "object") and entry.chance then
+			if entry.kind == "npc" then listed[entry.id] = true end
+			if not weakest or entry.chance < weakest then weakest = entry.chance end
+		end
+	end
+	local ties, others = {}, {}
+	local find = "^" .. itemID .. ":"
+	for npc, packed in pairs(LD and LD.loot or {}) do
+		if not listed[npc] and type(packed) == "string" then
+			for _, part in ipairs(Split(packed, ",")) do
+				if part:find(find) then
+					local entry = DropEntry("n", npc, part:match(":(.+)$"))
+					if entry.chance and weakest and entry.chance >= weakest then ties[#ties + 1] = entry
+					elseif entry.chance then others[#others + 1] = entry.chance end
+					break
+				end
+			end
+		end
+	end
+	table.sort(ties, function(a, b) if a.chance ~= b.chance then return a.chance > b.chance end return a.id < b.id end)
+	local rest = math.max(more - #ties, 0)
+	local best
+	if rest > #others then
+		best = weakest
+	else
+		for _, chance in ipairs(others) do if not best or chance > best then best = chance end end
+	end
+	return ties, rest, rest > 0 and best or nil
 end
 
 -- The step of WoW: Forever's schedule a source opens with (Phases.lua):
