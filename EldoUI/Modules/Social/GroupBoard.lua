@@ -18,6 +18,9 @@ local ALIASES = {
 	scholomance = { "scholo" }, stratholme = { "strat" }, mc = { "mc" }, onyxia = { "ony", "onyxia" },
 	bwl = { "bwl" }, zg = { "zg" }, aq20 = { "aq20" }, aq40 = { "aq40" }, naxx = { "naxx" },
 }
+-- These words (and "og", "soger gruppe" below) read what other players
+-- write in chat, in whatever language they write. They do not follow the
+-- client's or conUI's language, so they stay.
 local PAID = { boost = true, boosting = true, gold = true, guld = true, gdkp = true, paid = true }
 local QUEST = { quest = true, quests = true, opgave = true, opgaver = true }
 local NEED = { need = true, needs = true, mangler = true }

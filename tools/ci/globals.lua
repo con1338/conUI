@@ -117,7 +117,6 @@ return {
 	"C_IncomingSummon",
 	"C_InputInterfaceStyle",
 	"C_InstanceEncounter",
-	"C_Intl",
 	"C_Item",
 	"C_LFGInfo",
 	"C_LFGList",

@@ -6,6 +6,9 @@ local MAX_OFFERS, MAX_LINES, MAX_BODY, MAX_ITEMS = 300, 600, 1024, 8
 
 -- The native channel ID is independent of the chat slot and game language.
 local CHANNELS = { [1] = "tradeGeneral", [2] = "tradeChannel", [26] = "tradeLooking" }
+-- The words below read what other players write in chat, in whatever
+-- language they write (Danish, French, Spanish words included). They do not
+-- follow the client's or conUI's language, so they stay.
 local MARKERS = {
 	wts = "sell", selling = "sell", saelger = "sell", verkaufe = "sell", vends = "sell", vendo = "sell",
 	wtb = "buy", buying = "buy", kober = "buy", koeber = "buy", kaufe = "buy", achete = "buy", compro = "buy",
