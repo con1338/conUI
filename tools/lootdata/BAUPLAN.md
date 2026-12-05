@@ -1,9 +1,10 @@
 # Bauplan Stufe 3: Loot-Daten selbst erzeugen
 
-Stand: 2026-12-04. Dies ist der Plan; umgesetzt sind P0 (Gerüst, siehe [`README.md`](README.md) und Abschnitt
-„Befunde aus P0“), P1 (Items), P2 (Dropchancen und Creatures), P3 (Quests und Journey), P4 (World, Vendors und
-Recipes), P5 (Sources), P6 (Spawns und Services), P7 (Instances, Attunements, Events), P8 (Routes) und P9 (Locales;
-Abschnitt 2). Er beschreibt, wie
+Stand: 2026-12-05. **Stufe 3 ist abgeschlossen.** Umgesetzt sind P0 (Gerüst, siehe [`README.md`](README.md) und
+Abschnitt „Befunde aus P0“), P1 (Items), P2 (Dropchancen und Creatures), P3 (Quests und Journey), P4 (World, Vendors
+und Recipes), P5 (Sources), P6 (Spawns und Services), P7 (Instances, Attunements, Events), P8 (Routes), P9 (Locales;
+Abschnitt 2) und P10 (Abschluss: Workflow, Wächter, Lizenzhinweise, `.toc`). Die offenen Folgepakete stehen am Ende
+von Abschnitt 6. Der Plan beschreibt, wie
 `EldoUI_LootData/` (15 Dateien plus `Locale/deDE.lua` und `Locale/zhCN.lua`, zusammen rund 4,6 MB) künftig aus
 cmangos/classic-db entsteht, ohne EldoUIs unveröffentlichten Generator `tools/lootdata/gen_lootdata.py` 1.8.0.
 
@@ -35,7 +36,9 @@ Vom Nutzer am 2026-12-04 zu den Fragen in Abschnitt 8 entschieden; sie gelten f�
 1. Generator-Code unter `tools/lootdata/`: **Apache-2.0** wie der Rest des Repos. Die erzeugten Daten bleiben
    GPL-3.0-or-later; `tools/lootdata/` ist ihre „corresponding source“. Die Overrides (`overrides/*.json`) sind
    Daten und **GPL-3.0-or-later** (nach der Prüfung von PR A; Abschnitt 5).
-2. **MariaDB** als Werkzeug zum Aufbau der Datenbank: ja (lokal per apt, in CI als Service).
+2. **MariaDB** als Werkzeug zum Aufbau der Datenbank: ja (lokal per apt, in CI als Service). *P10:* Im Workflow
+   ebenfalls per apt (`mariadb-server-core`), mit dem eigenen Server von `build_db.sh` statt eines
+   Service-Containers; Begründung in Abschnitt 4.
 3. Erst **byte-genau gegen `ec4f596`**; der Wechsel auf den neuesten classic-db-Commit kommt danach als eigenes Paket.
 4. Tabellen und Felder, die das Addon nicht liest, werden **vorerst weiter erzeugt** (byte-genau bleibt der Maßstab).
 5. Handgepflegte Teile als **JSON unter `tools/lootdata/overrides/`**.
@@ -259,7 +262,8 @@ Licensed GPL-3.0-or-later. …`. Wie in Stufe 2 darf nur diese Zeile abweichen; 
     (`wow_classic_era` 1.15.9.70576) als `client.CreatureSpellData` in die Momentaufnahme (304 von 304).
     `build_db.sh` braucht dafür Netz zu wago.tools (oder `LOOTDATA_CLIENT_CSV=<ordner>`, an `export.py
     --client-csv` durchgereicht); es holt die Client-Tabelle zuerst und prüft Kopfzeile, Zahlen und sha256
-    (`export.CLIENT_SHA256`), bevor die Datenbank gebaut wird. Im Workflow (P10) beachten.
+    (`export.CLIENT_SHA256`), bevor die Datenbank gebaut wird. Im Workflow (P10) beachtet: Kopfkommentar und
+    README nennen den Netzbedarf, die Meldung nennt den Ausweg `LOOTDATA_CLIENT_CSV`.
   - **`objects`** (651 von 651) = Questgeber/-ender (`o…`) von `quests`/`journey`, `reqTargets` und je `reqItems`-Item
     die 6 Truhen mit Spawn mit der besten Chance (ohne Untergrenze, ohne `i`-Starter). **`objectLoot`** = `LootRule`
     mit drei Unterschieden (keine weiße Ausrüstung, Weltdrop-Ausnahme nur bei reinen Referenzwegen, keine zweite
@@ -611,11 +615,19 @@ tools/lootdata/
 - **`--check` gegen echte Daten:**
   - *Lokal:* `build_db.sh ~/src/classic-db /tmp/lootsnap && python3 tools/lootdata/generate.py --db /tmp/lootsnap
     --check`.
-  - *Workflow* `.github/workflows/lootdata.yml` (von Hand und wöchentlich): conUI auschecken, classic-db am Commit
-    aus `Core.lua` (`LD.commit`) mit `--depth 1` holen, MariaDB als Service-Container, bauen, `--check`. Das
-    Ergebnis kommt als Job-Zusammenfassung; die Momentaufnahme als Artefakt (7 Tage), nichts davon ins Repo.
-    Geschätzt 3–4 Minuten.
-- **CI** (`check_all.sh tests`): nur `test_generate.py` mit Fixtures, ohne MariaDB und ohne Netz.
+  - *Workflow* `.github/workflows/lootdata.yml` (von Hand, wöchentlich und bei Pull Requests auf
+    `tools/lootdata/**`, `EldoUI_LootData/**` und die Workflow-Datei; umgesetzt in P10): conUI auschecken, classic-db
+    am Commit aus `Core.lua` (`LD.commit`) mit `--depth 1` holen, MariaDB, bauen, `--check`, danach
+    `item_overlay --check`. Das Ergebnis kommt als Job-Zusammenfassung (Commit, Dauer je Schritt, Ergebnis je Datei
+    über `generate.py --summary`); die Momentaufnahme (13 MB) als Artefakt (7 Tage), nichts davon ins Repo.
+    **MariaDB per apt statt als Service-Container** (Abweichung vom Plan): `build_db.sh` startet seinen eigenen
+    Server mit festen Optionen (utf8mb4, Kollation, ohne Netz und Passwort), genau wie lokal, wo jeder Bau geprüft
+    wird; ein Container brächte die Konfiguration seines Images mit und bräuchte Client und Passwort. Der Weg über
+    `LOOTDATA_MYSQL` bleibt für Fälle ohne apt. Der Server läuft mit `--secure-file-priv` auf einem leeren Ordner
+    und ohne `LOAD DATA LOCAL` (classic-dbs SQL kann keine Dateien lesen oder schreiben). Lokal nachgestellt: rund
+    2 Minuten ohne apt (Bau 55 s, `--check` 55 s); auf GitHub dazu apt.
+- **CI** (`check_all.sh tests`): `test_generate.py` mit Fixtures und, seit P10, `test_watch_lootdata.py` (der
+  Wächter, mit einem classic-db als `file://`-Repo und einem GitHub-Stand-in); ohne MariaDB und ohne Netz.
 
 ## 5. Lizenz
 
@@ -628,7 +640,9 @@ tools/lootdata/
   heute die Lücke: GPLv3 verlangt den Quelltext samt der Skripte, mit denen das Werk erzeugt wird
   („scripts used to control … installation“), wenn wir die Daten weitergeben.
 
-**Was angepasst werden muss (in P10):**
+**Was angepasst werden muss (in P10):** *Erledigt in P10* (`.toc` mit `Author: conUI` und Eldodeldo in
+`X-Credits` nach Entscheidung 9; `NOTICE` und `THIRD_PARTY_NOTICES.md` nennen `tools/lootdata` als corresponding
+source mit beiden Lizenzen und Eldodeldo als Urheber der ursprünglichen Fassung).
 
 - `EldoUI_LootData/README.md`:
   - Generator `tools/lootdata/generate.py` im conUI-Repo.
@@ -676,7 +690,7 @@ Unterschied außer der ersten Zeile, oder genau die im Paket benannten Ausnahmen
 | P7 ✅ | Instances + Attunements + Events | `instances.json`, `attunements.json`, `phases.json`; Generatoren dazu | P2, P3 | drei Dateien byte-genau; erreicht, mit Hand-Listen und Ausnahmen: 229 Instanz-Quests (keine Regel gefunden), `notClassChain` 4 (die Ausnahme `trashWing` fiel später weg: die gewichtete Metrik der Routen ordnet 10372 selbst ein; ebenso die 2 Event-Namen von `events.json`: eine Regel) | L | erledigt |
 | P8 ✅ | Routes | `routes.py` (Packs, Pfade, routeMobs, routeShipped) | P2, P7 | byte-genau; erreicht ohne Ausnahme, `routeShipped` nachgebaut (kein Einfrieren) | L | erledigt |
 | P9 ✅ | Locales | `locale.py` deDE, zhCN (Auswahl über die englischen Tabellen) | P1, P2, P3 | beide byte-genau; erreicht ohne Ausnahme (Mobs auch aus `LD.services`, P6 davor) | S | gering |
-| P10 | Abschluss | `README.md` (Ordner und Daten), `.toc`, Kopfzeilen, Lizenzhinweise, Workflow `lootdata.yml`, Wächter (Abschnitt 7), Eintrag im Forever-README unter „Grenzen“ | alle | vollständiges `--check` grün im Workflow; Doku | M | gering |
+| P10 ✅ | Abschluss | `README.md` (Ordner und Daten), `.toc`, Kopfzeilen, Lizenzhinweise, Workflow `lootdata.yml`, Wächter (Abschnitt 7), Eintrag im Forever-README unter „Grenzen“ | alle | vollständiges `--check` grün im Workflow; Doku; erreicht: alle Schritte lokal nachgestellt (0 von 17 Dateien weichen ab), Wächter `watch_lootdata.py` mit Offline-Tests | M | erledigt |
 
 **Reihenfolge:** P0 → P1 → P2 → P3 → P4 → P5 → P9 → P6 → P7 → P8 → P10. P6 hängt nur an P0 und kann vorgezogen
 werden, falls P2 hängt. Danach, als eigenes Paket: Wechsel auf den neuesten classic-db-Commit, Diff ansehen und
@@ -685,6 +699,19 @@ im Spiel prüfen.
 Größen: S ≈ eine kurze Sitzung, M ≈ eine Sitzung, L ≈ eine volle Sitzung mit Risiko, dass ein Rest offen bleibt.
 Bleibt in einem Paket ein Rest offen, landet er als benannte Ausnahme im README und in der nächsten Sitzung, statt
 das Paket zu blockieren.
+
+### Nach Stufe 3: offene Folgepakete
+
+Stufe 3 ist mit P10 abgeschlossen: Alle 17 Dateien entstehen byte-genau aus classic-db `ec4f596`, der Workflow prüft
+das wöchentlich, und der Wächter meldet neue classic-db-Stände. Offen sind, jeweils als eigenes Paket:
+
+1. **Wechsel auf einen neueren classic-db-Stand** mit eigenem Versionsschema (`LD.version`, `attuneVersion`;
+   Entscheidung 6 und Frage 6), siehe „Offene Punkte für das Update-Paket“ in Abschnitt 1. Der Wächter liefert den
+   Diff dafür (Issue mit Label `classic-db`).
+2. **Chinesische Quests** (Entscheidung 7): `Chinese/locales_quest.sql` tolerant importieren (heute ein bekannter
+   Ladefehler, `build_db.sh` `KNOWN_LOCALE_ERRORS`) und in `Locale/zhCN.lua` liefern.
+3. **`format = 2`** (Frage 4): die Felder und Tabellen aufräumen, die das Addon nicht liest; zusammen mit den Lesern
+   im Addon.
 
 ## 7. Wächter
 
@@ -699,11 +726,22 @@ das Paket zu blockieren.
   Kein automatischer PR: Ein neuer Stand braucht einen Blick ins Spiel. Umsetzung als eigener Job in
   `lootdata.yml` oder als Erweiterung von `tools/forever/watch_forever.py` (dort gibt es schon Issues und Dedup).
   Empfehlung: eigener kleiner `watch_lootdata.py`, der die Issue-Funktionen wiederverwendet.
+
+  *Umgesetzt in P10:* `tools/lootdata/watch_lootdata.py` in `lootdata.yml` (nur Zeitplan und von Hand), in zwei
+  Jobs: Prüfen und Bauen ohne Issue-Rechte (der Neubau führt classic-dbs SQL aus; kein Unterprozess bekommt ein
+  Token), dann ein Issue-Job mit `issues: write`, der nur den Bericht liest. Die Issue-Funktionen liegen in
+  `tools/ci/gh_issues.py`, geteilt mit dem Forever-Wächter (auch das Entschärfen von Text: keine Erwähnungen,
+  keine Issue-Verweise). Ein Issue je `LD.commit` (Label `classic-db`): offen folgt es dem neuesten HEAD,
+  geschlossen bleibt es zu und sein Text folgt still; Issues eines alten `LD.commit` schließt der Wächter. Die
+  Abstammung (neuer, älter, auseinandergelaufen) kommt aus `git rev-list`. Geänderte Update-Dateien liest er ganz,
+  dazu die weiteren Quellen (`Full_DB/`, Locales). Mit `--build` baut er den neuen Commit und hängt die geänderten
+  Zeilen je Datei an. Einzelheiten im README, „Workflow und Wächter“.
 - **Neuer Forever-Build:** Für die Loot-Daten bedeutet er nichts, sie sind Classic-Werte. Aber
   `EldoUI/Data/ItemOverlay.lua` (Stufe 2, `item_overlay`) ist der Unterschied *Forever − Items.lua*. Daraus folgt:
   - Nach jedem neuen Stand von `Items.lua` muss `tools/forever/generate.py --only item_overlay` neu laufen. Die
     Reihenfolge ist lootdata, dann forever.
-  - Der Lootdata-Workflow sollte nach einem Neubau `item_overlay --check` mitprüfen.
+  - Der Lootdata-Workflow sollte nach einem Neubau `item_overlay --check` mitprüfen. *Umgesetzt in P10* (Schritt
+    „Forever-Overlay prüfen“; die Reihenfolge steht auch im Forever-README unter „Grenzen“).
   - Umgekehrt: Ändert Forever ein Item, aktualisiert nur das Overlay; die Loot-Daten bleiben.
 
 ## 8. Fragen an den Nutzer
