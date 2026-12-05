@@ -30,7 +30,7 @@ Every module shares the same core:
 - **Profiles** per account or character, per talent group, and per content, and **share strings** to send a whole setup or one module to a friend.
 - **Safe saved data**: a copy of your settings and journal before every update, and a Saved data page that puts any of it back.
 - **Blizzard UI switches**: one switch per part of Blizzard's UI. Off leaves Blizzard's version alone.
-- **Two languages**: conUI's own texts in English (US) or Danish.
+- **Two languages**: conUI's own texts in English (US) or German.
 - **A plugin API**, so other addons add their own modules with the same look. See [Plugins](../wiki/plugins.md).
 
 ## Built with AI assistance

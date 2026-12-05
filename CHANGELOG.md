@@ -12,6 +12,10 @@ The in-game **What's New** page (`/eui whatsnew`) shows the highlights of each v
 
 - Fishing's Only the splash turns every other sound off while fishing: music, ambience, dialog, emote, pet and ping sounds. The sound effects with the splash stay on, and your own settings come back when fishing mode ends.
 
+#### Improved
+
+- conUI shows its texts in English or German. The Danish pack (EldoUI_Locale_daDK) and the Loot Guide's translations other than German (French, Spanish, Brazilian Portuguese, Russian, Korean and Chinese) are removed; on those clients conUI shows English. If you had picked Dansk, conUI starts in English. When you update, delete the EldoUI_Locale_daDK folder in Interface\AddOns.
+
 ### Unit frames
 
 #### New

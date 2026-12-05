@@ -18,7 +18,7 @@ Tick **Load out of date AddOns** on the AddOns list of the character screen. Thi
 
 ## The Loot Guide says its data is not installed, or chat emoji do not show
 
-The Loot Guide data (`EldoUI_LootData`), the guides (`EldoUI_GuideData`), the gear simulator (`EldoUI_LootSim`), the emoji pictures (`EldoUI_Emoji`), and the Danish texts (`EldoUI_Locale_daDK`) are separate addon folders. They must sit directly in `Interface\AddOns`, next to `EldoUI`, not inside it. A release zip already has them in the right place.
+The Loot Guide data (`EldoUI_LootData`), the guides (`EldoUI_GuideData`), the gear simulator (`EldoUI_LootSim`), the emoji pictures (`EldoUI_Emoji`), and the German texts (`EldoUI_Locale_deDE`) are separate addon folders. They must sit directly in `Interface\AddOns`, next to `EldoUI`, not inside it. A release zip already has them in the right place.
 
 ## Another addon already does this. Do they clash?
 
@@ -58,6 +58,6 @@ conUI is a fork of [EldoUI](https://github.com/Eldodeldo/EldoUI) by Eldodeldo. E
 
 conUI offers eleven built-in presets, listed in [Layouts and presets](layouts.md). Version 0.7.1000 begins with a fresh conUI profile; profile and preset updates are supported from that version onward.
 
-## Can I play conUI in Danish?
+## Can I play conUI in German?
 
-Yes. Pick **Dansk** under General > **conUI language** in `/eui` and reload. conUI's own texts switch to Danish; the game's own texts keep the game's language.
+Yes. A German client starts in German; otherwise pick **Deutsch** under General > **conUI language** in `/eui` and reload. conUI's own texts switch to German; the game's own texts keep the game's language. conUI has no other languages: Danish and the Loot Guide's other translations were removed. If you had picked Dansk, conUI shows English; delete the old `EldoUI_Locale_daDK` folder in `AddOns`.

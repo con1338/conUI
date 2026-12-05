@@ -9,7 +9,7 @@ Version 0.7.1000 starts a fresh conUI profile. Earlier conUI profiles and preset
 ## From a release zip
 
 1. Close the game.
-2. Delete the old `EldoUI`, `EldoUI_LootData`, `EldoUI_GuideData`, `EldoUI_LootSim`, `EldoUI_Emoji`, and `EldoUI_Locale_daDK` folders in `Interface\AddOns`. (Unzipping over them works too, but deleting first makes sure no removed file stays behind.)
+2. Delete the old `EldoUI`, `EldoUI_LootData`, `EldoUI_GuideData`, `EldoUI_LootSim`, `EldoUI_Emoji`, `EldoUI_Locale_deDE` and `EldoUI_GroupBoard` folders in `Interface\AddOns`, and `EldoUI_Locale_daDK` if it is still there (conUI no longer ships Danish texts). (Unzipping over them works too, but deleting first makes sure no removed file stays behind.)
 3. Unzip the new `conUI-<version>.zip` into `Interface\AddOns`.
 4. Start the game. `/eui whatsnew` shows what changed.
 
