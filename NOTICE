@@ -12,3 +12,9 @@ conUI (https://github.com/con1338/conUI) is a modified version of EldoUI.
 It shows the name "conUI" and its own logo, and adds a German language
 pack and a group board plugin. Its changes are in the Git history of that
 repository; EldoUI and its author are not responsible for them.
+
+The loot data in the separate EldoUI_LootData folder (GPL-3.0-or-later,
+derived from CMaNGOS classic-db) was first made by Eldodeldo. conUI
+generates it with tools/lootdata, the corresponding source of that data:
+the code there is Apache-2.0, the hand-kept inputs in
+tools/lootdata/overrides/*.json are GPL-3.0-or-later.

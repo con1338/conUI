@@ -161,10 +161,16 @@ noch in keiner Datei stehen. Scheitert ein Generator an dem Build oder warnt er,
   Spiel und die Meldungen der Spieler (Journal → „Report new content“).
 - Der Wächter sagt, *was* sich geändert hat, nicht *ob* conUI dadurch kaputtgeht. 🟡 heißt „ansehen“, nicht
   „Fehler“.
-- 🔵 lässt sich nur zum Teil beheben: Neun Dateien schreibt `generate.py` neu (siehe „Daten neu erzeugen“). Die
-  Loot-Daten (`EldoUI_LootData`, aus `gen_lootdata.py`), `EldoUI/Data/Forever.lua` (aus Spielermeldungen) und
-  die übrigen Dateien, deren Kopf einen anderen Generator nennt, haben noch keinen eigenen: Deren Generatoren
-  gehören zu EldoUI und sind nicht veröffentlicht. Die Loot-Daten sind Stufe 3.
+- 🔵 lässt sich nur zum Teil beheben: Neun Dateien schreibt `generate.py` neu (siehe „Daten neu erzeugen“).
+  `EldoUI/Data/Forever.lua` (aus Spielermeldungen) und die übrigen Dateien, deren Kopf einen anderen Generator
+  nennt, haben noch keinen eigenen: Deren Generatoren gehören zu EldoUI und sind nicht veröffentlicht.
+- Die Loot-Daten (`EldoUI_LootData`) haben seit Stufe 3 einen eigenen Generator, `tools/lootdata/generate.py`
+  ([`tools/lootdata/README.md`](../lootdata/README.md)). Sie sind Classic-Werte aus cmangos/classic-db; ein
+  Forever-Build ändert sie nicht. Was Forever an einem Item ändert, steht in `EldoUI/Data/ItemOverlay.lua`
+  (`item_overlay`, der Unterschied *Forever − `Items.lua`*). Daher die Reihenfolge: Nach jedem neuen
+  `EldoUI_LootData/Items.lua` muss `python3 tools/forever/generate.py --only item_overlay` neu laufen, erst die
+  Loot-Daten, dann Forever. Der Workflow `.github/workflows/lootdata.yml` prüft das mit
+  `--only item_overlay --check` nach jedem Neubau mit.
 - Eine neue Datendatei oder ein neuer Hook braucht keine Pflege: `refs.py` liest Code und Daten bei jedem Lauf neu.
   Ein neuer *Typ* von Datendatei gehört in `DATA` in `refs.py`, eine neue Tabelle in `TABLES` in
   `watch_forever.py`. Ein Test prüft, dass jede Datei aus `DATA` existiert.

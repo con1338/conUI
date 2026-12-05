@@ -612,8 +612,9 @@ def render(report, limit=MAX_LIST):
               "- 🔵: Die Daten in conUI zeigen hier den alten Stand. „Aus diesem Build neu erzeugt“ nennt, was "
               "`tools/forever/generate.py` mit dem neuen Build schreiben würde, und den Befehl dafür (Diff ansehen, "
               "dann committen). Warnt oder scheitert der Generator, zuerst „Bekannte Eigenheiten“ in "
-              "`tools/forever/README.md` lesen. Die anderen Dateien (Loot-Daten, `Forever.lua`) haben noch "
-              "keinen eigenen Generator.",
+              "`tools/forever/README.md` lesen. Die Loot-Daten sind Classic-Werte (`tools/lootdata/`); was "
+              "Forever an Items ändert, steht in `ItemOverlay.lua`. `Forever.lua` hat noch keinen eigenen "
+              "Generator.",
               "- Lokal mit allen Einzelheiten: `python3 tools/forever/watch_forever.py --from %s --to %s`" % (old, new)]
     body = "\n".join(lines)
     if len(body) > BODY_LIMIT and limit > 5:
