@@ -64,6 +64,8 @@ E:RegisterLocale("deDE", function() return {
 	["%d more ideas"] = { one = "%d weitere Idee", other = "%d weitere Ideen" },
 	["%d more sources are not listed."] = { one = "%d weitere Quelle ist nicht aufgeführt.", other = "%d weitere Quellen sind nicht aufgeführt." },
 	["%d more sources with a chance of at most %s each are not listed."] = { one = "%d weitere Quelle mit höchstens %s Chance ist nicht aufgeführt.", other = "%d weitere Quellen mit je höchstens %s Chance sind nicht aufgeführt." },
+	["%d more sources with a chance under 0.1%% each are not listed."] = { one = "%d weitere Quelle mit unter 0,1%% Chance ist nicht aufgeführt.", other = "%d weitere Quellen mit je unter 0,1%% Chance sind nicht aufgeführt." },
+	["%d more sources with the same chance (%s) are not listed."] = { one = "%d weitere Quelle mit derselben Chance (%s) ist nicht aufgeführt.", other = "%d weitere Quellen mit derselben Chance (%s) sind nicht aufgeführt." },
 	["%d needed"] = "%d benötigt",
 	["%d new places"] = { one = "%d neuer Ort", other = "%d neue Orte" },
 	["%d new quests for your level."] = { one = "%d neue Quest für Eure Stufe.", other = "%d neue Quests für Eure Stufe." },
