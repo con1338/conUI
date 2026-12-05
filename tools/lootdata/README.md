@@ -756,19 +756,32 @@ Die deutschen Quest-Titel enthalten die vier Korrekturen aus `locales/OtherLocal
 keine) `{id: {name, classicdb, why}}`. `name` wird statt des Textes der Momentaufnahme geschrieben, `classicdb` ist der
 Text in classic-db, als die Korrektur entstand. Eine `WARNING`, wenn classic-db inzwischen etwas anderes hat (vielleicht
 selbst korrigiert: prüfen, ob die Korrektur noch nötig ist) oder die englischen Dateien die ID nicht mehr führen. Bei
-`be949c5` zwei, beide mit der deutschen Wowhead-Classic-Seite belegt:
+`be949c5` sechs:
 
-- Mob 6232: „Arkaner 'ifizierer X-21“ → „Arkaner Nullifizierer X-21“ (in `locales_creature_german.sql` fehlt „Null“).
+- Mob 6232: „Arkaner 'ifizierer X-21“ → „Arkaner Nullifizierer X-21“ (in `locales_creature_german.sql` fehlt „Null“;
+  deutsche Wowhead-Classic-Seite).
 - Quest 9251: „[Atiesh, the Befouled Greatstaff]“ → „Atiesh, der korrumpierte Hohestab“ (englischer Platzhalter in
-  Klammern).
+  Klammern). Einziger Beleg ist die deutsche Wowhead-Classic-Seite: classic-db hat kein Item dieses Namens, gibt
+  „Befouled“ sonst als „beschmutzt“ wieder (Items 4510, 16408, Quest 1918) und kennt „korrumpiert“ nicht. Das Wort des
+  Spiels ist darum nicht sicher.
+- Quests 9257, 9269, 9270, 9271: „[Atiesh, Greatstaff of the Guardian]“ → „Atiesh, Hohestab des Wächters“. Sie belohnen
+  22589, 22630, 22631 oder 22632 und verlangen 22737, englisch alle „Atiesh, Greatstaff of the Guardian“, deutsch
+  „Atiesh, Hohestab des Wächters“; die deutschen Questtexte sagen „Atiesh, den Hohestab des Wächters“; und 355 von 369
+  Quests, deren englischer Titel ein englischer Itemname ist, tragen dessen deutschen Namen.
 
 Gesucht wurde nach einem Apostroph am Wortanfang, doppelten und überzähligen Leerzeichen, Mojibake, Platzhaltern und
 Klammern, englischen Wörtern in deutschen Namen und Namen gleich dem englischen. Nicht geändert, weil ohne Beleg oder
-im Spiel genauso: die Quests 9257, 9269, 9270, 9271 („[Atiesh, Greatstaff of the Guardian]“; Wowhead lieferte die
-Seiten nicht), die Objekte 180055, 180743, 180746, 180747, 180748, 180793 (englisch in Klammern, Wowhead Classic de
-zeigt sie genauso), Item 18970 „Ring of Critical Testing 2“ (Testgegenstand, auch auf Wowhead de englisch) und die
-rund 1 100 Mobs, deren deutscher Name gleich dem englischen ist (meist Eigennamen; Titel wie „Marshal“ und „Captain“
-blieben im deutschen Classic englisch).
+im Spiel genauso:
+
+- die Objekte 180055, 180743, 180746, 180747, 180748, 180793 (englisch in Klammern, Wowhead Classic de zeigt sie
+  genauso);
+- die Testitems 18970 „Ring of Critical Testing 2“ (auch auf Wowhead de englisch), 19879 „Alex's Test Beatdown Staff“
+  und 6766 „Flayed Demon Skin (old2)“ (englisch);
+- die Quests 516 „Beren's Peril“, 562 „Stormwind Ho!“ und 663 „Land Ho!“ (deutsch gleich englisch);
+- Quest 8699 „Band des behüteten Geheimnisse“ (Grammatikfehler; das Item heißt „Band der behüteten Geheimnisse“,
+  vielleicht ein Fehler im Spiel selbst);
+- die rund 1 100 Mobs, deren deutscher Name gleich dem englischen ist (meist Eigennamen; Titel wie „Marshal“ und
+  „Captain“ blieben im deutschen Classic englisch).
 
 `locale` liest `Items.lua`, `Creatures.lua`, `Services.lua`, `Quests.lua` und `Journey.lua` über `data(path)`; ihre
 Generatoren laufen vorher (der von `Services.lua`, P6, muss vor `locale` stehen). Keine Datei liest die
