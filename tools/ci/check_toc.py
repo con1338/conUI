@@ -10,7 +10,10 @@
 * every .lua and .xml file in a folder is loaded by its .toc (directly or
   through an .xml it lists), so a new file can't be forgotten;
 * every .toc has an Interface, a Title and a Version line, and all of them
-  have the same Interface number.
+  have the same Interface number;
+* EldoUI_LootData.toc agrees with its Core.lua: Version is LD.version and
+  X-Data-Source ends in "@ <LD.commit>" (both are set by hand when the
+  loot data moves to a new classic-db commit).
 Exit code 1 when something is wrong.
 """
 import os
@@ -83,6 +86,27 @@ def xml_children(path, folder):
     return children
 
 
+def check_lootdata(folder, shown, meta):
+    """Version and X-Data-Source of EldoUI_LootData.toc against Core.lua."""
+    core = os.path.join(folder, "Core.lua")
+    try:
+        with open(core, encoding="utf-8") as fh:
+            text = fh.read()
+    except OSError as exc:
+        error("%s: can't read Core.lua: %s" % (shown, exc))
+        return
+    version = re.search(r'^LD\.version\s*=\s*"([^"]*)"', text, re.M)
+    commit = re.search(r'^LD\.commit\s*=\s*"([0-9a-f]{40})"', text, re.M)
+    if not version or not commit:
+        error("%s: Core.lua has no LD.version or LD.commit" % shown)
+        return
+    if meta.get("Version") != version[1]:
+        error("%s: Version %s, but Core.lua has LD.version %s" % (shown, meta.get("Version"), version[1]))
+    source = meta.get("X-Data-Source", "")
+    if not re.search(r"@\s*%s$" % commit[1], source):
+        error("%s: X-Data-Source %r does not end in '@ %s' (LD.commit in Core.lua)" % (shown, source, commit[1]))
+
+
 def check_addon(folder):
     name = os.path.basename(folder)
     tocs = sorted(f for f in os.listdir(folder) if f.endswith(".toc") and (f == name + ".toc" or f.startswith(name + "_")))
@@ -100,6 +124,8 @@ def check_addon(folder):
                 error("%s: no '## %s:' line" % (shown, field))
         if meta.get("Interface"):
             interfaces[shown] = meta["Interface"]
+        if toc == "EldoUI_LootData.toc":
+            check_lootdata(folder, shown, meta)
         seen = {}
         queue = [(shown, number, entry) for number, entry in files]
         while queue:

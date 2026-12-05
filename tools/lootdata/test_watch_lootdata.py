@@ -262,6 +262,9 @@ check("plan: closed also when HEAD is LD.commit", L.plan_issues([i3], A, A, Fals
 # since con-2), which is also HEAD, it is closed and nothing is created.
 EC4F596, BE949C5 = "ec4f596146be6467ea93c57397858e329e2db852", "be949c535ef82983399367c4db31bbe9b49bbfdc"
 i31 = issue(31, "open", EC4F596, BE949C5)
+# Tied to the repository: Core.lua must name be949c5 (the next update moves this test along with LD.commit).
+check("plan: issue #31: the repository's LD.commit is be949c5",
+      L.data_commit(os.path.join(HERE, "..", "..", "EldoUI_LootData")), BE949C5)
 check("plan: issue #31 of ec4f596 is closed once LD.commit is be949c5",
       L.plan_issues([i31], BE949C5, BE949C5, L.is_new(BE949C5, BE949C5)), [("close", i31)])
 check("plan: issue #31, the close comment names the new LD.commit", "`be949c5`" in L.close_comment(BE949C5), True)
@@ -403,6 +406,9 @@ ok("dry run: changed lines per file", "| `Core.lua` | 4 | 4 |" in out and "| `Lo
 ok("dry run: header-only files apart", "Nur die erste Zeile: `Items.lua`" in out)
 ok("dry run: the generator's warning", "overrides/version.json: set for ec4f596" in out)
 ok("dry run: the marker", "<!-- lootdata-watch:%s..%s -->" % (base, head) in out)
+ok("dry run: points to the update guide", "„So geht das nächste Update“" in out and "Offene Punkte" not in out)
+ok("dry run: names only the warning a new commit always gives", "beim Wechsel erwartet: `overrides/version.json`" in out
+   and "snapshotCount" not in out)
 
 # A report without our tables: "keine erkannt", not "nothing changes".
 report = {"base": base, "head": head, "info": {base: ("2026-09-22", "a"), head: ("2026-12-04", "b")},

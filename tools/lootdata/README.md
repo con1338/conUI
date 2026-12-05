@@ -233,7 +233,7 @@ kurzen Kommentar, auch wenn HEAD gleich dem neuen `LD.commit` ist.
 
 Lokal: ohne Schalter ein Trockenlauf, der den Issue-Text ausgibt (`--build` baut dazu); `--report <datei>` schreibt
 den Bericht, `--from-report <datei>` ohne `--issues` zeigt, was der Issue-Job schreiben würde. Kein automatischer PR:
-Ein neuer Stand braucht einen Blick ins Spiel (BAUPLAN, „Offene Punkte für das Update-Paket“). Exit-Code 0
+Ein neuer Stand braucht einen Blick ins Spiel (BAUPLAN, „So geht das nächste Update“). Exit-Code 0
 erledigt, 1 ein Problem (classic-db oder GitHub nicht erreichbar, HEAD älter als `LD.commit`, Bau oder Generator
 gescheitert, ein kaputter Bericht).
 
