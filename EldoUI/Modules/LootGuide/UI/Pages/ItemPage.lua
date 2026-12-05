@@ -383,10 +383,48 @@ local function MobLoot(npc)
 	return rows
 end
 
-local function DrawMob(page, npc)
+-- From the Gold farming page ({ npc, gold = true }): what a kill is worth,
+-- part by part (values per kill, not chances), under the drops the loot
+-- data knows. A creature only Gold.lua has (no LD.mobs record) takes its
+-- name, levels and rank from LG.Gold:Mob; LG:Mob stays as it is.
+local function GoldPart(flow, part, cut)
+	local money = E:FormatMoney(part.total) or ""
+	if part.kind == "item" then
+		local source = LG.Gold:SourceText(part.source) or ""
+		if (part.source == "usual" or part.source == "unsure") and (cut or 0) > 0 then
+			source = source .. (", -%d %%"):format(math.floor(cut * 100 + 0.5))
+		end
+		local itemID = part.id
+		P.FlowItem(flow, { itemID = itemID, tag = money, onClick = function() LG:Open("item", itemID) end,
+			sub = (L["%s per kill × %s"]):format(E:LocalDecimals((("%.4f"):format(part.ev):gsub("0+$", ""):gsub("%.$", ""))),
+				E:FormatMoney(part.value) or "") .. "  ·  " .. source })
+	end
+end
+
+local function DrawGold(flow, npc)
+	local G = LG.Gold
+	local info = G and G:HasData() and not InCombatLockdown() and G:Explain(npc)
+	if not info then return end
+	P.FlowCaption(flow, L["Gold per kill"], L["values, not chances"])
+	if (info.coins or 0) > 0 then
+		P.FlowLine(flow, L["Coins"] .. "  " .. E:TextHex("secondary") .. (E:FormatMoney(info.coins) or "") .. "|r")
+	end
+	local lumps = 0
+	for _, part in ipairs(info.parts or {}) do
+		if part.kind == "item" then GoldPart(flow, part, info.cut) else lumps = lumps + part.total end
+	end
+	if lumps > 0 then
+		P.FlowLine(flow, L["Small drops and world drops together"] .. "  " .. E:TextHex("secondary") .. (E:FormatMoney(lumps) or "") .. "|r")
+	end
+	P.FlowText(flow, (L["= %s per kill"]):format(E:FormatMoney(info.perKill) or ""), 12, nil, 0, 6)
+	P.FlowText(flow, L["The Gold farming page shows the sums in a line's tooltip, with kills per hour."], 11, "dim")
+end
+
+local function DrawMob(page, npc, gold)
 	local flow = page.flow
 	flow:Begin()
 	local mob = LG:Mob(npc)
+	if not mob and gold and LG.Gold then mob = LG.Gold:Mob(npc) end
 	local name = mob and mob.name or L["NPC %s"]:format(npc)
 	P.FlowText(flow, name, 16, nil, 0, 2)
 	local bits = {}
@@ -401,6 +439,11 @@ local function DrawMob(page, npc)
 	if zone then bits[#bits + 1] = zone end
 	P.FlowLine(flow, E:TextHex("secondary") .. table.concat(bits, "  ·  ") .. "|r", nil, P.MapButton("npc", npc, name))
 	local rows = MobLoot(npc)
+	if gold then DrawGold(flow, npc) end
+	if gold and #rows == 0 then
+		flow:Finish()
+		return
+	end
 	P.FlowCaption(flow, L["Drops"], tostring(#rows))
 	if #rows == 0 then P.FlowText(flow, L["No drops known for this creature."], 12, "secondary") end
 	for _, row in ipairs(rows) do
@@ -445,7 +488,7 @@ local function DrawDetail(page)
 	if arg.quest then
 		page.quest:SetQuest(arg.quest)
 	elseif arg.npc then
-		DrawMob(page, arg.npc)
+		DrawMob(page, arg.npc, arg.gold)
 	end
 end
 

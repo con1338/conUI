@@ -1,0 +1,599 @@
+-- Offline test for the Gold farming page (EldoUI/Modules/LootGuide/UI/
+-- Pages/Gold.lua, package 3 of tools/goldguide/BAUPLAN.md) and the ways it
+-- needs: the camps of a creature only Gold.lua knows (LD.goldSpawns), the
+-- creature page for it (LD.goldNames) and the Map button that pins the
+-- sums' camp first. Run from the repository root:
+--   lua5.1 tools/lootguide/test_gold_page.lua
+-- This starts all of EldoUI in the offline game (tools/harness/wow.lua)
+-- with the real EldoUI_LootData in German (the user's client) as a level 42
+-- Horde character, a stand-in price database (LG.Gold:SetPriceSource) and a
+-- stand-in map API, draws the page and reads the texts it writes.
+-- Checked: without a scan (the hint, vendor values) and with one (the price
+-- line); the groups; the filters (level 38-45 at 42, all levels, instances,
+-- elites) and that they are kept; the disenchant notes (no enchanter, 1-2
+-- days of material prices); the tooltip of a known mob (Deathstrike
+-- Tarantula 769: coins 0, a camp of 20, respawn 375 s); the Map button and
+-- the creature page for a mob in LD.mobs and one only in LD.goldNames;
+-- nothing worked out in combat; the empty state and loot data too old;
+-- LG:Mob unchanged; the time to rank, to draw and to load item names.
+local ROOT = (arg and arg[0] or ""):match("^(.-)tools/lootguide/") or "./"
+
+local passed, failed = 0, 0
+local function Check(ok, what)
+	if ok then passed = passed + 1 else failed = failed + 1; print("FAIL: " .. what) end
+end
+local function Is(got, want, what)
+	Check(got == want, ("%s (got %s, want %s)"):format(what, tostring(got), tostring(want)))
+end
+local function Near(got, want, what, tolerance)
+	tolerance = tolerance or 0.01
+	local ok = type(got) == "number" and math.abs(got - want) <= tolerance * math.max(1, math.abs(want))
+	Check(ok, ("%s (got %s, want %s)"):format(what, tostring(got), tostring(want)))
+end
+local function Plain(text)
+	return (tostring(text or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("|T[^|]*|t ?", ""))
+end
+
+---------------------------------------------------------------------------
+-- The offline game: a level 42 Horde character on a German client
+---------------------------------------------------------------------------
+local World = dofile(ROOT .. "tools/harness/wow.lua")
+World.root = ROOT
+World.locale = "deDE"
+World.globalNames = dofile(ROOT .. "tools/ci/globals.lua")
+assert(World.AddAddon("EldoUI"), "EldoUI/EldoUI.toc not found")
+for _, name in ipairs({ "EldoUI_LootData", "EldoUI_Locale_deDE" }) do World.AddAddon(name) end
+World.Install()
+
+local level = 42
+UnitLevel = function(unit) return unit == "player" and level or 0 end
+UnitFactionGroup = function(unit) if unit == "player" then return "Horde", "Horde" end end
+local combat = false
+InCombatLockdown = function() return combat end
+
+-- The map API: the Swamp of Sorrows for the tarantulas' camp, a test zone
+-- elsewhere (enough to see that the zone comes from the map API).
+local mapAsked = 0
+CreateVector2D = function(x, y)
+	return { x = x, y = y, SetXY = function(self, nx, ny) self.x, self.y = nx, ny end }
+end
+local SWAMP = 1435
+C_Map = setmetatable({
+	GetMapPosFromWorldPos = function(continent, vector)
+		mapAsked = mapAsked + 1
+		if continent == 0 and math.abs(vector.x + 10598) < 1 and math.abs(vector.y + 3581) < 1 then
+			return SWAMP, { x = 0.5, y = 0.5 }
+		end
+		return continent == 0 and 1400 or 1401, { x = 0.25, y = 0.75 }
+	end,
+	GetMapInfo = function(id)
+		if id == SWAMP then return { name = "Sümpfe des Elends" } end
+		return { name = "Testzone " .. id }
+	end,
+	GetBestMapForUnit = function() return nil end,
+}, { __index = function() return function() end end })
+
+-- Item names from the game: none at first, as for items the client has
+-- not seen; LG:RequestItem is counted.
+local itemNames = {}
+C_Item = setmetatable({
+	GetItemInfo = function(id)
+		local name = itemNames[tonumber(id)]
+		if name then return name, nil, 1, nil, nil, nil, nil, nil, nil, "icon" .. id end
+	end,
+	GetItemIconByID = function(id) return "icon" .. id end,
+	GetItemQualityColor = function() return 1, 1, 1 end,
+	IsItemDataCachedByID = function(id) return itemNames[tonumber(id)] ~= nil end,
+	GetItemInfoInstant = function() end,
+}, { __index = function() return function() end end })
+
+World.phase = "load"
+World.LoadAddOn("EldoUI")
+local E = World.addons.EldoUI.ns
+World.phase = "PLAYER_LOGIN"
+World.loggedIn = true
+World.Fire("PLAYER_LOGIN")
+World.phase = "PLAYER_ENTERING_WORLD"
+World.Fire("PLAYER_ENTERING_WORLD", true, false)
+World.phase = "timers"
+World.RunTimers(5)
+World.phase = "test"
+
+E:SetModuleEnabled("LootGuide", true)
+World.RunTimers(3)
+local LG = E.LootGuide
+Check(LG and LG.active, "the Loot Guide runs")
+Check(LG:LoadData() and LG:HasData(), "EldoUI_LootData is loaded")
+World.RunTimers(3)
+World.Fire("PLAYER_LEVEL_UP", level)
+World.RunTimers(1)
+Is(LG:Player().level, 42, "the player is level 42")
+E.db.general.moneyStyle = "letters"
+local LD = rawget(_G, "EldoUI_LootData")
+local G = LG.Gold
+Check(G and G:HasData(), "Gold.lua is there in format 1")
+
+local requested = {}
+local requestItem = LG.RequestItem
+LG.RequestItem = function(self, id, ...)
+	requested[#requested + 1] = id
+	return requestItem(self, id, ...)
+end
+
+-- No enchanter unless a check says so.
+local skills = {}
+G.EnchantingSkills = function() return skills end
+
+---------------------------------------------------------------------------
+-- A stand-in price database (the Auction module's answers)
+---------------------------------------------------------------------------
+local prices, lastScan, deResults = {}, nil, nil
+local NOW = time()
+local function Price(usual, days, last)
+	return { usual = days >= 3 and usual or nil, last = last or usual, days = days, at = NOW - 2 * 86400 }
+end
+G:SetPriceSource({
+	info = function(id) return prices[id] end,
+	any = function() return next(prices) ~= nil end,
+	cut = function() return 0.05 end,
+	market = function() return "Realm - Horde" end,
+	lastScan = function() return lastScan end,
+	disenchant = function() return deResults end,
+	now = function() return NOW end,
+})
+
+---------------------------------------------------------------------------
+-- The page, drawn with every text it writes kept
+---------------------------------------------------------------------------
+local P = LG.PageKit
+local GP = LG.GoldPage
+local def = LG:GetPage("gold")
+Check(def and def.title == "Gold farming" and def.command == "gold" and not def.hidden, "the page has a tab and /eui gold")
+Check(LG:IsPageOn("gold"), "the page is on by default")
+local texts = {}
+do
+	local flowText, flowLine, flowCaption = P.FlowText, P.FlowLine, P.FlowCaption
+	P.FlowText = function(flow, text, ...) texts[#texts + 1] = Plain(text) return flowText(flow, text, ...) end
+	P.FlowLine = function(flow, text, ...) texts[#texts + 1] = Plain(text) return flowLine(flow, text, ...) end
+	P.FlowCaption = function(flow, text, note, ...)
+		texts[#texts + 1] = "# " .. Plain(E:Translate(text)) .. " | " .. Plain(note)
+		return flowCaption(flow, text, note, ...)
+	end
+end
+local function Find(needle, list)
+	for _, text in ipairs(list or texts) do
+		if type(text) == "string" and text:find(needle, 1, true) then return text end
+	end
+end
+local function Captions()
+	local out = {}
+	for _, text in ipairs(texts) do
+		local caption = text:match("^# ([^|]+) |")
+		if caption then out[#out + 1] = caption end
+	end
+	return table.concat(out, ",")
+end
+
+-- A large window so the virtual flow builds every queued entry.
+local page = def.create(UIParent)
+page.flow.scroll.GetHeight = function() return 100000 end
+page.flow.scroll.GetWidth = function() return 800 end
+
+local calls = { rank = 0, rankNow = 0, explain = 0 }
+do
+	local rank, rankNow, explain = G.Rank, G.RankNow, G.Explain
+	G.Rank = function(...) calls.rank = calls.rank + 1 return rank(...) end
+	G.RankNow = function(...) calls.rankNow = calls.rankNow + 1 return rankNow(...) end
+	G.Explain = function(...) calls.explain = calls.explain + 1 return explain(...) end
+end
+
+local function Show()
+	wipe(texts)
+	local started = os.clock()
+	def.show(page)
+	World.RunTimers(30)
+	return os.clock() - started
+end
+local function Refresh(changed)
+	wipe(texts)
+	def.refresh(page, changed)
+	World.RunTimers(30)
+end
+local function EntryOf(npc)
+	for _, entry in ipairs(page.result and page.result.entries or {}) do
+		if entry.npc == npc then return entry end
+	end
+end
+local function TipText(npc)
+	local out = {}
+	for _, line in ipairs(GP.TipLines(npc)) do
+		out[#out + 1] = Plain(line.left) .. (line.right and ("  =>  " .. Plain(line.right)) or "")
+	end
+	return out
+end
+
+---------------------------------------------------------------------------
+-- 1. The filters' defaults: level 38-45 at 42, open world, no elites,
+--    disenchant value on
+---------------------------------------------------------------------------
+local opts = GP.Options()
+Is(opts.lo .. "-" .. opts.hi, "38-45", "level filter at 42")
+Check(not opts.allLevels and opts.where == "world" and opts.elite == false and opts.disenchant == true,
+	"defaults: your level, open world, no elites, disenchant value on")
+
+---------------------------------------------------------------------------
+-- 2. No scan: the hint, vendor values, the groups
+---------------------------------------------------------------------------
+local drawTime = Show()
+Check(page.result ~= nil and not page.computing, "the list is worked out")
+Is(Plain(page.level.text:GetText()), "Stufe 38-45", "the level filter's label")
+Is(Plain(page.where.text:GetText()), "Offene Welt", "the place filter's label")
+Check(Find("Noch kein Auktionsscan: Die Werte sind Händlerpreise. Ein Vollscan im Auktionshaus macht sie genauer."),
+	"without a scan the hint is there")
+Is(page.prices:GetText(), "Preise: nur Händlerpreise", "the price line without a scan")
+Is(Captions(), "Spitze,Gut,Weitere", "the groups in order")
+local entries = page.result.entries
+local best = entries[1].gph
+local groupsRight = true
+for _, entry in ipairs(page.groups.top) do
+	if entry.gph < best * (1 - G.TOP) - 1e-6 then groupsRight = false end
+end
+for _, entry in ipairs(page.groups.good) do
+	if entry.gph >= best * (1 - G.TOP) or entry.gph < best * (1 - G.GOOD) - 1e-6 then groupsRight = false end
+end
+for _, entry in ipairs(page.groups.rest) do
+	if entry.gph >= best * (1 - G.GOOD) then groupsRight = false end
+end
+Check(groupsRight and #page.groups.top > 0 and #page.groups.good > 0, "Top spots up to 15 %, Good spots up to 35 % below the best")
+Is(#page.groups.top + #page.groups.good + #page.groups.rest, #entries, "every entry in one group")
+Is(Find("# Spitze"), ("# Spitze | bis 15 %% unter dem Besten · %d"):format(#page.groups.top), "the caption of the top group")
+local tarantula = EntryOf(769)
+Check(tarantula and tarantula.group == "top", "Deathstrike Tarantula (769) is a top spot")
+Is(entries[1].npc, 769, "and the best at level 42 without a scan (BAUPLAN 5, variant A)")
+Near(tarantula and tarantula.perKill, 1027, "769: 10 s 27 per kill at vendor prices")
+Near(tarantula and tarantula.gph, 125600, "769: 12 g 56 per hour")
+local row769
+for _, row in ipairs(page.drawn) do if row.npc == 769 then row769 = row end end
+Check(row769 ~= nil, "769 has a line")
+local t769 = row769 and row769.texts or {}
+Is(Plain(t769.title), "Todesstoßtarantel  Sümpfe des Elends  40-41", "769: name, zone from the map API, level")
+Is(Plain(t769.kill), "10s 27c/Kill", "769: gold per kill")
+Is(Plain(t769.gph), "≈ 13g/h", "769: about gold per hour, whole gold")
+Check(Plain(t769.parts):find("graue Welt%-Drops") ~= nil, "769: a lump in the most valuable parts reads \"graue Welt-Drops\"")
+Is(Plain(t769.notes), "", "769: no notes without a scan")
+Check(not Find("ohne Auktionspreis"), "no \"no auction price\" note without a scan")
+
+---------------------------------------------------------------------------
+-- 3. The tooltip of 769: the sums
+---------------------------------------------------------------------------
+local tip = TipText(769)
+Is(tip[1], "Todesstoßtarantel – so ist gerechnet", "tooltip: the title")
+Is(tip[2], "Münzen  =>  0c", "tooltip: coins 0")
+Check(Find("× ", tip) and Find("(grau: Händlerpreis)", tip), "tooltip: items with amount × value and their source")
+Check(Find("graue Welt-Drops  Händler ", tip) and Find("(Händlerpreis)", tip), "tooltip: the lumps with vendor × factor")
+Is(Find("pro Kill", tip), "= 10s 27c pro Kill", "tooltip: the sum per kill")
+Is(Find("Kills/h", tip), "Kills/h ≈ 122", "tooltip: kills per hour")
+Is(Find("Kampf", tip), "Kampf 18 s (Stufe 40-41 gegen 42), Rast 25 %, Looten 5 s, Weg 17 Yards", "tooltip: fight, rest, loot, walk")
+Is(Find("Lager:", tip), "Lager: 20 erwartete Exemplare, Respawn 6 Min. 15 s → höchstens 192/h", "tooltip: camp of 20, respawn 375 s")
+Is(Find("Grenze", tip), "Grenze: Euer Tempo (es ist immer ein Mob da)", "tooltip: which limit holds")
+Is(Find("pro Stunde", tip), "≈ 13g pro Stunde", "tooltip: about gold per hour")
+Is(tip[#tip], "Classic-Werte; WoW: Forever kann abweichen.", "tooltip: the Classic note last")
+
+---------------------------------------------------------------------------
+-- 4. Item names from the game: asked for, painted when they come
+---------------------------------------------------------------------------
+Check(#requested > 0, "items the game has not sent are asked for (LG:RequestItem)")
+local id769 = { 4337, 5637, 12205, 10285, 4585, 1074 }
+local loadStart = os.clock()
+for _, id in ipairs(requested) do itemNames[id] = "Gegenstand " .. id end
+for _, id in ipairs(id769) do itemNames[id] = "Gegenstand " .. id end
+local before = #page.flow.used
+Refresh({ items = true })
+local loadTime = os.clock() - loadStart
+Is(#page.flow.used, before, "new item names repaint the lines, they do not draw the list again")
+Check(Plain(row769.texts.parts):find("Gegenstand %d+") ~= nil, "769: the part names come from the game")
+Check(Find("Gegenstand", TipText(769)) ~= nil, "the tooltip names the items from the game")
+
+---------------------------------------------------------------------------
+-- 5. With a scan: the price line, auction values, the notes
+---------------------------------------------------------------------------
+prices[4337] = Price(2000, 5)       -- Thick Spider's Silk, 5 days
+prices[10285] = Price(2500, 2)      -- Shadow Silk, 2 days: unsure
+prices[4306] = Price(300, 5)
+lastScan = { at = NOW - 2 * 86400, items = 1234 }
+G.PricesChanged()
+World.RunTimers(1)
+Show()
+Is(page.prices:GetText(), "Preise: Vollscan vor 2 Tagen (Horde)", "the price line with a full scan")
+Check(not Find("Noch kein Auktionsscan"), "with a scan the hint goes")
+tip = TipText(769)
+Check(Find("(Auktion, Median aus 14 Tagen, -5 %)", tip) ~= nil, "tooltip: an auction price with its source and the cut")
+Check(Find("(Auktion, unsicher, 2 Tage", tip) ~= nil, "tooltip: an unsure price with its days")
+Check(Find("Ohne Auktionspreis:", tip) ~= nil, "tooltip: how many items lack an auction price")
+for _, row in ipairs(page.drawn) do if row.npc == 769 then row769 = row end end
+t769 = row769.texts
+Check(Plain(t769.notes):find("Preise: vor 2 Tagen") ~= nil, "769: the age of the prices")
+Check(Plain(t769.notes):find("ohne Auktionspreis: %d+ von %d+") ~= nil, "769: no auction price for some of its items")
+Check(Plain(t769.notes):find("unsicher") ~= nil, "769: unsure (Shadow Silk has 2 days)")
+lastScan = nil
+Is(GP.PriceText(G:ScanState()), "Preise: aus Euren Suchen, noch kein Vollscan (Horde)", "prices from searches only")
+lastScan = { at = NOW - 2 * 86400, items = 1234 }
+
+---------------------------------------------------------------------------
+-- 6. Disenchanting: no enchanter, then material prices of 1-2 days
+---------------------------------------------------------------------------
+local NO_DE = "Kein Charakter von Euch auf diesem Realm und dieser Fraktion beherrscht Verzauberkunst: Der Entzauberungswert ändert nichts."
+Check(Find(NO_DE), "without an enchanter the line says the switch changes nothing")
+Check(page.disenchantTip:find("bewirkt der Schalter nichts", 1, true) ~= nil, "and the switch's tooltip says why")
+skills = { best = 300, mine = 300 }
+deResults = { { 10940, 1, 2 } }        -- Strange Dust
+prices[10940] = Price(200, 1)         -- one day only
+G.PricesChanged()
+World.RunTimers(1)
+Show()
+Check(not Find(NO_DE), "with an enchanter that line goes")
+Check(G:ScanState().deUnsure == true, "a material of one day leaves the disenchant value out")
+Check(Find("Entzauberungswert ab 3 Tagen Preisen"), "the page says the disenchant value waits for 3 days of prices")
+skills, deResults, prices[10940] = {}, nil, nil
+G.PricesChanged()
+
+---------------------------------------------------------------------------
+-- 7. Filters: all levels, instances, elites; kept per character
+---------------------------------------------------------------------------
+local levelCount = #entries
+wipe(texts)
+page:SetFilter("scope", "all")
+World.RunTimers(60)
+Check(page.result and #page.result.entries > levelCount * 4, "all levels: many more entries (" .. (page.result and #page.result.entries or 0) .. ")")
+Is(Plain(page.level.text:GetText()), "Alle Stufen", "the level filter reads all levels")
+Check(Find("# Weitere | 40 von"), "the rest shows 40 at first")
+Check(Find("weitere Plätze weiter unten"), "and a line to show more")
+local saved = EldoUIDB.lootGuide[E.charKey].ui.gold
+Is(saved and saved.scope, "all", "the level filter is saved per character (LG:UI)")
+local elites = 0
+page:SetFilter("elite", true)
+World.RunTimers(60)
+for _, entry in ipairs(page.result.entries) do if entry.mob.rank == 1 then elites = elites + 1 end end
+Check(elites > 0, "elites on: elite entries (" .. elites .. ")")
+Is(saved.elite, true, "the elite switch is saved")
+page:SetFilter("where", "instance")
+World.RunTimers(60)
+local open = 0
+for _, entry in ipairs(page.result.entries) do if entry.mob.map == 0 or entry.mob.map == 1 then open = open + 1 end end
+Check(#page.result.entries > 0 and open == 0, "instances: only camps inside instances (" .. #page.result.entries .. ")")
+Is(saved.where, "instance", "the place filter is saved")
+-- A new session: the same choices (the page reads them from LG:UI again).
+local page2 = def.create(UIParent)
+page2.flow.scroll.GetHeight = function() return 100000 end
+def.show(page2)
+World.RunTimers(60)
+local o2 = GP.Options()
+Check(o2.allLevels and o2.elite and o2.where == "instance", "the filters come back on a new page (kept over sessions)")
+page2:Hide()
+page:SetFilter("disenchant", false)
+Is(saved.disenchant, false, "the disenchant switch is saved")
+saved.scope, saved.where, saved.elite, saved.disenchant = nil, nil, nil, nil
+local o3 = GP.Options()
+Check(not o3.allLevels and o3.where == "world" and not o3.elite and o3.disenchant, "a cleared record means the defaults")
+
+---------------------------------------------------------------------------
+-- 8. The Map button: a mob in LD.mobs and one only in Gold.lua
+---------------------------------------------------------------------------
+local pinned = {}
+local setWaypoint = LG.SetWaypoint
+LG.SetWaypoint = function(_, point, title) pinned[#pinned + 1] = { point = point, title = title } return false end
+local mob769 = G:Explain(769, GP.Options()).mob
+local button = GP.MapButton(mob769, "Todesstoßtarantel")
+Check(button[2] ~= nil and not button[5], "769: the Map button works")
+button[2]()
+Check(pinned[1] and pinned[1].title == "Todesstoßtarantel (1/3)", "769: the first click pins the first of 3 camps (" .. tostring(pinned[1] and pinned[1].title) .. ")")
+Is(LD.spawns[40], nil, "Kobold Miner (40) has no LD.spawns record")
+local camps40 = LG:SpawnPoints("npc", 40)
+Is(#camps40, 3, "40: LG:SpawnPoints reads LD.goldSpawns")
+Check(camps40[1] and camps40[1].x == -9782 and camps40[1].count == 22, "40: the biggest camp first")
+local mob40 = G:Explain(40, { level = 5, lo = 1, hi = 10 }).mob
+button = GP.MapButton(mob40, "Koboldminenarbeiter")
+Check(button[2] ~= nil and not button[5], "40: the Map button works")
+-- A mob whose sums use a later map camp (the camp with the most expected
+-- copies is not the one with the most spawn points): that camp first.
+local later
+for npc in pairs(LD.goldMobs) do
+	local m = G:Explain(npc, { level = 42 }).mob
+	local index = GP.CampIndex(m, LG:SpawnPoints("npc", npc))
+	if index and index > 1 and (m.map == 0 or m.map == 1) and (not later or npc < later.npc) then later = { npc = npc, mob = m, index = index } end
+end
+Check(later ~= nil, "a mob whose sums' camp is a later map camp")
+if later then
+	wipe(pinned)
+	LG:ClearWaypoint()
+	button = GP.MapButton(later.mob, "X")
+	button[2]()
+	local camp = LG:SpawnPoints("npc", later.npc)[later.index]
+	local want = LG:PointFor(camp)
+	Check(pinned[1] and want and pinned[1].point.x == want.x and pinned[1].point.y == want.y,
+		later.npc .. ": the first click pins the sums' camp (map camp " .. later.index .. ")")
+end
+LG.SetWaypoint = setWaypoint
+Is(GP.CampIndex(mob769, LG:SpawnPoints("npc", 769)), 1, "769: the sums' camp is the biggest map camp")
+
+---------------------------------------------------------------------------
+-- 9. The creature page: from LD.mobs and from LD.goldNames
+---------------------------------------------------------------------------
+local detail = LG:GetPage("detail")
+local detailFrame = detail.create(UIParent)
+local function Detail(arg)
+	wipe(texts)
+	local ok, err = pcall(detail.show, detailFrame, arg)
+	Check(ok, "the creature page draws: " .. tostring(err))
+	return texts
+end
+Detail({ npc = 769, gold = true })
+Check(Find("Todesstoßtarantel"), "769: the creature page names it")
+Check(Find("# Gold pro Kill | Werte, keine Chancen"), "769: values per kill, labeled as such")
+Check(Find("= 10s 27c pro Kill") or Find("pro Kill"), "769: the sum per kill")
+Check((LD.loot[769] ~= nil) == (Find("# Beute") ~= nil), "769: and the drops the loot data knows, with chances, when it has them")
+local name40 = G:Mob(40)
+Check(name40 and name40.name and name40.name ~= "Kobold Miner" and name40.name ~= "", "40: a German name from the language pack (" .. tostring(name40 and name40.name) .. ")")
+Detail({ npc = 40, gold = true })
+Check(Find(name40.name), "40: the creature page names it")
+Check(not Find("NPC 40"), "40: not \"NPC 40\"")
+Check(Find("Stufe 6-7"), "40: its levels")
+Check(Find("# Gold pro Kill | Werte, keine Chancen"), "40: values per kill")
+Check(not Find("Keine Beute für diese Kreatur bekannt"), "40: no empty drop list under the values")
+Detail({ npc = 40 })
+Check(not Find("Gold pro Kill"), "40 opened elsewhere: no gold values (other routes stay as they were)")
+Show()
+for _, row in ipairs(page.drawn) do if row.npc == 769 then row769 = row end end
+if row769 then
+	local opened
+	local open = LG.Open
+	LG.Open = function(_, key, arg) opened = { key, arg } end
+	row769:GetScript("OnClick")(row769)
+	LG.Open = open
+	Check(opened and opened[1] == "detail" and opened[2].npc == 769 and opened[2].gold == true, "a click on a line opens the creature page")
+end
+
+---------------------------------------------------------------------------
+-- 10. LG:Mob is unchanged for its readers
+---------------------------------------------------------------------------
+Is(LG:Mob(40), nil, "LG:Mob does not know a creature only Gold.lua has")
+local m = LG:Mob(769)
+Check(m and m.name == "Todesstoßtarantel" and m.minLevel == 40 and m.maxLevel == 41 and m.rank == 0 and m.gold == nil,
+	"LG:Mob(769) as LD.mobs has it")
+local leaks, known = 0, 0
+for npc in pairs(LD.goldNames) do if LG:Mob(npc) then leaks = leaks + 1 end end
+for npc in pairs(LD.mobs) do
+	local record = LG:Mob(npc)
+	if record and record.gold == nil then known = known + 1 end
+end
+Is(leaks, 0, "LG:Mob for the creatures of LD.goldNames")
+local mobCount = 0
+for _ in pairs(LD.mobs) do mobCount = mobCount + 1 end
+Is(known, mobCount, "LG:Mob for every creature of LD.mobs, without gold fields")
+
+---------------------------------------------------------------------------
+-- 11. Nothing is worked out in combat
+---------------------------------------------------------------------------
+G.PricesChanged()
+World.RunTimers(60)
+def.frame = page      -- as the window keeps it
+Check(G:Status() ~= "working", "no ranking waits before combat")
+calls.rank, calls.rankNow, calls.explain = 0, 0, 0
+combat = true
+Show()
+Is(calls.rank + calls.rankNow + calls.explain, 0, "in combat the page asks LG.Gold for nothing")
+Check(Find("Im Kampf wird nichts berechnet"), "in combat the page says the list follows after the fight")
+Is(page.drawn and #page.drawn or 0, 0, "and draws no entries")
+local status = G:Status()
+Check(status ~= "working", "no ranking runs in combat")
+row769.npc = 769
+local tipShown = 0
+local setOwner = GameTooltip.SetOwner
+GameTooltip.SetOwner = function(...) tipShown = tipShown + 1 return setOwner(...) end
+row769:GetScript("OnEnter")(row769)
+GameTooltip.SetOwner = setOwner
+Is(tipShown + calls.explain, 0, "no tooltip sums in combat")
+combat = false
+World.Fire("PLAYER_REGEN_ENABLED")
+World.RunTimers(30)
+Check(calls.rank > 0 and page.result ~= nil and not page.combat, "after combat the list is worked out")
+
+---------------------------------------------------------------------------
+-- 12. New prices while the page is open: the list again
+---------------------------------------------------------------------------
+LG:Open("gold")
+World.RunTimers(30)
+Is(LG:CurrentPage(), "gold", "LG:Open(\"gold\") shows the page")
+local live = LG:GetPage("gold").frame
+live.flow.scroll.GetHeight = function() return 100000 end
+local oldResult = live.result
+prices[4337] = Price(9000, 5)
+G.PricesChanged()     -- what the Auction module's price listener ends in (5 s later)
+World.RunTimers(30)
+Check(live.result ~= nil and live.result ~= oldResult, "new prices: the open page ranks again")
+local e769 = nil
+for _, entry in ipairs(live.result.entries) do if entry.npc == 769 then e769 = entry end end
+Check(e769 and e769.perKill > tarantula.perKill, "769 is worth more with the new silk price")
+LG:Close()
+
+---------------------------------------------------------------------------
+-- 13. Empty state and loot data too old
+---------------------------------------------------------------------------
+level = 70
+World.Fire("PLAYER_LEVEL_UP", level)
+World.RunTimers(1)
+Show()
+Is(#page.result.entries, 0, "level 70: no farming spot in the open world")
+local title, text, _, buttons = def.empty(page)
+Is(title, "Kein Farmplatz für diese Filter", "the empty state's title")
+Check(text and text:find("4 erwarteten Exemplaren", 1, true) and buttons and buttons[1], "the empty state explains and offers all levels")
+level = 42
+World.Fire("PLAYER_LEVEL_UP", level)
+World.RunTimers(1)
+LD.goldFormat = 0
+G:Invalidate()
+Show()
+title = def.empty(page)
+Is(title, "Loot-Daten zu alt", "Gold.lua in another format: loot data too old")
+Is(page.drawn and #page.drawn or 0, 0, "and no list")
+LD.goldFormat = 1
+G:Invalidate()
+local hasData = LG.HasData
+LG.HasData = function() return false end
+title = def.empty(page)
+LG.HasData = hasData
+Is(title, "Gold farmen braucht die Loot-Daten", "without the loot data: the usual hint")
+Show()
+Check(def.empty(page) == nil and #page.result.entries > 0, "back to a list")
+
+---------------------------------------------------------------------------
+-- 14. Time (machine-dependent; printed, failing only far off)
+---------------------------------------------------------------------------
+local function Best(fn)
+	local bestTime = math.huge
+	for _ = 1, 3 do
+		G:Invalidate()
+		local started = os.clock()
+		fn()
+		bestTime = math.min(bestTime, os.clock() - started)
+	end
+	return bestTime
+end
+local rank42 = Best(function() G:RankNow({ level = 42 }) end)
+local rankAll = Best(function() G:RankNow({ level = 42, allLevels = true }) end)
+local warmAll
+do
+	G:RankNow({ level = 42 })
+	local started = os.clock()
+	G:RankNow({ level = 42, allLevels = true })
+	warmAll = os.clock() - started
+end
+G:Invalidate()
+World.RunTimers(1)
+saved.scope = nil
+Show()
+local drawStart = os.clock()
+page:Draw()
+local redraw = os.clock() - drawStart
+local frames = 0
+do
+	local chunks, after = 0, C_Timer.After
+	saved.scope = "all"
+	G:Invalidate()
+	C_Timer.After = function(delay, fn, ...)
+		return after(delay, function(...) chunks = chunks + 1 return fn(...) end, ...)
+	end
+	page:Compute()
+	World.RunTimers(60)
+	C_Timer.After = after
+	frames = chunks
+	saved.scope = nil
+end
+print(("time: rank level 42 %.0f ms, all levels %.0f ms (cold, decoding included; %.0f ms after level 42), "
+	.. "page open at 42 %.0f ms, draw %.1f ms, item names %.1f ms; all levels in %d timer steps")
+	:format(rank42 * 1000, rankAll * 1000, warmAll * 1000, drawTime * 1000, redraw * 1000, loadTime * 1000, frames))
+Check(rank42 < 0.5 and rankAll < 1 and redraw < 0.25, "ranking and drawing take well under a second")
+Check(frames >= math.ceil(2843 / G.CHUNK), "all levels are ranked in chunks of at most " .. G.CHUNK .. " mobs")
+
+print(("gold page: %d passed, %d failed"):format(passed, failed))
+os.exit(failed == 0 and 0 or 1)
