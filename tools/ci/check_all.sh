@@ -153,6 +153,8 @@ check_tests() {
 	python3 tools/locale/test_keys.py || bad+=("$name")
 	name="Language: a saved language without its pack (Dansk) falls back to English"; step "$name"
 	lua5.1 tools/locale/test_saved_language.lua || bad+=("$name")
+	name="Language: German and English rules (dates, keyboard, plurals, fonts, Wowhead, word games)"; step "$name"
+	lua5.1 tools/locale/test_language_rules.lua || bad+=("$name")
 	name="Version watcher (offline)"; step "$name"
 	python3 tools/ci/test_watch_versions.py || bad+=("$name")
 	name="Forever watcher: client tables, API and interface code against conUI (offline)"; step "$name"
