@@ -115,7 +115,7 @@ The [command reference](docs/wiki/commands.md) lists all of them.
 ## Compatibility
 
 - **Game:** WoW: Forever (Interface 16001). conUI does not run on Classic Era or Retail.
-- **Languages:** conUI's own texts are in English (US) and, with this fork's pack, German: pick Deutsch under General > conUI language and reload (a German client starts in German). The Loot Guide is in English and German. On other clients conUI shows English.
+- **Languages:** conUI's own texts are in English (US) and, with this fork's pack, German: pick Deutsch under General > conUI language and reload (a German client starts in German). The Loot Guide is in English and German. Wowhead links (`/eui wowhead`) open the German page on a German client; the Flight Games' word games are in English. On other clients conUI shows English.
 - **Other addons:** conUI works next to Details!, BigWigs, Deadly Boss Mods, Questie, RestedXP, Guidelime, HandyNotes, and Masque. For recognized addons, it offers ownership choices for supported jobs such as bags, bars, frames and chat: a whole module (Bags while Bagnon is loaded) or only the parts both do (selling gray items with Leatrix Plus). You pick who handles each job on the Other addons page, with `/eui addons`, or in the setup. See [Using conUI with other addons](docs/wiki/other-addons.md).
 
 ## Privacy and safety
