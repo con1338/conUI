@@ -3,8 +3,8 @@
 `EldoUI_LootData/` entsteht hier aus [cmangos/classic-db](https://github.com/cmangos/classic-db), ohne EldoUIs
 unveröffentlichten Generator. Der Plan mit allen Regeln und Arbeitspaketen steht in [`BAUPLAN.md`](BAUPLAN.md).
 Stand: Stufe 3 ist abgeschlossen, Pakete P0 bis P10 (P10: Workflow, Wächter, Lizenzhinweise; siehe
-„Workflow und Wächter“ unten). Erzeugt werden alle 17 Dateien: `Attunements.lua`, `Instances.lua`, `Quests.lua`, `Journey.lua`, `Vendors.lua`,
-`Recipes.lua`, `World.lua`, `Creatures.lua`, `Events.lua`, `Spawns.lua`, `Services.lua`, `Sources.lua`, `Items.lua`,
+„Workflow und Wächter“ unten). Erzeugt werden alle 17 Dateien: `Attunements.lua`, `Instances.lua`, `Quests.lua`,
+`Journey.lua`, `Vendors.lua`, `Recipes.lua`, `World.lua`, `Creatures.lua`, `Events.lua`, `Spawns.lua`, `Services.lua`, `Sources.lua`, `Items.lua`,
 `Routes.lua`, `Locale/deDE.lua`, `Locale/zhCN.lua` und `Core.lua`, alle byte-genau (bis auf die erste Zeile).
 
 ## Aufruf
@@ -124,55 +124,90 @@ Classic values; WoW: Forever may differ.`
 ## Workflow und Wächter
 
 **Workflow** [`.github/workflows/lootdata.yml`](../../.github/workflows/lootdata.yml) (Actions > Loot-Daten), von
-Hand, wöchentlich (montags) und bei Pull Requests, die `tools/lootdata/`, `EldoUI_LootData/` oder die
-Workflow-Datei ändern. GitHub plant den Zeitplan nur auf `main`. Job „Loot-Daten neu erzeugen und vergleichen“:
+Hand, wöchentlich (montags) und bei Pull Requests, die ändern, was der Prüf-Job liest: `tools/lootdata/`,
+`tools/forever/wago.py`, `tools/forever/generate.py`, `tools/forever/gen/`, `EldoUI_LootData/`,
+`EldoUI/Data/ItemOverlay.lua` oder die Workflow-Datei. GitHub plant den Zeitplan nur auf `main`. Jeder Checkout
+mit `persist-credentials: false`. Job „Loot-Daten neu erzeugen und vergleichen“:
 
 1. `LD.commit` aus `EldoUI_LootData/Core.lua` lesen.
-2. MariaDB aus Ubuntus Paketen (`mariadb-server-core`, `mariadb-client-core`; 10.11, wie lokal). `build_db.sh`
-   startet damit seinen eigenen Server, genau wie lokal. Gewählt statt eines Service-Containers: Der Container
-   bringt seine eigene Konfiguration mit (Zeichensatz, Kollation) und braucht einen Client und ein Passwort; der
-   Weg über `LOOTDATA_MYSQL` bleibt, läuft aber lokal nie. Der eigene Server ist der Weg, der byte-genau geprüft ist.
+2. MariaDB aus Ubuntus Paketen (`mariadb-server-core`, `mariadb-client-core`; 10.11, wie lokal; apt entfernt dabei
+   das vorinstallierte MySQL 8 des Runners). `build_db.sh` startet damit seinen eigenen Server, genau wie lokal.
+   Gewählt statt eines Service-Containers: Der Container bringt seine eigene Konfiguration mit (Zeichensatz,
+   Kollation, Dateizugriff) und braucht einen Client und ein Passwort; der Weg über `LOOTDATA_MYSQL` bleibt, läuft
+   aber lokal nie. Der eigene Server ist der Weg, der byte-genau geprüft ist.
 3. classic-db genau an diesem Commit holen: `git init`, `git fetch --depth 1` des Commits, ohne LFS-Dateien
    (`GIT_LFS_SKIP_SMUDGE=1`).
 4. `build_db.sh`, 5. `generate.py --db <snap> --check --summary …`, 6. `tools/forever/generate.py --only
    item_overlay --check` (das Overlay ist *Forever − `Items.lua`* und folgt den Loot-Daten; BAUPLAN Abschnitt 7).
 
-Die Job-Zusammenfassung nennt den Commit, die Dauer jedes Schritts und das Ergebnis je Datei; die Momentaufnahme
-(rund 13 MB) liegt 7 Tage als Artefakt `lootdata-snapshot-<commit>` bei. Nichts davon kommt ins Repo. Eine
-Abweichung, eine `WARNING` oder ein Fehler macht den Lauf rot. Lokal nachgestellt (Container, 4 Kerne, MariaDB
-schon installiert): Commit 0 s, MariaDB 3 s, classic-db 2 s, `build_db.sh` 55 s, `--check` 55 s, Overlay 2 s; auf
-GitHub kommen rund eine Minute für apt dazu.
+Die Job-Zusammenfassung nennt den Commit, die Dauer jedes Schritts und das Ergebnis je Datei (scheitert der Bau,
+das Ende des Logs von `build_db.sh`); die Momentaufnahme (rund 13 MB) liegt 7 Tage als Artefakt
+`lootdata-snapshot-<commit>` bei. Nichts davon kommt ins Repo. Eine Abweichung, eine `WARNING` oder ein Fehler
+macht den Lauf rot. Lokal nachgestellt (Container, 4 Kerne, MariaDB schon installiert): Commit 0 s, MariaDB 3 s,
+classic-db 2 s, `build_db.sh` 55 s, `--check` 55 s, Overlay 2 s; auf GitHub kommen rund eine Minute für apt dazu.
 
 **Netz:** `build_db.sh` holt die Client-Tabelle `CreatureSpellData` von wago.tools und prüft ihren sha256
-(`export.py`). Ist wago.tools nicht erreichbar, endet der Lauf rot mit „wago.tools is not reachable or does not
-answer (…). Without wago.tools: … LOOTDATA_CLIENT_CSV=<folder>“; hat die Tabelle andere Zeilen, mit „sha256 …,
-expected …“ und demselben Ausweg. Der Ausweg ist ein lokaler Bau mit `LOOTDATA_CLIENT_CSV=<ordner>` (darin
-`CreatureSpellData.csv`, wie wago.tools sie gibt), oder, nach einem Blick auf die Zeilen, der neue Hash bewusst in
-`CLIENT_SHA256`. Schritt 6 liest ebenfalls wago.tools (die Forever-Tabellen). classic-db kommt von github.com.
+(`export.py`). Antwortet wago.tools nicht, endet der Lauf rot mit „wago.tools is not reachable or does not answer
+(…). Without wago.tools: … LOOTDATA_CLIENT_CSV=<folder>“; lehnt es ab (HTTP 403 und andere 4xx), ist es überlastet
+(429) oder hat es selbst einen Fehler (5xx), sagt die Meldung das statt „not reachable“. Hat die Tabelle andere
+Zeilen: „sha256 …, expected …“ mit demselben Ausweg. Der Ausweg ist ein lokaler Bau mit `LOOTDATA_CLIENT_CSV=<ordner>`
+(darin `CreatureSpellData.csv`, wie wago.tools sie gibt), oder, nach einem Blick auf die Zeilen, der neue Hash
+bewusst in `CLIENT_SHA256`. Schritt 6 liest ebenfalls wago.tools (die Forever-Tabellen). classic-db kommt von
+github.com.
 
-**Wächter** `watch_lootdata.py`, als eigener Job „classic-db-Wächter“ im selben Workflow, nur im Zeitplan und von
-Hand (nicht bei Pull Requests), als einziger mit `issues: write`:
+**Sicherheit beim Bauen:** Die SQL-Dateien kommen aus classic-db. Der eigene Server von `build_db.sh` läuft mit
+`--secure-file-priv` auf einem leeren eigenen Ordner und ohne `LOAD DATA LOCAL` (Server und Client): Ein
+`SELECT … INTO DUMPFILE` scheitert, `LOAD_FILE()` gibt NULL. Gebraucht wird beides nicht (keine classic-db-Datei
+bei `ec4f596` und `be949c5` nutzt es), und die Momentaufnahme bleibt byte-gleich. `export.py` und `generate.py`
+laufen mit `python3 -I`.
 
-- `git ls-remote https://github.com/cmangos/classic-db HEAD` gegen `LD.commit`. Derselbe Commit: nichts zu tun.
-- Ein anderer HEAD (neuer nach dem Commit-Datum; ein älterer ist ein Fehler): beide Commits mit `--depth 1` in einen
-  Arbeitsordner holen, `git diff --name-status -M` über `Updates/` und `Updates/Instances/`. Gelesen werden nur die
-  Update-Dateien, die neu sind (ganz) oder sich geändert haben (ihre neuen Zeilen). Jede Anweisung `UPDATE`,
-  `INSERT`, `REPLACE`, `DELETE`, `TRUNCATE`, `ALTER` nennt eine Tabelle (Strings und Kommentare zählen nicht).
-  Das Issue listet die Tabellen, die die Generatoren lesen (`TABLES` in `gen/*.py`), mit Zahl der Anweisungen und
-  Dateien; die anderen nur gezählt. Dazu der Commit-Bereich mit Datum und Link, die Zahl der neuen, umbenannten,
-  geänderten und entfernten Update-Dateien je Ordner und, wenn `db_version` ein neues Core-Update verlangt, dessen
-  Name.
-- `--build` (im Workflow an): `build_db.sh` baut den neuen Commit, `generate.py --check` gibt die geänderten Zeilen
-  je Datei (Dateien, bei denen nur die erste Zeile, der Commit, abweicht, stehen getrennt) und die Warnungen. Ein
-  gescheiterter Bau steht im Issue und macht den Lauf rot.
-- `--issues`: ein offenes Issue je Stand (Label `classic-db`, Marker `<!-- lootdata-watch:<LD.commit>..<HEAD> -->`).
-  Ein neuerer HEAD aktualisiert das offene Issue desselben `LD.commit`; derselbe HEAD lässt es in Ruhe (kein
-  Neubau). Ein geschlossenes Issue mit demselben HEAD bleibt zu; kommt danach ein neuerer HEAD, gibt es ein neues
-  Issue. Nach einem Wechsel von `LD.commit` gehört das alte Issue geschlossen.
-- Ohne `--issues` läuft er trocken und gibt den Issue-Text aus. Kein automatischer PR: Ein neuer Stand braucht einen
-  Blick ins Spiel (BAUPLAN, „Offene Punkte für das Update-Paket“).
-- Exit-Code 0 erledigt, 1 ein Problem (classic-db oder GitHub nicht erreichbar, HEAD älter als `LD.commit`, Bau
-  oder Generator gescheitert).
+**Wächter** `watch_lootdata.py`, im selben Workflow, nur im Zeitplan und von Hand (nicht bei Pull Requests), in
+**zwei Jobs**, weil der Neubau classic-dbs SQL ausführt und dabei kein Recht haben soll, Issues zu schreiben:
+
+- *„classic-db-Wächter (prüfen und bauen)“* (`contents: read`, `issues: read`): `--status` vergleicht
+  `git ls-remote https://github.com/cmangos/classic-db HEAD` mit `LD.commit` und liest die Issues; nur wenn ein
+  Issue einen neuen Text braucht, folgen apt, der Neubau und `--report` (ohne Token: kein Unterprozess, weder git
+  noch `build_db.sh` noch `generate.py`, bekommt `GITHUB_TOKEN` oder andere `GITHUB_*`/`ACTIONS_*`-Werte). Der
+  Bericht (`report.json` und `report.md`) geht als Artefakt an den nächsten Job.
+- *„classic-db-Wächter (Issue)“* (`issues: write`, `needs` den ersten): liest nur den Bericht (geprüft: Commits,
+  Länge, Marker), führt kein git und kein SQL aus und legt das Issue an, aktualisiert oder schließt es.
+
+Was der Bericht enthält:
+
+- Den Commit-Bereich mit Datum und Link. Die Abstammung kommt aus `git rev-list` (Verlauf bis einen Tag vor dem
+  älteren Commit): HEAD ist neuer (Nachfahre: „N Commits neuer“), älter (Vorfahre, auch am selben Tag: ein
+  Fehler, kein Issue) oder auseinandergelaufen (etwa nach einem Force-Push: steht deutlich im Bericht und im Titel).
+- Die Update-Dateien in `Updates/` und `Updates/Instances/` (`[0-9]*.sql`): neu, umbenannt (die
+  **Ladereihenfolge** hat sich geändert), geändert, entfernt (auch eine Umbenennung aus dem Ordner heraus). Neue,
+  geänderte und umbenannte Dateien liest er ganz in der Fassung von HEAD, entfernte in der von `LD.commit`; eine
+  geänderte Zeile mitten in einem langen `INSERT … VALUES` hat kein eigenes Schlüsselwort. Jede Anweisung
+  `UPDATE`, `INSERT`, `REPLACE`, `DELETE`, `TRUNCATE`, `ALTER`, `CREATE`, `DROP`, `RENAME TABLE` nennt eine
+  Tabelle (Strings, Kommentare und `ON DUPLICATE KEY UPDATE` zählen nicht). Gelistet werden die Tabellen, die die
+  Generatoren lesen (`TABLES` in `gen/*.py`), mit Zahl der Anweisungen und Dateien; die anderen nur gezählt.
+  Gezählt sind Anweisungen in diesen Dateien, nicht nur geänderte; findet er keine, steht „Keine erkannt“.
+- Die weiteren Quellen, die `build_db.sh` lädt, als eigene Zeilen: `Full_DB/`, `locales/German/`,
+  `locales/Chinese/`, `locales/OtherLocales_cmangos_fixes.sql` (nicht nach Tabellen ausgewertet).
+- Den Namen des Core-Updates, wenn `db_version` ein neues verlangt.
+- Mit `--build` (im Workflow an): die geänderten Zeilen je Datei aus `generate.py --check` am neuen Commit (Dateien,
+  bei denen nur die erste Zeile abweicht, getrennt) und die Warnungen. Exit-Code 1 des Generators (Abweichung,
+  Warnung) ist das Erwartete; nur ein gescheiterter Bau oder Exit-Code 2 ist ein Fehler, steht im Bericht und macht
+  den Lauf rot.
+
+Text aus classic-db (Commit-Betreffe, Dateinamen) geht durch `tools/ci/gh_issues.py` (`defang`, `code`): keine
+`@`-Erwähnung, keine `#12`- oder `owner/repo#12`-Verweise, HTML als Text, Markdown maskiert. Der Issue-Job wendet
+`neutralize` noch einmal auf den ganzen Text an. Der Forever-Wächter nutzt dieselbe Funktion.
+
+**Issues** (Label `classic-db`, Marker `<!-- lootdata-watch:<LD.commit>..<HEAD> -->`): **ein Issue je
+`LD.commit`**. Ist es offen, folgt es dem neuesten HEAD (Titel und Text werden ersetzt). Ist es geschlossen, bleibt
+es zu; sein Text folgt still, und es gibt kein zweites Issue für denselben `LD.commit`. Derselbe HEAD ändert nichts
+(und baut nicht). Hat sich `LD.commit` geändert, schließt der Wächter die offenen Issues des alten Stands mit einem
+kurzen Kommentar, auch wenn HEAD gleich dem neuen `LD.commit` ist.
+
+Lokal: ohne Schalter ein Trockenlauf, der den Issue-Text ausgibt (`--build` baut dazu); `--report <datei>` schreibt
+den Bericht, `--from-report <datei>` ohne `--issues` zeigt, was der Issue-Job schreiben würde. Kein automatischer PR:
+Ein neuer Stand braucht einen Blick ins Spiel (BAUPLAN, „Offene Punkte für das Update-Paket“). Exit-Code 0
+erledigt, 1 ein Problem (classic-db oder GitHub nicht erreichbar, HEAD älter als `LD.commit`, Bau oder Generator
+gescheitert, ein kaputter Bericht).
 
 ## Instances.lua, Attunements.lua und Events.lua (gen/instances.py, gen/attunements.py, gen/events.py)
 
@@ -1038,6 +1073,11 @@ lesen (BAUPLAN, Abhängigkeiten).
 - Die **Overrides** (`overrides/*.json`) sind Daten und stehen unter **GPL-3.0-or-later**: `notes.json` ist
   wörtlich aus EldoUIs `Items.lua`/`Events.lua` übernommen, und alle sind Teil der „corresponding source“ der
   Daten ([`overrides/README.md`](overrides/README.md), Lizenztext `EldoUI_LootData/LICENSE`).
+- Die **Testdaten** in `fixtures/snapshot/` sind Zeilen aus classic-db und stehen damit ebenfalls unter
+  **GPL-3.0-or-later** ([`fixtures/README.md`](fixtures/README.md)); sie sind weder Code noch Overrides.
+- `tools/forever/wago.py` (Apache-2.0) holt die Client-Tabelle `CreatureSpellData`; beide gehören zur
+  „corresponding source“. Die Tabelle sind Blizzards Client-Daten (Classic Era 1.15.9.70576, über wago.tools),
+  nicht classic-db; aus ihr kommen die Begleiterfähigkeiten `LD.tameSpells`.
 - Die **erzeugten Dateien** (`EldoUI_LootData/`) sind von classic-db (GPL-3.0) abgeleitet und stehen unter
   GPL-3.0-or-later. Dieser Ordner ist ihre „corresponding source“ im Sinne der GPL: die Skripte und Eingaben, mit
   denen die Daten aus classic-db entstehen.

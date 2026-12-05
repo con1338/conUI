@@ -623,9 +623,11 @@ tools/lootdata/
     **MariaDB per apt statt als Service-Container** (Abweichung vom Plan): `build_db.sh` startet seinen eigenen
     Server mit festen Optionen (utf8mb4, Kollation, ohne Netz und Passwort), genau wie lokal, wo jeder Bau geprüft
     wird; ein Container brächte die Konfiguration seines Images mit und bräuchte Client und Passwort. Der Weg über
-    `LOOTDATA_MYSQL` bleibt für Fälle ohne apt. Lokal nachgestellt: rund 2 Minuten ohne apt (Bau 55 s, `--check`
-    55 s); auf GitHub dazu apt.
-- **CI** (`check_all.sh tests`): nur `test_generate.py` mit Fixtures, ohne MariaDB und ohne Netz.
+    `LOOTDATA_MYSQL` bleibt für Fälle ohne apt. Der Server läuft mit `--secure-file-priv` auf einem leeren Ordner
+    und ohne `LOAD DATA LOCAL` (classic-dbs SQL kann keine Dateien lesen oder schreiben). Lokal nachgestellt: rund
+    2 Minuten ohne apt (Bau 55 s, `--check` 55 s); auf GitHub dazu apt.
+- **CI** (`check_all.sh tests`): `test_generate.py` mit Fixtures und, seit P10, `test_watch_lootdata.py` (der
+  Wächter, mit einem classic-db als `file://`-Repo und einem GitHub-Stand-in); ohne MariaDB und ohne Netz.
 
 ## 5. Lizenz
 
@@ -725,11 +727,15 @@ das wöchentlich, und der Wächter meldet neue classic-db-Stände. Offen sind, j
   `lootdata.yml` oder als Erweiterung von `tools/forever/watch_forever.py` (dort gibt es schon Issues und Dedup).
   Empfehlung: eigener kleiner `watch_lootdata.py`, der die Issue-Funktionen wiederverwendet.
 
-  *Umgesetzt in P10:* `tools/lootdata/watch_lootdata.py` als Job „classic-db-Wächter“ in `lootdata.yml` (nur
-  Zeitplan und von Hand, `issues: write` nur dort). Die Issue-Funktionen liegen jetzt in `tools/ci/gh_issues.py`,
-  geteilt mit dem Forever-Wächter. Ein offenes Issue je Stand (Label `classic-db`), ein neuer HEAD aktualisiert es;
-  mit `--build` baut er den neuen Commit und hängt die geänderten Zeilen je Datei an. Einzelheiten im README,
-  „Workflow und Wächter“.
+  *Umgesetzt in P10:* `tools/lootdata/watch_lootdata.py` in `lootdata.yml` (nur Zeitplan und von Hand), in zwei
+  Jobs: Prüfen und Bauen ohne Issue-Rechte (der Neubau führt classic-dbs SQL aus; kein Unterprozess bekommt ein
+  Token), dann ein Issue-Job mit `issues: write`, der nur den Bericht liest. Die Issue-Funktionen liegen in
+  `tools/ci/gh_issues.py`, geteilt mit dem Forever-Wächter (auch das Entschärfen von Text: keine Erwähnungen,
+  keine Issue-Verweise). Ein Issue je `LD.commit` (Label `classic-db`): offen folgt es dem neuesten HEAD,
+  geschlossen bleibt es zu und sein Text folgt still; Issues eines alten `LD.commit` schließt der Wächter. Die
+  Abstammung (neuer, älter, auseinandergelaufen) kommt aus `git rev-list`. Geänderte Update-Dateien liest er ganz,
+  dazu die weiteren Quellen (`Full_DB/`, Locales). Mit `--build` baut er den neuen Commit und hängt die geänderten
+  Zeilen je Datei an. Einzelheiten im README, „Workflow und Wächter“.
 - **Neuer Forever-Build:** Für die Loot-Daten bedeutet er nichts, sie sind Classic-Werte. Aber
   `EldoUI/Data/ItemOverlay.lua` (Stufe 2, `item_overlay`) ist der Unterschied *Forever − Items.lua*. Daraus folgt:
   - Nach jedem neuen Stand von `Items.lua` muss `tools/forever/generate.py --only item_overlay` neu laufen. Die
