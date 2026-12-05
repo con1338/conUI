@@ -1,14 +1,17 @@
 -- Offline test for the rules that follow the language: what German and
 -- English clients get from the date shapes (Core/Dates.lua), the keyboard
 -- guess (Data/KeyboardLayouts.lua), plurals, the language choices and flags
--- (Core/Locale.lua, Core/Config.lua), the fonts (Core/Media.lua,
--- Core/MediaRegistry.lua), the Wowhead address (Modules/QoL.lua), the
--- weapon masters' names (Data/Training/Shared.lua, Modules/Training.lua),
--- the Flight Games' word games and the "Who" menu entry (Modules/Social.lua).
+-- (Core/Locale.lua, Core/Config.lua), the fonts as Core/Media.lua sets them
+-- and as Core/MediaRegistry.lua hands them out, the Wowhead address
+-- (Modules/QoL.lua), the weapon masters' names (Modules/Training.lua,
+-- MasterName, with Data/Training/Shared.lua) and the Flight Games' word
+-- games, also with a Danish mode saved by an earlier version, and how many
+-- letters the Loot Guide search counts (Modules/LootGuide/UI/Pages/Search.lua).
 -- conUI keeps only German and English (with British English); the values
 -- below are what they gave before the other languages were taken out, so a
--- German or English rule lost on the way fails here. Another client
--- (French) must still start without an error, in English.
+-- German or English rule lost on the way fails here. Other clients (French,
+-- and Korean, whose letters are not Latin) must still start without an
+-- error, in English, with conUI's own fonts.
 -- Run from the repository root:
 --   lua5.1 tools/locale/test_language_rules.lua
 -- It starts all of EldoUI in the offline game (tools/harness/wow.lua) once
@@ -17,7 +20,7 @@ local ROOT = (arg and arg[0] or ""):match("^(.-)tools/locale/") or "./"
 local SELF = ROOT .. "tools/locale/test_language_rules.lua"
 
 -- client, saved EldoUI language (nil: none saved)
-local RUNS = { { "deDE" }, { "enUS" }, { "enGB" }, { "enUS", "deDE" }, { "deDE", "enUS" }, { "frFR" } }
+local RUNS = { { "deDE" }, { "enUS" }, { "enGB" }, { "enUS", "deDE" }, { "deDE", "enUS" }, { "frFR" }, { "koKR" } }
 
 if not arg[1] then
 	local lua = arg[-1] or "lua5.1"
@@ -58,14 +61,18 @@ assert(World.AddAddon("EldoUI"), "EldoUI/EldoUI.toc not found")
 assert(World.AddAddon("EldoUI_Locale_deDE"), "EldoUI_Locale_deDE not found")
 assert(World.AddAddon("EldoUI_Emoji"), "EldoUI_Emoji not found")
 World.Install()
+-- The fonts as EldoUI's files leave them, before ADDON_LOADED reads the
+-- profile's font (Core/Media.lua; the header font is also the default
+-- title font of every skin).
+local startFont, startHeader
+World.afterFiles = function(name, ns)
+	if name == "EldoUI" and ns.media then startFont, startHeader = ns.media.font, ns.media.fontHeader end
+end
 rawset(_G, "EldoUIDB", SAVED and { global = { locale = { language = SAVED } } } or nil)
 World.phase = "load"
 World.LoadAddOn("EldoUI")
 local E = World.addons.EldoUI.ns
 local L = E.L
--- The fonts once EldoUI has loaded (the header font is the default title
--- font of every skin).
-local startFont, startHeader = E.media.font, E.media.fontHeader
 World.phase = "PLAYER_LOGIN"
 World.loggedIn = true
 World.Fire("PLAYER_LOGIN")
@@ -111,7 +118,7 @@ else
 end
 
 -- The keyboard guess comes from the client.
-local KEYBOARD = { deDE = "de", enGB = "uk", enUS = "us", frFR = "us" }
+local KEYBOARD = { deDE = "de", enGB = "uk", enUS = "us", frFR = "us", koKR = "us" }
 Is(E:KeyboardLanguageGuess(), KEYBOARD[CLIENT], "the keyboard guess")
 Is(E:KeyboardGuess(), KEYBOARD[CLIENT], "the keyboard in use without a choice")
 Is(E.keyboardLayouts.nordic ~= nil and E.keyboardLayouts.fr ~= nil, true, "the Nordic and French layouts can still be chosen")
@@ -125,8 +132,8 @@ Is(E:Plural(2, "%d item", "%d items"), german and "%d Gegenstände" or "%d items
 
 -- Fonts: EldoUI's own fonts on German and English clients.
 local FONTS = "Interface\\AddOns\\EldoUI\\Media\\Fonts\\"
-Is(startFont, FONTS .. "BarlowCondensed-SemiBold.ttf", "the font at load")
-Is(startHeader, FONTS .. "Rajdhani-Bold.ttf", "the header font at load")
+Is(startFont, FONTS .. "BarlowCondensed-SemiBold.ttf", "the font Core/Media.lua sets")
+Is(startHeader, FONTS .. "Rajdhani-Bold.ttf", "the header font Core/Media.lua sets")
 Is(E.media.font, FONTS .. "BarlowCondensed-SemiBold.ttf", "the default font")
 Is(E.media.fontHeader, FONTS .. "Rajdhani-Bold.ttf", "the header font")
 Is(E:SkinTitleFont(), FONTS .. "Rajdhani-Bold.ttf", "the window title font")
@@ -143,17 +150,20 @@ Is(Q.WowheadURL("item", 19019), CLIENT == "deDE" and "https://www.wowhead.com/cl
 Q.db.wowheadLanguage = "de"
 Is(Q.WowheadURL("item", 19019), "https://www.wowhead.com/classic/de/item=19019", "Wowhead, German picked")
 
--- Weapon masters: the English name on every client (there are no German ones).
+-- Weapon masters: the English name on every client (there are no German
+-- ones), as the Training module shows it.
+local MasterName = E:GetModule("Training").MasterName
 local masters, named = 0, 0
 for _, weapon in pairs(E.TrainingData.weapons or {}) do
 	for _, trainers in pairs(weapon.trainers) do
 		for _, trainer in ipairs(trainers) do
 			masters = masters + 1
-			if type(trainer.names.enUS) == "string" and trainer.names.enUS ~= "" then named = named + 1 end
+			local english = trainer.names.enUS
+			if type(english) == "string" and english ~= "" and MasterName and MasterName(trainer) == english then named = named + 1 end
 		end
 	end
 end
-Is(masters > 0 and named == masters, true, "every weapon master has an English name (" .. named .. " of " .. masters .. ")")
+Is(masters > 0 and named == masters, true, "every weapon master shows the English name (" .. named .. " of " .. masters .. ")")
 
 -- Flight Games: the English word games, the daily word first.
 local FG = E.FlightGames
@@ -167,8 +177,25 @@ Is(Keys(words), "daily:en,free:en", "Daily Word plays English, daily first")
 Is(Keys(hunt), "en:en,enbig:en", "Word Hunt plays English")
 Is(#FG.WordsData.en, 5321, "the English word list is whole")
 
--- Social: the menu entry is "Who".
-Is(L["Who"], german and "Wer" or "Who", "the Who entry")
+-- A Danish mode saved by an earlier version: the first English mode, and
+-- the game starts in it.
+FG.db.modes = { words = "dadaily", wordhunt = "dabig" }
+Is(FG:ModeOf("words").key, "daily", "a saved Danish Daily Word mode gives the English daily word")
+Is(FG:ModeOf("wordhunt").key, "en", "a saved Danish Word Hunt mode gives the first English mode")
+for _, key in ipairs({ "words", "wordhunt" }) do
+	local before = #World.errors
+	FG:Select(key)
+	if FG.state == "ready" then FG:Begin() end
+	Is(FG.game and FG.game.mode and FG.game.mode.lang, "en", key .. " starts in English")
+	Is(#World.errors, before, key .. " starts without an error")
+end
+
+-- Loot Guide search: three letters typed start it, spaces left out, an
+-- umlaut one letter.
+local LG = E.LootGuide
+for text, count in pairs({ abc = 3, ["a b"] = 2, ["Äxt"] = 3, ab = 2, ["  ab  "] = 2, ["Öl!"] = 3 }) do
+	Is(LG:SearchLength(text), count, "search length of '" .. text .. "'")
+end
 
 Is(#World.errors, 0, "no errors")
 for index = 1, math.min(#World.errors, 10) do print("  " .. World.errors[index].message:match("^[^\n]*")) end
