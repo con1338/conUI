@@ -2,12 +2,16 @@
 what they drop, and what a tamed beast brings along.
 
   LD.mobs         npcID = "name|minLevel|maxLevel|rank|instanceKey|displayID|
-                           spawnCount|creatureType|tameFamily"
+                           tameFamily"
   LD.tameSpells   npcID = "spellID,..."
   LD.loot         npcID = "itemID:chance,..."   percent per kill (gen/loot.py),
                                                 "-" = quest drop
-  LD.objects      objectID = "name|type"
-  LD.objectLoot   objectID = "itemID:chance,..."
+  LD.objects      objectID = "name"
+
+object_loot() works out what each object of LD.objects gives (the same
+rule as LD.loot, below); Sources.lua lists those drops (o<object>) and
+Instances.lua a boss's object. The table itself is not written: the addon
+reads it only through those two files.
 
 Which creatures (LD.mobs; it gives all 4 864 of EldoUI's and no other):
 
@@ -26,10 +30,8 @@ Which creatures (LD.mobs; it gives all 4 864 of EldoUI's and no other):
      FARM_FEW (30) creatures drop the item at all.
   A creature with loot that none of these name has no LD.loot entry either.
 
-Fields: name, MinLevel, MaxLevel, Rank, DisplayId1, CreatureType from
-creature_template. spawnCount: the creature's spawns (spawn_guids), or the
-count overrides/creatures.json gives (Balnazzar). tameFamily: Family of a
-tameable beast. instanceKey:
+Fields: name, MinLevel, MaxLevel, Rank, DisplayId1 from creature_template.
+tameFamily: Family of a tameable beast. instanceKey:
   1. the instance whose bosses (npc, also) or trash name the creature;
   2. else the instance on a map the creature spawns on; where several share
      the map (Scarlet Monastery, Dire Maul, Stratholme, Blackrock Spire),
@@ -63,10 +65,10 @@ Which objects (LD.objects; all 651, no other): the quest givers and enders
 (o...) of LD.quests and LD.journey, the objects LD.quests asks to use
 (reqTargets o...), and for every item LD.quests asks for (reqItems; not the
 quest-starting items) the FARM_TOP (6) chests (gameobject type 3) with a
-spawn that give it with the best chance, without a lower limit. Field 2 is
-gameobject_template.type.
+spawn that give it with the best chance, without a lower limit. The
+record is gameobject_template.name.
 
-LD.objectLoot: the objects of LD.objects that have something to list, by
+object_loot(): the objects of LD.objects that have something to list, by
 the rule above with three differences: quality 1 gear never (no object is a
 rare or a boss), the world drop exception of 4 only for items that come
 through a reference table alone (a Battered Chest's recipe table), and no
@@ -78,26 +80,18 @@ LD.journey (Journey.lua), LD.attunes (Attunements.lua), LD.instances
 LD.vendors (Vendors.lua), LD.trainerSets (Recipes.lua). Their generators
 have to come before this one and must not read Creatures.lua.
 
-overrides/creatures.json (schema in gen/overrides.py) holds the named
-exceptions: spawnCount {npc: {count, snapshotCount, why}}. snapshotCount is
-what classic-db said when the exception was made; once the snapshot says
-something else, warnings() names it.
-
 Licensed Apache-2.0 like the rest of conUI (tools/lootdata/README.md).
 """
-import collections
 import math
-import os
 from fractions import Fraction
 
-from . import common, inputs, loot, luaread, overrides as overrides_
+from . import common, inputs, loot, luaread
 
 NAME = "creatures"
 OUTPUTS = ["Creatures.lua"]
 TABLES = ["creature_template", "creature", "creature_spawn_entry", "spawn_group", "spawn_group_entry",
           "spawn_group_spawn", "item_template", "gameobject_template", "gameobject", "gameobject_spawn_entry",
-          "client.CreatureSpellData"] + loot.TABLES
-OVERRIDES = os.path.join(overrides_.FOLDER, "creatures.json")
+          "client.CreatureSpellData", "quest_template"] + loot.TABLES
 
 LOW = Fraction(2, 100)
 Q1_MIN = Fraction(1, 100)  # the data allow anything above 0.06 % up to 1 %
@@ -113,13 +107,12 @@ FARM_TOP = 6                   # the data allow exactly 6 (5 or 7: 59 or 41 crea
 FARM_FEW = 30                  # the data allow 25 to 45
 CHEST = common.CHEST
 
-MOBS_FIELDS = "name|minLevel|maxLevel|rank|instanceKey|displayID|spawnCount|creatureType|tameFamily"
+MOBS_FIELDS = "name|minLevel|maxLevel|rank|instanceKey|displayID|tameFamily"
 MOBS_HEAD = ("-- npcID = \"%s\" (tameFamily: the pet family of a beast a Hunter can tame)" % MOBS_FIELDS)
 TAME_HEAD = ("-- npcID = \"spellID,...\" (the pet abilities a tameable beast knows when tamed; "
              "Beast Training learns them from it)")
 LOOT_HEAD = "-- npcID = \"itemID:chance,...\" (percent per kill, world drops excluded, '-' = quest-only drop)"
-OBJECTS_HEAD = "-- objectID = \"name|type\""
-OBJECT_LOOT_HEAD = "-- objectID = \"itemID:chance,...\""
+OBJECTS_HEAD = "-- objectID = \"name\""
 
 
 int_ = common.int_
@@ -206,30 +199,11 @@ def listed_npcs(data):
     return out
 
 
-SpawnOverride = collections.namedtuple("SpawnOverride", "count snapshot")
-
-
-def overrides(path=None):
-    """overrides/creatures.json: {npc: SpawnOverride(count, snapshot)}: the
-    count to write and the count classic-db had when the override was made
-    (the "why" of each entry is for people)."""
-    path = path or OVERRIDES
-    raw = overrides_.load(path, overrides_.CREATURES)
-    out = {}
-    for npc, entry in raw["spawnCount"].items():
-        if entry["count"] == entry["snapshotCount"]:
-            raise common.OverrideError("overrides/%s: spawnCount.%s: count and snapshotCount are both %d; an "
-                                       "override that changes nothing is not needed"
-                                       % (os.path.basename(path), npc, entry["count"]))
-        out[int(npc)] = SpawnOverride(entry["count"], entry["snapshotCount"])
-    return out
-
-
 # ----------------------------------------------------------------------
-# LD.loot and LD.objectLoot
+# LD.loot and object_loot()
 # ----------------------------------------------------------------------
 class LootRule:
-    """The item rule of LD.loot and LD.objectLoot (module docstring)."""
+    """The item rule of LD.loot and object_loot() (module docstring)."""
 
     def __init__(self, snap, data, tables=None, world_drops=None, named=None, bosses=None):
         """world_drops: the items of LD.worldDrops; without it, read from
@@ -243,7 +217,7 @@ class LootRule:
         if world_drops is None:
             world_drops = luaread.assignment(data("World.lua"), "worldDrops")
         self.world_drops = set(world_drops)
-        self.named = named_items(data) if named is None else set(named)
+        self.named = named_items(data, snap) if named is None else set(named)
         self.bosses = instance_bosses(data) if bosses is None else set(bosses)
         guids, maps = spawn_guids(snap)
         outside = {npc for npc, gs in guids.items() if any(maps[g] in OPEN_WORLD_MAPS for g in gs)}
@@ -287,7 +261,7 @@ class LootRule:
         return self._entry(npc, "creature", int_(self.templates[npc], "LootId"), False)
 
     def object_entry(self, obj, loot_id):
-        """[(item, Chance)] an object's LD.objectLoot entry lists, in order."""
+        """[(item, Chance)] an object's object_loot() entry lists, in order."""
         return self._entry(obj, "object", loot_id, True)
 
     def _entry(self, key, kind, loot_id, obj):
@@ -419,10 +393,9 @@ def instance_keys(snap, data, guids, maps, npcs):
     return out
 
 
-def mob_record(row, key, spawns, tame):
+def mob_record(row, key, tame):
     fields = [row["Name"], str(int_(row, "MinLevel")), str(int_(row, "MaxLevel")), str(int_(row, "Rank")), key,
-              str(int_(row, "DisplayId1")), str(spawns), str(int_(row, "CreatureType")),
-              str(int_(row, "Family")) if tame else ""]
+              str(int_(row, "DisplayId1")), str(int_(row, "Family")) if tame else ""]
     while fields and fields[-1] == "":
         fields.pop()
     return "|".join(fields)
@@ -459,53 +432,43 @@ def _block(head, name, entries):
     return [head, "LD.%s = {" % name] + ["[%d]=%s," % (k, common.lua_string(v)) for k, v in entries] + ["}"]
 
 
-def generate(snap, data, overrides_path=None):
+def object_loot(snap, data, tables=None, rule=None, quests=None):
+    """[(objectID, "itemID:chance,...")] for the objects of LD.objects that
+    give something (module docstring), by id. Sources.lua takes its o<obj>
+    drops from here."""
+    tables = tables or loot.Loot(snap)
+    quests = quests or Quests(data)
+    rule = rule or LootRule(snap, data, tables)
+    loot_ids = chests(snap)
+    out = []
+    for obj in sorted(select_objects(snap, tables, quests)):
+        entries = rule.object_entry(obj, loot_ids.get(obj))
+        if entries:
+            out.append((obj, loot_text(entries)))
+    return out
+
+
+def generate(snap, data):
     tables = loot.Loot(snap)
     quests = Quests(data)
     guids, maps = spawn_guids(snap)
     templates = snap.by_key("creature_template", "Entry")
-    counts = overrides(overrides_path)
     npcs = select_mobs(snap, data, tables, quests, guids)
     keys = instance_keys(snap, data, guids, maps, npcs)
-    counts = {npc: o.count for npc, o in counts.items()}
-    mobs = [(npc, mob_record(templates[npc], keys[npc], counts.get(npc, len(guids.get(npc, ()))),
-                             tameable(templates[npc]))) for npc in sorted(npcs)]
+    mobs = [(npc, mob_record(templates[npc], keys[npc], tameable(templates[npc]))) for npc in sorted(npcs)]
     rule = LootRule(snap, data, tables)
     objects = select_objects(snap, tables, quests)
     otemplates = snap.by_key("gameobject_template")
-    loot_ids = chests(snap)
-    object_loot = []
-    for obj in sorted(objects):
-        entries = rule.object_entry(obj, loot_ids.get(obj))
-        if entries:
-            object_loot.append((obj, loot_text(entries)))
     lines = [common.header(snap.commit), "", "local LD = EldoUI_LootData", "if not LD then return end"]
     lines += _block(MOBS_HEAD, "mobs", mobs)
     lines += _block(TAME_HEAD, "tameSpells", sorted(tame_spells(snap, npcs).items()))
     lines += loot_section(snap, data, npcs, rule)
-    lines += _block(OBJECTS_HEAD, "objects",
-                    [(obj, "%s|%d" % (otemplates[obj]["name"], int_(otemplates[obj], "type"))) for obj in sorted(objects)])
-    lines += _block(OBJECT_LOOT_HEAD, "objectLoot", object_loot)
+    lines += _block(OBJECTS_HEAD, "objects", [(obj, otemplates[obj]["name"]) for obj in sorted(objects)])
     lines.append("")
     return {OUTPUTS[0]: "\n".join(lines)}
 
 
-def warnings(snap, data, overrides_path=None):
-    """An override for a creature LD.mobs does not list, or one whose
-    premise no longer holds (the snapshot has another spawn count than the
-    override was made for); and loot rows whose condition is neither
-    clearly an event drop nor clearly not one (gen/loot.py)."""
-    listed = set(luaread.assignment(data(OUTPUTS[0]), "mobs"))
-    guids, _maps = spawn_guids(snap)
-    out = []
-    for npc, o in sorted(overrides(overrides_path).items()):
-        have = len(guids.get(npc, ()))
-        if npc not in listed:
-            out.append("overrides/creatures.json: creature %d has a spawnCount but is not in LD.mobs" % npc)
-        if have != o.snapshot:
-            out.append("overrides/creatures.json: creature %d: the override (spawnCount %d) was made for %d spawns "
-                       "in classic-db, the snapshot has %d; %s" % (
-                           npc, o.count, o.snapshot, have,
-                           "the override is no longer needed" if have == o.count else
-                           "check the override and set snapshotCount"))
-    return out + loot.condition_warnings(snap)
+def warnings(snap, data):
+    """Loot rows whose condition is neither clearly an event drop nor
+    clearly not one (gen/loot.py)."""
+    return loot.condition_warnings(snap)

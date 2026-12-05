@@ -43,7 +43,8 @@ from . import common, inputs, items
 
 NAME = "vendors"
 OUTPUTS = ["Vendors.lua"]
-TABLES = ["npc_vendor", "npc_vendor_template", "creature_template", "item_template", "spell_template"]
+TABLES = ["npc_vendor", "npc_vendor_template", "creature_template", "item_template", "spell_template",
+          "quest_template"]
 
 BY_ITEM = 8        # vendors named per item in LD.vendorByItem, the rest as +<n>
 RECIPE = 9         # item class: recipe
@@ -92,7 +93,7 @@ def vendors(snap, data):
     without one left out)."""
     templates = snap.by_key("item_template")
     spells = snap.by_key("spell_template", "Id")
-    named = inputs.named_items(data)
+    named = inputs.named_items(data, snap)
     verdict = {}
     out = {}
     for npc, rows in sold(snap).items():

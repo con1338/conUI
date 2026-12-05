@@ -52,7 +52,7 @@ from . import common, core, instances, overrides as overrides_, quests
 
 NAME = "attunements"
 OUTPUTS = ["Attunements.lua"]
-TABLES = ["quest_template", "item_template", "areatrigger_teleport"]
+TABLES = ["quest_template", "item_template", "areatrigger_teleport", "creature_onkill_reputation"]
 OVERRIDES = os.path.join(overrides_.FOLDER, "attunements.json")
 
 FIELDS = 11
@@ -222,16 +222,29 @@ def generate(snap, data, overrides_path=None, instances_path=None):
     return {OUTPUTS[0]: "\n".join(lines)}
 
 
+def factions(snap):
+    """The factions classic-db names: quest reputation rewards and kill
+    reputation (classic-db has no faction table)."""
+    out = set()
+    for row in snap.rows("quest_template"):
+        for i in range(1, 6):
+            out.add(common.int_(row, "RewRepFaction%d" % i))
+    for row in snap.rows("creature_onkill_reputation"):
+        out.add(common.int_(row, "RewOnKillRepFaction1"))
+        out.add(common.int_(row, "RewOnKillRepFaction2"))
+    out.discard(0)
+    return out
+
+
 def warnings(snap, data, overrides_path=None, instances_path=None):
     """A goal quest, goal item or instance that does not exist, a faction
     classic-db does not name, a notClassChain entry the rule no longer
     gives."""
-    from . import events  # factions(); events imports nothing of this module
     raw = load_overrides(overrides_path)
     rows = snap.by_key("quest_template")
     items_ = snap.by_key("item_template")
     known = set(instances.load_overrides(instances_path)["instances"])
-    factions = events.factions(snap)
+    known_factions = factions(snap)
     out = []
     for key, goal in sorted(raw["attunes"].items()):
         where = "overrides/attunements.json: attunes.%s" % key
@@ -239,7 +252,7 @@ def warnings(snap, data, overrides_path=None, instances_path=None):
         out += ["%s: item %d is not in item_template" % (where, i) for i in goal.get("goalItems", []) if i not in items_]
         if goal["instance"] not in known:
             out.append("%s: instance %r is not in overrides/instances.json" % (where, goal["instance"]))
-        if "reputation" in goal and goal["reputation"]["faction"] not in factions:
+        if "reputation" in goal and goal["reputation"]["faction"] not in known_factions:
             out.append("%s: faction %d is in no quest or kill reputation of classic-db"
                        % (where, goal["reputation"]["faction"]))
     _chains, dropped = class_chains(rows, raw["notClassChain"])

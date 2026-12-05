@@ -181,8 +181,8 @@ check("classify: Updates", files["Updates"], {
 check("classify: Instances", files["Updates/Instances"], {
     "added": ["Updates/Instances/031_new_raid.sql"], "renamed": [],
     "changed": ["Updates/Instances/030_alterac_valley.sql"], "removed": []})
-check("classify: the other sources (not Russian)", sources, [
-    ("M", "locales/German/locales_item.sql"), ("A", "locales/Chinese/locales_quest.sql"),
+check("classify: the other sources (not Russian, not Chinese since format 2)", sources, [
+    ("M", "locales/German/locales_item.sql"),
     ("M", "locales/OtherLocales_cmangos_fixes.sql"), ("A", "Full_DB/ClassicDB_1_12_1_z2900.sql.gz"),
     ("D", "Full_DB/ClassicDB_1_12_1_z2815.sql.gz")])
 check("update_dir: only [0-9]*.sql", [L.update_dir(p) for p in (

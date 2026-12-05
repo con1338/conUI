@@ -29,12 +29,6 @@ sys.dont_write_bytecode = True
 from gen import common, luaread  # noqa: E402
 
 
-def event_phases(data):
-    """{eventID: phase} of the events that name a content phase."""
-    events = luaread.assignment(data("Events.lua"), "events")
-    return {eid: event["phase"] for eid, event in events.items() if "phase" in event}
-
-
 def tables(*specs):
     """A SPECS entry: the LD tables (file, name) as they are."""
     def pick(data):
@@ -73,19 +67,27 @@ def attunements(data):
             "notClassChain": {}}
 
 
-INSTANCE_KEPT = ["name", "map", "kind", "min", "max", "size", "status", "aliases", "area", "parent", "phase"]
+INSTANCE_KEPT = ["name", "map", "kind", "min", "max", "size", "status", "aliases", "area", "parent"]
 
 
 def instances(data):
     """What gen/instances.py cannot derive: the hand fields, the bosses
     without their loot, and the quest lists as they are. The zone rule puts
     most of those quests there itself; generate.py names each such entry
-    ("no longer needed") and they were taken out after this ran."""
+    ("no longer needed") and they were taken out after this ran. Format 2
+    no longer writes area into Instances.lua: it comes from the
+    instances.json in this folder (the zone rule's input), else from a
+    format 1 file, else it is empty."""
     text = data("Instances.lua")
+    try:
+        with open(os.path.join(HERE, "instances.json"), encoding="utf-8") as fh:
+            kept = json.load(fh)["instances"]
+    except (OSError, ValueError, KeyError):
+        kept = {}
     out = {}
     for key, inst in luaread.assignment(text, "instances").items():
         entry = {k: inst[k] for k in INSTANCE_KEPT if k in inst}
-        entry["area"] = inst.get("area", [])
+        entry["area"] = kept.get(key, {}).get("area", inst.get("area", []))
         entry["bosses"] = [{k: v for k, v in boss.items() if k != "loot"} for boss in inst["bosses"]]
         entry["quests"] = [int(q) for q in inst["quests"].split(",") if q]
         out[key] = entry
@@ -98,16 +100,14 @@ def instances(data):
 # JSON file -> function(data) -> the object to write. data(path) reads a data file.
 SPECS = {
     "attunements.json": attunements,
-    "notes.json": tables(("Items.lua", "itemNotes"), ("Events.lua", "roleNotes")),
-    "phases.json": lambda data: dict(tables(("Events.lua", "phases"), ("Events.lua", "phaseByFaction"),
-                                            ("Events.lua", "phaseHonor"))(data), eventPhase=event_phases(data)),
+    "notes.json": tables(("Items.lua", "itemNotes")),
     "instances.json": instances,
 }
 
 # JSON files in this folder that never were part of the Lua files: written by
 # hand from the start (a named exception to a rule with its reason, the
 # version and the commit it is for).
-HAND_KEPT = ["creatures.json", "quests.json", "services.json", "spawns.json", "version.json", "world.json"]
+HAND_KEPT = ["quests.json", "services.json", "spawns.json", "version.json", "world.json"]
 
 
 def jsonable(value):

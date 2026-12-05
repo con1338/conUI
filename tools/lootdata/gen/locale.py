@@ -1,5 +1,5 @@
-"""EldoUI_LootData/Locale/deDE.lua and Locale/zhCN.lua: the German and
-Chinese names of what the English files list.
+"""EldoUI_LootData/Locale/deDE.lua: the German names of what the English
+files list.
 
   LD.L.items      itemID = "name"      locales_item.name_loc<n>
   LD.L.mobs       npcID = "name"       locales_creature.name_loc<n>
@@ -7,8 +7,8 @@ Chinese names of what the English files list.
   LD.L.quests     questID = "title"    locales_quest.Title_loc<n>
   LD.L.questText  questID = "text"     locales_quest.Objectives_loc<n>
 
-<n> is 3 for German, 4 for Chinese (the snapshot's de.* and zh.* tables,
-tools/lootdata/build_db.sh). Which ids: those the English files list, when
+<n> is 3 for German (the snapshot's de.* tables, tools/lootdata/build_db.sh).
+Which ids: those the English files list, when
 the locale table has a text for them (not NULL, not empty; the text as it
 is):
 
@@ -22,9 +22,10 @@ is):
 
 Each block by id. The German quest titles include the four corrections of
 locales/OtherLocales_cmangos_fixes.sql (build_db.sh applies it after the
-German files). The Chinese quest file does not load (a missing column), so
-zh.locales_quest is empty and LD.L.quests/questText of zhCN.lua are empty
-blocks; Chinese quests are a later package (BAUPLAN.md, Entscheidungen 7).
+German files). Only German and English are wanted (format 1 also had
+Locale/zhCN.lua; the user plays with a German client): on any other client
+the addon shows the English names of the data and the game's own quest
+titles.
 
 Inputs from other files (data(path)): Items.lua, Creatures.lua,
 Services.lua, Quests.lua, Journey.lua. Their generators come before this
@@ -35,12 +36,11 @@ Licensed Apache-2.0 like the rest of conUI (tools/lootdata/README.md).
 from . import common, luaread
 
 NAME = "locale"
-OUTPUTS = ["Locale/deDE.lua", "Locale/zhCN.lua"]
-TABLES = ["de.locales_item", "de.locales_creature", "de.locales_gameobject", "de.locales_quest",
-          "zh.locales_item", "zh.locales_creature", "zh.locales_gameobject", "zh.locales_quest"]
+OUTPUTS = ["Locale/deDE.lua"]
+TABLES = ["de.locales_item", "de.locales_creature", "de.locales_gameobject", "de.locales_quest"]
 
 # output -> (client locale, snapshot database, locale column number)
-LOCALES = {"Locale/deDE.lua": ("deDE", "de", 3), "Locale/zhCN.lua": ("zhCN", "zh", 4)}
+LOCALES = {"Locale/deDE.lua": ("deDE", "de", 3)}
 
 # block -> (locale table, column without _loc<n>)
 BLOCKS = [

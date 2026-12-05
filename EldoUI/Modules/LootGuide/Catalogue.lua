@@ -67,15 +67,15 @@ local function ItemIndex()
 			out.sets[set] = out.sets[set] or {}
 			table.insert(out.sets[set], itemID)
 		end
-		local faction, standing = (Field(packed, 18) or ""):match("^(%d+):(%d+)$")
+		local faction, standing = (Field(packed, 17) or ""):match("^(%d+):(%d+)$")
 		if faction then
 			faction = tonumber(faction)
 			out.factions[faction] = out.factions[faction] or {}
 			table.insert(out.factions[faction], { itemID = itemID, standing = tonumber(standing) })
 		end
-		local honor = tonumber(Field(packed, 19))
+		local honor = tonumber(Field(packed, 18))
 		if honor and honor > 0 then out.honor[#out.honor + 1] = itemID end
-		local flags = Field(packed, 16) or ""
+		local flags = Field(packed, 15) or ""
 		if flags:find("M", 1, true) then out.mounts[#out.mounts + 1] = itemID end
 		if flags:find("P", 1, true) then out.pets[#out.pets + 1] = itemID end
 		if invType == 19 then out.tabards[#out.tabards + 1] = itemID end
@@ -92,7 +92,7 @@ local function ItemIndex()
 		for itemID, packed in pairs(list) do
 			local faction, standing = (Field(packed, 11) or ""):match("^(%d+):(%d+)$")
 			local classic = data and data.items and data.items[itemID]
-			if faction and not (classic and (Field(classic, 18) or "") ~= "") then
+			if faction and not (classic and (Field(classic, 17) or "") ~= "") then
 				faction = tonumber(faction)
 				out.factions[faction] = out.factions[faction] or {}
 				table.insert(out.factions[faction], { itemID = itemID, standing = tonumber(standing) })
@@ -795,7 +795,7 @@ local function QuestRepIndex()
 	local data = LD()
 	local out = {}
 	for questID, packed in pairs(data and data.quests or {}) do
-		local faction, value = (Field(packed, 26) or ""):match("^(%d+):(%-?%d+)$")
+		local faction, value = (Field(packed, 24) or ""):match("^(%d+):(%-?%d+)$")
 		faction, value = tonumber(faction), tonumber(value)
 		if faction and value then
 			local standing = 0
