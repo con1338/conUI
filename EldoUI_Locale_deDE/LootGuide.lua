@@ -711,6 +711,7 @@ E:RegisterLocale("deDE", function() return {
 	["Different dungeons you entered while the journal was kept."] = "Verschiedene Dungeons, die Ihr betreten habt, während das Tagebuch geführt wurde.",
 	["Dimmed items are not on your loot list (Best in Slot > Filter)."] = "Abgedunkelte Gegenstände stehen nicht auf Eurer Beuteliste (Best in Slot > Filter).",
 	["Discovered %s"] = "%s entdeckt",
+	["Disenchant value from 3 days of prices"] = "Entzauberungswert ab 3 Tagen Preisen",
 	["Do these in any order"] = "In beliebiger Reihenfolge erledigen",
 	["Doing it with %s"] = "Zusammen mit %s",
 	["Done before the journal began. The game does not say when."] = "Vor Beginn des Tagebuchs erledigt. Das Spiel sagt nicht, wann.",

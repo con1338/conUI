@@ -259,7 +259,7 @@ local function Drops(text)
 	end
 end
 for npc, text in pairs(LD.goldMobs) do
-	local head, drops = text:match("^(%d+:%d+:[01]|[%d.]+|%d+:%-?%d+:%-?%d+:%d+:%d+:%d+|[hnf][hnf])|(.*)$")
+	local head, drops = text:match("^(%d+:%d+:[01]|[%d.]+|%d+:%-?%d+:%-?%d+:[%d.]+:%d+:%d+|[hnf][hnf])|(.*)$")
 	if not head then badRecord = npc else Drops(drops) end
 end
 for _, text in pairs(LD.goldRefs) do Drops(text) end

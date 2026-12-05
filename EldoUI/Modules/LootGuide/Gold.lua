@@ -72,14 +72,14 @@ local ARMOR, WEAPON = 4, 2
 ---------------------------------------------------------------------------
 local function Data()
 	local _, _, LD = LG:DataStatus()
-	if type(LD) == "table" and LD.goldFormat == 1 and type(LD.goldMobs) == "table" then return LD end
+	if type(LD) == "table" and LD.goldFormat == 1 and type(LD.goldMobs) == "table" and type(LD.goldItems) == "table"
+		and type(LD.goldRefs) == "table" then return LD end
 end
 
 local headers, refFlats, instanceMaps = {}, {}, nil
 local results = {}           -- rank key -> result
 local state                  -- the price state of the current sums
 local version = 0            -- raised when prices, enchanters or data change
-local job
 
 -- npc -> { npc, minLevel, maxLevel, level, rank, coins, map, x, y, spawns,
 -- respawn, walk, horde, alliance, at (where its drops start in the record) }
@@ -90,7 +90,7 @@ local function Header(LD, npc)
 	local lo, hi, rank, coins, map, x, y, n, respawn, walk, sides, at
 	if type(text) == "string" then
 		lo, hi, rank, coins, map, x, y, n, respawn, walk, sides, at = text:match(
-			"^(%d+):(%d+):(%d+)|([%d.]+)|(%d+):(%-?%d+):(%-?%d+):(%d+):(%d+):(%d+)|(%a%a)|()")
+			"^(%d+):(%d+):(%d+)|([%d.]+)|(%d+):(%-?%d+):(%-?%d+):([%d.]+):(%d+):(%d+)|(%a%a)|()")
 	end
 	if not lo then
 		headers[npc] = false
@@ -136,7 +136,7 @@ local function Ref(LD, ref, busy)
 	busy = busy or {}
 	if busy[ref] then return EMPTY_REF end
 	busy[ref] = true
-	local text = LD.goldRefs and LD.goldRefs[ref]
+	local text = LD.goldRefs[ref]
 	local drops = Parse(type(text) == "string" and text or "")
 	local items = {}
 	local list = drops.items
@@ -151,18 +151,13 @@ local function Ref(LD, ref, busy)
 	return info
 end
 
--- A mob's drops, parsed (for Explain; the ranking reads the text itself).
-local function Drops(LD, mob)
-	return Parse(LD.goldMobs[mob.npc]:sub(mob.at))
-end
-
 -- item -> { sell, quality, level, kind ("a" | "w" | "o"), bound } with
--- WoW: Forever's sell price and binding where they differ.
+-- WoW: Forever's sell price, binding and quality where they differ.
 local itemCache = {}
 local function Item(LD, id)
 	local item = itemCache[id]
 	if item ~= nil then return item or nil end
-	local text = LD.goldItems and LD.goldItems[id]
+	local text = LD.goldItems[id]
 	local sell, quality, level, kind, bound
 	if type(text) == "string" then sell, quality, level, kind, bound = text:match("^(%d+):(%d+):(%d+):(%a):(%d)$") end
 	if not sell then
@@ -173,8 +168,8 @@ local function Item(LD, id)
 		bound = bound == "1" }
 	local forever = E.ForeverGold and E.ForeverGold.items and E.ForeverGold.items[id]
 	if type(forever) == "string" then
-		local fsell, fbound = forever:match("^(%d+):(%d)$")
-		if fsell then item.sell, item.bound = tonumber(fsell), fbound == "1" end
+		local fsell, fbound, fquality = forever:match("^(%d+):(%d):(%d)$")
+		if fsell then item.sell, item.bound, item.quality = tonumber(fsell), fbound == "1", tonumber(fquality) end
 	end
 	itemCache[id] = item
 	return item
@@ -221,22 +216,38 @@ local function Now()
 	return (priceSource and priceSource.now and priceSource.now()) or time()
 end
 
+-- The current character's Enchanting skill, live from the game (nil without it).
+local function MyEnchanting()
+	if not (GetProfessions and GetProfessionInfo) then return nil end
+	local indexes = { E.PlainCall(GetProfessions) }
+	for slot = 1, 6 do
+		local index = indexes[slot]
+		if type(index) == "number" then
+			local _, _, rank, _, _, _, line = E.PlainCall(GetProfessionInfo, index)
+			if line == G.ENCHANTING and type(rank) == "number" then return rank end
+		end
+	end
+end
+
 -- The Enchanting skills of your characters on this realm and faction (the
 -- ones you can mail to): best, and the current character's own (nil
--- without Enchanting). From the saved profession list (record.profs).
+-- without Enchanting). The current character's comes live from the game;
+-- the others' from the saved profession list (record.profs), which the
+-- Characters module keeps: a twink counts once it logged in with that
+-- module on.
 function G:EnchantingSkills()
+	local out = { mine = MyEnchanting() }
+	out.best = out.mine
 	local store = E.Characters
-	if not (store and store.Keys and store.Get) then return {} end
-	local out = {}
+	if not (store and store.Keys and store.Get) then return out end
 	local ok, keys = pcall(store.Keys, store, "faction", true)
 	if not ok or type(keys) ~= "table" then return out end
 	for _, key in ipairs(keys) do
-		local record = store:Get(key)
+		local record = key ~= E.charKey and store:Get(key)
 		local profs = record and type(record.profs) == "table" and record.profs
 		for _, entry in pairs(profs or {}) do
 			if type(entry) == "table" and entry.line == G.ENCHANTING and type(entry.rank) == "number" then
 				out.best = max(out.best or 0, entry.rank)
-				if key == E.charKey then out.mine = entry.rank end
 			end
 		end
 	end
@@ -259,7 +270,7 @@ end
 ---------------------------------------------------------------------------
 -- The price state: item values, lump factors, disenchanting
 ---------------------------------------------------------------------------
-local function Key(opts)
+local function Key(opts, skills)
 	local prices = Prices()
 	local market = prices.market and prices.market() or "?"
 	local factors = ""
@@ -267,7 +278,11 @@ local function Key(opts)
 		for q = 0, 5 do factors = factors .. tostring(opts.factors[q] or "-") .. "," end
 	end
 	return table.concat({ tostring(market), version, tostring(opts.cut or ""), factors,
-		tostring(opts.disenchant ~= false) }, "|")
+		tostring(opts.disenchant ~= false), tostring(skills.best), tostring(skills.mine) }, "|")
+end
+
+local function Skills(opts)
+	return opts.disenchant ~= false and G:EnchantingSkills() or {}
 end
 
 -- Which price an item gets from the market, before the vendor floor:
@@ -280,17 +295,19 @@ local function MarketPrice(prices, id)
 	return info.last, "unsure", days, info.at
 end
 
-local function NewState(opts)
+local function NewState(opts, skills, key)
 	local prices = Prices()
 	local any = prices.any and prices.any() or false
 	local cut = opts.cut or (prices.cut and prices.cut()) or G.CUT
-	local skills = opts.disenchant ~= false and G:EnchantingSkills() or {}
-	return { key = Key(opts), any = any, cut = cut, prices = prices, items = {}, lumps = {}, de = {}, refLumps = {}, refItems = {},
+	return { key = key, any = any, cut = cut, prices = prices, items = {}, lumps = {}, de = {},
 		skills = skills, fixed = type(opts.factors) == "table" and opts.factors or nil, now = Now() }
 end
 
 -- What disenchanting gives, per copy: chance x amount x the material's net
--- price (your scan), or 0 without a price for any of them.
+-- price (your scan), or 0 without a price for any of them. Only prices of at
+-- least USUAL_DAYS days count: one odd offer for a shard would otherwise lift
+-- every item and lump of its band on every mob. A material with only 1-2
+-- days of prices counts nothing and is noted in st.deUnsure.
 local function DisenchantValue(st, quality, level, kind)
 	local key = quality .. kind .. level
 	local value = st.de[key]
@@ -298,8 +315,12 @@ local function DisenchantValue(st, quality, level, kind)
 	value = 0
 	local results = st.any and st.prices.disenchant and st.prices.disenchant(quality, level, kind == "w")
 	for _, result in ipairs(type(results) == "table" and results or {}) do
-		local price = MarketPrice(st.prices, result[1])
-		if price then value = value + result[2] * result[3] * price * (1 - st.cut) end
+		local price, source = MarketPrice(st.prices, result[1])
+		if price and source == "usual" then
+			value = value + result[2] * result[3] * price * (1 - st.cut)
+		elseif price then
+			st.deUnsure = true
+		end
 	end
 	st.de[key] = value
 	return value
@@ -412,197 +433,102 @@ local function LumpWorth(st, LD, key)
 end
 
 local function State(opts)
-	local key = Key(opts)
-	if not (state and state.key == key) then state = NewState(opts) end
+	local skills = Skills(opts)
+	local key = Key(opts, skills)
+	if not (state and state.key == key) then
+		state = NewState(opts, skills, key)
+		wipe(results)   -- lists of another state are never asked for again
+	end
 	return state
 end
 
--- What the lumps of a drops table and of the tables it rolls are worth per
--- roll: each lump the more of vendor x factor and disenchanting, per table
--- (a reference's total is kept per price state). With `into`, the lumps by
--- key times `scale`: { ev, copper, total, de }.
-local function LumpsWorth(st, LD, drops, scale, into, busy)
-	local total = 0
+-- Add the lumps of a drops table and of the tables it rolls into `totals`
+-- (key -> worth per kill), times `scale`: each lump the more of vendor x
+-- factor and disenchanting, per table. With `detail`, also key -> { ev,
+-- copper, de } for the tooltip.
+local function AddLumps(st, LD, drops, scale, totals, detail, busy)
 	local lumps = drops.lumps
 	for i = 1, #lumps, 3 do
 		local key, ev, copper = lumps[i], lumps[i + 1], lumps[i + 2]
 		local worth = LumpWorth(st, LD, key)
 		local byVendor, byDe = copper * worth.factor, ev * worth.de
-		local value = byVendor > byDe and byVendor or byDe
-		total = total + value
-		if into then
-			local had = into[key] or { ev = 0, copper = 0, total = 0 }
-			into[key] = had
-			had.ev = had.ev + ev * scale
-			had.copper = had.copper + copper * scale
-			had.total = had.total + value * scale
+		totals[key] = (totals[key] or 0) + (byVendor > byDe and byVendor or byDe) * scale
+		if detail then
+			local had = detail[key] or { ev = 0, copper = 0 }
+			detail[key] = had
+			had.ev, had.copper = had.ev + ev * scale, had.copper + copper * scale
 			if byDe > byVendor then had.de = true end
 		end
 	end
 	local refs = drops.refs
 	for i = 1, #refs, 2 do
-		local ref, times = refs[i], refs[i + 1]
+		local ref = refs[i]
 		if not busy[ref] then
-			local worth = not into and st.refLumps[ref]
-			if not worth then
-				busy[ref] = true
-				worth = LumpsWorth(st, LD, Ref(LD, ref).drops, scale * times, into, busy)
-				busy[ref] = nil
-				if not into then st.refLumps[ref] = worth end
-			end
-			total = total + worth * times
+			busy[ref] = true
+			AddLumps(st, LD, Ref(LD, ref).drops, scale * refs[i + 1], totals, detail, busy)
+			busy[ref] = nil
 		end
 	end
-	return total
 end
 
--- What the single items of a reference table (and the tables it rolls) give
--- per roll at this price state: total, top (the most valuable item's part),
--- unsure ({ id = ev } of the items with 1-2 days of prices). Kept per state.
-local function RefItems(st, LD, ref)
-	local got = st.refItems[ref]
-	if got then return got end
-	local total, top, unsure = 0, 0, nil
-	for id, ev in pairs(Ref(LD, ref).items) do
-		local worth = ItemWorth(st, LD, id)
-		local value = ev * worth.value
-		total = total + value
-		if value > top then top = value end
-		if worth.source == "unsure" then
-			unsure = unsure or {}
-			unsure[id] = ev
-		end
-	end
-	got = { total = total, top = top, unsure = unsure }
-	st.refItems[ref] = got
-	return got
-end
-
--- What a reference table's lumps (and those of the tables it rolls) give per
--- roll at this price state. Kept per state.
-local function RefLumps(st, LD, ref)
-	local worth = st.refLumps[ref]
-	if not worth then
-		worth = LumpsWorth(st, LD, Ref(LD, ref).drops, 1, nil, { [ref] = true })
-		st.refLumps[ref] = worth
-	end
-	return worth
-end
-
--- The ranking's way to a kill's worth: straight through the record's text,
--- no tables. -> total (unsure items capped), the number of unsure items,
--- the share of the most valuable item.
-local function KillWorth(st, LD, mob)
-	local total, top, unsure = mob.coins, 0, nil
-	local text = LD.goldMobs[mob.npc]:sub(mob.at)
-	for kind, a, b, c in text:gmatch("(%a?)(%w+):([^:,]+):?([^,]*)") do
-		if kind == "" then
-			local id, ev = tonumber(a), tonumber(b)
-			local worth = ItemWorth(st, LD, id)
-			local value = ev * worth.value
-			total = total + value
-			if value > top then top = value end
-			if worth.source == "unsure" then
-				unsure = unsure or {}
-				unsure[id] = (unsure[id] or 0) + ev
-			end
-		elseif kind == "r" then
-			local ref, times = tonumber(a), tonumber(b)
-			local got = RefItems(st, LD, ref)
-			total = total + (got.total + RefLumps(st, LD, ref)) * times
-			if got.top * times > top then top = got.top * times end
-			if got.unsure then
-				unsure = unsure or {}
-				for id, ev in pairs(got.unsure) do unsure[id] = (unsure[id] or 0) + ev * times end
-			end
-		elseif kind == "q" then
-			local worth = LumpWorth(st, LD, "q" .. a)
-			local byVendor, byDe = tonumber(c) * worth.factor, tonumber(b) * worth.de
-			total = total + (byVendor > byDe and byVendor or byDe)
-		end
-	end
-	local count = 0
-	if unsure then
-		local ids = {}
-		for id in pairs(unsure) do ids[#ids + 1] = id end
-		table.sort(ids)
-		count = #ids
-		for _, id in ipairs(ids) do
-			local worth = ItemWorth(st, LD, id)
-			local part = unsure[id] * worth.value
-			local cap = max(unsure[id] * worth.vendor, min(part, (total - part) * G.UNSURE_SHARE / (1 - G.UNSURE_SHARE)))
-			if cap < part then
-				total = total - part + cap
-				if part >= top then top = cap end
-			end
-		end
-	end
-	return total, count, total > 0 and top / total or 0
-end
+local scratchItems, scratchLumps = {}, {}
 
 -- The worth of one kill: total, coins, items (sum), lumps (sum), unsure (how
 -- many items have only 1-2 days of prices), top (the share of the most
--- valuable item). With `parts`, also the list of every item and lump (most
--- valuable first) and noPrice (single items without an auction price).
-local function PerKill(st, LD, mob, parts)
-	local drops = Drops(LD, mob)
-	local itemSum, topValue = 0, 0
-	local unsure, items
-	if parts then items = {} end
+-- valuable part: one item, or one lump key). The ranking and the tooltip
+-- both come here, so their numbers are the same. With `parts`, also the
+-- list of every item and lump (most valuable first) and noPrice (single
+-- items without an auction price).
+local function KillWorth(st, LD, mob, parts)
+	local drops = Parse(LD.goldMobs[mob.npc]:sub(mob.at))
+	local items = parts and {} or scratchItems
+	local totals = parts and {} or scratchLumps
+	local detail = parts and {} or nil
 	local list = drops.items
-	for i = 1, #list, 2 do
-		local id, ev = list[i], list[i + 1]
-		local worth = ItemWorth(st, LD, id)
-		local value = ev * worth.value
-		itemSum = itemSum + value
-		if value > topValue then topValue = value end
-		if worth.source == "unsure" then
-			unsure = unsure or {}
-			unsure[id] = (unsure[id] or 0) + ev
-		end
-		if items then items[id] = (items[id] or 0) + ev end
-	end
+	for i = 1, #list, 2 do items[list[i]] = (items[list[i]] or 0) + list[i + 1] end
 	list = drops.refs
 	for i = 1, #list, 2 do
-		local ref, times = list[i], list[i + 1]
-		local got = RefItems(st, LD, ref)
-		itemSum = itemSum + got.total * times
-		if got.top * times > topValue then topValue = got.top * times end
-		if got.unsure then
+		for id, ev in pairs(Ref(LD, list[i]).items) do items[id] = (items[id] or 0) + ev * list[i + 1] end
+	end
+	AddLumps(st, LD, drops, 1, totals, detail, {})
+	local itemSum, lumpSum, top = 0, 0, 0
+	local unsure
+	for id, ev in pairs(items) do
+		local worth = ItemWorth(st, LD, id)
+		itemSum = itemSum + ev * worth.value
+		if worth.source == "unsure" then
 			unsure = unsure or {}
-			for id, ev in pairs(got.unsure) do unsure[id] = (unsure[id] or 0) + ev * times end
-		end
-		if items then
-			for id, ev in pairs(Ref(LD, ref).items) do items[id] = (items[id] or 0) + ev * times end
+			unsure[#unsure + 1] = id
 		end
 	end
-	local into = parts and {} or nil
-	local lumpSum = LumpsWorth(st, LD, drops, 1, into, {})
+	for _, value in pairs(totals) do
+		lumpSum = lumpSum + value
+		if value > top then top = value end
+	end
 	local total = mob.coins + itemSum + lumpSum
 	-- An item with only 1-2 days of prices counts at most for half of a
 	-- kill's worth: never more than everything else together (and never
 	-- below its vendor price). In id order, so the sums never depend on
 	-- the order of a table.
-	local capped, unsureCount = {}, 0
+	local capped = {}
 	if unsure then
-		local ids = {}
-		for id in pairs(unsure) do ids[#ids + 1] = id end
-		table.sort(ids)
-		unsureCount = #ids
-		for _, id in ipairs(ids) do
+		table.sort(unsure)
+		for _, id in ipairs(unsure) do
 			local worth = ItemWorth(st, LD, id)
-			local part = unsure[id] * worth.value
-			local rest = total - part
-			local cap = max(unsure[id] * worth.vendor, min(part, rest * G.UNSURE_SHARE / (1 - G.UNSURE_SHARE)))
+			local part = items[id] * worth.value
+			local cap = max(items[id] * worth.vendor, min(part, (total - part) * G.UNSURE_SHARE / (1 - G.UNSURE_SHARE)))
 			if cap < part then
 				total = total - part + cap
 				capped[id] = cap
-				if part >= topValue then topValue = cap end
 			end
 		end
 	end
-	local result = { total = total, coins = mob.coins, items = itemSum, lumps = lumpSum, unsure = unsureCount,
-		top = 0 }
+	for id, ev in pairs(items) do
+		local value = capped[id] or ev * ItemWorth(st, LD, id).value
+		if value > top then top = value end
+	end
+	local result = { total = total, coins = mob.coins, items = itemSum, lumps = lumpSum,
+		unsure = unsure and #unsure or 0, top = total > 0 and top / total or 0 }
 	if parts then
 		local noPrice = 0
 		for id, ev in pairs(items) do
@@ -612,9 +538,9 @@ local function PerKill(st, LD, mob, parts)
 				total = capped[id] or ev * worth.value, capped = capped[id] and true or nil, source = worth.source,
 				days = worth.days, at = worth.at, vendor = worth.vendor, net = worth.net }
 		end
-		for key, lump in pairs(into) do
-			local worth = LumpWorth(st, LD, key)
-			parts[#parts + 1] = { kind = "lump", key = key, ev = lump.ev, copper = lump.copper, total = lump.total,
+		for key, value in pairs(totals) do
+			local worth, lump = LumpWorth(st, LD, key), detail[key]
+			parts[#parts + 1] = { kind = "lump", key = key, ev = lump.ev, copper = lump.copper, total = value,
 				quality = worth.quality, lumpKind = worth.kind, band = worth.level, bound = worth.bound,
 				factor = worth.factor, factorItems = worth.factorItems, fixed = worth.fixed,
 				disenchant = lump.de or nil }
@@ -623,10 +549,11 @@ local function PerKill(st, LD, mob, parts)
 			if a.total ~= b.total then return a.total > b.total end
 			return tostring(a.id or a.key) < tostring(b.id or b.key)
 		end)
-		topValue = parts[1] and parts[1].total or 0
 		result.noPrice = noPrice
+	else
+		wipe(scratchItems)
+		wipe(scratchLumps)
 	end
-	result.top = total > 0 and topValue / total or 0
 	return result
 end
 
@@ -699,7 +626,8 @@ end
 -- x, y, spawns, respawn, walk, coins), perKill, unsure, oneItem, kph, tempo,
 -- cap, limit ("tempo" | "respawn"), fight, cycle, gph, group.
 local function Entry(st, LD, mob, opts)
-	local perKill, unsure, top = KillWorth(st, LD, mob)
+	local worth = KillWorth(st, LD, mob)
+	local perKill, unsure, top = worth.total, worth.unsure, worth.top
 	local kph, tempo, cap, fight, cycle = Kills(mob, opts.level)
 	return { npc = mob.npc, mob = mob, perKill = perKill, unsure = unsure, oneItem = top > G.ONE_ITEM or nil,
 		kph = kph, tempo = tempo, cap = cap, limit = cap < tempo and "respawn" or "tempo", fight = fight,
@@ -743,68 +671,103 @@ function G:RankNow(opts)
 	return result
 end
 
-local function Step()
-	local current = job
-	if not current then return end
-	if InCombatLockdown() then
-		C_Timer.After(1, Step)
-		return
-	end
-	local LD = Data()
-	if not LD or current.version ~= version or not (state and state.key == current.stateKey) then
-		job = nil
-		G:Rank(current.opts, current.callbacks)
-		return
-	end
-	local ids, done = current.ids, 0
-	while current.next <= #ids and done < G.CHUNK do
-		local mob = Header(LD, ids[current.next])
-		if mob and G.Passes(LD, mob, current.opts) then current.list[#current.list + 1] = Entry(state, LD, mob, current.opts) end
-		current.next = current.next + 1
-		done = done + 1
-	end
-	if current.next <= #ids then
-		C_Timer.After(0, Step)
-		return
-	end
-	job = nil
-	local result = Finish(state, current.list, current.opts, current.key)
-	results[current.key] = result
-	for _, fn in ipairs(current.callbacks) do
+-- Ranking a chunk per frame: requests wait in a queue and run one after
+-- another, in the order asked, in a single chain of timers (never more than
+-- CHUNK mobs in one frame, whatever is asked meanwhile). Asking again for
+-- options already queued adds the callback to that request; every callback
+-- gets the result for the options it asked for. New prices or data while a
+-- request runs start it over with the new sums; in combat the chain waits.
+local queue = {}
+local scheduled = false
+local Step
+
+local function Schedule(delay)
+	if scheduled then return end
+	scheduled = true
+	C_Timer.After(delay or 0, Step)
+end
+
+local function Serve(callbacks, result)
+	for _, fn in ipairs(callbacks) do
 		local ok, err = pcall(fn, result)
 		if not ok then geterrorhandler()(err) end
 	end
 end
 
+function Step()
+	scheduled = false
+	local current = queue[1]
+	if not current then return end
+	if InCombatLockdown() then
+		Schedule(1)
+		return
+	end
+	local LD = Data()
+	if not LD then
+		local waiting = queue
+		queue = {}
+		for _, request in ipairs(waiting) do Serve(request.callbacks, nil) end
+		return
+	end
+	local st = State(current.opts)
+	local key = RankKey(st, current.opts)
+	if current.key ~= key or current.version ~= version or not current.ids then
+		if results[key] then
+			table.remove(queue, 1)
+			Serve(current.callbacks, results[key])
+			if queue[1] then Schedule(0) end
+			return
+		end
+		current.key, current.version, current.next, current.list = key, version, 1, {}
+		current.ids = {}
+		for npc in pairs(LD.goldMobs) do current.ids[#current.ids + 1] = npc end
+		table.sort(current.ids)
+	end
+	local ids, done = current.ids, 0
+	while current.next <= #ids and done < G.CHUNK do
+		local mob = Header(LD, ids[current.next])
+		if mob and G.Passes(LD, mob, current.opts) then current.list[#current.list + 1] = Entry(st, LD, mob, current.opts) end
+		current.next = current.next + 1
+		done = done + 1
+	end
+	if current.next <= #ids then
+		Schedule(0)
+		return
+	end
+	local result = Finish(st, current.list, current.opts, key)
+	results[key] = result
+	table.remove(queue, 1)
+	Serve(current.callbacks, result)
+	if queue[1] then Schedule(0) end
+end
+
 -- The ranked mobs: fn(result) now when they are known, else after a few
--- frames. result = { entries = { { npc, gph, perKill, kph, group, ... } },
--- noScan, factors, cut, enchanting, options }. Returns the result when known.
+-- frames (fn(nil) when the loot data goes away meanwhile). result = {
+-- entries = { { npc, gph, perKill, kph, group, ... } }, noScan, factors,
+-- cut, enchanting, options }. Returns the result when known.
 function G:Rank(opts, fn)
 	local LD = Data()
-	local callbacks = type(fn) == "table" and fn or { fn }
 	if not LD then return nil end
 	opts = self:Options(opts)
-	local st = State(opts)
-	local key = RankKey(st, opts)
+	local key = RankKey(State(opts), opts)
 	if results[key] then
-		for _, callback in ipairs(callbacks) do callback(results[key]) end
+		if fn then fn(results[key]) end
 		return results[key]
 	end
-	if job and job.key == key then
-		for _, callback in ipairs(callbacks) do job.callbacks[#job.callbacks + 1] = callback end
-		return nil
+	for _, request in ipairs(queue) do
+		if request.key == key then
+			if fn then request.callbacks[#request.callbacks + 1] = fn end
+			return nil
+		end
 	end
-	local ids = {}
-	for npc in pairs(LD.goldMobs) do ids[#ids + 1] = npc end
-	table.sort(ids)
-	job = { key = key, stateKey = st.key, version = version, opts = opts, ids = ids, next = 1, list = {},
-		callbacks = callbacks }
-	C_Timer.After(0, Step)
+	queue[#queue + 1] = { opts = opts, key = key, version = version, callbacks = { fn } }
+	Schedule(0)
 	return nil
 end
 
 function G:Status()
-	if job then return "working", job.next - 1, #job.ids end
+	local current = queue[1]
+	if current then return "working", current.ids and current.next - 1 or 0, current.ids and #current.ids or 0 end
 	return next(results) and "ready" or "none"
 end
 
@@ -818,7 +781,7 @@ function G:Explain(npc, opts)
 	opts = self:Options(opts)
 	local st = State(opts)
 	local parts = {}
-	local worth = PerKill(st, LD, mob, parts)
+	local worth = KillWorth(st, LD, mob, parts)
 	local entry = Entry(st, LD, mob, opts)
 	entry.parts, entry.items, entry.lumps, entry.noPrice = parts, worth.items, worth.lumps, worth.noPrice
 	entry.coins, entry.walk = mob.coins, G.KillsPerHour(mob, opts.level).walk
@@ -829,6 +792,7 @@ function G:Explain(npc, opts)
 	entry.model = { fight = G.FIGHT, perLevel = G.PER_LEVEL, elite = mob.rank == 1 and G.ELITE or nil, rest = G.REST,
 		loot = G.LOOT, run = G.RUN }
 	entry.cut = st.cut
+	entry.deUnsure = st.deUnsure
 	-- The age of the oldest auction price among the three most valuable drops.
 	local oldest, counted = nil, 0
 	for _, part in ipairs(parts) do
@@ -841,15 +805,17 @@ function G:Explain(npc, opts)
 	return entry
 end
 
--- { state = "none" | "prices", market, at, items, partial }: whether this
--- realm and faction has saved prices, and the last full scan.
+-- { state = "none" | "prices", market, at, items, partial, deUnsure }:
+-- whether this realm and faction has saved prices, the last full scan, and
+-- whether the current sums left out a disenchant material with only 1-2
+-- days of prices.
 function G:ScanState()
 	local prices = Prices()
 	local any = prices.any and prices.any() or false
 	local scan = prices.lastScan and prices.lastScan()
 	return { state = any and "prices" or "none", market = prices.market and prices.market() or nil,
 		at = type(scan) == "table" and scan.at or nil, items = type(scan) == "table" and scan.items or nil,
-		partial = type(scan) == "table" and scan.partial or nil }
+		partial = type(scan) == "table" and scan.partial or nil, deUnsure = state and state.deUnsure or nil }
 end
 
 local SOURCES = {
@@ -864,12 +830,14 @@ local SOURCES = {
 		return L["No auction scan yet: the values are vendor prices. A full scan at the auction house makes them more accurate."]
 	end,
 	top = function() return L["Top spots"] end,
+	deDays = function() return L["Disenchant value from 3 days of prices"] end,
 	good = function() return L["Good spots"] end,
 }
 
 -- The words for a price source (Explain's parts: usual, unsure, vendor,
--- grey, bound, disenchant; lump), a group (top, good) or the hint without a
--- scan (noScan).
+-- grey, bound, disenchant; lump), a group (top, good), the hint without a
+-- scan (noScan) or the note that disenchanting waits for 3 days of material
+-- prices (deDays; Explain's and ScanState's deUnsure).
 function G:SourceText(source)
 	local text = SOURCES[source]
 	return text and text() or nil
@@ -881,7 +849,7 @@ end
 -- New data: forget everything, decoded records included.
 function G:Invalidate()
 	version = version + 1
-	state, job, instanceMaps = nil, nil, nil
+	state, instanceMaps = nil, nil
 	wipe(results)
 	wipe(headers)
 	wipe(refFlats)
@@ -913,8 +881,17 @@ function LG:OnEnableGold()
 	-- The level (the fight time and the level filter) is part of each rank key;
 	-- a new level drops the old lists.
 	self:Listen("PLAYER_LEVEL_UP", "gold", function() wipe(results) end)
-	-- A new profession rank of an enchanter changes what disenchanting counts.
+	-- A new profession rank changes what disenchanting counts. The skills are
+	-- part of each sum's key, so a list made before they change is not reused;
+	-- the Characters module saves them a moment after the game reports them,
+	-- and its "Updated" (professions) drops the sums once more.
 	self:Listen("SKILL_LINES_CHANGED", "gold", function() PricesChanged() end)
+	local store = E.Characters
+	if store and store.RegisterCallback then
+		store.RegisterCallback(G, "Updated", function(_, _, section)
+			if section == "professions" or section == "login" or section == "skip" then PricesChanged() end
+		end)
+	end
 	self:On("gold", function(changed)
 		if changed.data then G:Invalidate() end
 	end)
