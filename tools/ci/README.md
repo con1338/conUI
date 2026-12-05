@@ -68,21 +68,26 @@ Was der Lauf nicht zeigen kann: alles, was von echten Antworten des Spiels oder 
 (`tools/harness/fixtures/broken_module.lua`) und prüft, dass er fehlschlägt und das Modul nennt.
 
 **Neue Texte im Code:** Die Liste der Texte, die das deutsche Paket braucht, liest `tools/locale/keys.py` aus dem
-Code selbst (siehe unten). Ein neuer Text ohne deutsche Übersetzung lässt `locale` fehlschlagen. Nachtragen mit einer
+Code selbst (siehe unten). Ein neuer Text ohne deutsche Übersetzung lässt `locale` (`deDE.py check`) und `tests`
+(`test_keys.py`) fehlschlagen, auch ein neuer Auswahlwert oder ein Optionsfeld wie `zeroText`. Nachtragen mit einer
 JSON-Datei `{"English text": "Deutscher Text"}`:
 
 ```sh
 python3 tools/locale/deDE.py apply fixes.json   # landet in der Datei, in deren Bereich der Code den Text nutzt
 ```
 
-`EldoUI_Locale_deDE/Fork.lua` hält Texte außerhalb der vier Dateien (`Core`, `ModulesAL`, `ModulesMZ`, `LootGuide`):
-aus der Zeit, als die Liste aus EldoUIs dänischem Paket kam, die Texte, die dort fehlten. Neue kommen dort nicht mehr hin.
+Zeigt der Code einen Text, den die Liste nicht kennt, lehnt `apply` ihn ab: Dann braucht `keys.py` eine Regel oder
+einen Eintrag in `keys.SHOWN`. `EldoUI_Locale_deDE/Fork.lua` hält Texte außerhalb der vier Dateien (`Core`,
+`ModulesAL`, `ModulesMZ`, `LootGuide`): aus der Zeit, als die Liste aus EldoUIs dänischem Paket kam, die Texte, die
+dort fehlten. Neue kommen dort nicht mehr hin.
 
 **Schlüsselliste aus dem Code:** `tools/locale/keys.py` liest die Texte nach EldoUIs Regeln (`EldoUI/Core/Locale.lua`)
-aus dem Code: `L["…"]`, `Key(…)`, `E:Translate(…)`, Beschriftungen und Beschreibungen in Optionstabellen,
-Auswahlwerte, `E:Plural`, Befehlshilfen, Seitentitel und `-- no-L (translated where shown)`-Zeilen, dazu die
-deutsche Tabelle des Loot Guides und eine kleine Hand-Liste (`keys.SHOWN`: Namen, die der Code so anzeigt, wie sie
-sind). `deDE.py` nimmt immer diese Liste; das dänische Paket gibt es nicht mehr (Stufe 4: keine EldoUI-Releases).
+aus dem Code: `L["…"]`, `Key(…)`, `E:Translate(…)`, Beschriftungen und Beschreibungen in Optionstabellen
+(`title`, `desc`, `label`) und die weiteren Felder, die `Core/Config.lua` über `L` zeigt (`zeroText`, `emptyText`,
+`tip` als Satz, `unit` außer Einheiten-Tokens wie `"player"`), Auswahlwerte, `E:Plural`, Befehlshilfen, Seitentitel
+und `-- no-L (translated where shown)`-Zeilen, dazu die deutsche Tabelle des Loot Guides und eine kleine Hand-Liste
+(`keys.SHOWN`: Texte, die keine Regel trifft; jeder zählt nur, solange seine Datei ihn noch enthält). `deDE.py` nimmt
+immer diese Liste; das dänische Paket gibt es nicht mehr (Stufe 4: keine EldoUI-Releases).
 
 ```sh
 python3 tools/locale/keys.py           # wie viele, nach Regel
@@ -90,21 +95,25 @@ python3 tools/locale/deDE.py status    # deutscher Stand gegen die Liste aus dem
 python3 tools/locale/deDE.py prune     # Texte entfernen, deren Englisch nicht mehr im Code steht
 ```
 
-Schlüssel, die nur die lockeren Regeln finden (Auswahlwerte, `no-L`-Zeilen) und die keinen deutschen Text haben,
-zählt `status` getrennt („loose“): meist keine Texte (Einstellungswerte, Suchwörter, Sprachnamen). Ein deutscher Text,
-dessen Schlüssel der Scan nicht findet, bleibt, solange sein Englisch noch im Code steht.
+Jeder Schlüssel braucht einen deutschen Text, auch Auswahlwerte und `no-L`-Texte. Ausnahme ist `deDE.NOT_TEXTS`:
+elf Zeichenketten, die die lockeren Regeln finden, die aber niemand als Text liest (Sprachnamen in ihrer eigenen
+Sprache, gespeicherte Werte, eine Knopf-ID, Suchwörter), jede mit Begründung. `status` zählt sie getrennt, `export`
+gibt sie nicht an Übersetzer. Ein deutscher Text, dessen Schlüssel der Scan nicht findet, bleibt bei `prune`, solange
+sein Englisch noch als Zeichenkette im Code steht (dieselben Ordner wie `keys.py`, beide Anführungszeichen).
 
 `test_keys.py` bewacht die Liste ohne dänische Vergleichsliste:
 
 - Mindestzahlen: über 21.900 Schlüssel, und jede Regel findet ihre Mindestzahl im echten Code;
 - bekannte schwierige Fälle im echten Code (`E:Plural` mit verschachteltem Aufruf, der Kompass `E.Key("E")`,
-  Auswahlwerte über eine lokale Tabelle, eine `no-L`-Zeile, ein Seitentitel, die Hand-Liste);
+  Auswahlwerte über eine lokale Tabelle, eine `no-L`-Zeile, ein Seitentitel, `zeroText`, `unit`, `tip`, die
+  Hand-Liste);
 - jeder deutsche Text hat einen Schlüssel, den der Scan selbst findet (fällt ein Schlüssel aus dem Scan, schlägt das an);
 - Pluralschlüssel stimmen in beide Richtungen mit den deutschen Pluralformen überein;
-- das deutsche Paket ist gegen die Liste vollständig (fehlt ein deutscher Text, schlägt das an).
+- das deutsche Paket ist gegen die Liste vollständig, nur `NOT_TEXTS` dürfen fehlen, und jeder Eintrag dort steht noch
+  im Code (fehlt ein deutscher Text, schlägt das an).
 
 Schlägt eine Mindestzahl oder ein schwieriger Fall an, schreibt der Code Texte auf eine neue Art, und `keys.py`
-braucht eine Regel dafür.
+braucht eine Regel dafür. `test_fork.py` prüft `check`, `apply`, `status` und `prune` auf einem kleinen Beispiel.
 
 **Neue WoW-API-Namen:** `tools/ci/globals.lua` listet die rund 1.100 Namen, die der Code heute liest. Benutzt
 neuer Code bewusst einen weiteren, schlägt luacheck an (W113). Dann die Liste neu erzeugen und mit committen:

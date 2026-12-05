@@ -10,7 +10,9 @@ and the real tools/locale/dump.lua (needs lua5.1, as deDE.py does).
 Checked: a text the code uses without a German text, a Fork.lua key the
 code doesn't use and one that is also in a section all fail the check;
 apply puts a new text into the file where the code uses it and keeps
-Fork.lua's own, after which the check passes; Lua escapes are read as
+Fork.lua's own, after which the check passes; prune keeps a text the rules
+miss while it is a string of the code (in EldoUI_LootSim, in single
+quotes) and drops one that is gone; Lua escapes are read as
 bytes, so a UTF-8 dash written as escapes matches its key.
 """
 import contextlib
@@ -71,6 +73,7 @@ with tempfile.TemporaryDirectory() as root:
         'print(L["New text"])',
         'print(L["A \\226\\128\\147 dash"])',
         'local option = { label = "Option label" }',
+        'local plain = "Plain string"',  # a string, no key
         'print(L["..."], L["12"])',  # no letters: not a text
     ]))
     # A text in a library doesn't count as code.
@@ -102,19 +105,37 @@ with tempfile.TemporaryDirectory() as root:
     # it), drop the bad ones.
     write(fork_path, pack("deDE", {"Fork text": "Fork-Text", "Option label": "Optionsbeschriftung"}))
     fixes = os.path.join(root, "fixes.json")
-    write(fixes, json.dumps({"New text": "Neuer Text", "Not anywhere": "Nirgends"}))
+    write(fixes, json.dumps({"New text": "Neuer Text", "Not anywhere": "Nirgends", "Plain string": "Schlicht",
+                             "Fork text": "Neuer Fork-Text"}))
     result, out = run(deDE.cmd_apply, type("Args", (), {"file": fixes}))
     check(result == 1 and "unknown key (not a string of the code) 'Not anywhere'" in out,
           "apply rejects a key that is not in the code")
     check(deDE.german_sections()["Core"].get("New text") == "Neuer Text", "apply puts a new text into its section")
     check(deDE.fork_texts().get("New text") is None, "and not into Fork.lua")
-    check(deDE.fork_texts().get("Fork text") == "Fork-Text", "Fork.lua keeps its texts")
+    check("not in the key list (a rule in tools/locale/keys.py, or keys.SHOWN): 'Plain string'" in out
+          and deDE.fork_texts().get("Plain string") is None, "apply refuses a string of the code outside the key list")
+    check(deDE.fork_texts().get("Fork text") == "Neuer Fork-Text", "a Fork.lua key is changed in Fork.lua")
     result, out = run(deDE.cmd_check, None)
     check(result == 0 and out.strip().endswith("0 problems"), "check passes after the repair (got: %s)" % out.strip()[-200:])
     result, out = run(deDE.cmd_status, None)
     check(re.search(r"^Fork\s+2 texts outside the four files", out, re.M) is not None, "status counts Fork.lua")
     check(re.search(r"^total\s+3 /\s+3 ", out, re.M) is not None, "status: the three texts of the sections (got: %s)" % out)
     check(out.strip().splitlines()[-1].startswith("total"), "status still ends with the total (the CI reads that line)")
+
+    # prune keeps a German text whose key the rules miss while its English
+    # is a string of the code: also in EldoUI_LootSim and in single quotes.
+    write(os.path.join(root, "EldoUI_LootSim", "Sim.lua"), 'local shown = "Sim text"\n')
+    write(os.path.join(root, "EldoUI", "Core", "Quoted.lua"), "local shown = 'Quoted text'\n")
+    core = dict(deDE.german_sections()["Core"])
+    core.update({"Sim text": "Sim-Text", "Quoted text": "Zitierter Text", "Gone from the code": "Weg"})
+    write(os.path.join(deDE.DE, "Core.lua"), pack("deDE", core))
+    result, out = run(deDE.cmd_prune, None)
+    after = deDE.german_sections()["Core"]
+    check(after.get("Sim text") == "Sim-Text", "prune keeps a text that is a string of EldoUI_LootSim")
+    check(after.get("Quoted text") == "Zitierter Text", "prune keeps a text in single quotes")
+    check("Gone from the code" not in after and "dropped 1 texts" in out,
+          "prune drops only the text that is gone (got: %s)" % out.strip()[-120:])
+    check(after.get("Known text") == "Bekannter Text" and after.get("New text") == "Neuer Text", "prune keeps the listed texts")
 
 print("%d checks passed, %d failed" % (passed, failed))
 sys.exit(1 if failed else 0)

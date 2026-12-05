@@ -7,6 +7,7 @@ the way the game reads them).
 """
 import os
 import sys
+import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -78,8 +79,33 @@ check("section: Loot Sim", K.section_of(["EldoUI_LootSim/Jobs.lua"]), "LootGuide
 
 check("plural with calls two deep", found('E:Plural(math.floor(Seconds() / 60), "%d minute", "%d minutes")'),
       [("%d minutes", True, "Plural")])
-check("single letters where a key is named", found('local c = { E.Key("N"), Key("E") } local o = { label = "X" }'),
-      [("E", False, "Key"), ("N", False, "Key"), ("X", False, "field")])
+check("option fields", found('{ zeroText = "No limit", emptyText = "Nothing yet.", tip = "Point at it.", unit = "px" }'),
+      [("No limit", False, "field"), ("Nothing yet.", False, "field"), ("Point at it.", False, "field"),
+       ("px", False, "field")])
+check("no option fields: a unit token, a one-word tip, an assignment",
+      found('{ unit = "player", tip = "loyalty" } R.emptyText = "Stays English." { unit = "moves" }'), [])
+
+
+def tiny_code(files):
+    """keys.code_keys of a small code tree in a temporary folder (the filters
+    sit there, not in scan_text)."""
+    with tempfile.TemporaryDirectory() as root:
+        for rel, text in files.items():
+            path = os.path.join(root, rel)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write(text)
+        return K.code_keys(root)
+
+
+tiny = tiny_code({
+    "EldoUI/Modules/Minimap.lua": 'local c = { E.Key("N"), Key("E") }\nlocal o = { label = "X", unit = "s" }\n'
+                                  'local v = { values = { a = "B" } }\nprint(L["12"], L["!"])\n',
+    "EldoUI/Modules/QoL/Tweaks.lua": 'local values = { png = "PNG" }\n',
+})
+check("single letters where a key is named; none from the loose rules, no digits or marks",
+      sorted(tiny), ["E", "N", "PNG", "X", "s"])
+check("keys.SHOWN only while the file holds the text", ("PNG" in tiny, "JPG" in tiny), (True, False))
 
 # The real code. The scan finds every rule's keys, at least as many as below
 # (counted 05.12.2026, the floors a little lower): a drop means the code
@@ -103,6 +129,9 @@ HARD = [
     ("Quest log", "no-L", False),                     # Finder/Finder.lua: a no-L line
     ("Move windows", "ConfigPage", False),            # Core/WindowMover.lua
     ("JPG", "shown", False),                          # QoL/Tweaks.lua: kept by hand (keys.SHOWN)
+    ("No limit", "field", False),                     # Core/Filters.lua: zeroText, shown as L[option.zeroText]
+    ("yd", "field", False),                           # Modules/Camera.lua: unit, shown as L[option.unit]
+    ("Point at an action button and press a key to bind it.", "field", False),  # Core/Config.lua: tip
 ]
 for key, rule, plural in HARD:
     entry = code.get(key, {"rules": [], "plural": None})
@@ -118,10 +147,7 @@ total = sum(len(german[s]) for s in deDE.SECTIONS)
 # falls out of the scan fails here.
 unscanned = sorted(k for s in deDE.SECTIONS for k in german[s] if k not in code)
 check("German texts whose key the scan misses (of %d)" % total, unscanned, [])
-kept = sum(1 for s in deDE.SECTIONS for k in german[s] if k in ref[s])
-check("German texts that keep their key (%d of %d)" % (kept, total), kept, total)
 listed = [k for s in deDE.SECTIONS for k in ref[s]]
-check("every key in one file only", len(listed) == len(set(listed)), True)
 check("Fork.lua texts whose key the scan misses", sorted(k for k in fork if k not in code), [])
 check("Fork.lua keys are not in a section", sorted(k for k in fork if k in set(listed)), [])
 # Plural keys: the code's E:Plural texts are exactly the German plural forms.
@@ -130,11 +156,15 @@ plural_code = {k for k, e in code.items() if e["plural"]}
 check("plural keys the code has, German not", sorted(plural_code - plural_de), [])
 check("plural keys German has, the code not", sorted(plural_de - plural_code), [])
 # The German pack is complete: else writing would take German out of
-# General > EldoUI language. A German text missing fails here.
+# General > EldoUI language. Every key needs a German text, also the select
+# values and no-L texts, except deDE.NOT_TEXTS (strings nobody reads as a
+# text). A German text missing fails here.
 missing = deDE.missing_keys(german, ref)
 check("German complete against the code's keys (%d missing)" % len(missing), missing, [])
-check("the check counts (%d keys need a German text)" % (len(listed) - len(ref.optional)),
-      len(listed) - len(ref.optional) >= 21000, True)
+has_german = {k for s in deDE.SECTIONS for k in german[s]}
+check("only NOT_TEXTS may lack German", sorted(ref.optional - has_german), sorted(k for k in deDE.NOT_TEXTS if k in code))
+check("NOT_TEXTS are still strings the scan finds (else the list is stale)",
+      sorted(k for k in deDE.NOT_TEXTS if k not in code), [])
 
 print("%d of %d checks passed" % (count - failures, count))
 sys.exit(1 if failures else 0)

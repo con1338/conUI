@@ -10,14 +10,19 @@ EldoUI's rules for texts (EldoUI/Core/Locale.lua) say where a key stands:
 * L["..."], E:Translate("..."), Key("...") / E.Key("...");
 * the help text of a slash command: E:AddCommand("name", "help text", ...),
   and a config page's title: E:RegisterConfigPage("key", "Title", ...);
-* title = "...", desc = "...", label = "..." (tables built while the files
-  load keep English; the code translates them where it shows them);
+* title = "...", desc = "...", label = "...", and the other option fields
+  Core/Config.lua shows through L: zeroText (a range at 0), emptyText (an
+  empty list), tip (a sentence; a one-word tip is a row kind, as in
+  Training.lua), unit (a range's unit; unit tokens such as "player" are
+  not). Tables built while the files load keep English; the code
+  translates them where it shows them;
 * the choices of a select: values = { key = "...", ... }, also through a
   local table (values = MODES with local MODES = { ... });
 * E:Plural(n, "%d item", "%d items"): the second text is the key, a plural;
 * every text on a line marked "-- no-L (translated where shown)";
 * the Loot Guide's own language tables (Modules/LootGuide/Locale/deDE.lua);
-* SHOWN below: a few names the code shows as they are, kept by hand.
+* SHOWN below: a few texts the rules miss, kept by hand while the file
+  still has them.
 
 EldoUI's own key tools (tools/locale_keys.py, tools/locale_scan.py) are not
 published; this one follows the same written rules. When it still followed
@@ -48,6 +53,19 @@ SIMPLE = {
     "ConfigPage": re.compile(r":RegisterConfigPage\(\s*" + S + r"\s*,\s*" + S),
 }
 # The count may hold calls two deep: E:Plural(math.floor(Seconds() / 60), ...)
+# The other option fields count only as table fields ({ zeroText = "..." }),
+# not as assignments (R.emptyText = "..." in the Story book stays English).
+FIELD = r"(?<![\w.])"
+OPTION_FIELDS = [re.compile(FIELD + r"(?:zeroText|emptyText)\s*=\s*" + S)]
+TIP = re.compile(FIELD + r"tip\s*=\s*" + S)
+UNIT = re.compile(FIELD + r"unit\s*=\s*" + S)
+# unit = "..." names other things too, which are no texts: a unit token
+# (auras, portraits, plates), the share string's schema ("profile"), and a
+# flight game's score kind (Modules/FlightGames/Core.lua turns def.unit into
+# its own plural text).
+UNIT_TOKENS = {"player", "target", "focus", "pet", "party", "raid", "raidtarget", "nameplate", "mouseover",
+               "targettarget", "vehicle", "boss", "arena", "none", "profile",
+               "points", "seconds", "moves", "guesses", "shots"}
 PLURAL = re.compile(r":Plural\((?:[^,()]|\((?:[^()]|\([^()]*\))*\))*,\s*" + S + r"\s*,\s*" + S + r"\s*\)")
 VALUES = re.compile(r"\bvalues\s*=\s*(\{|[A-Za-z_][A-Za-z0-9_]*\b)")
 VALUE_TEXT = re.compile(r"=\s*" + S + r"|[{,;]\s*" + S + r"\s*(?=[,;}])")
@@ -91,12 +109,16 @@ def is_format(key):
     return bool(FORMAT.search(key) or re.search(r"\d.*[A-Za-z]|[A-Za-z].*\d", key))
 
 
-# Names the code shows as they are, which the rules take for names: the
-# choices of QoL > Screenshot format (Modules/QoL/Tweaks.lua,
-# values = { png = "PNG", jpg = "JPG", tga = "TGA" }). The German pack has
-# them (the same text), so the key list keeps them.
+# Texts the code shows that the rules miss, each with the file that must
+# still hold it as a string (else it is left out):
+# * the choices of QoL > Screenshot format (values = { png = "PNG", ... }):
+#   the rules take all-caps words for names;
+# * the WoW Forever skin's short line, shown by the setup's look cards as
+#   L[info.short or info.desc] (Core/Installer.lua); "short" is no field
+#   rule, as other tables use it for a word (Data/StoryWorld.lua) or a value.
 SHOWN = {"JPG": "EldoUI/Modules/QoL/Tweaks.lua", "PNG": "EldoUI/Modules/QoL/Tweaks.lua",
-         "TGA": "EldoUI/Modules/QoL/Tweaks.lua"}
+         "TGA": "EldoUI/Modules/QoL/Tweaks.lua",
+         "Warm dark panels in the bronze frame line of the WoW: Forever bars.": "EldoUI/Core/Media.lua"}
 
 NAME_LIKE = re.compile(r"^[\w\\/.:-]+$")
 
@@ -145,12 +167,31 @@ def code_files(root=ROOT):
                     yield path, os.path.relpath(path, root).replace(os.sep, "/")
 
 
+def shown_in(path, key):
+    """The file still holds the text as a string literal."""
+    try:
+        with open(path, encoding="utf-8", errors="replace") as fh:
+            text = fh.read()
+    except OSError:
+        return False
+    return any(literal(m) == key for m in LUA_STRING.finditer(text))
+
+
 def scan_text(text):
     """[(key, plural, rule)] of one file's text."""
     found = []
     for rule, rx in SIMPLE.items():
         for m in rx.finditer(text):
             found.append((literal(m, rx.groups // 2 - 1), False, rule))
+    for rx in OPTION_FIELDS:
+        for m in rx.finditer(text):
+            found.append((literal(m), False, "field"))
+    for m in TIP.finditer(text):
+        if " " in literal(m):
+            found.append((literal(m), False, "field"))
+    for m in UNIT.finditer(text):
+        if literal(m) not in UNIT_TOKENS:
+            found.append((literal(m), False, "field"))
     for m in PLURAL.finditer(text):
         found.append((literal(m, 1), True, "Plural"))
     locals_ = None
@@ -194,7 +235,7 @@ def code_keys(root=ROOT):
             if rule not in entry["rules"]:
                 entry["rules"].append(rule)
     for key, rel in SHOWN.items():
-        if os.path.exists(os.path.join(root, rel)):
+        if shown_in(os.path.join(root, rel), key):
             entry = keys.setdefault(key, {"plural": False, "files": [], "rules": []})
             if rel not in entry["files"]:
                 entry["files"].append(rel)
