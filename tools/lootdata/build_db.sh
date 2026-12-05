@@ -190,14 +190,14 @@ load_locales() {
 			echo "error: $rel failed:" >&2
 			if [ -n "$other" ]; then
 				echo "(besides the known failure: $known)" >&2
-				echo "$other" | head -n 5 >&2
+				head -n 5 <<<"$other" >&2
 			else
-				echo "$errors" | head -n 5 >&2
+				head -n 5 <<<"$errors" >&2
 			fi
 			exit 2
 		fi
 		echo "  known failure: $rel, $(echo "$errors" | grep -c '^ERROR') errors: $known"
-		echo "    $(echo "$errors" | grep -m 1 '^ERROR' | cut -c1-160)"
+		echo "    $(grep -m 1 '^ERROR' <<<"$errors" | cut -c1-160)"
 	done
 }
 
