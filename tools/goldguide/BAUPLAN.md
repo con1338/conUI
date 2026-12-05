@@ -645,7 +645,8 @@ Reihenfolge so, dass jedes Paket für sich prüfbar ist und das nächste darauf 
   bestätigte nur die Übertragung der Regeln, nicht das Modell. Die Tabellen in Abschnitt 5 sind seitdem die der
   Gegenprüfung; `test_gold.lua` vergleicht mit ihnen.
 
-**Gegenprüfung (2026-12-05), behoben** (Commit „Gold farm guide: the review's fixes“). Eine unabhängige Gegenprüfung
+**Gegenprüfung (2026-12-05), behoben** (Commits „Gold.lua after the review“ und „Gold farm guide sums: the review's
+fixes“). Eine unabhängige Gegenprüfung
 bestätigte die erwarteten Mengen aller Mobs (0,03 %), Münzen, Fraktionen, Bänder und Overlay, und fand:
 
 - **Geteilte Spawnpunkte zählten voll.** Jetzt zählt die Lagergröße die **erwarteten Exemplare** (Klasse `Presence` in
