@@ -27,11 +27,12 @@ ersetzt, die Skripte sind entfernt (Abschnitt 5, „So nachrechnen“). Was sich
   überhaupt einen `LD.loot`-Eintrag. Vorschlag: **eine neue Datei `Gold.lua`** aus einem neuen Generator
   `gen/gold.py`, rund **880 KB** (kompakt, Welt-Drops pauschal je Qualität) statt 2,2 MB (jedes Item einzeln). Heute
   sind es 3,8 MB; Ladezeit +10 ms, Lua-Speicher +1,4 MB (gemessen mit Lua 5.1). `LD.format` bleibt 2. *Umgesetzt
-  (Paket 1):* 952 KB mit den Feldern fürs Entzaubern, 2 892 Kreaturen (6.1).
-- **Prototyp Stufe 38–48** (offene Welt, Spieler 42, ohne Elite, Lager ab 4 Spawns): **Variante A** (nur Münzen und
-  Händlerpreise) 8,9 bis 12,6 g/h in den Top 15, vorn Todesstoßtaranteln (Sümpfe des Elends), Basilisken und
-  Eisenfellbären (Feralas), Wüstenläufer (Tanaris) und Skullsplitter-Trolle (Schlingendorntal). **Variante B** (mit
-  **erfundenen** Auktionspreisen) 14,6 bis 20,4 g/h; Elementar-Verbannte (Elementarfeuer, -erde), Spinnen (Spinnenseide)
+  (Paket 1, nach der Gegenprüfung):* 966 KB mit den Feldern fürs Entzaubern, 2 843 Kreaturen (6.1).
+- **Beispiel Stufe 38–48** (offene Welt, Spieler 42, ohne Elite, Lager ab 4 Exemplaren; Stand nach der Gegenprüfung,
+  Abschnitt 5): **Variante A** (nur Münzen und Händlerpreise) 8,4 bis 12,6 g/h in den Top 15, vorn Todesstoßtaranteln
+  (Sümpfe des Elends), Basilisken und Eisenfellbären (Feralas), Wüstenläufer (Tanaris) und Felselementare (Ödland); die
+  Skullsplitter-Trolle des ersten Prototyps fielen heraus (geteilte Spawnpunkte). **Variante B** (mit
+  **erfundenen** Auktionspreisen) 14,2 bis 20,4 g/h; Elementar-Verbannte (Elementarfeuer, -erde), Spinnen (Spinnenseide)
   und Mobs mit Mustern rücken nach vorn. Das passt zu bekannten Farmstellen dieser Stufe (mit Vorsicht, Abschnitt 5).
 - **Die Rangliste ist empfindlich:** Die Top 15 liegen in A nur 30 % auseinander; eine andere Kampfzeit oder ein anderer
   Stufeneffekt tauscht 4 bis 10 der 15 Plätze. Der Guide soll darum **Gruppen** zeigen („sehr gut / gut“), die Annahmen
@@ -111,10 +112,11 @@ Item einen Auktionspreis nachzuschlagen, ändert das Ergebnis kaum, kostet aber 
   60000–60999).
 - Alles darunter und **jede Welt-Drop-Tabelle** steht **pauschal je Qualität**: Summe aus erwarteter Menge ×
   Händlerpreis (`q2:<Kupfer>`).
-- Zur Laufzeit wird ein pauschaler Händlerwert mit einem **Qualitätsfaktor aus dem eigenen Scan** bewertet: Median über
-  alle Items dieser Qualität mit Scan-Preis von (Netto-Auktionspreis ÷ Händlerpreis), getrennt nach Itemstufe in
-  10er-Bändern. Ohne Scan ist der Faktor 1 (Händlerpreis). Das ist erklärbar („grüne Welt-Drops: Händlerwert × 2,7,
-  aus 412 grünen Items deines Scans“) und braucht keine fremden Preise.
+- Zur Laufzeit wird ein pauschaler Händlerwert mit einem **Qualitätsfaktor aus dem eigenen Scan** bewertet
+  (Entscheidung 1, so umgesetzt): das **untere Viertel** über alle ungebundenen Items dieser Qualität mit Scan-Preis
+  von (Netto-Auktionspreis ÷ Händlerpreis), je Qualität (nicht je Itemstufe), ab 10 Items, nie unter 1. Ohne Scan
+  ist der Faktor 1 (Händlerpreis). Das ist erklärbar („grüne Welt-Drops: Händlerwert × Faktor, aus N grünen Items
+  deines Scans“) und braucht keine fremden Preise.
 
 **Wert eines Items** (Frage 2):
 
@@ -153,10 +155,12 @@ Begründung der Annahmen:
 | Elite | × 3 | Elite haben grob dreifache Lebenspunkte; Elite sind standardmäßig aus (Frage 3) |
 | Rast | 25 % der Kampfzeit | Essen/Trinken nach einigen Kämpfen |
 | Looten | 5 s | Leiche anklicken, Fenster, Laufen |
-| Laufweg | mittlerer Abstand zum nächsten Spawn desselben Mobs im Lager, mindestens 10 Yards, 7 Yards/s | Normale Laufgeschwindigkeit ohne Reittier; Mobs dazwischen zählen nicht (Risiko 4) |
-| Respawn | `creature.spawntimesecsmin`/`max` (Mittel) | classic-db hat **keine** Spalte `spawntimesecs`, sondern diese beiden. Häufigste Werte: 300 s (27 890 von 66 537 Spawns), 7 200 s (6 818), 275 s (5 989), 120 s (3 166) |
+| Laufweg | mittlerer Abstand zum nächsten Spawn desselben Mobs im Lager (in der Ebene), mindestens 10 Yards, 7 Yards/s | Normale Laufgeschwindigkeit ohne Reittier; Mobs dazwischen zählen nicht (Risiko 4); die Höhe zählt nicht, weil man Hänge und Rampen ohnehin auf Wegen läuft |
+| Laufweg bei einem Spawn (`SOLO_WALK`) | 120 Yards | Ein Lager aus einem Spawn hat keinen nächsten; 120 Yards stehen für den Weg zum nächsten Mob derselben Art in der Gegend. Solche Lager ranken nie (Grenze 4), der Wert zählt nur mit `minCamp` darunter |
+| Lagergröße | erwartete Exemplare (Summe über die Punkte: ein geteilter Punkt `creature_spawn_entry` 1/n, Spawngruppen `MaxCount`, Pools `max_limit`, Event-Anteil) | nach dem CMaNGOS-Kern (Abschnitt 6.1, Gegenprüfung); eine Dezimalzahl |
+| Respawn | `creature.spawntimesecsmin`/`max` (Mittel; im Lager nach Exemplaren gewichtet; `RespawnOverride` einer Spawngruppe gilt vor) | classic-db hat **keine** Spalte `spawntimesecs`, sondern diese beiden. Häufigste Werte: 300 s (27 890 von 66 537 Spawns), 7 200 s (6 818), 275 s (5 989), 120 s (3 166) |
 | Raren, Bosse | nicht in der Rangliste | Rang 2, 3, 4: Einzelspawns mit langen, oft zufälligen Respawns; sie haben die Welt-Seite |
-| Lager unter 4 Spawns | nicht in der Rangliste | Ein Einzelspawn ist kein Farmplatz; ohne die Grenze stand in Variante B ein Einzelmob (Schlammwühler, 1 Spawn, 10 Kills/h) auf Platz 1 |
+| Lager unter 4 Spawns (seit der Gegenprüfung: 4 erwartete Exemplare) | nicht in der Rangliste | Ein Einzelspawn ist kein Farmplatz; ohne die Grenze stand in Variante B ein Einzelmob (Schlammwühler, 1 Spawn, 10 Kills/h) auf Platz 1 |
 
 **Wie empfindlich die Rangliste ist** (gemessen mit dem Prototyp, `proto/analyse.py` bis `14c123f`; „gleich“ = wie
 viele der 15 Mobs der Basis-Rangliste auch nach der Änderung in den Top 15 stehen; Verschiebung = Median der Rangänderung dieser 15):
@@ -343,7 +347,8 @@ nirgends mehr fällt). Der Forever-Generator warnt, wenn ein Item aus `Gold.lua`
 
 **Umgesetzt:** Der Generator nimmt `item_template.SellPrice`. Wo Forever ein Item in `ItemSparse` führt und Preis oder
 Bindung anders sind, gilt Forevers Wert: `EldoUI/Data/ForeverGold.lua` aus `tools/forever/generate.py`
-(`gold_overlay`, *Forever − `Gold.lua`*, wie das Item-Overlay; bei 1.60.1.71139 13 Items). Pauschalen behalten die
+(`gold_overlay`, *Forever − `Gold.lua`*, wie das Item-Overlay; bei 1.60.1.71139 23 Items mit anderem Preis, anderer
+Bindung oder Qualität). Pauschalen behalten die
 Classic-Preise (sie sind im Generator summiert). `GetItemInfo` ruft die Rangliste nicht auf: Für Items außerhalb des
 Caches fragt der Client den Server, über alle Mobs wäre das eine Anfrageflut. Paket 3 holt Namen und Preise der
 angezeigten Drops aus dem Spiel (`Item:ContinueOnItemLoad`).
@@ -423,8 +428,10 @@ Todesstoßtarantel – so ist gerechnet
 **Leistung.** Gemessen in der Planung (`proto/bench.lua` bis `14c123f`, Lua 5.1): alle 3 538 Mobs der kompakten Datei
 bewerten und sortieren **rund 48 ms**; mit Stufenfilter sind es wenige hundert Mobs. *Umgesetzt (Paket 2):* alle 2 870
 rankbaren Mobs mit dem vollen Modell (Pauschalen, Entzaubern, „unsicher“, Zeitmodell) **56 bis 65 ms** beim ersten Mal
-(Dekodieren eingeschlossen, bestes von drei), danach Stufe 42 in 3 bis 4 ms; `tools/lootguide/test_gold.lua` misst und
-prüft ≤ 100 ms. Vorschlag:
+(Dekodieren eingeschlossen, bestes von drei), danach Stufe 42 in 3 bis 4 ms. Nach der Gegenprüfung (mehr rankbare
+Lager, ein gemeinsamer Rechenweg für Rangliste und Tooltip) 2 792 Mobs in 85–125 ms, Stufe 42 danach 6–10 ms;
+`tools/lootguide/test_gold.lua` misst und gibt es aus und schlägt erst über 500 ms fehl (die Zeit hängt an der
+Maschine). Vorschlag:
 
 - Rechnen nur, wenn die Seite offen ist, nie im Kampf; in Häppchen über mehrere Frames (wie der Vollscan schreibt).
 - Zwischenspeicher je Sitzung: Wert pro Kill je Mob (hängt nur an Preisen) und die Werte der Referenzen; verworfen,
@@ -488,29 +495,45 @@ rund 4 s, Empfindlichkeit, Größe, Angeln, Lade- und Rechenzeit) liegen im Verl
 (`tools/goldguide/proto/`); sie waren Messwerkzeuge für den Plan und sind durch `gen/gold.py` und die Tests ersetzt.
 
 **Einstellungen:** Spieler 42, Mobstufe (Mittel) 38–48, offene Welt, ohne Elite, ohne Raren und Bosse, Lager ab 4
-Spawns, Horde (feindlich oder neutral, ohne Spielerseite). 251 Kandidaten. Die Zone kommt im Prototyp aus den Rechtecken
+erwarteten Exemplaren, Horde (feindlich oder neutral, ohne Spielerseite). 236 Kandidaten (der erste Prototyp: 251).
+
+**Stand nach der Gegenprüfung (2026-12-05).** Die Tabellen unten rechnet `LG.Gold` auf `Gold.lua` (`test_gold.lua`
+prüft sie auf ±1 %). Gegenüber dem ersten Prototyp: (1) geteilte Spawnpunkte zählen anteilig (ein Punkt, an dem
+`creature_spawn_entry` drei Trolle zur Wahl stellt, zählt je Troll 1/3; dazu Spawngruppen und Pools), (2) Mobs, die nur
+in einem Event leben, fallen weg (der tägliche Event „Nächte“ zählt mit seinem halben Tag), (3) ungebundene Items ohne
+Händlerpreis bleiben in den Daten (sie zählen nur mit Scan-Preis), (4) die Spalte „wertvollste Teile“ fasst gleiche
+Items aus mehreren Tabellen und Pauschalen gleicher Art zusammen. Folge in A: Die fünf Skullsplitter-Trolle fallen aus
+den Top 15 (Kopfjäger 781: Lager 10 → 4, Grenze 120 → 48 Kills/h, 9 g 27 → rund 4 g pro Stunde); dafür kommen Fels-
+elementare im Ödland, der Schattenmagier der Wüstenläufer, die Lavaspinne und die Syndikats-Mörder. In B fallen drei
+Trolle heraus, der Berserker der Skullsplitter rutscht von 4 auf 13 (7,67 statt 17 Exemplare); der Sklavenhändler der
+Dunkeleisenzwerge hat 16,5 statt 32 Exemplare, steht aber weiter oben (6 statt 8), weil andere herausfallen; neu sind
+Zuchtmeister der Dunkeleisenzwerge, Skalpierer der Vilebranch und Brutwachen der Witherbark. Über alle Lager der offenen Welt mit Rang 0 und mindestens 4
+Exemplaren: 386 von 1 457 Lagern sind kleiner geworden, 89 fallen unter 4 oder weg, 49 Mobs fallen ganz heraus.
+Der Vergleich mit dem ersten Prototyp (±0,31 %, vor der Gegenprüfung) bestätigte nur, dass die Regeln richtig
+übertragen waren, nicht das Modell selbst. Die Zone kommt im Prototyp aus den Rechtecken
 von `UiMapAssignment` und ist dort, wo sich Zonen-Rechtecke überlappen, ungenau (Sterndeuter der Vilebranch stand als
 „Arathihochland“ statt Hinterland da); das Addon nimmt die Karten-API wie die Welt-Seite.
 
-**Variante A: nur Münzen und Händlerpreise** (der Grundwert ohne Scan):
+**Variante A: nur Münzen und Händlerpreise** (der Grundwert ohne Scan; nach der Gegenprüfung, „Lager“ = erwartete
+Exemplare im Lager):
 
-| # | Mob (ID) | Zone | Stufe | Gold/Kill (Münzen) | Kills/h (Lager, Respawn) | Gold/h | wertvollste Drops je Kill |
+| # | Mob (ID) | Zone | Stufe | Gold/Kill (Münzen) | Kills/h (Lager, Respawn) | Gold/h | wertvollste Teile je Kill |
 |---|---|---|---|---|---|---|---|
-| 1 | Todesstoßtarantel (769) | Sümpfe des Elends | 40–41 | 10 s 27 (0) | 122 (20, 375 s) | **12 g 55** | Tropfender Spinnenunterkiefer 2 s 86, Dicke Spinnenseide 1 s 51 |
-| 2 | Eisenkieferbasilisk (1551) | Schlingendorntal | 43–44 | 11 s 60 (0) | 96 (8, 300 s) | **11 g 13** | Großer Basiliskenschwanz 2 s 59, Matschiges Basiliskenauge 2 s 51 |
-| 3 | Grauer Eisenfellbär (5272) | Feralas | 44–45 | 12 s 45 (0) | 86 (15, 300 s) | **10 g 67** | Bärenkiefer 3 s 36, Bärenflanke 1 s 97 |
-| 4 | Eisenfellbär (5268) | Feralas | 41–42 | 11 s 03 (0) | 95 (34, 300 s) | **10 g 49** | Bärenkiefer 3 s 81, Bärenflanke 2 s 14 |
-| 5 | Wutklauenbär (8956) | Teufelswald | 47–48 | 12 s 63 (0) | 76 (28, 300 s) | **9 g 61** | Bärenkiefer 2 s 85, Großer Bärenknochen 2 s 23 |
-| 6 | Schurke der Wüstenläufer (5615) | Tanaris | 43–44 | 9 s 72 (2 s 36) | 98 (12, 300 s) | **9 g 57** | Magiestoff 0 s 90, Muster: Feste Skorpidgamaschen 0 s 86 |
-| 7 | Akkordminenarbeiter der Venture Co. (674) | Schlingendorntal | 40–41 | 7 s 86 (2 s 08) | 120 (17, 300 s) | **9 g 40** | Seidenstoff 0 s 87, Formel: Handschuhe – Hochentwickelter Bergbau 0 s 44 |
-| 8 | Rumpelnder Verbannter (2592) | Arathihochland | 38–39 | 7 s 05 (0) | 132 (16, 400 s) | **9 g 28** | Lebloser Stein 2 s 10, Gezacktes Steinstück 1 s 50 |
-| 9 | Kopfjäger der Skullsplitter (781) | Schlingendorntal | 43–44 | 9 s 05 (2 s 33) | 103 (10, 300 s) | **9 g 27** | Magiestoff 0 s 85, Helm der Skullsplitter 0 s 74 |
-| 10 | Jäger der Skullsplitter (669) | Schlingendorntal | 41–42 | 8 s 04 (2 s 25) | 115 (12, 300 s) | **9 g 25** | Magiestoff 0 s 84, Fläschchen Mojo 0 s 23 |
-| 11 | Berserker der Skullsplitter (783) | Schlingendorntal | 43–44 | 9 s 05 (2 s 34) | 101 (17, 300 s) | **9 g 14** | Magiestoff 0 s 85, Helm der Skullsplitter 0 s 74 |
-| 12 | Späher der Skullsplitter (782) | Schlingendorntal | 41–42 | 7 s 94 (2 s 18) | 115 (20, 300 s) | **9 g 10** | Magiestoff 0 s 87, Fläschchen Mojo 0 s 23 |
-| 13 | Fransenfederhimmelsstürmer (5305) | Feralas | 45–46 | 10 s 47 (0) | 86 (17, 300 s) | **9 g 00** | Rasiermesserscharfer Schnabel 2 s 94, Hohler Flügelknochen 2 s 08 |
-| 14 | Dieb der Wüstenläufer (5616) | Tanaris | 40–41 | 8 s 32 (2 s 02) | 108 (9, 300 s) | **8 g 98** | Magiestoff 0 s 93, Muster: Feste Skorpidhandschuhe 0 s 69 |
-| 15 | Hexendoktor der Skullsplitter (670) | Schlingendorntal | 41–42 | 7 s 78 (2 s 08) | 114 (19, 300 s) | **8 g 88** | Magiestoff 0 s 85, Fläschchen Mojo 0 s 24 |
+| 1 | Todesstoßtarantel (769) | Sümpfe des Elends | 40–41 | 10 s 27 (0 s 00) | 122 (20, 375 s) | **12 g 56** | Tropfender Spinnenunterkiefer 2 s 86, graue Welt-Drops 2 s 31 |
+| 2 | Eisenkieferbasilisk (1551) | Schlingendorntal | 43–44 | 11 s 60 (0 s 00) | 96 (8, 300 s) | **11 g 13** | Großer Basiliskenschwanz 2 s 59, Matschiges Basiliskenauge 2 s 51 |
+| 3 | Grauer Eisenfellbär (5272) | Feralas | 44–45 | 12 s 45 (0 s 00) | 86 (15, 300 s) | **10 g 66** | Bärenkiefer 3 s 36, graue Welt-Drops 2 s 31 |
+| 4 | Eisenfellbär (5268) | Feralas | 41–42 | 11 s 03 (0 s 00) | 95 (34, 300 s) | **10 g 49** | Bärenkiefer 3 s 81, graue Welt-Drops 2 s 31 |
+| 5 | Wutklauenbär (8956) | Teufelswald | 47–48 | 12 s 63 (0 s 00) | 76 (28, 300 s) | **9 g 61** | Bärenkiefer 2 s 85, graue Welt-Drops 2 s 31 |
+| 6 | Schurke der Wüstenläufer (5615) | Tanaris | 43–44 | 9 s 72 (2 s 36) | 98 (12, 300 s) | **9 g 57** | graue Welt-Drops 2 s 31, Magiestoff 0 s 90 |
+| 7 | Akkordminenarbeiter der Venture Co. (674) | Schlingendorntal | 40–41 | 7 s 86 (2 s 08) | 119 (17, 300 s) | **9 g 38** | graue Welt-Drops 2 s 31, Seidenstoff 0 s 87 |
+| 8 | Rumpelnder Verbannter (2592) | Arathihochland | 38–39 | 7 s 05 (0 s 00) | 132 (16, 400 s) | **9 g 29** | Lebloser Stein 2 s 10, Gezacktes Steinstück 1 s 50 |
+| 9 | Fransenfederhimmelsstürmer (5305) | Feralas | 45–46 | 10 s 47 (0 s 00) | 86 (17, 300 s) | **9 g 00** | Rasiermesserscharfer Schnabel 2 s 94, Hohler Flügelknochen 2 s 08 |
+| 10 | Dieb der Wüstenläufer (5616) | Tanaris | 40–41 | 8 s 32 (2 s 02) | 108 (9, 300 s) | **8 g 98** | graue Welt-Drops 2 s 31, Magiestoff 0 s 93 |
+| 11 | Felselementar (92) | Ödland | 39–40 | 7 s 23 (0 s 00) | 121 (14, 300 s) | **8 g 71** | Lebloser Stein 2 s 05, Gezacktes Steinstück 1 s 64 |
+| 12 | Schattenmagier der Wüstenläufer (5617) | Tanaris | 42–43 | 8 s 59 (2 s 37) | 101 (9, 300 s) | **8 g 66** | graue Welt-Drops 2 s 31, Magiestoff 0 s 89 |
+| 13 | Wütender Felselementar (2791) | Ödland | 42–43 | 8 s 11 (0 s 00) | 107 (12, 300 s) | **8 g 65** | Lebloser Stein 2 s 05, Glattes Steinbruchstück 2 s 04 |
+| 14 | Sengende Lavaspinne (5857) | Sengende Schlucht | 45–47 | 10 s 71 (0 s 00) | 79 (11, 500 s) | **8 g 48** | Tropfender Spinnenunterkiefer 2 s 81, Dicke Spinnenseide 1 s 74 |
+| 15 | Auftragsmörder des Syndikats (2246) | Alteracgebirge | 38–39 | 6 s 39 (1 s 92) | 132 (11, 300 s) | **8 g 44** | graue Welt-Drops 0 s 99, Seidenstoff 0 s 89 |
 
 **Variante B: mit einer erfundenen Preisliste.** ⚠️ **Die Preise sind erfunden** (`FAKE` im Prototyp, heute in
 `tools/lootguide/test_gold.lua`,
@@ -522,38 +545,39 @@ und geringe Nether-Essenz 60 s, große glänzende Splitter 80 s, kleine strahlen
 (Aquamarin 40 s, Sternrubin 1 g, Citrin 30 s), Mojo 3/6 s; grüne Welt-Drops pauschal **Händlerpreis × 3**, blaue × 4;
 seelengebundene und graue Items Händlerpreis.
 
-| # | Mob (ID) | Zone | Stufe | Gold/Kill (Münzen) | Kills/h (Lager, Respawn) | Gold/h | wertvollste Drops je Kill |
+| # | Mob (ID) | Zone | Stufe | Gold/Kill (Münzen) | Kills/h (Lager, Respawn) | Gold/h | wertvollste Teile je Kill |
 |---|---|---|---|---|---|---|---|
-| 1 | Todesstoßtarantel (769) | Sümpfe des Elends | 40–41 | 16 s 68 (0) | 122 (20, 375 s) | **20 g 40** | Dicke Spinnenseide 4 s 02, Tropfender Spinnenunterkiefer 2 s 86 |
-| 2 | Schurke der Wüstenläufer (5615) | Tanaris | 43–44 | 18 s 09 (2 s 36) | 98 (12, 300 s) | **17 g 81** | Muster: Feste Skorpidgamaschen 2 s 58, Muster: Feste Skorpidstiefel 2 s 32 |
-| 3 | Kopfjäger der Skullsplitter (781) | Schlingendorntal | 43–44 | 15 s 86 (2 s 33) | 103 (10, 300 s) | **16 g 25** | Helm der Skullsplitter 2 s 22, Magiestoff 2 s 03 |
-| 4 | Berserker der Skullsplitter (783) | Schlingendorntal | 43–44 | 15 s 65 (2 s 34) | 101 (17, 300 s) | **15 g 83** | Helm der Skullsplitter 2 s 22, Magiestoff 2 s 03 |
-| 5 | Lord der Staubspeier (2719) | Sengende Schlucht | 44–45 | 20 s 39 (0 s 98) | 77 (7, 329 s) | **15 g 63** | Schwerfällige Ogeraxt 8 s 64, Magiestoff 2 s 32 |
-| 6 | Dieb der Wüstenläufer (5616) | Tanaris | 40–41 | 14 s 37 (2 s 02) | 108 (9, 300 s) | **15 g 51** | Magiestoff 2 s 23, Muster: Feste Skorpidhandschuhe 2 s 06 |
-| 7 | Sengende Lavaspinne (5857) | Sengende Schlucht | 45–47 | 19 s 29 (0) | 79 (11, 500 s) | **15 g 27** | Dicke Spinnenseide 4 s 63, Schattenseide 3 s 14 |
-| 8 | Sklavenhändler der Dunkeleisenzwerge (5844) | Sengende Schlucht | 45–46 | 16 s 38 (2 s 75) | 93 (32, 488 s) | **15 g 16** | Magiestoff 4 s 12, Rezept: Elixier der großen Feuermacht 0 s 83 |
-| 9 | Brennender Verbannter (2760) | Vorgebirge des Hügellands | 38–39 | 11 s 99 (0) | 126 (14, 400 s) | **15 g 10** | Elementarfeuer 4 s 77, Brennendes Pech 2 s 80 |
-| 10 | Akkordminenarbeiter der Venture Co. (674) | Schlingendorntal | 40–41 | 12 s 51 (2 s 08) | 120 (17, 300 s) | **14 g 97** | Seidenstoff 1 s 74, Formel: Handschuhe – Hochentwickelter Bergbau 1 s 32 |
-| 11 | Auftragsmörder des Syndikats (2246) | Alteracgebirge | 38–39 | 11 s 31 (1 s 92) | 132 (11, 300 s) | **14 g 92** | Seidenstoff 1 s 77, Kapuzenmantel 1 s 55 |
-| 12 | Jäger der Skullsplitter (669) | Schlingendorntal | 41–42 | 12 s 88 (2 s 25) | 115 (12, 300 s) | **14 g 82** | Magiestoff 2 s 02, Rezept: Wildrankentrank 0 s 48 |
-| 13 | Schattenmagier der Wüstenläufer (5617) | Tanaris | 42–43 | 14 s 71 (2 s 37) | 101 (9, 300 s) | **14 g 82** | Magiestoff 2 s 14, Muster: Feste Skorpidarmschienen 1 s 77 |
-| 14 | Rumpelnder Verbannter (2592) | Arathihochland | 38–39 | 11 s 13 (0) | 132 (16, 400 s) | **14 g 65** | Elementarerde 2 s 22, Lebloser Stein 2 s 10 |
-| 15 | Späher der Skullsplitter (782) | Schlingendorntal | 41–42 | 12 s 74 (2 s 18) | 115 (20, 300 s) | **14 g 61** | Magiestoff 2 s 09, Seidenstoff 0 s 42 |
+| 1 | Todesstoßtarantel (769) | Sümpfe des Elends | 40–41 | 16 s 69 (0 s 00) | 122 (20, 375 s) | **20 g 41** | Dicke Spinnenseide 4 s 02, Tropfender Spinnenunterkiefer 2 s 86 |
+| 2 | Schurke der Wüstenläufer (5615) | Tanaris | 43–44 | 18 s 08 (2 s 36) | 98 (12, 300 s) | **17 g 80** | Muster: Feste Skorpidgamaschen 2 s 58, Muster: Feste Skorpidstiefel 2 s 32 |
+| 3 | Lord der Staubspeier (2719) | Sengende Schlucht | 44–45 | 20 s 41 (0 s 98) | 77 (7, 329 s) | **15 g 62** | Schwerfällige Ogeraxt 8 s 64, Magiestoff 2 s 32 |
+| 4 | Dieb der Wüstenläufer (5616) | Tanaris | 40–41 | 14 s 37 (2 s 02) | 108 (9, 300 s) | **15 g 51** | graue Welt-Drops 2 s 31, Magiestoff 2 s 23 |
+| 5 | Sengende Lavaspinne (5857) | Sengende Schlucht | 45–47 | 19 s 31 (0 s 00) | 79 (11, 500 s) | **15 g 29** | Dicke Spinnenseide 4 s 63, grüne Welt-Drops 3 s 34 |
+| 6 | Sklavenhändler der Dunkeleisenzwerge (5844) | Sengende Schlucht | 45–46 | 16 s 39 (2 s 75) | 93 (16,5, 488 s) | **15 g 18** | Magiestoff 4 s 12, grüne Welt-Drops 2 s 60 |
+| 7 | Brennender Verbannter (2760) | Vorgebirge des Hügellands | 38–39 | 11 s 99 (0 s 00) | 126 (14, 400 s) | **15 g 10** | Elementarfeuer 4 s 77, Brennendes Pech 2 s 80 |
+| 8 | Akkordminenarbeiter der Venture Co. (674) | Schlingendorntal | 40–41 | 12 s 51 (2 s 08) | 119 (17, 300 s) | **14 g 94** | graue Welt-Drops 2 s 31, grüne Welt-Drops 1 s 84 |
+| 9 | Auftragsmörder des Syndikats (2246) | Alteracgebirge | 38–39 | 11 s 30 (1 s 92) | 132 (11, 300 s) | **14 g 92** | Seidenstoff 1 s 77, Kapuzenmantel 1 s 55 |
+| 10 | Schattenmagier der Wüstenläufer (5617) | Tanaris | 42–43 | 14 s 71 (2 s 37) | 101 (9, 300 s) | **14 g 83** | graue Welt-Drops 2 s 31, grüne Welt-Drops 2 s 30 |
+| 11 | Rumpelnder Verbannter (2592) | Arathihochland | 38–39 | 11 s 14 (0 s 00) | 132 (16, 400 s) | **14 g 69** | Elementarerde 2 s 22, Lebloser Stein 2 s 10 |
+| 12 | Zuchtmeister der Dunkeleisenzwerge (5846) | Sengende Schlucht | 47–48 | 17 s 29 (3 s 07) | 84 (13, 485 s) | **14 g 52** | Magiestoff 4 s 16, grüne Welt-Drops 3 s 30 |
+| 13 | Berserker der Skullsplitter (783) | Schlingendorntal | 43–44 | 15 s 65 (2 s 34) | 92 (7,67, 300 s) | **14 g 40** | graue Welt-Drops 2 s 31, Helm der Skullsplitter 2 s 22 |
+| 14 | Skalpierer der Vilebranch (4466) | Hinterland | 46–47 | 16 s 77 (2 s 92) | 86 (11, 350 s) | **14 g 37** | Magiestoff 4 s 10, grüne Welt-Drops 3 s 34 |
+| 15 | Brutwache der Witherbark (2686) | Arathihochland | 44–45 | 15 s 98 (0 s 00) | 89 (9, 350 s) | **14 g 17** | Dicke Spinnenseide 4 s 19, Schattenseide 3 s 04 |
 
 **Was B gegenüber A verschiebt:** Tiere mit nur grauen Drops (Bären, Basilisken, Fransenfeder) fallen aus den Top 15;
-Mobs mit Handelswaren (Spinnenseide, Elementarfeuer und -erde, Magiestoff) und mit Mustern/Rezepten rücken nach vorn.
-Neu sind Sengende Schlucht (Staubspeier-Oger, Lavaspinnen, Dunkeleisen-Sklavenhändler), der Brennende Verbannte und die
-Syndikats-Mörder. Gleich bleibt: Todesstoßtaranteln vorn, Wüstenläufer und Skullsplitter in der Spitze.
+Mobs mit Handelswaren (Spinnenseide, Elementarfeuer und -erde, Magiestoff), Mustern und grünen Welt-Drops rücken nach
+vorn: Sengende Schlucht (Staubspeier-Oger, Lavaspinnen, Dunkeleisenzwerge), der Brennende Verbannte, Vilebranch- und
+Witherbark-Trolle. Gleich bleibt: Todesstoßtaranteln vorn, Wüstenläufer in der Spitze.
 
 **Plausibel?** Mit Vorsicht, als Gegencheck aus dem allgemeinen Spielwissen über Classic, nicht aus Daten: Die
 Skullsplitter- und Venture-Co.-Lager im Schlingendorntal und die Wüstenläufer in Tanaris gelten als Magiestoff-Farmen
-dieser Stufen; die Verbannten (Elementarerde im Arathihochland, Elementarfeuer im Vorgebirge) und Spinnen für
+dieser Stufen (die Skullsplitter-Lager mischen drei Trollarten; der Guide rechnet je Mob und unterschätzt so gemischte
+Lager, Entscheidung 4); die Verbannten (Elementarerde im Arathihochland, Elementarfeuer im Vorgebirge) und Spinnen für
 Spinnenseide/Schattenseide (Sümpfe des Elends) als Handelswaren-Farmen. Das passt. Was fehlt: Kürschnern (Bären,
 Basilisken, Raptoren wären mit Leder deutlich mehr wert) und Gruppen-/Elite-Stellen; beides ist gewollt ausgelassen.
 Ob die Stellen auf Forever genauso stehen und dieselben Respawns haben, ist **offen** (Risiken 1, 3).
 
-Weitere Zahlen aus dem Prototyp: Mit „Elite an“ kommt nur ein Elite-Mob in die Top 15 (Kriegshetzer des Anubisath,
-Silithus). 14 der 15 Mobs beider Varianten stehen schon in `LD.mobs`; die Drops, auf die es ankommt (Graues, Stoff,
+Weitere Zahlen aus dem ersten Prototyp: Mit „Elite an“ kam nur ein Elite-Mob in die Top 15 (Kriegshetzer des
+Anubisath, Silithus); er lebt nur im AQ-Krieg (einem Event) und fällt seit der Gegenprüfung heraus. 14 der 15 Mobs beider Varianten stehen schon in `LD.mobs`; die Drops, auf die es ankommt (Graues, Stoff,
 Welt-Drops), fehlen dort aber.
 
 ## 6. Pakete, offene Fragen, Risiken
@@ -578,20 +602,20 @@ Reihenfolge so, dass jedes Paket für sich prüfbar ist und das nächste darauf 
 - `export.py` holt `FactionTemplate` (Classic Era 1.15.9.70576, sha256); Entscheidung Era statt Forever in 2.4.
   `build_db.sh` brauchte keine Änderung (es nimmt die Liste aus `export.py`).
 - `gen/gold.py` schreibt `Gold.lua` (`LD.goldFormat = 1`, Format im README der Werkzeuge, Abschnitt „Gold.lua“). Anders
-  als im Entwurf aus 2.1: (a) **2 892 Kreaturen** statt 3 538: Der Entwurf nahm Spielerseite (Wachen der anderen
+  als im Entwurf aus 2.1: (a) **2 892 Kreaturen** (nach der Gegenprüfung 2 843) statt 3 538: Der Entwurf nahm Spielerseite (Wachen der anderen
   Fraktion) und Raren/Bosse mit, die nach 1.2 und 1.4 nie ranken; jetzt Rang 0/1, Spielerseite raus, nicht freundlich zu
   beiden Seiten. (b) Statt `sell` heißt die Item-Tabelle **`goldItems`** und trägt `sell:quality:itemLevel:kind:bound`
-  für **jedes** Item, das einzeln oder in einer Pauschale steckt (5 054): So rechnet das Addon den Faktor einer
+  für **jedes** Item, das einzeln oder in einer Pauschale steckt (5 054, nach der Gegenprüfung 5 155): So rechnet das Addon den Faktor einer
   Pauschale aus genau ihren Items im Scan und den Entzauberungswert ohne `GetItemInfo`. (c) Pauschalen sind nach
   Qualität **und** Art (Rüstung/Waffe/sonst), Bindung (BoE/BoP) und **Entzauberungsband** getrennt
   (`q<qualität><art><band>:<menge>:<kupfer>`, Bänder 15, 20, …, 35, 39, 40, …, 65, 80 — 39/40 trennt Forevers epische
   Bänder ab Stufe 40), damit gebundene Welt-Drops nie mit Auktionsfaktor zählen und Entzaubern je Band geht. (d) Die
   Lager-Werte (Karte, Mitte, Spawns, Respawn, Weg) stehen schon fertig im Datensatz; `goldNames` trägt nur den Namen
   (Stufe und Rang stehen in `goldMobs` für alle).
-- **Größe:** `Gold.lua` **952 KB** (`goldMobs` 720, `goldItems` 122, `goldSpawns` 47, `goldRefs` 37, `goldNames` 25),
-  `Locale/deDE.lua` +29 KB (918 Namen). Laden: `Gold.lua` allein 7 ms und 1,6 MB Lua-Speicher; der ganze Ordner 48 →
-  70–74 ms, 9,1 → 10,9 MB (bestes von drei, Lua 5.1; der Plan schätzte +7–11 ms, der Rest ist die Speicherbereinigung
-  bei mehr Tabellen).
+- **Größe** (nach der Gegenprüfung): `Gold.lua` **966 KB** (`goldMobs` 734, `goldItems` 124, `goldSpawns` 46,
+  `goldRefs` 37, `goldNames` 24), `Locale/deDE.lua` +28 KB (896 Namen). Laden (Lua 5.1 im Container, bestes von drei,
+  maschinenabhängig): `Gold.lua` allein 7–8 ms und 1,7 MB Lua-Speicher; der ganze Ordner 48 → 61–74 ms, 9,1 →
+  10,9 MB (der Plan schätzte +7–11 ms; der Rest ist die Speicherbereinigung bei mehr Tabellen).
 - `--check` 0 von 17 Dateien; zweiter Lauf und zwei Neubauten der Momentaufnahme byte-gleich. Alle anderen Dateien
   bleiben byte-gleich außer `Core.lua` (Version, Zählung `goldMobs`), `Locale/deDE.lua` (neue Namen) und `.toc`.
 - **Händlerpreise:** `EldoUI/Data/ForeverGold.lua` aus dem Forever-Generator (`gold_overlay`; 2.2), dazu Forevers
@@ -615,9 +639,50 @@ Reihenfolge so, dass jedes Paket für sich prüfbar ist und das nächste darauf 
   `GetItemInfo` ruft die Rangliste nicht auf (2.2). Ein Entzauberungs-Twink zählt auf Realm und Fraktion (Post).
 - Zwischenspeicher: neue Preise (Preis-Lauscher des Auktions-Moduls, 5 s gesammelt), anderer Markt (Realm/Fraktion),
   Stufenaufstieg, Berufsänderung, neue Loot-Daten.
-- Prototyp: Variante A und B geben dieselben Top 15 wie in Abschnitt 5, Gold/h höchstens 0,20 % (A) bzw. 0,31 % (B)
-  auseinander (Rundung der gespeicherten Mengen auf 4 Stellen, Respawn und Weg auf ganze Sekunden und Yards; bei B
-  zählen die Pauschalen je Tabelle; Forevers 13 eigene Preise bleiben für den Vergleich weg).
+- Prototyp: Vor der Gegenprüfung gaben Variante A und B dieselben Top 15 wie der erste Prototyp, Gold/h höchstens
+  0,20 % (A) bzw. 0,31 % (B) auseinander (Rundung der gespeicherten Mengen auf 4 Stellen, Respawn und Weg auf ganze
+  Sekunden und Yards; bei B zählen die Pauschalen je Tabelle; Forevers eigene Werte bleiben für den Vergleich weg). Das
+  bestätigte nur die Übertragung der Regeln, nicht das Modell. Die Tabellen in Abschnitt 5 sind seitdem die der
+  Gegenprüfung; `test_gold.lua` vergleicht mit ihnen.
+
+**Gegenprüfung (2026-12-05), behoben** (Commit „Gold farm guide: the review's fixes“). Eine unabhängige Gegenprüfung
+bestätigte die erwarteten Mengen aller Mobs (0,03 %), Münzen, Fraktionen, Bänder und Overlay, und fand:
+
+- **Geteilte Spawnpunkte zählten voll.** Jetzt zählt die Lagergröße die **erwarteten Exemplare** (Klasse `Presence` in
+  `gen/gold.py`), nach dem CMaNGOS-classic-Kern (`mangos-classic/src/game`): ein Punkt mit eigener `creature.id` ist
+  diese Kreatur (`creature_spawn_entry` gilt nur bei id 0, `ObjectMgr.cpp LoadCreatures`); bei id 0 wählt der Kern
+  gleichverteilt (`ObjectMgr.h GetRandomEntry`: `irand(0, size - 1)`), also 1/n; in einer Spawngruppe ohne eigene
+  Einträge nach `spawn_group_entry.Chance`, sonst gleich (`SpawnGroup.cpp GetEligibleEntry`; `MinCount`/`MaxCount` der
+  Einträge bleiben vereinfacht weg). Lebendig: Spawngruppe min(1, `MaxCount` / Punkte) × `spawn_group_spawn.Chance`
+  (`MaxCount` 0 wie der Kern: Punktzahl bzw. Summe der Eintrags-`MaxCount`), eine Gruppe mit `WorldState` (Quest-Wellen,
+  Eskorten, AQ-Krieg) 0; Pools nach `max_limit` (1: Zufall nach `chance`, sonst `max_limit` / Mitglieder; 0 spawnt nie,
+  `PoolManager.cpp SpawnObject`), ein Kind-Pool mal dem Anteil in der Mutter. Die Lagergröße ist eine Dezimalzahl
+  (zwei Stellen); die Grenze „ab 4“ gilt für sie: Im Mittel sollen 4 Mobs dieser Art im Lager leben, sonst ist es kein
+  Farmplatz. Respawn ist das nach Exemplaren gewichtete Mittel, die Lagermitte bleibt die der Punkte. `LD.spawns` und
+  `goldSpawns` (Kartenpunkte) behalten ihre Regel. Gemessen: 386 von 1 457 rankenden Lagern (offene Welt, Rang 0, ab
+  4) sind kleiner, 89 fallen unter 4 oder ganz weg; in den Top 15 beider Varianten wechseln je 5 Einträge
+  (Abschnitt 5).
+- **Event-Mobs rankten.** Jetzt zählt ein Spawn mit positivem Event (`game_event_creature`) nur, wenn das Event selbst
+  mindestens täglich wiederkehrt (`schedule_type` 1, `occurence` ≤ 1 440 Minuten, nicht an ein anderes gebunden), mit
+  `length / occurence` („Nächte“: 720/1 440); alles andere (Feiertage, Elementarinvasion alle 3 Tage, AQ-Krieg,
+  Geißel-Invasion) zählt 0. Negative Events nehmen den Anteil weg. 49 Mobs fallen ganz heraus (darunter
+  Winterhauch-Entführer, AQ-Kriegsmobs, Elementarinvasion, Geißel-Bosse; Ghul 846 zählt halb).
+- **Items ohne Händlerpreis** fehlten; ungebundene nicht-graue bleiben jetzt (Folianten, Core of Elements, …), sie
+  zählen nur mit Scan-Preis. `Gold.lua` 966 KB, 2 843 Kreaturen, 5 155 Items.
+- **Entzaubern mit „unsicheren“ Materialpreisen**: Es zählen nur Preise ab 3 Tagen; sonst kein Entzauberungswert,
+  `Explain`/`ScanState` melden `deUnsure` („Entzauberungswert ab 3 Tagen Preisen“).
+- **`Rank` mehrfach**: eine einzige Timer-Kette, Anfragen der Reihe nach, jeder Rückruf bekommt das Ergebnis seiner
+  Optionen; das Budget von 250 Mobs je Frame hält.
+- **Fertigkeit**: die des aktuellen Charakters kommt live aus dem Spiel, die der Twinks aus dem Characters-Modul (sie
+  zählt nur, wenn der Twink mit eingeschaltetem Characters-Modul eingeloggt war, auf demselben Realm und derselben
+  Fraktion); beide sind Teil des Schlüssels der Summen, und dessen „Updated“ (Berufe) verwirft sie.
+- **`oneItem` und `share`** kamen aus zwei Rechenwegen; jetzt rechnen Rangliste und Tooltip über dieselbe Funktion
+  (Items und Pauschalen gleicher Art zusammengefasst).
+- **Zeittest**: gemessen und ausgegeben; er schlägt erst über 500 ms fehl (die Zeit hängt an der Maschine; im Container
+  85–125 ms für alle rankbaren Mobs, bestes von drei).
+- Kleinigkeiten: Schutz für fehlende Tabellen, alte Ranglisten werden bei einem neuen Preisstand verworfen,
+  `gold_overlay` übernimmt auch Forevers Qualität (9 Items), leere Referenzen fallen samt Verweis weg (bei `be949c5`
+  gibt es nach der Preis-0-Regel keine mehr).
 
 ### 6.2 Offene Fragen an den Nutzer
 

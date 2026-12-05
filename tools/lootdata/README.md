@@ -751,7 +751,7 @@ braucht der Nutzer nicht. Die Texte kommen aus den Locale-Tabellen der Momentauf
 
 - `L.items`: die Schlüssel von `LD.items` (`locales_item.name`).
 - `L.mobs`: die Schlüssel von `LD.mobs` **und** von `LD.services` (`Services.lua`; die 254 Mobs mehr als `LD.mobs` sind
-  genau die Stadt-Dienste, `locales_creature.name`) **und** von `LD.goldNames` (`Gold.lua`: die 918 Kreaturen des
+  genau die Stadt-Dienste, `locales_creature.name`) **und** von `LD.goldNames` (`Gold.lua`: die 896 Kreaturen des
   Gold-Farm-Guides, die `LD.mobs` nicht hat; seit „con-3“).
 - `L.objects`: die Schlüssel von `LD.objects` (`locales_gameobject.name`).
 - `L.quests`: die Schlüssel von `LD.quests` und `LD.journey` (`locales_quest.Title`).
@@ -901,7 +901,7 @@ lesen (BAUPLAN, Abhängigkeiten).
 Die Daten des Gold-Farm-Guides ([`tools/goldguide/BAUPLAN.md`](../goldguide/BAUPLAN.md), Paket 1); die Rechnung macht
 `EldoUI/Modules/LootGuide/Gold.lua` zur Laufzeit mit den Preisen des eigenen Auktionshaus-Scans. Eine eigene Datei, die
 keinen bestehenden Datensatz ändert: `LD.format` bleibt 2, `Gold.lua` trägt `LD.goldFormat = 1`. Bei `be949c5`:
-2 892 Kreaturen, 340 Referenztabellen, 5 054 Items, 918 neue Namen und Spawns, **952 KB** (Ziel ≤ 1 MB).
+2 843 Kreaturen, 337 Referenztabellen, 5 155 Items, 896 neue Namen und Spawns, **966 KB** (Ziel ≤ 1 MB).
 
 ```lua
 LD.goldFormat = 1
@@ -912,17 +912,32 @@ LD.goldNames  = { [npc] = "name" }                         -- nur Kreaturen ohne
 LD.goldSpawns = { [npc] = "map|x,y,z,count;..." }          -- nur Kreaturen ohne LD.spawns, Form wie LD.spawns
 ```
 
-**Welche Kreaturen:** jede mit Spawn (`creatures.spawn_guids`), Rang 0 oder 1 (Raren und Bosse ranken nie), ohne
-`NpcFlags`, kein Kleintier (`CreatureType` 8), angreifbar und wählbar (`UnitFlags` ohne 0x2, 0x100, 0x2000000), nicht
-Mitglied von Allianz oder Horde (`FactionTemplate.FactionGroup & 6`: Wachen, Städte), nicht freundlich zu beiden
-Seiten, mit Münzen oder mindestens einem Drop, der zählt. Der Bauplan zählte 3 538, weil er Spielerseite, Raren und
-Bosse mitnahm.
+**Welche Kreaturen:** jede, die im Mittel irgendwo lebt (erwartete Exemplare über 0, unten), mit Rang 0 oder 1 (Rang
+2, 3 und 4 – seltene Mobs, Weltbosse, die meisten Instanzbosse – stehen nicht drin; Instanzbosse mit Rang 1, 129 aus
+`LD.instances`, stehen drin und fallen im Guide nur über „Elite aus“ oder die Lagergröße heraus), ohne `NpcFlags`, kein
+Kleintier (`CreatureType` 8), angreifbar und wählbar (`UnitFlags` ohne 0x2, 0x100, 0x2000000), nicht Mitglied von
+Allianz oder Horde (`FactionTemplate.FactionGroup & 6`: Wachen, Städte), nicht freundlich zu beiden Seiten, mit
+Münzen oder mindestens einem Drop, der zählt. Der Bauplan zählte 3 538, weil er Spielerseite, Raren und Bosse mitnahm.
+
+**Erwartete Exemplare je Spawnpunkt** (`gold.Presence`, nach dem CMaNGOS-classic-Kern, Belege im BAUPLAN 6.1,
+„Gegenprüfung“): Ein Punkt mit eigener `creature.id` ist diese Kreatur; bei id 0 eine seiner `creature_spawn_entry`-
+Zeilen gleichverteilt (1/n je Kreatur), sonst in einer Spawngruppe einer ihrer `spawn_group_entry`-Einträge nach
+`Chance` (ohne Chance gleich verteilt; `MinCount`/`MaxCount` eines Eintrags vereinfacht weggelassen). Dazu, wie oft er
+lebt: Spawngruppe min(1, `MaxCount` / Punkte) × `spawn_group_spawn.Chance`, eine Gruppe mit `WorldState` (Quest-Welle,
+Eskorte, Skript) 0; Pool nach `max_limit` (1: nach `chance`, mehr: `max_limit` / Mitglieder, 0: nie), ein Kind-Pool mal
+seinem Anteil in der Mutter (`pool_pool`); ein positives Event (`game_event_creature`) nur, wenn es selbst mindestens
+täglich wiederkehrt (`schedule_type` 1, `occurence` ≤ 1 440 Minuten, `linkedTo` 0), mit `length / occurence`, sonst 0;
+ein negatives Event nimmt diesen Anteil weg. Pools, die an Events hängen (`game_event_pool`), sind nicht in der
+Momentaufnahme und bleiben außen vor.
 
 **Felder:** Stufen und Rang aus `creature_template`; `coins` das Mittel von `MinLootGold`/`MaxLootGold` (Kupfer).
-**Lager:** mindestens die Hälfte der Spawns auf Karte 0 oder 1 → nur diese, sonst alle; davon die Karte mit den meisten
-Spawns und das größte Lager nach der Regel von `Spawns.lua` (`camps.kmeans`, `merge`); `x`, `y` die Mitte (ganze
-Yards), `spawns` die Zahl, `respawn` das Mittel von (`spawntimesecsmin` + `spawntimesecsmax`) / 2 (ganze Sekunden),
-`walk` der mittlere Abstand zum nächsten Spawn des Lagers (ganze Yards, 0 bei einem Spawn). **`sides`:** wie ein
+**Lager:** mindestens die Hälfte der erwarteten Exemplare auf Karte 0 oder 1 → nur diese Punkte, sonst alle; davon die
+Karte mit den meisten Punkten und die Lager nach der Regel von `Spawns.lua` (`camps.kmeans`, `merge`); das Lager mit
+den meisten erwarteten Exemplaren; `x`, `y` die Mitte der Punkte (ganze Yards), `spawns` die erwarteten Exemplare (zwei
+Nachkommastellen), `respawn` das nach Exemplaren gewichtete Mittel von (`spawntimesecsmin` + `spawntimesecsmax`) / 2
+(eine Spawngruppe mit `RespawnOverrideMin/Max` setzt ihren; ganze Sekunden), `walk` der mittlere Abstand zum nächsten
+Punkt des Lagers in der Ebene (ganze Yards, 0 bei einem Punkt). `goldSpawns` und `LD.spawns` behalten ihre Regel (jeder
+Punkt, der die Kreatur zeigen kann). **`sides`:** wie ein
 Spieler der Horde, dann der Allianz die Kreatur sieht (`h` feindlich, `n` neutral, `f` freundlich), nach der Regel
 des Clients mit der Client-Tabelle `FactionTemplate` (Horde-Template 2, Allianz-Template 1: Feind, wenn die Fraktion
 des Spielers in `Enemies` oder seine Gruppe in `EnemyGroup` steht; Freund entsprechend; sonst neutral).
@@ -934,21 +949,25 @@ gebunden oder Quest-Item; Band = Entzauberungsband der Itemstufe aus `BANDS`, 0 
 entzaubern lässt). Gruppe 0: Chance × mittlere Anzahl; Gruppe > 0: Zeilen mit Chance 0 teilen sich den Rest von 100
 (wie Regel 2 in `gen/loot.py`); Questdrops (negative Chance) und Event-Zeilen (`loot.Conditions.is_event`) zählen
 nicht. Einzeln steht ein Item der Kreatur-Tabelle ab 0,1 % pro Kill, darunter pauschal; Referenzen außerhalb
-60000–60999 führen ihre Items einzeln, Welt-Drop-Tabellen nur Pauschalen. Ein Item ohne Händlerpreis, das sich nicht
-entzaubern lässt, fällt weg; ebenso die Items aus `overrides/gold.json` (`notOnForever`: bisher nur 15754 Pattern:
+60000–60999 führen ihre Items einzeln, Welt-Drop-Tabellen nur Pauschalen; eine Referenz, die nichts gibt, fällt samt
+Verweis weg. Ein Item ohne Händlerpreis bleibt, wenn es sich entzaubern lässt oder ungebunden und nicht grau ist (im
+Guide zählt es dann nur mit Scan-Preis); gebundene und graue ohne Preis fallen weg, ebenso die Items aus
+`overrides/gold.json` (`notOnForever`: bisher nur 15754 Pattern:
 Warbear Woolies, das einzige Drop-Item, das Forevers Client weder in `Item` noch in `ItemSparse` hat).
 
 **`goldItems`:** jedes Item, das ein Drop einzeln nennt oder das in einer Pauschale steckt (so kann das Addon den
 Faktor einer Pauschale aus dem Scan rechnen und entzaubern ohne `GetItemInfo`): `SellPrice`, Qualität, Itemstufe,
-Art und Bindung (1 bei `bonding` 1 oder 4). Forevers eigene Händlerpreise und Bindungen stehen in
+Art und Bindung (1 bei `bonding` 1 oder 4). Forevers eigene Händlerpreise, Bindungen und Qualitäten stehen in
 `EldoUI/Data/ForeverGold.lua` (`tools/forever/generate.py`, `gold_overlay`); Pauschalen behalten die Classic-Preise.
 
 **Erweiterbar ohne Format-Bruch:** Ein Leser überspringt unbekannte Präfixe in `drops` und unbekannte Tabellen; so
 können Kürschnern (eigener Präfix je Mob) und Angeln (`LD.goldFish`) später in `goldFormat` 1 dazukommen.
 
 **Prüfen:** `generate.py --check` vergleicht `Gold.lua` wie jede andere Datei; `test_generate.py` (Abschnitt „gold“)
-deckt Gruppen mit Chance 0, Referenzen mit `maxcount`, Welt-Drop-Pauschalen, Quest- und Event-Zeilen, beide Seiten
-samt Spielerseite, Münzen, Respawn und die Entzauberungsfelder ab; `tools/lootguide/test_lootdata_format.lua` liest die
+deckt Gruppen mit Chance 0, Referenzen mit `maxcount` und verschachtelt, Welt-Drop-Pauschalen, die Grenze 0,1 %,
+Quest- und Event-Zeilen, Items ohne Händlerpreis, beide Seiten samt Spielerseite, Münzen, Respawn, geteilte Punkte,
+Spawngruppen, Pools, Event-Spawns, die Hälfte-Regel der offenen Welt, den Weg in der Ebene und die Entzauberungsfelder
+(Pauschalen-Schlüssel) ab; `tools/lootguide/test_lootdata_format.lua` liest die
 echte Datei zurück, `tools/lootguide/test_gold.lua` rechnet mit ihr.
 
 ## Bekannte Eigenheiten

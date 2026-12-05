@@ -69,7 +69,7 @@ ships both folders side by side is an aggregate (GPLv3 section 5).
 | `Attunements.lua` | attunements and keys: goals, every quest each needs in stage order, class quest chains |
 | `Services.lua` | city services: trainers, weapon masters, bankers, auctioneers, flight masters, innkeepers, repair vendors and stable masters with their spawns (Map Notes) |
 | `Routes.lua` | dungeon packs (grouped spawns, patrol paths, bosses) and one suggested route per dungeon |
-| `Gold.lua` | the gold farm guide (`LD.goldFormat = 1`): for 2 892 creatures one side or the other can attack, coins, the largest camp (spawns, respawn, walk), how Horde and Alliance see them and every drop as expected copies per kill, world drops lumped by quality, armor or weapon, binding and disenchant band; sell price, quality, item level, kind and binding of 5 054 items; names and spawns of the 918 creatures `Creatures.lua` lacks. 952 KB. The guide (`EldoUI/Modules/LootGuide/Gold.lua`) prices them with your own auction scans only |
+| `Gold.lua` | the gold farm guide (`LD.goldFormat = 1`): for 2 843 creatures one side or the other can attack (no rares, bosses of rank 3, creatures with NPC flags, critters or guards; nothing that only lives during an event), coins, the largest camp (copies expected there, respawn, walk), how Horde and Alliance see them and every drop as expected copies per kill, world drops lumped by quality, armor or weapon, binding and disenchant band; sell price, quality, item level, kind and binding of 5 155 items; names and spawns of the 896 creatures `Creatures.lua` lacks. 966 KB. The guide (`EldoUI/Modules/LootGuide/Gold.lua`) prices them with your own auction scans only |
 | `Locale/deDE.lua` | German item, creature (also those of `Gold.lua`), object and quest names and quest objective texts (loaded only on a German client) |
 
 Languages: English (the data) and German (`Locale/deDE.lua`: item,
@@ -82,8 +82,8 @@ All files fill one global table, `EldoUI_LootData` (`version`, `format`,
 `tools/lootdata/README.md`; the Loot Guide reads format 2 only (an older
 folder shows as "needs an update"), and the gold farm guide reads
 `goldFormat` 1 only. The 17 files take 4.8 MB on disk. Gold.lua alone
-loads in about 7 ms into 1.6 MB of Lua memory; the whole folder went from
-48 to 70-74 ms and from 9.1 to 10.9 MB (Lua 5.1 in a container, best of
-three; the game client is faster or slower, the ratio counts). The folder is loaded on demand by the Loot Guide
+loads in about 7-8 ms into 1.7 MB of Lua memory; the whole folder went from
+48 to 61-74 ms and from 9.1 to 10.9 MB (Lua 5.1 in a container, best of
+three; the times depend on the machine, the ratio counts). The folder is loaded on demand by the Loot Guide
 (out of combat, a few seconds after login or on first use); nothing in it
 runs code beyond filling tables, and it has no saved variables.
