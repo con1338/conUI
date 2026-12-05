@@ -26,7 +26,7 @@ Braucht `lua5.1`, `luac5.1`, `luacheck` und `python3` (Ubuntu: `apt-get install 
 | `syntax` | `luac5.1 -p` über alle Lua-Dateien, Python-Syntax der Werkzeuge |
 | `toc` | `check_toc.py`: jede Datei aus den .toc-Dateien existiert (mit genauer Groß-/Kleinschreibung), keine doppelt, keine Lua-/XML-Datei ungeladen, überall dieselbe Interface-Nummer |
 | `luacheck` | Globals: kein vergessenes `local`, kein Tippfehler in API-Namen (`.luacheckrc`); die Pinnwand zusätzlich mit ihren strengeren Regeln |
-| `tests` | Offline-Tests der Pinnwand (`tools/groupboard/`), der Share-Strings anderer Versionen und der Größenprüfung vor dem Entpacken (`tools/share/`), von Click-Casting (`tools/clickcast/`), des Nameplate-Hooks (`tools/nameplates/`), der Info-Bar-Blöcke für andere Addons (`tools/infobar/`), von Masque außerhalb der Aktionsleisten (`tools/masque/`), der DKP-/EPGP-Stände (`tools/raidloot/`), der Zeitmessung `/eui perf` (`tools/perf/`), der Zauberleisten an Gruppenframes (`tools/groupframes/`), der Weltbuffs (`tools/worldbuffs/`), der Wowhead-Sprache, der Quest-EP im Questlog und des Signals nach dem Essen und des Hinweises bei fast vollen Taschen (`tools/qol/`), der Questgegenstandsleiste (`tools/questbar/`), des Setwechsels nach dem Kampf (`tools/character/`), der Zusatztasten auf der Verbrauchsgüterleiste (`tools/consumablebar/`), der Leistenschalter in den Leisten-Schnappschüssen (`tools/snapshots/`), des Richturteils als Fernkampfangriff in der Kampfsimulation (`tools/lootsim/`), des Tooltip-Verschiebefelds (`tools/tooltip/`), der Tooltip-Zeile „Reagenz für“ (`tools/lootguide/`), der Würfelleisten bei mehreren Würfen (`tools/loot/`), des Gruppenquests-Panels im Kampf und seines Minimap-Knopfs (`tools/partyquests/`), des Verschiebefelds der Taschen (`tools/bags/test_bags_mover.lua`), des Suchfelds der Taschen ohne Neuaufbau in jedem Bild (`tools/bags/test_search_redraw_loop.lua`), der Twinks im Adressbuch der Post und von „Alle öffnen“ bei langsamen Antworten des Servers (`tools/mail/`), der Namen der Gildenhandwerker (`tools/characters/`), des Öffnens von Weltkarte und Questlog (`tools/maps/`), des sichtbaren Namens conUI (`tools/brand/`), der Regeln für `Fork.lua` im deutschen Paket (`tools/locale/test_fork.py`), der Schlüsselliste aus dem Code (`tools/locale/test_keys.py`), des Versionswächters, des Forever-Wächters und der Forever-Generatoren (`tools/forever/`) und des Journal-Bots (`tools/journal/`) |
+| `tests` | Offline-Tests der Pinnwand (`tools/groupboard/`), der Share-Strings anderer Versionen und der Größenprüfung vor dem Entpacken (`tools/share/`), von Click-Casting (`tools/clickcast/`), des Nameplate-Hooks (`tools/nameplates/`), der Info-Bar-Blöcke für andere Addons (`tools/infobar/`), von Masque außerhalb der Aktionsleisten (`tools/masque/`), der DKP-/EPGP-Stände (`tools/raidloot/`), der Zeitmessung `/eui perf` (`tools/perf/`), der Zauberleisten an Gruppenframes (`tools/groupframes/`), der Weltbuffs (`tools/worldbuffs/`), der Wowhead-Sprache, der Quest-EP im Questlog und des Signals nach dem Essen und des Hinweises bei fast vollen Taschen (`tools/qol/`), der Questgegenstandsleiste (`tools/questbar/`), des Setwechsels nach dem Kampf (`tools/character/`), der Zusatztasten auf der Verbrauchsgüterleiste (`tools/consumablebar/`), der Leistenschalter in den Leisten-Schnappschüssen (`tools/snapshots/`), des Richturteils als Fernkampfangriff in der Kampfsimulation (`tools/lootsim/`), des Tooltip-Verschiebefelds (`tools/tooltip/`), der Tooltip-Zeile „Reagenz für“ (`tools/lootguide/`), der Würfelleisten bei mehreren Würfen (`tools/loot/`), des Gruppenquests-Panels im Kampf und seines Minimap-Knopfs (`tools/partyquests/`), des Verschiebefelds der Taschen (`tools/bags/test_bags_mover.lua`), des Suchfelds der Taschen ohne Neuaufbau in jedem Bild (`tools/bags/test_search_redraw_loop.lua`), der Twinks im Adressbuch der Post und von „Alle öffnen“ bei langsamen Antworten des Servers (`tools/mail/`), der Namen der Gildenhandwerker (`tools/characters/`), des Öffnens von Weltkarte und Questlog (`tools/maps/`), des sichtbaren Namens conUI (`tools/brand/`), der Regeln für `Fork.lua` im deutschen Paket (`tools/locale/test_fork.py`), der Schlüsselliste aus dem Code (`tools/locale/test_keys.py`), einer gespeicherten Sprache ohne ihr Paket (`tools/locale/test_saved_language.lua`), des Versionswächters, des Forever-Wächters und der Forever-Generatoren (`tools/forever/`) und des Journal-Bots (`tools/journal/`) |
 | `load` | ganzes Addon offline starten (`tools/harness/`, siehe unten), mit englischem und deutschem Client; dazu der Gegentest, dass ein kaputtes Modul auffällt |
 | `locale` | deutsches Paket: Platzhalter und Textcodes, `Fork.lua` (siehe unten), jeder `L["…"]`-Text im Code hat eine Übersetzung, zitierte Beschriftungen, Pinnwand-Texte; der Übersetzungsstand wird nur angezeigt |
 
@@ -67,32 +67,53 @@ Was der Lauf nicht zeigen kann: alles, was von echten Antworten des Spiels oder 
 `tools/harness/test_harness.lua` startet den Lauf mit einem absichtlich kaputten Modul
 (`tools/harness/fixtures/broken_module.lua`) und prüft, dass er fehlschlägt und das Modul nennt.
 
-**Neue Texte im Code:** Das deutsche Paket übernimmt die Liste der Texte aus EldoUIs dänischem Paket. Texte, die
-dort fehlen (eigene des Forks oder EldoUIs eigene Lücken), stehen in `EldoUI_Locale_deDE/Fork.lua`. Ein neuer
-`L["…"]`-Text ohne deutsche Übersetzung lässt `locale` fehlschlagen. Nachtragen mit einer JSON-Datei
-`{"English text": "Deutscher Text"}`:
+**Neue Texte im Code:** Die Liste der Texte, die das deutsche Paket braucht, liest `tools/locale/keys.py` aus dem
+Code selbst (siehe unten). Ein neuer Text ohne deutsche Übersetzung lässt `locale` (`deDE.py check`) und `tests`
+(`test_keys.py`) fehlschlagen, auch ein neuer Auswahlwert oder ein Optionsfeld wie `zeroText`. Nachtragen mit einer
+JSON-Datei `{"English text": "Deutscher Text"}`:
 
 ```sh
-python3 tools/locale/deDE.py apply fixes.json   # landet in Fork.lua, wenn es kein dänischer Schlüssel ist
+python3 tools/locale/deDE.py apply fixes.json   # landet in der Datei, in deren Bereich der Code den Text nutzt
 ```
 
-Texte, die erst beim Anzeigen übersetzt werden (Beschriftungen und Beschreibungen in Optionstabellen, Zeilen mit
-`-- no-L (translated where shown)`), findet die Prüfung nicht: Die kommen von Hand per `apply` dazu.
+Zeigt der Code einen Text, den die Liste nicht kennt, lehnt `apply` ihn ab: Dann braucht `keys.py` eine Regel oder
+einen Eintrag in `keys.SHOWN`. `EldoUI_Locale_deDE/Fork.lua` hält Texte außerhalb der vier Dateien (`Core`,
+`ModulesAL`, `ModulesMZ`, `LootGuide`): aus der Zeit, als die Liste aus EldoUIs dänischem Paket kam, die Texte, die
+dort fehlten. Neue kommen dort nicht mehr hin.
 
-**Schlüsselliste ohne EldoUI:** `tools/locale/keys.py` liest die Texte nach EldoUIs Regeln (`EldoUI/Core/Locale.lua`)
-aus dem Code selbst, auch die Beschriftungen, Auswahlwerte und `no-L`-Zeilen. Heute findet es 21.944 der 21.965
-dänischen Schlüssel (99,9 %). Mit `--keys code` arbeitet `deDE.py` mit dieser Liste statt der dänischen:
+**Schlüsselliste aus dem Code:** `tools/locale/keys.py` liest die Texte nach EldoUIs Regeln (`EldoUI/Core/Locale.lua`)
+aus dem Code: `L["…"]`, `Key(…)`, `E:Translate(…)`, Beschriftungen und Beschreibungen in Optionstabellen
+(`title`, `desc`, `label`) und die weiteren Felder, die `Core/Config.lua` über `L` zeigt (`zeroText`, `emptyText`,
+`tip` als Satz, `unit` außer Einheiten-Tokens wie `"player"`), Auswahlwerte, `E:Plural`, Befehlshilfen, Seitentitel
+und `-- no-L (translated where shown)`-Zeilen, dazu die deutsche Tabelle des Loot Guides und eine kleine Hand-Liste
+(`keys.SHOWN`: Texte, die keine Regel trifft; jeder zählt nur, solange seine Datei ihn noch enthält). `deDE.py` nimmt
+immer diese Liste; das dänische Paket gibt es nicht mehr (Stufe 4: keine EldoUI-Releases).
 
 ```sh
-python3 tools/locale/keys.py                      # wie viele, und wie nah an der dänischen Liste
-python3 tools/locale/deDE.py --keys code status   # deutscher Stand gegen die Liste aus dem Code
-python3 tools/locale/deDE.py --keys code prune    # Texte entfernen, deren Englisch nicht mehr im Code steht
+python3 tools/locale/keys.py           # wie viele, nach Regel
+python3 tools/locale/deDE.py status    # deutscher Stand gegen die Liste aus dem Code
+python3 tools/locale/deDE.py prune     # Texte entfernen, deren Englisch nicht mehr im Code steht
 ```
 
-Standard bleibt `daDK`, solange der Fork EldoUIs Releases übernimmt. `--keys code check` meldet heute 12 deutsche
-Texte ohne Schlüssel: Texte, die der Fork geändert hat, oder solche, die nur das dänische Paket kennt. Ohne dänisches
-Paket fliegen sie mit `prune` raus. `test_keys.py` schlägt an, wenn der Scan unter 99,5 % der dänischen Schlüssel
-fällt: Dann schreibt EldoUI Texte auf eine neue Art, und `keys.py` braucht eine neue Regel.
+Jeder Schlüssel braucht einen deutschen Text, auch Auswahlwerte und `no-L`-Texte. Ausnahme ist `deDE.NOT_TEXTS`:
+elf Zeichenketten, die die lockeren Regeln finden, die aber niemand als Text liest (Sprachnamen in ihrer eigenen
+Sprache, gespeicherte Werte, eine Knopf-ID, Suchwörter), jede mit Begründung. `status` zählt sie getrennt, `export`
+gibt sie nicht an Übersetzer. Ein deutscher Text, dessen Schlüssel der Scan nicht findet, bleibt bei `prune`, solange
+sein Englisch noch als Zeichenkette im Code steht (dieselben Ordner wie `keys.py`, beide Anführungszeichen).
+
+`test_keys.py` bewacht die Liste ohne dänische Vergleichsliste:
+
+- Mindestzahlen: über 21.900 Schlüssel, und jede Regel findet ihre Mindestzahl im echten Code;
+- bekannte schwierige Fälle im echten Code (`E:Plural` mit verschachteltem Aufruf, der Kompass `E.Key("E")`,
+  Auswahlwerte über eine lokale Tabelle, eine `no-L`-Zeile, ein Seitentitel, `zeroText`, `unit`, `tip`, die
+  Hand-Liste);
+- jeder deutsche Text hat einen Schlüssel, den der Scan selbst findet (fällt ein Schlüssel aus dem Scan, schlägt das an);
+- Pluralschlüssel stimmen in beide Richtungen mit den deutschen Pluralformen überein;
+- das deutsche Paket ist gegen die Liste vollständig, nur `NOT_TEXTS` dürfen fehlen, und jeder Eintrag dort steht noch
+  im Code (fehlt ein deutscher Text, schlägt das an).
+
+Schlägt eine Mindestzahl oder ein schwieriger Fall an, schreibt der Code Texte auf eine neue Art, und `keys.py`
+braucht eine Regel dafür. `test_fork.py` prüft `check`, `apply`, `status` und `prune` auf einem kleinen Beispiel.
 
 **Neue WoW-API-Namen:** `tools/ci/globals.lua` listet die rund 1.100 Namen, die der Code heute liest. Benutzt
 neuer Code bewusst einen weiteren, schlägt luacheck an (W113). Dann die Liste neu erzeugen und mit committen:
@@ -123,6 +144,10 @@ Hinweis „neuere Version“, und eine echte neue EldoUI-Version (0.7.4004) wird
 „Was ist neu“ nach einem Update gehört zur EldoUI-Version vor der Endung (`EldoUI/Core/Config.lua`).
 
 ## Neue EldoUI-Version übernehmen
+
+**Nicht mehr in Gebrauch:** Der Fork übernimmt keine EldoUI-Releases mehr (Stufe 4, keine Upstream-Merges). Der
+Abschnitt bleibt als Beschreibung, wie es bis 0.7.4003 lief. Das dänische Paket `EldoUI_Locale_daDK`, das die Ordnerliste
+unten nennt, ist seitdem entfernt, und die Schlüssel des deutschen Pakets kommen aus dem Code (siehe oben).
 
 EldoUIs Git-Repository enthält nur die Doku; der Addon-Code erscheint nur als ZIP auf der Releases-Seite. Darum
 gibt es zwei Quellen und zwei Merges (zuerst so gemacht für 0.7.3001):
@@ -158,8 +183,8 @@ gibt es zwei Quellen und zwei Merges (zuerst so gemacht für 0.7.3001):
 3. **Doppelte Fixes:** Behebt EldoUI selbst etwas, das der Fork schon behoben hatte, gilt EldoUIs Lösung, und der
    Fork behält nur den Teil, den EldoUI nicht abdeckt (Entscheidung des Nutzers vom 16.11.2026). Das betrifft auch
    Fork-Änderungen, die ohne Konflikt durchgelaufen sind; welche es waren, steht in `review/`.
-4. **Deutsches Paket:** Die dänische Liste gibt die Schlüssel vor. Texte, die sie nicht mehr hat, fliegen aus den
-   vier deutschen Dateien, neue brauchen eine Übersetzung (`deDE.py export` / `import`). Neue Texte des Loot
+4. **Deutsches Paket:** Damals gab die dänische Liste die Schlüssel vor (heute der Code). Texte, die sie nicht mehr
+   hatte, flogen aus den vier deutschen Dateien, neue brauchten eine Übersetzung (`deDE.py export` / `import`). Neue Texte des Loot
    Guides zuerst mit `deDE.py seed-lootguide` aus EldoUIs eigener deutscher Loot-Guide-Tabelle holen, dann sagen
    beide dasselbe (bei 0.7.3100 kamen so alle 22 neuen Loot-Guide-Texte, von 116 neuen insgesamt).
 5. Versionen auf `<EldoUI-Version>-p1` setzen (siehe Release), Prüfungen grün, im Spiel testen, Tag pushen.

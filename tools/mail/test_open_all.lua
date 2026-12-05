@@ -40,7 +40,7 @@ World.root = ROOT
 World.locale = "enUS"
 World.globalNames = dofile(ROOT .. "tools/ci/globals.lua")
 assert(World.AddAddon("EldoUI"), "EldoUI/EldoUI.toc not found")
-for _, name in ipairs({ "EldoUI_Locale_daDK", "EldoUI_Locale_deDE" }) do World.AddAddon(name) end
+for _, name in ipairs({ "EldoUI_Locale_deDE" }) do World.AddAddon(name) end
 World.Install()
 
 -- The game's mailbox frames.
@@ -291,7 +291,9 @@ local function T(key) return E.L[key] or key end
 local L = setmetatable({}, { __index = function(_, key) return T(key) end })
 local function Collected(gold) return L["Collected %s."]:format(E:EconomyMoney(gold)) end
 local REFUSED = L["Some gold or items stayed in the mailbox: the game would not hand them over."]
-local MAIL_ERROR = L["Stopped: the game reported a mail error."]
+-- Every reason a run stops early starts so (M:StopRun: bags full, new letters);
+-- the English client of this test prints it as it is.
+local STOPPED = "Stopped:"
 
 ---------------------------------------------------------------------------
 -- 1. Lots of mail, a slow server: everything in one go
@@ -341,7 +343,7 @@ Check(#server.letters == 3 and IndexOf(cod) and IndexOf(gm) and IndexOf(note),
 	"Open all, slow server: only cash on delivery, Blizzard staff and the emptied letter with text stay (" .. #server.letters .. ")")
 Check(next(cod.items) ~= nil and next(gm.items) ~= nil, "Open all: cash on delivery and staff letters keep their items")
 Check(Said(Collected(expected)) == 1, "Open all: one line with all the gold collected")
-Check(Said(MAIL_ERROR) == 0 and Said(REFUSED) == 0, "Open all, slow server: no error line")
+Check(Said(STOPPED) == 0 and Said(REFUSED) == 0, "Open all, slow server: no error line, no early stop")
 
 -- The same when the game's count of letters in the mailbox stays as it was
 -- listed first: MAIL_SUCCESS tells the answer.
@@ -385,7 +387,7 @@ Check(#server.failures == 1, "a refused item: the game is asked for it once, not
 Check(server.gold == 300 and #server.bag == 3, "a refused item: the gold and the other items are taken")
 Check(#server.letters == 3, "a refused item: the three letters with it stay")
 Check(Said(Collected(300)) == 1 and Said(REFUSED) == 1, "a refused item: gold collected and one line about what stayed")
-Check(Said(MAIL_ERROR) == 0, "a refused item: the run does not stop on it")
+Check(Said(STOPPED) == 0, "a refused item: the run does not stop on it")
 
 ---------------------------------------------------------------------------
 -- 3b. Refused gold among letters that look the same: only that letter stays

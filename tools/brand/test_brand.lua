@@ -50,7 +50,7 @@ for _, text in ipairs({
 	"EldoUIMessagesDB",
 	"EldoUI:RegisterPlugin(addon, info)",
 	"EldoUI.Ticker:Subscribe",
-	"## X-EldoUI-Locale: daDK",
+	"## X-EldoUI-Locale: deDE",
 	"## X-Min-EldoUI: 0.7.1000",
 	"|Haddon:EldoUI:link|h",
 	"https://github.com/Eldodeldo/EldoUI/issues/new",

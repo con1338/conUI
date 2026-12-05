@@ -340,14 +340,6 @@ Modules\Fanfare\Fanfare.lua
 Modules\Fanfare\Options.lua
 # Loot Guide translations: each file loads only on its client language
 Modules\LootGuide\Locale\deDE.lua [AllowLoadTextLocale deDE]
-Modules\LootGuide\Locale\frFR.lua [AllowLoadTextLocale frFR]
-Modules\LootGuide\Locale\esES.lua [AllowLoadTextLocale esES]
-Modules\LootGuide\Locale\esMX.lua [AllowLoadTextLocale esMX]
-Modules\LootGuide\Locale\ptBR.lua [AllowLoadTextLocale ptBR]
-Modules\LootGuide\Locale\ruRU.lua [AllowLoadTextLocale ruRU]
-Modules\LootGuide\Locale\koKR.lua [AllowLoadTextLocale koKR]
-Modules\LootGuide\Locale\zhCN.lua [AllowLoadTextLocale zhCN]
-Modules\LootGuide\Locale\zhTW.lua [AllowLoadTextLocale zhTW]
 Modules\LootGuide\Core.lua
 Modules\LootGuide\Data.lua
 Modules\LootGuide\Player.lua

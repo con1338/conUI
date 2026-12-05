@@ -54,7 +54,7 @@ This README and the [player guide](docs/wiki/getting-started.md) describe conUI'
 - **[conStar](docs/wiki/eldostar.md) and [My Adventure](docs/wiki/my-adventure.md).** conUI's own guide window follows community guides, with step controls and a waypoint to the next goal. The Journal brings together your character's story, dungeon runs, quests, keepsakes and notes.
 - **Profiles and sharing.** Account and character profiles, profiles per talent group, and share strings for a whole setup or a single module. Imports EllesmereUI, ElvUI, and Edit Mode strings.
 - **Saved data and backups.** Settings and journals live separately from the addon files. `/eui data` lists copies kept before saved-data updates and lets you restore them; the journal also has backup and export controls.
-- **English, Danish and German.** conUI's own texts can be shown in Danish or, with this fork's German pack, in German, under General > conUI language.
+- **English and German.** conUI's own texts can be shown in German with this fork's German pack, under General > conUI language.
 - **Other addon choices.** Setup offers profiles for supported addons such as Details! and BigWigs. The Other addons page lets you choose who handles recognized overlapping jobs.
 - **Fair play.** conUI only changes how the interface looks and where things sit, and shows only what the game gives addons. It never plays for you, and nothing acts without your click unless you turn it on.
 
@@ -79,14 +79,14 @@ The [module list](docs/wiki/modules.md) describes every module and shows which o
 
 1. Download `conUI-<version>.zip` from the [releases page](https://github.com/con1338/conUI/releases). It holds EldoUI's folders with this fork's changes, the German pack and the group board.
 2. Close the game and unzip the file into `World of Warcraft\_forever_\Interface\AddOns`. The WoW: Forever beta used the folder `_classic_beta_`; if you played the beta, install conUI again into `_forever_`.
-3. Check that these folders sit directly in `AddOns`: `EldoUI`, `EldoUI_LootData`, `EldoUI_GuideData`, `EldoUI_LootSim`, `EldoUI_Emoji`, `EldoUI_Locale_daDK`, and `EldoUI_Locale_deDE`. The fork's group board plugin, `EldoUI_GroupBoard`, goes there too if you want it.
+3. Check that these folders sit directly in `AddOns`: `EldoUI`, `EldoUI_LootData`, `EldoUI_GuideData`, `EldoUI_LootSim`, `EldoUI_Emoji`, and `EldoUI_Locale_deDE`. The fork's group board plugin, `EldoUI_GroupBoard`, goes there too if you want it.
 4. Start the game, make sure **conUI** is ticked in the AddOns list (this fork's name for EldoUI), and log in.
 
-The six companion folders load only when you need them: the Loot Guide data, the guides, the gear simulator, the chat emoji, and the Danish and German texts.
+The five companion folders load only when you need them: the Loot Guide data, the guides, the gear simulator, the chat emoji, and the German texts.
 
 ### Updating
 
-Close the game, delete the old conUI folders, and unzip the new version. Your settings live separately in the game's `WTF` folder. Keep a backup of that folder before updating. See [Updating](docs/wiki/updating.md) and [Starting with 0.7.1000](docs/wiki/updating-from-0-6.md).
+Close the game, delete the old conUI folders, and unzip the new version. Coming from a version with Danish texts, delete the `EldoUI_Locale_daDK` folder in `AddOns` too: conUI no longer ships it. Your settings live separately in the game's `WTF` folder. Keep a backup of that folder before updating. See [Updating](docs/wiki/updating.md) and [Starting with 0.7.1000](docs/wiki/updating-from-0-6.md).
 
 ## First start
 
@@ -115,7 +115,7 @@ The [command reference](docs/wiki/commands.md) lists all of them.
 ## Compatibility
 
 - **Game:** WoW: Forever (Interface 16001). conUI does not run on Classic Era or Retail.
-- **Languages:** conUI's own texts are in English (US), Danish and, with this fork's pack, German: pick Dansk or Deutsch under General > conUI language and reload. The Loot Guide is also translated into German, French, Spanish, Brazilian Portuguese, Russian, Korean, and Chinese.
+- **Languages:** conUI's own texts are in English (US) and, with this fork's pack, German: pick Deutsch under General > conUI language and reload (a German client starts in German). The Loot Guide is in English and German. On other clients conUI shows English.
 - **Other addons:** conUI works next to Details!, BigWigs, Deadly Boss Mods, Questie, RestedXP, Guidelime, HandyNotes, and Masque. For recognized addons, it offers ownership choices for supported jobs such as bags, bars, frames and chat: a whole module (Bags while Bagnon is loaded) or only the parts both do (selling gray items with Leatrix Plus). You pick who handles each job on the Other addons page, with `/eui addons`, or in the setup. See [Using conUI with other addons](docs/wiki/other-addons.md).
 
 ## Privacy and safety

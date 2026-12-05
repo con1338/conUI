@@ -149,8 +149,10 @@ check_tests() {
 	lua5.1 tools/brand/test_brand.lua || bad+=("$name")
 	name="German pack: Fork.lua rules"; step "$name"
 	python3 tools/locale/test_fork.py || bad+=("$name")
-	name="German pack: the key list from the code, without the Danish pack"; step "$name"
+	name="German pack: the key list from the code, the pack complete against it"; step "$name"
 	python3 tools/locale/test_keys.py || bad+=("$name")
+	name="Language: a saved language without its pack (Dansk) falls back to English"; step "$name"
+	lua5.1 tools/locale/test_saved_language.lua || bad+=("$name")
 	name="Version watcher (offline)"; step "$name"
 	python3 tools/ci/test_watch_versions.py || bad+=("$name")
 	name="Forever watcher: client tables, API and interface code against conUI (offline)"; step "$name"

@@ -1,4 +1,4 @@
--- EldoUI's texts in German (deDE): the texts that are not in EldoUI's Danish list (this fork's own, and EldoUI's own that the Danish pack lacks).
+-- EldoUI's texts in German (deDE): texts outside the four files (this fork's own, and EldoUI's own that its Danish pack lacked).
 -- English is the key; a text missing here shows in English. The player is
 -- addressed with "Ihr/Euch" and game terms are the ones the deDE client
 -- uses, as in the Loot Guide's German table. Keep every %s, %d, {token} and
@@ -10,7 +10,7 @@ local E = EldoUI
 if not E then return end
 -- Later tables for the same language add keys (E:RegisterLocale), so these
 -- join the four files before it. `check` keeps every key here a string of
--- EldoUI's code that is not in the Danish list.
+-- EldoUI's code that is not in one of the four files.
 E:RegisterLocale("deDE", function() return {
 	["%d action bars turned on or off"] = { one = "%d Aktionsleiste ein- oder ausgeschaltet", other = "%d Aktionsleisten ein- oder ausgeschaltet" },
 	["%d bars change"] = { one = "%d Leiste ändert sich", other = "%d Leisten ändern sich" },

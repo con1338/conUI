@@ -2,41 +2,41 @@
 """German language pack (EldoUI_Locale_deDE): status, work chunks, import, checks.
 
 The key list says which texts the pack has, in four files (Core, ModulesAL,
-ModulesMZ, LootGuide). It comes from one of two places (--keys):
-
-  daDK  EldoUI's Danish pack (EldoUI_Locale_daDK): every key it has, in the
-        same four files. The default while the fork takes EldoUI's releases.
-  code  the code itself (tools/locale/keys.py, EldoUI's written rules for
-        texts): for a fork without EldoUI. A key keeps its file; a new one
-        goes where the code uses it. A German text whose key the rules miss
-        stays while its English text is still in the code.
+ModulesMZ, LootGuide). It comes from the code itself (tools/locale/keys.py,
+EldoUI's written rules for texts). A key keeps its file; a new one goes where
+the code uses it. A German text whose key the rules miss stays while its
+English text is still in the code.
 
 The German pack's
 Lua files are the source of truth for the translations; this tool reads them
 back through tools/locale/dump.lua (Lua 5.1), so it sees exactly what the game
 loads.
 
-A fifth file, Fork.lua, holds the texts that are not in the Danish list: the
-ones this fork added to EldoUI's code, and EldoUI's own texts its Danish pack
-lacks. Each of its keys must be a string in EldoUI's code and must not be a
-Danish key (that one belongs in its section). `check` also wants every
-L["..."] key of the code in one of the two lists, so a new text without a
-German translation fails the checks. Texts the code translates where it shows
-them (option labels and descriptions, "-- no-L (translated where shown)"
-lines) can't be found that way: add those to Fork.lua by hand (`apply`).
+The key list holds L["..."] keys and the texts the code translates where it
+shows them (option labels, descriptions and the other option fields, select
+values, "-- no-L (translated where shown)" lines). `check` wants a German
+text for every key except NOT_TEXTS (strings the loose rules find that nobody
+reads as a text), so a new text without a German translation fails the
+checks. `apply` puts a text into the file of its key; when the rules miss a
+text the code shows, teach tools/locale/keys.py (a rule, or keys.SHOWN).
+
+A fifth file, Fork.lua, holds texts outside the four files: this fork's own
+texts and EldoUI's own ones that its (since removed) Danish pack lacked, from
+the time the key list came from that pack. Each of its keys must be a string
+of the code that the scan finds and must not be in one of the four files;
+new texts go to the four files.
 
   python3 tools/locale/deDE.py status
   python3 tools/locale/deDE.py export --section Core --size 350 --out DIR
   python3 tools/locale/deDE.py validate FILE.out.json [...]   # check answers, write nothing
   python3 tools/locale/deDE.py import FILE.out.json [...]
   python3 tools/locale/deDE.py seed-lootguide   # take the Loot Guide's deDE table
-  python3 tools/locale/deDE.py check            # placeholders, Fork.lua, untranslated L["..."] keys
+  python3 tools/locale/deDE.py check            # placeholders, Fork.lua, keys without a German text
   python3 tools/locale/deDE.py xref             # quoted labels match their translation
-  python3 tools/locale/deDE.py apply FIXES.json # {English key: German text}, checked (Fork.lua
-                                                # for keys that are not Danish keys)
+  python3 tools/locale/deDE.py apply FIXES.json # {English key: German text}, checked, into the
+                                                # file of its key
   python3 tools/locale/deDE.py build            # rewrite the Lua files as they are
-  python3 tools/locale/deDE.py prune            # drop texts whose key left the key list
-  python3 tools/locale/deDE.py --keys code check   # the same with the key list from the code
+  python3 tools/locale/deDE.py prune            # drop texts whose English left the code
 
 A chunk (export) is a JSON list of {"id", "key", "plural", "where"}. Its answer
 (import) is a JSON list of {"id", "de"}: "de" is a string, or {"one", "other"}
@@ -51,9 +51,11 @@ import re
 import subprocess
 import sys
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import keys as code_scan  # noqa: E402  (tools/locale/keys.py)
+
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 DUMP = os.path.join(ROOT, "tools", "locale", "dump.lua")
-DA = os.path.join(ROOT, "EldoUI_Locale_daDK")
 DE = os.path.join(ROOT, "EldoUI_Locale_deDE")
 LOOTGUIDE_DE = os.path.join(ROOT, "EldoUI", "Modules", "LootGuide", "Locale", "deDE.lua")
 SECTIONS = ["Core", "ModulesAL", "ModulesMZ", "LootGuide"]
@@ -64,7 +66,7 @@ HEADERS = {
     "ModulesAL": "the modules A to L: action bars, bags, chat, combat text, Fanfare, frames, info bar, instances and the rest",
     "ModulesMZ": "the modules M to Z: maps, nameplates, quests, raid tools, tooltips, unit frames and the rest",
     "LootGuide": "the Loot Guide, My Adventure and the Journal",
-    "Fork": "the texts that are not in EldoUI's Danish list (this fork's own, and EldoUI's own that the Danish pack lacks)",
+    "Fork": "texts outside the four files (this fork's own, and EldoUI's own that its Danish pack lacked)",
 }
 
 
@@ -83,36 +85,21 @@ def section_path(base, section):
     return os.path.join(base, section + ".lua")
 
 
-def danish_sections():
-    data = dump([section_path(DA, s) for s in SECTIONS])
-    return {s: data[section_path(DA, s)]["daDK"] for s in SECTIONS}
-
-
-KEY_SOURCES = ("daDK", "code")
-# Without EldoUI's Danish pack, set this to "code" (or pass --keys code).
-DEFAULT_KEYS = "daDK"
-key_source = DEFAULT_KEYS
-
-
 class Sections(dict):
     """{section: {key: template}}; a template is a dict for a plural key.
     optional: keys whose German text may be missing without the pack
-    counting as incomplete (code keys found only by the loose rules)."""
+    counting as incomplete: NOT_TEXTS, and a German text whose key the
+    rules miss while its English is still in the code."""
     optional = frozenset()
 
 
-def key_sections(source=None):
-    """The key list by section, from the Danish pack or from the code."""
-    source = source or key_source
-    if source == "daDK":
-        return Sections(danish_sections())
-    import keys as code_scan  # tools/locale/keys.py
+def key_sections():
+    """The key list by section, from the code."""
     scan = code_scan.code_keys(ROOT)
     de, fork = german_sections(), fork_texts()
     current = {k: s for s in SECTIONS for k in de[s]}
     out = Sections({s: {} for s in SECTIONS})
     optional = set()
-    loose = {"values", "no-L"}
 
     def template(key):
         plural = (scan.get(key, {}).get("plural")
@@ -123,7 +110,7 @@ def key_sections(source=None):
         if key in fork and key not in current:
             continue  # Fork.lua keeps its texts
         out[current.get(key) or code_scan.section_of(entry["files"])][key] = template(key)
-        if set(entry["rules"]) <= loose:
+        if key in NOT_TEXTS:
             optional.add(key)
     used = None
     for key, section in current.items():
@@ -136,6 +123,23 @@ def key_sections(source=None):
             optional.add(key)
     out.optional = frozenset(optional)
     return out
+
+
+# Strings the loose rules (select values, no-L lines) take for texts, though
+# nobody reads them as one: they need no German text.
+NOT_TEXTS = {
+    # Modules/QoL.lua, Wowhead language: each language's own name
+    "Deutsch": "a language's own name", "Español": "a language's own name", "Français": "a language's own name",
+    "Italiano": "a language's own name", "Português": "a language's own name",
+    # Modules/Waypoints/List.lua: values = { { "distance", ... }, { "added", ... } } are the stored values
+    "distance": "a stored sort value", "added": "a stored sort value",
+    # Core/Installer.lua: values = { { "whisperMode", "inline" } } names a setting and its value
+    "inline": "a stored setting value",
+    # Modules/ProfessionPlanner/Planner.lua, tooltip section: default = "always" on a no-L line
+    "always": "a stored setting value",
+    # Modules/Finder/Finder.lua no-L lines: a button id and search words, not shown
+    "questlog": "a button id", "lfg looking for group": "search words",
+}
 
 
 def german_sections():
@@ -235,7 +239,7 @@ def write_section(section, entries, complete=False):
         lines += [
             "-- Later tables for the same language add keys (E:RegisterLocale), so these",
             "-- join the four files before it. `check` keeps every key here a string of",
-            "-- EldoUI's code that is not in the Danish list.",
+            "-- EldoUI's code that is not in one of the four files.",
         ]
     lines.append('E:RegisterLocale("deDE", function() return {')
     for key in sorted(entries, key=lambda k: k.encode("utf-8")):
@@ -296,55 +300,22 @@ def entry_problems(key, value):
 # --------------------------------------------------------------------------
 # Where a key is used (context for translators)
 # --------------------------------------------------------------------------
-LUA_STRING = re.compile(r'"((?:\\.|[^"\\\n])*)"')
-L_KEY = re.compile(r'\bL\["((?:\\.|[^"\\\n])*)"\]')
-LUA_ESC = re.compile(rb"\\(\d{1,3}|.)", re.S)
-LUA_ESC_CHARS = {b"n": b"\n", b"t": b"\t", b"r": b"\r", b"a": b"\a", b"b": b"\b", b"f": b"\f", b"v": b"\v"}
-
-
 def lua_unescape(body):
     """A Lua string literal's text. Lua strings are bytes: "\\226\\128\\147"
     is one UTF-8 dash, so the escapes are read as bytes and decoded once."""
-    def repl(m):
-        e = m.group(1)
-        if e.isdigit():
-            return bytes([int(e) & 255])
-        return LUA_ESC_CHARS.get(e, e)
-    return LUA_ESC.sub(repl, body.encode("utf-8")).decode("utf-8", errors="replace")
-
-
-def code_files():
-    """EldoUI's Lua files, without the libraries and the language tables."""
-    base = os.path.join(ROOT, "EldoUI")
-    for folder, _, files in os.walk(base):
-        if "Libs" in folder.split(os.sep) or os.sep + "Locale" in folder:
-            continue
-        for name in sorted(files):
-            if name.endswith(".lua"):
-                path = os.path.join(folder, name)
-                yield path, os.path.relpath(path, base)
-
-
-def code_keys():
-    """Every L["..."] key of EldoUI's code that reads as text (two letters
-    or more): {key: [files]}."""
-    keys = collections.defaultdict(list)
-    for path, rel in code_files():
-        with open(path, encoding="utf-8", errors="replace") as fh:
-            for literal in L_KEY.findall(fh.read()):
-                key = lua_unescape(literal)
-                if re.search(r"[A-Za-z]{2}", key) and rel not in keys[key]:
-                    keys[key].append(rel)
-    return keys
+    return code_scan.unescape(body)
 
 
 def usage_index():
-    """Every string literal of EldoUI's code: {text: [files]}."""
+    """Every string literal of the code (the folders and files keys.py scans,
+    double and single quotes): {text: [files]}. A German text whose key the
+    rules miss stays while its English is in here, so this must see every
+    string the key list could come from."""
     index = collections.defaultdict(list)
-    for path, rel in code_files():
+    for path, rel in code_scan.code_files(ROOT):
         with open(path, encoding="utf-8", errors="replace") as fh:
-            for literal in LUA_STRING.findall(fh.read()):
-                text = lua_unescape(literal)
+            for m in code_scan.LUA_STRING.finditer(fh.read()):
+                text = code_scan.literal(m)
                 if rel not in index[text]:
                     index[text].append(rel)
     return index
@@ -354,21 +325,26 @@ def usage_index():
 # Commands
 # --------------------------------------------------------------------------
 def cmd_status(_):
+    """German texts per file. NOT_TEXTS without a German text are counted
+    apart: the pack is complete without them (missing_keys)."""
     ref, de = key_sections(), german_sections()
     total = done = 0
+    loose = []
     for s in SECTIONS:
-        have = sum(1 for k in ref[s] if k in de[s])
-        total += len(ref[s])
+        keys = [k for k in ref[s] if k in de[s] or k not in ref.optional]
+        loose += [k for k in ref[s] if k not in de[s] and k in ref.optional]
+        have = sum(1 for k in keys if k in de[s])
+        total += len(keys)
         done += have
-        print("%-10s %5d / %5d  (%3d %%)" % (s, have, len(ref[s]), 100 * have // max(1, len(ref[s]))))
-    print("%-10s %5d texts not in the %s (Fork.lua)" % (FORK, len(fork_texts()), "Danish list" if key_source == "daDK"
-                                                           else "key list from the code (tools/locale/keys.py)"))
+        print("%-10s %5d / %5d  (%3d %%)" % (s, have, len(keys), 100 * have // max(1, len(keys))))
+    print("%-10s %5d texts outside the four files (Fork.lua)" % (FORK, len(fork_texts())))
+    print("%-10s %5d strings that are no texts (NOT_TEXTS), not counted" % ("no text", len(loose)))
     print("%-10s %5d / %5d  (%3d %%)" % ("total", done, total, 100 * done // max(1, total)))
 
 
 def cmd_export(args):
     ref, de = key_sections(), german_sections()
-    keys = sorted((k for k in ref[args.section] if k not in de[args.section]), key=lambda k: k.encode("utf-8"))
+    keys = sorted((k for k in ref[args.section] if k not in de[args.section] and k not in ref.optional), key=lambda k: k.encode("utf-8"))
     index = usage_index()
     os.makedirs(args.out, exist_ok=True)
     count = 0
@@ -465,21 +441,19 @@ def cmd_check(_):
     for s in SECTIONS:
         for key, value in de[s].items():
             if key not in ref[s]:
-                print("%s: key not in the %s: %r" % (s, "Danish list" if key_source == "daDK"
-                                                      else "code (or in another file)", key[:70]))
+                print("%s: key not in the code (or in another file): %r" % (s, key[:70]))
                 bad += 1
             found = entry_problems(key, value)
             if found:
                 print("%s %r: %s" % (s, key[:70], "; ".join(found)))
                 bad += 1
-    # Fork.lua: texts outside the key list, each one a string of the code.
-    danish = {k for s in SECTIONS for k in ref[s]}
+    # Fork.lua: texts outside the four files, each one a string of the code.
+    listed = {k for s in SECTIONS for k in ref[s]}
     fork = fork_texts()
     used = usage_index()
     for key, value in fork.items():
-        if key in danish:
-            print("%s: a %s, it belongs in its section: %r" % (FORK, "Danish key" if key_source == "daDK"
-                                                                else "key of the code's key list", key[:70]))
+        if key in listed:
+            print("%s: a key of the key list, it belongs in its section: %r" % (FORK, key[:70]))
             bad += 1
         elif key not in used:
             print("%s: not a string in EldoUI's code (gone or changed?): %r" % (FORK, key[:70]))
@@ -488,11 +462,10 @@ def cmd_check(_):
         if found:
             print("%s %r: %s" % (FORK, key[:70], "; ".join(found)))
             bad += 1
-    # Every L["..."] key of the code has a German text somewhere.
-    for key, files in sorted(code_keys().items()):
-        if key not in danish and key not in fork:
-            print("no German text: %r (%s); add it to Fork.lua with apply" % (key[:70], ", ".join(files[:2])))
-            bad += 1
+    # Every key of the key list has a German text (NOT_TEXTS aside).
+    for key in missing_keys(de, ref):
+        print("no German text: %r; add it with apply" % key[:70])
+        bad += 1
     print("%d problems" % bad)
     return 1 if bad else 0
 
@@ -532,8 +505,9 @@ def cmd_xref(_):
 
 
 def cmd_apply(args):
-    """Set translations from a JSON object {English key: German text}. A key
-    that is not a Danish key but a string of EldoUI's code goes to Fork.lua."""
+    """Set translations from a JSON object {English key: German text}, each
+    into the file of its key (a Fork.lua key stays in Fork.lua). A text
+    outside the key list is refused: teach tools/locale/keys.py to find it."""
     ref, de = key_sections(), german_sections()
     fork = fork_texts()
     section_of = {k: s for s in SECTIONS for k in ref[s]}
@@ -541,14 +515,16 @@ def cmd_apply(args):
     used = None
     applied = bad = 0
     for key, value in fixes.items():
-        if key not in section_of:
+        if key not in section_of and key not in fork:
             if used is None:
                 used = usage_index()
             if key not in used:
-                print("unknown key (neither Danish nor a string of the code) %r" % key[:80])
-                bad += 1
-                continue
-        elif isinstance(ref[section_of[key]][key], dict) and isinstance(value, str):
+                print("unknown key (not a string of the code) %r" % key[:80])
+            else:
+                print("not in the key list (a rule in tools/locale/keys.py, or keys.SHOWN): %r" % key[:80])
+            bad += 1
+            continue
+        if key in section_of and isinstance(ref[section_of[key]][key], dict) and isinstance(value, str):
             value = {"one": value, "other": value}
         found = entry_problems(key, value)
         if found:
@@ -567,8 +543,8 @@ def cmd_apply(args):
 
 
 def cmd_prune(_):
-    """Drop German texts whose key is no longer in the key list (after an
-    EldoUI update, or with --keys code once the code changed a text)."""
+    """Drop German texts whose key is no longer in the key list (the code
+    changed or dropped the English text)."""
     ref, de = key_sections(), german_sections()
     gone = 0
     for s in SECTIONS:
@@ -590,8 +566,6 @@ def cmd_build(_):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--keys", choices=KEY_SOURCES, default=DEFAULT_KEYS,
-                        help="where the key list comes from (default: %(default)s)")
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("status")
     export = sub.add_parser("export")
@@ -610,8 +584,6 @@ def main():
     sub.add_parser("build")
     sub.add_parser("prune")
     args = parser.parse_args()
-    global key_source
-    key_source = args.keys
     handler = {"status": cmd_status, "export": cmd_export, "import": cmd_import, "validate": cmd_validate,
                "seed-lootguide": cmd_seed_lootguide, "check": cmd_check, "build": cmd_build,
                "xref": cmd_xref, "apply": cmd_apply, "prune": cmd_prune}[args.command]

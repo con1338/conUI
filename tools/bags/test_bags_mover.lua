@@ -32,7 +32,7 @@ World.root = ROOT
 World.locale = "enUS"
 World.globalNames = dofile(ROOT .. "tools/ci/globals.lua")
 assert(World.AddAddon("EldoUI"), "EldoUI/EldoUI.toc not found")
-for _, name in ipairs({ "EldoUI_Locale_daDK", "EldoUI_Locale_deDE" }) do World.AddAddon(name) end
+for _, name in ipairs({ "EldoUI_Locale_deDE" }) do World.AddAddon(name) end
 World.Install()
 
 -- The game gives a new frame its parent's level plus one; the offline game

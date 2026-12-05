@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
-"""Tests of the key list from the code (tools/locale/keys.py) and of
-tools/locale/deDE.py --keys code. Needs lua5.1 (the language files are read
+"""Tests of the key list from the code (tools/locale/keys.py) and of the
+German pack against it (tools/locale/deDE.py). Needs lua5.1 (the language files are read
 the way the game reads them).
 
   python3 tools/locale/test_keys.py
 """
 import os
 import sys
+import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -76,32 +77,94 @@ check("section: Loot Guide wins", K.section_of(["EldoUI/Modules/Bags/Core.lua", 
       "LootGuide")
 check("section: Loot Sim", K.section_of(["EldoUI_LootSim/Jobs.lua"]), "LootGuide")
 
-# The real code: the scan finds nearly every key of EldoUI's Danish list. A
-# drop means EldoUI writes texts in a new way: teach keys.py that way.
-code = K.code_keys()
-danish = {k for s, keys in deDE.danish_sections().items() for k in keys}
-share = 100.0 * len(danish & set(code)) / len(danish)
-check("Danish keys found in the code (%.2f %%) >= 99.5 %%" % share, share >= 99.5, True)
-plural_da = {k for s, keys in deDE.danish_sections().items() for k, v in keys.items() if isinstance(v, dict)}
-plural_code = {k for k, e in code.items() if e["plural"]}
-check("plural keys agree (all but 3)", len(plural_da ^ plural_code) <= 3, True)
+check("plural with calls two deep", found('E:Plural(math.floor(Seconds() / 60), "%d minute", "%d minutes")'),
+      [("%d minutes", True, "Plural")])
+check("option fields", found('{ zeroText = "No limit", emptyText = "Nothing yet.", tip = "Point at it.", unit = "px" }'),
+      [("No limit", False, "field"), ("Nothing yet.", False, "field"), ("Point at it.", False, "field"),
+       ("px", False, "field")])
+check("no option fields: a unit token, a one-word tip, an assignment",
+      found('{ unit = "player", tip = "loyalty" } R.emptyText = "Stays English." { unit = "moves" }'), [])
 
-# deDE.py with the key list from the code keeps the German texts.
-ref = deDE.key_sections("code")
+
+def tiny_code(files):
+    """keys.code_keys of a small code tree in a temporary folder (the filters
+    sit there, not in scan_text)."""
+    with tempfile.TemporaryDirectory() as root:
+        for rel, text in files.items():
+            path = os.path.join(root, rel)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write(text)
+        return K.code_keys(root)
+
+
+tiny = tiny_code({
+    "EldoUI/Modules/Minimap.lua": 'local c = { E.Key("N"), Key("E") }\nlocal o = { label = "X", unit = "s" }\n'
+                                  'local v = { values = { a = "B" } }\nprint(L["12"], L["!"])\n',
+    "EldoUI/Modules/QoL/Tweaks.lua": 'local values = { png = "PNG" }\n',
+})
+check("single letters where a key is named; none from the loose rules, no digits or marks",
+      sorted(tiny), ["E", "N", "PNG", "X", "s"])
+check("keys.SHOWN only while the file holds the text", ("PNG" in tiny, "JPG" in tiny), (True, False))
+
+# The real code. The scan finds every rule's keys, at least as many as below
+# (counted 05.12.2026, the floors a little lower): a drop means the code
+# writes texts in a new way, and keys.py needs a rule for it.
+code = K.code_keys()
+check("keys in the code (%d) >= 21,900" % len(code), len(code) >= 21900, True)
+FLOORS = {"L": 10500, "field": 8800, "lootguide-table": 3300, "Key": 2600, "values": 700, "Plural": 330,
+          "AddCommand": 100, "no-L": 30, "ConfigPage": 20, "shown": 3}
+by_rule = {}
+for entry in code.values():
+    for rule in entry["rules"]:
+        by_rule[rule] = by_rule.get(rule, 0) + 1
+for rule, floor in sorted(FLOORS.items()):
+    check("rule %s finds %d >= %d keys" % (rule, by_rule.get(rule, 0), floor), by_rule.get(rule, 0) >= floor, True)
+# Known hard cases of the real code, each found by its rule.
+HARD = [
+    ("under %d minutes together", "Plural", True),   # LootGuide/Adventure/UI/Fellowship.lua: calls two deep
+    ("E", "Key", False),                              # Minimap.lua: the compass's E is O in German
+    ("X", "field", False),                            # Core/Config.lua: a position slider
+    ("Custom groups", "values", False),               # Core/Filters.lua: values = presetValues, a local table
+    ("Quest log", "no-L", False),                     # Finder/Finder.lua: a no-L line
+    ("Move windows", "ConfigPage", False),            # Core/WindowMover.lua
+    ("JPG", "shown", False),                          # QoL/Tweaks.lua: kept by hand (keys.SHOWN)
+    ("No limit", "field", False),                     # Core/Filters.lua: zeroText, shown as L[option.zeroText]
+    ("yd", "field", False),                           # Modules/Camera.lua: unit, shown as L[option.unit]
+    ("Point at an action button and press a key to bind it.", "field", False),  # Core/Config.lua: tip
+]
+for key, rule, plural in HARD:
+    entry = code.get(key, {"rules": [], "plural": None})
+    check("found: %r by %s" % (key, rule), (rule in entry["rules"], entry["plural"]), (True, plural))
+
+# The German pack against the key list from the code.
+ref = deDE.key_sections()
 german = deDE.german_sections()
-kept = sum(1 for s in deDE.SECTIONS for k in german[s] if k in ref[s])
-total = sum(len(german[s]) for s in deDE.SECTIONS)
-# Today 12 German texts have no key in the code (texts the fork changed, or
-# only in the Danish pack). More means the scan lost a rule.
-check("German texts kept with --keys code (%d of %d)" % (kept, total), total - kept <= 15, True)
-listed = [k for s in deDE.SECTIONS for k in ref[s]]
-check("every key in one file only", len(listed) == len(set(listed)), True)
 fork = deDE.fork_texts()
+total = sum(len(german[s]) for s in deDE.SECTIONS)
+# Every German text of the four files has its key found by the rules, not
+# only kept because its English is still somewhere in the code: a key that
+# falls out of the scan fails here.
+unscanned = sorted(k for s in deDE.SECTIONS for k in german[s] if k not in code)
+check("German texts whose key the scan misses (of %d)" % total, unscanned, [])
+listed = [k for s in deDE.SECTIONS for k in ref[s]]
+check("Fork.lua texts whose key the scan misses", sorted(k for k in fork if k not in code), [])
 check("Fork.lua keys are not in a section", sorted(k for k in fork if k in set(listed)), [])
-# The German pack stays complete in code mode: else writing would take German
-# out of General > EldoUI language.
-check("German complete with --keys code", deDE.missing_keys(german, ref), [])
-check("German complete with the Danish list", deDE.missing_keys(german, deDE.key_sections("daDK")), [])
+# Plural keys: the code's E:Plural texts are exactly the German plural forms.
+plural_de = {k for table in [fork] + [german[s] for s in deDE.SECTIONS] for k, v in table.items() if isinstance(v, dict)}
+plural_code = {k for k, e in code.items() if e["plural"]}
+check("plural keys the code has, German not", sorted(plural_code - plural_de), [])
+check("plural keys German has, the code not", sorted(plural_de - plural_code), [])
+# The German pack is complete: else writing would take German out of
+# General > EldoUI language. Every key needs a German text, also the select
+# values and no-L texts, except deDE.NOT_TEXTS (strings nobody reads as a
+# text). A German text missing fails here.
+missing = deDE.missing_keys(german, ref)
+check("German complete against the code's keys (%d missing)" % len(missing), missing, [])
+has_german = {k for s in deDE.SECTIONS for k in german[s]}
+check("only NOT_TEXTS may lack German", sorted(ref.optional - has_german), sorted(k for k in deDE.NOT_TEXTS if k in code))
+check("NOT_TEXTS are still strings the scan finds (else the list is stale)",
+      sorted(k for k in deDE.NOT_TEXTS if k not in code), [])
 
 print("%d of %d checks passed" % (count - failures, count))
 sys.exit(1 if failures else 0)
