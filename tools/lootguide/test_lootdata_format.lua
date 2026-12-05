@@ -62,8 +62,8 @@ Check(LG:LoadData() and LG:HasData(), "EldoUI_LootData is loaded")
 World.RunTimers(3)
 local LD = rawget(_G, "EldoUI_LootData")
 Is(LD and LD.format, 2, "LD.format")
-Is(LD and LD.version, "con-1", "LD.version")
-Is(LD and LD.attuneVersion, "con-1-" .. tostring(LD and LD.commit):sub(1, 7), "LD.attuneVersion")
+Is(LD and LD.version, "con-2", "LD.version")
+Is(LD and LD.attuneVersion, "con-2-" .. tostring(LD and LD.commit):sub(1, 7), "LD.attuneVersion")
 
 ---------------------------------------------------------------------------
 -- Items.lua: fields 15-19 (flags, startsQuest, faction:rank, honorRank,
@@ -242,7 +242,7 @@ LG:ForgetData()
 LD.format = 2
 Check(LG:LoadData() and LG:HasData(), "format 2: loaded again")
 Is((LG:DataStatus()), "loaded", "format 2: status loaded")
-Is(LG:DataStatusText(true), "EldoUI_LootData con-1", "the footer names the version")
+Is(LG:DataStatusText(true), "EldoUI_LootData con-2", "the footer names the version")
 
 local errors = {}
 for _, entry in ipairs(World.errors) do errors[#errors + 1] = ("[%s] %s"):format(entry.phase, entry.message:match("^[^\n]*")) end
