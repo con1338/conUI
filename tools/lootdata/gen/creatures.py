@@ -30,11 +30,13 @@ Advanced Target Dummy 2674, see 4):
      first), counting only chances of at least LOW (2 %), unless fewer than
      FARM_FEW (30) creatures drop the item at all. A creature that an
      Engineering device summons (devices(): item class 7, subclass 3, a
-     spell that summons it) is no farming spot and does not count: Target
-     Dummy 2673, Advanced Target Dummy 2674, Compact Harvest Reaper 2676 and
-     Masterwork Target Dummy 12426 have loot ("creator loot" since classic-db
-     4876) but no spawn; a player places them. Creatures that other items
-     summon stay (Dig Rat 3444 from the quest item Unconscious Dig Rat).
+     spell that summons it) and that has no spawn is no farming spot and
+     does not count: a player places it. These are Target Dummy 2673,
+     Compact Harvest Reaper 2676 and Masterwork Target Dummy 12426, which
+     have loot since classic-db 4876 ("creator loot"), and Advanced Target
+     Dummy 2674, which had loot before. A device creature with a spawn in
+     the world would count. Creatures that other items summon stay (Dig Rat
+     3444 from the quest item Unconscious Dig Rat).
   A creature with loot that none of these name has no LD.loot entry either.
 
 Fields: name, MinLevel, MaxLevel, Rank, DisplayId1 from creature_template.
@@ -325,9 +327,16 @@ def creature_droppers(snap, tables):
     return out
 
 
+def summons(spell):
+    """The creatures a spell_template row summons: EffectMiscValue of each
+    effect in SUMMON_EFFECTS (0 names none)."""
+    return {int_(spell, "EffectMiscValue%d" % e) for e in (1, 2, 3)
+            if int_(spell, "Effect%d" % e) in SUMMON_EFFECTS and int_(spell, "EffectMiscValue%d" % e)}
+
+
 def devices(snap):
-    """The creatures an Engineering device summons: a spell of an item of
-    class 7, subclass 3 (DEVICE) with a summon effect naming the creature."""
+    """The creatures an Engineering device summons: a spell (spellid_1 to 5)
+    of an item of class 7, subclass 3 (DEVICE) that summons the creature."""
     spells = snap.by_key("spell_template", "Id")
     out = set()
     for row in snap.rows("item_template"):
@@ -335,9 +344,8 @@ def devices(snap):
             continue
         for n in range(1, 6):
             spell = spells.get(int_(row, "spellid_%d" % n))
-            for e in (1, 2, 3) if spell else ():
-                if int_(spell, "Effect%d" % e) in SUMMON_EFFECTS and int_(spell, "EffectMiscValue%d" % e):
-                    out.add(int_(spell, "EffectMiscValue%d" % e))
+            if spell:
+                out |= summons(spell)
     return out
 
 
@@ -369,7 +377,7 @@ def select_mobs(snap, data, tables, quests, guids):
     chosen = set(quests.npcs) | listed_npcs(data)
     chosen.update(npc for npc, row in templates.items()
                   if tameable(row) and guids.get(npc) and int_(row, "NpcFlags") == 0)
-    placed = devices(snap)
+    placed = {npc for npc in devices(snap) if not guids.get(npc)}
     droppers = {item: [s for s in sources if s[1] not in placed]
                 for item, sources in creature_droppers(snap, tables).items()}
     chosen |= best_sources(droppers, quests.required | quests.starters, few=FARM_FEW)
