@@ -810,13 +810,15 @@ Dummy 2674, keine zu viel; bei `be949c5` 4 863):
    Daher stehen Stoffhändler-Wachen (Leinenstoff 100 %), Elementare (Elementarluft), Qiraji-Offiziere (Tränke) und
    Murlocs (Questkarten) drin, aber nicht jeder Kobold mit Questdrop.
    **Keine Farmquelle** ist eine Kreatur, die ein Ingenieurs-Gerät beschwört (`devices()`: ein Item der Klasse 7,
-   Unterklasse 3, mit einem Zauber, dessen Beschwörungs-Effekt sie nennt); sie fällt vor der Auswahl der 6 heraus.
+   Unterklasse 3, mit einem Zauber, dessen Beschwörungs-Effekt sie nennt) und die keinen Spawn hat; sie fällt vor der
+   Auswahl der 6 heraus. Ein Geräte-Wesen mit Spawn in der Welt zählt (bei beiden Ständen hat keines einen).
    Das sind Target Dummy 2673, Advanced Target Dummy 2674, Compact Harvest Reaper 2676 und Masterwork Target Dummy
    12426: ohne Spawn, ein Spieler stellt sie auf, Loot erst seit classic-db 4876 („creator loot“; 2674 schon
    vorher). Ohne die Regel verdrängten sie bei `be949c5` Murphy West (1483, Leinenstoff) und Mechano-Frostwalker
    (6227, Kupfermodulator). Paket F, Begründung unten unter „Bekannte Eigenheiten“.
 
-Eine Kreatur, die keine dieser Regeln nennt, hat auch keinen `LD.loot`-Eintrag (321 hätten Loot).
+Eine Kreatur, die keine dieser Regeln nennt, hat auch keinen `LD.loot`-Eintrag (bei `ec4f596` hätten 321 Loot, bei
+`be949c5` 322: dazu Masterwork Target Dummy 12426).
 
 **Felder:** Name, `MinLevel`, `MaxLevel`, `Rank`, `DisplayId1` aus `creature_template`; tameFamily = `Family` eines
 zähmbaren Tiers (format 1 hatte davor noch spawnCount und `CreatureType`). **instanceKey:** (1) die Instanz, deren Bosse oder Trash die Kreatur nennen; sonst (2) die Instanz auf der
@@ -934,7 +936,8 @@ lesen (BAUPLAN, Abhängigkeiten).
   Myzrael 2755, Lord Kragaru 12369, Prince Skaldrenox 15203) und nimmt 21 andere auf; verworfen; „nicht von einem Item
   beschworen“ wirft auch Dig Rat (3444, vom Quest-Item Unconscious Dig Rat, Klasse 15) hinaus. Die Geräte-Regel
   nimmt bei `ec4f596` nur 2674 heraus, bei `be949c5` die vier Geräte und holt 1483 und 6227 zurück; sonst ändert
-  sie nichts. Von den 12 Kreaturen, die Geräte beschwören, haben nur diese vier Loot. Beschwörungs-Effekte:
+  sie nichts. Von den 12 Kreaturen, die Geräte beschwören, haben nur diese vier Loot und keine einen Spawn; die
+  Regel greift nur ohne Spawn, weil ihr Grund ist, dass ein Spieler das Gerät hinstellt. Beschwörungs-Effekte:
   `SUMMON_EFFECTS` (28, 41, 42, 56, 73, 74, 87–90, 93, 97, 112; nicht 104–107, die Objekte beschwören).
 - `LD.mobs`, Regel 3: dass Tiere mit NPC-Flags nicht zählen, belegt nur Crag Stalker (4126, Questgeber-Flag). Ziele
   von `LD.quests` (Regel 1) braucht `LD.mobs` (212 Kreaturen kämen sonst nirgends her), für `LD.objects` ändern sie
@@ -1053,8 +1056,13 @@ lesen (BAUPLAN, Abhängigkeiten).
 - **Regeln mit nur einem Beleg** (bei `ec4f596`; der Code bleibt, wie er ist, aber ein neuer classic-db-Stand kann
   sie widerlegen). **Geprüft bei `be949c5` (Paket F): keine widerlegt, keine bekam einen zweiten Beleg.** Die
   Tabellen, an denen sie hängen, änderten sich kaum (`npc_trainer`, `npc_vendor` bis auf eine Zeile, Quest-Belohnungen,
-  Locales, `game_event` und die Spawns der Dienste gleich; in `creature_template` nur `ExtraFlags`, `SpellList`,
-  `MovementType`). Nachgemessen: `Q1_MIN` trennt weiter für jeden Wert über 0,06 % bis 1 %, `OPEN_WORLD` 3 oder 4,
+  Locales, `game_event` und die Spawns der Dienste gleich). In `creature_template` änderten sich: `ExtraFlags` (598
+  Kreaturen, nicht gelesen), `SkinningLootId` (23, nicht gelesen), `SpellList` (11, nicht gelesen), **`LootId`** (die
+  drei Geräte 2673, 2676, 12426; gelesen, der Anlass der Geräte-Regel), `StaticFlags1` (3), `DamageMultiplier`,
+  `DamageVariance`, `MechanicImmuneMask` (je 1, 7846), `EquipmentTemplateId` (1; alle nicht gelesen), **`NpcFlags`**
+  (Tamed Kodo 11627, 1 → 0; gelesen von Regel 3, `services`, `routes`, ändert nichts: kein zähmbares Tier, kein Dienst),
+  **`MovementType`** (Gahz'ranka 15114) und **`UnitFlags`** (15140; beide gelesen von `routes`, `Routes.lua` gleich),
+  dazu die neue Spalte `ImmunityFlags` (nicht gelesen). Nachgemessen: `Q1_MIN` trennt weiter für jeden Wert über 0,06 % bis 1 %, `OPEN_WORLD` 3 oder 4,
   `FARM_FEW` 25 bis 45; ohne Rang 2 in `RARE_RANKS` fehlt weiter Sister Hatelash; Gleichstände der Karten weiter 18,
   nur General Rajaxx mit Instanz. `World.lua`, `Vendors.lua`, `Recipes.lua`, `Services.lua`, `Events.lua`,
   `Instances.lua`, `Routes.lua` und `Items.lua` sind bis auf die erste Zeile gleich geblieben.

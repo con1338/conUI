@@ -177,11 +177,13 @@ Ein Update lohnt sich: Spawns, Dropchancen, Events und Routen ändern sich spür
 `ec4f596` byte-genau nachgebaut ist. Sonst lässt sich ein Fehler im Generator nicht von einer Änderung der Quelle
 unterscheiden.
 
-*Paket F, gemessen:* bis `be949c5` (2026-12-04) sind es 115 Commits, 57 neue und 2 umbenannte Update-Dateien, 3
-geänderte ältere, 24 geänderte Instanz-Dateien, Russische Locales; `Full_DB/` und `locales/German/` gleich. In den
+*Paket F, gemessen:* bis `be949c5` (2026-12-04) sind es 115 Commits: 53 neue und 2 umbenannte Update-Dateien, 3
+geänderte ältere, 24 geänderte Instanz-Dateien, 5 neue russische Locale-Dateien; `Full_DB/` und `locales/German/`
+gleich. In den
 Loot-Daten kommt davon weniger an als gedacht: 7 von 16 Dateien ändern sich inhaltlich (`Spawns.lua` 148 Kreaturen,
 sonst wenige Zeilen), Events und Routen gar nicht (die längeren Feiertage ändern nur `end_time`, die Instanz-Dateien
-vor allem Pfade, Spawngruppen und Skripte). Die Zuordnung jeder Änderung steht in den Commit-Nachrichten von Paket F.
+vor allem Pfade, Spawngruppen und Skripte). Jede Änderung wurde in der Paket-Sitzung einer Update-Datei zugeordnet
+(Skripte im Scratch-Ordner, nicht im Repo); die Commit-Nachrichten von Paket F fassen das nach Dateien zusammen.
 
 **Offene Punkte für das Update-Paket** (neuer classic-db-Commit; **erledigt mit Paket F**, Ergebnis je Punkt):
 
@@ -194,8 +196,8 @@ vor allem Pfade, Spawngruppen und Skripte). Die Zuordnung jeder Änderung steht 
   *Ergebnis:* bestätigt; die Geräte bekamen mit `4876_TDB-0017_dummy_loot_CREATOR_LOOT.sql` Loot und verdrängten
   Murphy West (1483, Leinenstoff) und Mechano-Frostwalker (6227, Kupfermodulator) aus den besten 6. Entschieden für
   eine **enge allgemeine Regel** statt einer Ausnahme (byte-gleich mit EldoUI bindet seit Paket E nicht mehr, und
-  `creatures.json` gibt es nicht mehr): Kreaturen, die ein Ingenieurs-Gerät (Item-Klasse 7/3) beschwört, sind keine
-  Farmquelle. Sie entfernt bei `ec4f596` nur 2674, bei `be949c5` 2673, 2674, 2676, 12426 und holt 1483 und 6227
+  `creatures.json` gibt es nicht mehr): Kreaturen ohne Spawn, die ein Ingenieurs-Gerät (Item-Klasse 7/3) beschwört,
+  sind keine Farmquelle. Sie entfernt bei `ec4f596` nur 2674, bei `be949c5` 2673, 2674, 2676, 12426 und holt 1483 und 6227
   zurück; die Alternativen „nur mit Spawn“ (131 echte Farmquellen weg) und „von keinem Item beschworen“ (Dig Rat weg)
   sind verworfen. Einzelheiten im README, „Creatures.lua“ und „Bekannte Eigenheiten“.
 - Die Regeln mit nur einem Beleg (README, „Bekannte Eigenheiten“) mit den neuen Daten prüfen. *Ergebnis:* keine
@@ -614,7 +616,7 @@ englischen Namen (geprüft im Harness). Was folgt, ist der Stand bis dahin.
 | Ziele der Zugänge `attunes` (ohne `doorQuest`), `attuneOrder`, `attuneForever`; benannte Ausnahmen der Klassenketten (`notClassChain`, 4) | Attunements.lua | 13 Ziele | `overrides/attunements.json` (P7 ✅) | Quests, Items, Fraktion und Instanz existieren (`WARNING`); jedes Ziel steht genau einmal in der Reihenfolge, `links` zeigen auf Ziele, `kind`/`group`/`side`/`flags` aus der erlaubten Menge (Exit-Code 2); `notClassChain` noch nötig |
 | Phasen `phases`, `phaseByFaction`, `phaseHonor`, Event-`phase` | Events.lua | 6 Phasen, 3 Fraktionen, 12 Events | `overrides/phases.json` (P7 ✅) | Event steht in `LD.events`, Fraktion kommt in classic-db vor (`WARNING`); jede genannte Phase steht in `phases` (Exit-Code 2) |
 | Notizen `itemNotes`, `roleNotes` | Items.lua, Events.lua | 5 + 5 Texte | `overrides/notes.json` | Item existiert |
-| Benannte Ausnahmen zu Creatures (bisher spawnCount von Balnazzar) | Creatures.lua | 1 | `overrides/creatures.json` (von Hand, mit Begründung; `extract.HAND_KEPT`) | Kreatur steht in `LD.mobs`; Ausnahme noch nötig |
+| ~~Benannte Ausnahmen zu Creatures (spawnCount von Balnazzar)~~ | Creatures.lua | 0 | `overrides/creatures.json` **ist seit Paket E weg** (spawnCount entfiel mit format 2); `Creatures.lua` hat keine benannte Ausnahme mehr, die Geräte-Regel von Paket F ist eine allgemeine Regel | – |
 | Benannte Ausnahmen der Weltdrops (Rezepte, die die Regel zu Weltdrops macht, EldoUI nicht) | World.lua | 11 | `overrides/world.json` (`notWorldDrop`, von Hand, mit Begründung; `extract.HAND_KEPT`) | Item existiert; die Regel braucht die Ausnahme noch |
 | Instanzen: Namen, Karte, Art, Stufen, Größe, Status, Aliase, Eltern, Gebiet, Phase, Boss-Reihenfolge mit `rare`/`also`/`object`, Flügel, die Quests, die die Zonenregel nicht stellt (229), `instanceOrder`, `groups` | Instances.lua | 33 Instanzen, 272 Bosse, 4 Gruppen | `overrides/instances.json` (P7 ✅) | Karte, Boss-NPCs, Objekte und Quests existieren; jeder Boss (Rang 3 oder Kredit von `instance_encounters`) mit Loot ist genannt; Hand-Quest noch nötig (`WARNING`); Aliase eindeutig, Reihenfolge vollständig, Flügel und `parent` passen, keine Quest doppelt, `kind`/`status` aus der erlaubten Menge, `phase` steht in `phases.json` (Exit-Code 2) |
 | Benannte Ausnahmen zu Spawns und Services (P6: Waffenmeister kommen aus dem Untertitel, keine Liste) | Spawns.lua, Services.lua | 1 + 1 | `overrides/spawns.json` (`spawnsOf`), `overrides/services.json` (`name`), von Hand mit Begründung (`extract.HAND_KEPT`) | Kreatur steht in der Tabelle; die Ausnahme ist noch nötig |
@@ -770,13 +772,17 @@ So lief Paket F; die Schritte gelten für jeden neuen classic-db-Stand, den der 
    `KNOWN_LOCALE_ERRORS` darf durch).
 4. **Erzeugen in einen Scratch-Ordner** (`--data` auf eine Kopie von `EldoUI_LootData/`) und jede Änderung
    erklären: die Momentaufnahmen Tabelle für Tabelle vergleichen (nach Schlüssel), jede geänderte Ausgabezeile einer
-   geänderten Eingabezeile und diese einer Update-Datei zuordnen (Guids über `SET @CGUID` auflösen). Eine Änderung
+   geänderten Eingabezeile und diese einer Update-Datei zuordnen. Guids stehen nicht immer als Zahl in der Datei:
+   `SET @CGUID := <n>` mit `@CGUID+<k>` auflösen, und Folgen wie in 4852 (`SET @MOVID=@CGUID; SET @CGUID=@CGUID+1`,
+   dazwischen auch feste `SET @MOVID=<n>`) der Reihe nach mitzählen; Instanz-Dateien setzen `@CGUID` je Instanz
+   (Zul'Gurub 3090000). Eine Änderung
    ohne Quelle ist ein Generatorfehler. Warnungen einzeln ansehen; `overrides/version.json` meldet sich immer.
 5. **Hand-Daten und Regeln:** prüfen, dass `overrides/*.json` auf Vorhandenes zeigt, und die Regeln mit nur einem
    Beleg (README) samt den Spielräumen der Schwellen nachmessen.
 6. **Version:** `overrides/version.json` (`con-<n+1>`, `attuneVersion` mit 7 Zeichen des Commits), `.toc`
-   `Version` und `X-Data-Source`; dann `generate.py --db <snap-neu>` ins Repo, `--check` neu 0, gegen den alten
-   Stand ≠ 0.
+   `Version` und `X-Data-Source` (`tools/ci/check_toc.py` prüft beide gegen `Core.lua`); dann
+   `generate.py --db <snap-neu>` ins Repo, `--check` neu 0, gegen den alten Stand ≠ 0. Der Test von
+   `test_watch_lootdata.py` zum letzten Wechsel nennt den Commit fest und muss mitwandern.
 7. **Forever-Overlay:** `tools/forever/generate.py --only item_overlay` (lootdata vor forever); jede Änderung muss
    aus `Items.lua` folgen; danach `tools/forever/generate.py --check`.
 8. **Tests:** `test_generate.py`, `test_watch_lootdata.py`, `lua5.1 tools/lootguide/test_lootdata_format.lua`
