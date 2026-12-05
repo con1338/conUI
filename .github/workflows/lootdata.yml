@@ -1,16 +1,18 @@
 # Loot data check, by hand and once a week: conUI's own generator
 # (tools/lootdata, stage 3) builds EldoUI_LootData/ again from
 # cmangos/classic-db at the commit Core.lua names (LD.commit) and compares
-# it with the files in the repository, byte for byte:
+# it with the files in the repository, byte for byte (but the first line):
 #
 #   1. classic-db at exactly that commit (--depth 1, no LFS files);
 #   2. MariaDB from Ubuntu's packages (mariadb-server-core, 10.11), and
 #      tools/lootdata/build_db.sh starts its own private server with it.
 #      That is the way build_db.sh is built and checked locally (the same
-#      server options, utf8mb4, no password, no network port). A service
-#      container would bring the image's own configuration and needs a
-#      client and a password; build_db.sh takes one with LOOTDATA_MYSQL,
-#      but nobody runs that path locally;
+#      server options, utf8mb4, no password, no network port, no file
+#      access). A service container would bring the image's own
+#      configuration and needs a client and a password; build_db.sh takes
+#      one with LOOTDATA_MYSQL, but nobody runs that path locally. On the
+#      runner, apt removes the preinstalled MySQL 8 packages to make room
+#      (mariadb-server-core conflicts with mysql-server-8.0);
 #   3. build_db.sh: dump, updates, instances, locales, then the snapshot;
 #   4. generate.py --db <snapshot> --check: every one of the 17 files;
 #   5. tools/forever/generate.py --only item_overlay --check: the Forever
@@ -18,28 +20,36 @@
 #      loot data (tools/lootdata/BAUPLAN.md, section 7).
 #
 # The job summary shows the commit, the time of each step and the result
-# per file; the snapshot is kept as an artifact for 7 days (about 13 MB).
-# Nothing of it goes into the repository. A difference, a warning or an
-# error makes the run red.
+# per file (or the end of build_db.sh's log); the snapshot is kept as an
+# artifact for 7 days (about 13 MB). Nothing of it goes into the
+# repository. A difference, a warning or an error makes the run red.
 #
 # Network: build_db.sh fetches the client table CreatureSpellData from
 # wago.tools (tools/forever/wago.py) and checks its sha256. If wago.tools
-# does not answer or the table has other rows, the run goes red at the
-# step "Datenbank bauen" with a message that says which; the way out is a
-# local build with LOOTDATA_CLIENT_CSV=<folder> (tools/lootdata/README.md),
+# does not answer, refuses or the table has other rows, the run goes red at
+# the step "Datenbank bauen" with a message that says which; the way out is
+# a local build with LOOTDATA_CLIENT_CSV=<folder> (tools/lootdata/README.md),
 # or setting the new hash in tools/lootdata/export.py on purpose after a
 # look at the rows. Step 5 also reads wago.tools (the Forever client).
 #
-# classic-db watcher, only on the schedule and by hand: is classic-db's HEAD
-# newer than LD.commit? Then it opens or updates one issue with the label
-# "classic-db": the new update files, the tables they change that the
-# generators read, and the changed lines per file after building the new
-# commit (tools/lootdata/watch_lootdata.py). No pull request: a new state
-# needs a look in the game.
+# classic-db watcher, only on the schedule and by hand, in two jobs
+# (tools/lootdata/watch_lootdata.py):
+#   * "prüfen und bauen" (no issue rights; issues: read to see what is
+#     reported): is classic-db's HEAD newer than LD.commit? Only then apt,
+#     the build of the new commit and the report (new update files, the
+#     tables they change that the generators read, the changed lines per
+#     file), as an artifact. This job runs classic-db's SQL, so nothing in
+#     it can write to the repository or its issues, and no step that runs
+#     classic-db's files gets a token.
+#   * "Issue" (issues: write): reads only that report, runs no git and no
+#     SQL, and opens, updates or closes the one issue per LD.commit (label
+#     "classic-db").
+# No pull request: a new state needs a look in the game.
 #
-# Pull requests that touch tools/lootdata/, EldoUI_LootData/ or this file
-# run the check (not the watcher), so a change shows here before it is
-# merged.
+# Pull requests that touch what the check reads (tools/lootdata/, the
+# Forever generator and wago.py, EldoUI_LootData/, ItemOverlay.lua or this
+# file) run the check, not the watcher, so a change shows here before it
+# is merged.
 #
 # GitHub runs scheduled workflows only from the default branch (main).
 # Start it by hand under Actions > Loot-Daten > Run workflow.
@@ -52,7 +62,11 @@ on:
   pull_request:
     paths:
       - "tools/lootdata/**"
+      - "tools/forever/wago.py"
+      - "tools/forever/generate.py"
+      - "tools/forever/gen/**"
       - "EldoUI_LootData/**"
+      - "EldoUI/Data/ItemOverlay.lua"
       - ".github/workflows/lootdata.yml"
 
 permissions:
@@ -75,6 +89,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Commit aus Core.lua lesen
         id: commit
@@ -125,10 +141,10 @@ jobs:
         run: |
           t0=$SECONDS
           trap 'rc=$?; echo "| generate.py --check | $((SECONDS - t0)) s | $rc |" >> "$WORK/times.md"' EXIT
-          python3 tools/lootdata/generate.py --db "$WORK/snap" --check --summary "$WORK/check.md"
+          python3 -I tools/lootdata/generate.py --db "$WORK/snap" --check --summary "$WORK/check.md"
 
       - name: Forever-Overlay prüfen (item_overlay --check)
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.commit.outputs.commit != '' }}
         run: |
           t0=$SECONDS
           trap 'rc=$?; echo "| item_overlay --check | $((SECONDS - t0)) s | $rc |" >> "$WORK/times.md"' EXIT
@@ -149,8 +165,16 @@ jobs:
             if [ -f "$WORK/check.md" ]; then
               cat "$WORK/check.md"
             else
-              echo "Kein Vergleich: ein Schritt davor ist gescheitert (siehe oben)."
+              echo "Kein Vergleich: ein Schritt davor ist gescheitert."
               echo
+              if [ -f "$WORK/build.log" ]; then
+                echo "Ende von \`build_db.sh\`:"
+                echo
+                echo '```'
+                tail -n 20 "$WORK/build.log"
+                echo '```'
+                echo
+              fi
             fi
             if [ -f "$WORK/overlay.log" ]; then
               echo "**Forever-Overlay** (\`tools/forever/generate.py --only item_overlay --check\`):"
@@ -176,23 +200,74 @@ jobs:
           if-no-files-found: error
 
   watch:
-    name: classic-db-Wächter
+    name: classic-db-Wächter (prüfen und bauen)
     if: ${{ github.event_name != 'pull_request' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
       contents: read
-      issues: write
+      issues: read
+    outputs:
+      todo: ${{ steps.status.outputs.todo }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
-      - name: MariaDB installieren (für den Neubau eines neuen Stands)
+      - name: Neuer classic-db-Stand?
+        id: status
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 -I tools/lootdata/watch_lootdata.py --status
+
+      - name: MariaDB installieren (nur für einen neuen Stand)
+        if: ${{ steps.status.outputs.build == 'true' }}
         run: |
           sudo apt-get update -q
           sudo apt-get install -y -q --no-install-recommends mariadb-server-core mariadb-client-core
           mariadbd --version
 
-      - name: Neuen classic-db-Stand prüfen
+      # No token here: this step runs classic-db's SQL (build_db.sh).
+      - name: Bericht (Neubau des neuen Stands)
+        if: ${{ steps.status.outputs.todo == 'true' }}
+        env:
+          BUILD: ${{ steps.status.outputs.build }}
+        run: |
+          flags=()
+          if [ "$BUILD" = true ]; then flags=(--build); fi
+          python3 -I tools/lootdata/watch_lootdata.py --report "$RUNNER_TEMP/report/report.json" \
+            --work "$RUNNER_TEMP/watch" "${flags[@]}"
+
+      - name: Bericht bereitstellen
+        if: ${{ always() && steps.status.outputs.todo == 'true' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: lootdata-watch-report
+          path: ${{ runner.temp }}/report
+          retention-days: 7
+          if-no-files-found: error
+
+  watch-issues:
+    name: classic-db-Wächter (Issue)
+    needs: watch
+    if: ${{ !cancelled() && needs.watch.outputs.todo == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: lootdata-watch-report
+          path: ${{ runner.temp }}/report
+
+      # Reads only the report: no git, no SQL from classic-db.
+      - name: Issue anlegen, aktualisieren oder schließen
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: python3 tools/lootdata/watch_lootdata.py --issues --build --work "$RUNNER_TEMP/watch"
+        run: python3 -I tools/lootdata/watch_lootdata.py --issues --from-report "$RUNNER_TEMP/report/report.json"
