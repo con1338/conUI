@@ -12,29 +12,35 @@ local CHANNELS = { [1] = "tradeGeneral", [2] = "tradeChannel", [26] = "tradeLook
 -- are folded (E:FoldText: lower case, no accents, "ü" -> "u"); the first word
 -- of a line only. A German client also adds the game's own names of the
 -- crafts (C_Spell) and of the coins (SILVER_AMOUNT: "Silber"), see NewState.
--- Not taken: "k" (5k is a thousand gold in chat, not Kupfer), "ek".
+-- Not taken: "k" (5k is a thousand gold in chat, not Kupfer), "ek",
+-- "kaufen" ("Kaufen Leute ein?" asks). "Biete" before a role offers a
+-- player ("Biete Heiler für Strat") and before a price a payment ("Biete
+-- 20g für Arkanitbarren"): no offer (OFFER_NOT).
 local MARKERS = {
 	wts = "sell", selling = "sell", saelger = "sell", verkaufe = "sell", vends = "sell", vendo = "sell",
 	vk = "sell", verkaufen = "sell", verkauf = "sell", biete = "sell",
 	wtb = "buy", buying = "buy", kober = "buy", koeber = "buy", kaufe = "buy", achete = "buy", compro = "buy",
-	kaufen = "buy",
 	lf = "find", lfw = "find", soger = "find", soeger = "find", suche = "find", cherche = "find", busco = "find",
 }
 local SERVICES = {
 	{ function() return L["Enchanting"] end, 7411, "enchant", "enchanting", "fortryllelse", "fortryller",
-		"verzauberkunst", "verzauberung", "verzauberungen", "verzauberer", "vz" },
+		"verzauberkunst", "verzauberung", "verzauberungen", "verzauberer", "vz", "vzler" },
 	{ function() return L["Lockpicking"] end, 1804, "lockpick", "lockpicking", "pick lock", "låseåbning",
 		"schlossknacken", "schlossknacker" },
 	{ function() return L["Tailoring"] end, 3908, "tailoring", "tailor", "skrædder", "schneiderei", "schneider" },
 	{ function() return L["Leatherworking"] end, 2108, "leatherworking", "leatherworker", "læderarbejde",
 		"lederverarbeitung", "lederverarbeiter" },
 	{ function() return L["Blacksmithing"] end, 2018, "blacksmithing", "blacksmith", "smedearbejde", "schmiedekunst", "schmied" },
-	{ function() return L["Alchemy"] end, 2259, "alchemy", "alchemist", "alkymi", "alchemie" },
-	{ function() return L["Engineering"] end, 4036, "engineering", "engineer", "ingeniørkunst", "ingenieurskunst", "ingenieur" },
+	{ function() return L["Alchemy"] end, 2259, "alchemy", "alchemist", "alkymi", "alchimie", "alchimist", "alchi", "alchemie" },
+	{ function() return L["Engineering"] end, 4036, "engineering", "engineer", "ingeniørkunst", "ingenieurskunst", "ingenieur", "ingi" },
 	{ function() return L["Cooking"] end, 2550, "cooking", "cook", "madlavning", "kochkunst" },
 }
 local COINS = { g = 1, gold = 1, guld = 1, s = 2, silver = 2, ["sølv"] = 2, c = 3, copper = 3, kobber = 3,
 	silber = 2, kupfer = 3 }
+-- Words after "biete" that make the line no offer: roles (a player offers
+-- to join, folded).
+local OFFER_NOT = { tank = true, tanks = true, heiler = true, heilerin = true, heal = true, heals = true, healer = true,
+	dd = true, dds = true, dps = true, schaden = true }
 local COIN_GLOBALS = { "GOLD_AMOUNT", "SILVER_AMOUNT", "COPPER_AMOUNT" }
 local WORD = "[%w\128-\255]"
 
@@ -109,6 +115,11 @@ local function OfferParts(body, state)
 	if not kind then return end
 
 	local folded = E:FoldText(subject)
+	if E:FoldText(mark) == "biete" then
+		local first = folded:match("^[^ ]+")
+		local _, at = Price(subject, state.coins)
+		if (first and OFFER_NOT[first]) or at == 1 then return end
+	end
 	local service
 	for index, words in ipairs(state.services) do
 		for _, word in ipairs(words) do

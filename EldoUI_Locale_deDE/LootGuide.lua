@@ -358,7 +358,7 @@ E:RegisterLocale("deDE", function() return {
 	["Ahn'Qiraj sets"] = "Ahn'Qiraj-Sets",
 	["Aimed Shot, Multi-Shot and Arcane Shot"] = "Gezielter Schuss, Mehrfachschuss und Arkaner Schuss",
 	["Alcaz Prison"] = "Alcaz Prison",
-	["Alchemy"] = "Alchemie",
+	["Alchemy"] = "Alchimie",
 	["Alert card with a button"] = "Hinweiskarte mit Schaltfläche",
 	["Alert sound"] = "Alarmton",
 	["Alerts off"] = "Hinweise aus",
