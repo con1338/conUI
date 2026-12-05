@@ -367,7 +367,7 @@ def render(report, limit=MAX_LIST):
             if header_only:
                 lines += ["", "Nur die erste Zeile: " + listing(["`%s`" % p for p in header_only], limit)]
             if check["warnings"]:
-                lines += ["", "Warnungen des Generators (beim Wechsel erwartet: `overrides/version.json`, "
+                lines += ["", "Warnungen des Generators (beim Wechsel erwartet, z. B. `overrides/version.json` oder "
                           "`snapshotCount`; die anderen ansehen):"]
                 lines += ["- %s" % clean(w, 300) for w in check["warnings"][:limit]]
                 if len(check["warnings"]) > limit:
