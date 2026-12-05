@@ -43,6 +43,18 @@ The in-game **What's New** page (`/eui whatsnew`) shows the highlights of each v
 - The loot data (EldoUI_LootData) is version con-1 in record format 2, our own: it leaves out what nothing read (the item spell list, the creature spawn count and type, the object type and object loot table, three quest fields, the rare flags, the event schedule, content phases and role notes, the instances' areas and phases, the licence line and two counts), and the Simplified Chinese names are gone (English and German stay). The Loot Guide reads format 2 only; an older loot data folder shows as needing an update. The guild sync of attunements compares the loot data's own version, so it no longer matches EldoUI players.
 - The loot data is version con-2, from classic-db be949c5 (2026-12-04) instead of ec4f596 (2026-09-22): new spawn camps for about 150 creatures, most of them in Ashenvale, Stonetalon Mountains, Winterspring, Azshara, Durotar and Teldrassil, the Blood Red Key drops at 10 % instead of 4 %, and the druid Aquatic Form chains lead night elves and tauren to their own Trial of the Lake. Creatures a player places with an Engineering device (target dummies, the Compact Harvest Reaper) no longer count as farming spots, also those that now have loot, so the Advanced Target Dummy is gone from the creature list. The guild sync of attunements compares con-2-be949c5.
 
+#### Fixed
+
+- The item page no longer says that the sources it does not list have small chances when they do not. The loot data names the best eight drops of an item; Robo-mechanical Guts hid four creatures in Gnomeregan that drop it at 80 %, as often as the listed ones. Hidden drops as good as the weakest listed one are now listed too, and the line under the list says how many are left and the best chance any of them has ("3 more sources with a chance of at most 5% each are not listed.").
+- Two German names from the loot data are correct now: Arkaner Nullifizierer X-21 (it read "Arkaner 'ifizierer X-21") and the quest Atiesh, der korrumpierte Hohestab (it showed the English title in brackets). The loot data's German names come from classic-db, where both are broken.
+
+### Chat
+
+#### Improved
+
+- The Trade Board reads German chat: "VK", "Verkaufe", "Verkaufen", "Verkauf", "Biete", "Kaufe" and "Kaufen" start an offer ("Suche" already did, with a craft or an item link), the crafts are known by their German names and short forms (Verzauberung or VZ, Schlossknacken, Schneiderei, Lederverarbeitung, Schmiedekunst or Schmied, Alchemie, Ingenieurskunst or Ingenieur, Kochkunst), and prices in Silber and Kupfer count. Kupfer inside a word (Kupferbarren) is no price, and "5k" stays no price either. English, Danish, French and Spanish lines are read as before.
+- The Group Board reads German group posts: "suche Gruppe" is a player looking for a group, "Suche Tank für BRD" or "Suchen noch Heiler für SM" a group looking for a role, and after LFM it finds the roles behind brauche, brauchen, benötigt, suche and suchen, with Heiler, DD and Schaden as roles ("LFM BFD brauchen noch Heiler und DD"). "Suche Gilde" or "Brauche Hilfe bei Quest" are no group posts. English and Danish posts are read as before.
+
 ### Combat
 
 #### Fixed

@@ -134,7 +134,7 @@ Hash der Client-Tabelle).
 | `gen/luaread.py` | liest Lua-Literale der Datendateien zurück (für `overrides/extract.py` und Tests) |
 | `overrides/` | handgepflegte Eingaben als JSON (GPL-3.0-or-later, [`overrides/README.md`](overrides/README.md)); `extract.py` zieht sie einmalig aus den heutigen Lua-Dateien. Bisher: `notes.json` (`itemNotes`) und, von Hand und nicht aus den Lua-Dateien (`extract.HAND_KEPT`), `quests.json` (benannte Ausnahmen der Quest-Auswahl und von `questByItem`, je mit Begründung), `world.json`
 (benannte Ausnahmen von `LD.worldDrops`), `spawns.json` und `services.json` (benannte Ausnahmen von `Spawns.lua` und
-`Services.lua`) und `version.json` (`LD.version`, `attuneVersion` und der Commit, für den sie gelten); aus den Lua-Dateien gezogen und danach von Hand eingegrenzt: `instances.json`, `attunements.json` (Abschnitt unten) |
+`Services.lua`), `names_de.json` (benannte Korrekturen kaputter deutscher Namen aus classic-db, für `Locale/deDE.lua`) und `version.json` (`LD.version`, `attuneVersion` und der Commit, für den sie gelten); aus den Lua-Dateien gezogen und danach von Hand eingegrenzt: `instances.json`, `attunements.json` (Abschnitt unten) |
 | `fixtures/snapshot/` | kleine Momentaufnahme für `test_generate.py` |
 | `watch_lootdata.py` | der classic-db-Wächter (unten); die Issue-Anfragen teilt er mit dem Forever-Wächter über `tools/ci/gh_issues.py` |
 | `test_watch_lootdata.py` | Offline-Tests des Wächters: ein classic-db als Git-Ordner über `file://`, ein Stand-in für GitHub |
@@ -735,7 +735,7 @@ hat, ist eine `WARNING` (Exit-Code 1, die Datei wird trotzdem geschrieben).
 
 ## Locale/deDE.lua (gen/locale.py)
 
-Byte-genau, ohne Ausnahme (10 878 Items, 5 118 Mobs, 651 Objekte, 4 134 Quest-Titel, 2 604 Questtexte). Nur Deutsch:
+Byte-genau bis auf die benannten Korrekturen unten (10 878 Items, 5 118 Mobs, 651 Objekte, 4 134 Quest-Titel, 2 604 Questtexte). Nur Deutsch:
 `Locale/zhCN.lua` (chinesische Item-, Kreatur- und Objektnamen, keine Quests) fiel mit format 2 weg, andere Sprachen
 braucht der Nutzer nicht. Die Texte kommen aus den Locale-Tabellen der Momentaufnahme (`de.*` mit den Spalten
 `_loc3`), so wie sie dort stehen; NULL und leere Texte fallen weg (352 leere Texte bei
@@ -751,6 +751,24 @@ braucht der Nutzer nicht. Die Texte kommen aus den Locale-Tabellen der Momentauf
 
 Die deutschen Quest-Titel enthalten die vier Korrekturen aus `locales/OtherLocales_cmangos_fixes.sql` (z. B. 3301
 „Mura Runentotem“); `build_db.sh` wendet die Datei nach den deutschen Dateien an.
+
+**Benannte Korrekturen** (`overrides/names_de.json`): je Block (`items`, `mobs`, `objects`, `quests`; `questText` hat
+keine) `{id: {name, classicdb, why}}`. `name` wird statt des Textes der Momentaufnahme geschrieben, `classicdb` ist der
+Text in classic-db, als die Korrektur entstand. Eine `WARNING`, wenn classic-db inzwischen etwas anderes hat (vielleicht
+selbst korrigiert: prüfen, ob die Korrektur noch nötig ist) oder die englischen Dateien die ID nicht mehr führen. Bei
+`be949c5` zwei, beide mit der deutschen Wowhead-Classic-Seite belegt:
+
+- Mob 6232: „Arkaner 'ifizierer X-21“ → „Arkaner Nullifizierer X-21“ (in `locales_creature_german.sql` fehlt „Null“).
+- Quest 9251: „[Atiesh, the Befouled Greatstaff]“ → „Atiesh, der korrumpierte Hohestab“ (englischer Platzhalter in
+  Klammern).
+
+Gesucht wurde nach einem Apostroph am Wortanfang, doppelten und überzähligen Leerzeichen, Mojibake, Platzhaltern und
+Klammern, englischen Wörtern in deutschen Namen und Namen gleich dem englischen. Nicht geändert, weil ohne Beleg oder
+im Spiel genauso: die Quests 9257, 9269, 9270, 9271 („[Atiesh, Greatstaff of the Guardian]“; Wowhead lieferte die
+Seiten nicht), die Objekte 180055, 180743, 180746, 180747, 180748, 180793 (englisch in Klammern, Wowhead Classic de
+zeigt sie genauso), Item 18970 „Ring of Critical Testing 2“ (Testgegenstand, auch auf Wowhead de englisch) und die
+rund 1 100 Mobs, deren deutscher Name gleich dem englischen ist (meist Eigennamen; Titel wie „Marshal“ und „Captain“
+blieben im deutschen Classic englisch).
 
 `locale` liest `Items.lua`, `Creatures.lua`, `Services.lua`, `Quests.lua` und `Journey.lua` über `data(path)`; ihre
 Generatoren laufen vorher (der von `Services.lua`, P6, muss vor `locale` stehen). Keine Datei liest die
