@@ -151,11 +151,12 @@ function Kit.ChanceColor(chance)
 	return unpack(Kit.SECONDARY)
 end
 
+-- A drop chance as a percent, with the language's decimal mark ("1,5%").
 function Kit.ChanceText(chance)
 	if type(chance) ~= "number" then return end
-	if chance < 0.1 then return "<0.1%" end
+	if chance < 0.1 then return E:LocalDecimals("<0.1%") end
 	if chance >= 10 or chance == math.floor(chance) then return ("%d%%"):format(math.floor(chance + 0.5)) end
-	return ("%.1f%%"):format(chance)
+	return E:LocalDecimals(("%.1f%%"):format(chance))
 end
 
 ---------------------------------------------------------------------------

@@ -1,0 +1,38 @@
+{
+ "items": {},
+ "mobs": {
+  "6232": {
+   "name": "Arkaner Nullifizierer X-21",
+   "classicdb": "Arkaner 'ifizierer X-21",
+   "why": "classic-db's locales_creature_german.sql lost 'Null' from the name (English Arcane Nullifier X-21, a Gnomeregan mob); the German Wowhead Classic page of npc 6232 has Arkaner Nullifizierer X-21."
+  }
+ },
+ "objects": {},
+ "quests": {
+  "9251": {
+   "name": "Atiesh, der korrumpierte Hohestab",
+   "classicdb": "[Atiesh, the Befouled Greatstaff]",
+   "why": "classic-db's locales_quest_german.sql has the English title in brackets (a placeholder). The German Wowhead Classic page of quest 9251 has Atiesh, der korrumpierte Hohestab; that page is the only source: classic-db has no item of this name, and its German texts give Befouled elsewhere as beschmutzt (items 4510, 16408, quest 1918) and use korrumpiert nowhere, so the game's own word is not certain."
+  },
+  "9257": {
+   "name": "Atiesh, Hohestab des Wächters",
+   "classicdb": "[Atiesh, Greatstaff of the Guardian]",
+   "why": "classic-db's locales_quest_german.sql has the English title in brackets (a placeholder). The quest rewards one of the items 22589, 22630, 22631, 22632 and asks for 22737, all named Atiesh, Greatstaff of the Guardian in English and Atiesh, Hohestab des Wächters in German; the German quest text says Atiesh, den Hohestab des Wächters; and 355 of the 369 quests whose English title is an English item name have that item's German name as their German title."
+  },
+  "9269": {
+   "name": "Atiesh, Hohestab des Wächters",
+   "classicdb": "[Atiesh, Greatstaff of the Guardian]",
+   "why": "classic-db's locales_quest_german.sql has the English title in brackets (a placeholder). The quest rewards one of the items 22589, 22630, 22631, 22632 and asks for 22737, all named Atiesh, Greatstaff of the Guardian in English and Atiesh, Hohestab des Wächters in German; the German quest text says Atiesh, den Hohestab des Wächters; and 355 of the 369 quests whose English title is an English item name have that item's German name as their German title."
+  },
+  "9270": {
+   "name": "Atiesh, Hohestab des Wächters",
+   "classicdb": "[Atiesh, Greatstaff of the Guardian]",
+   "why": "classic-db's locales_quest_german.sql has the English title in brackets (a placeholder). The quest rewards one of the items 22589, 22630, 22631, 22632 and asks for 22737, all named Atiesh, Greatstaff of the Guardian in English and Atiesh, Hohestab des Wächters in German; the German quest text says Atiesh, den Hohestab des Wächters; and 355 of the 369 quests whose English title is an English item name have that item's German name as their German title."
+  },
+  "9271": {
+   "name": "Atiesh, Hohestab des Wächters",
+   "classicdb": "[Atiesh, Greatstaff of the Guardian]",
+   "why": "classic-db's locales_quest_german.sql has the English title in brackets (a placeholder). The quest rewards one of the items 22589, 22630, 22631, 22632 and asks for 22737, all named Atiesh, Greatstaff of the Guardian in English and Atiesh, Hohestab des Wächters in German; the German quest text says Atiesh, den Hohestab des Wächters; and 355 of the 369 quests whose English title is an English item name have that item's German name as their German title."
+  }
+ }
+}

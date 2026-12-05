@@ -20,6 +20,15 @@ is):
   questText  the keys of LD.quests only (as LD.questText; two quests have a
              German text but no English one, 9339 and 9365)
 
+overrides/names_de.json (schema in gen/overrides.py) holds named
+corrections of German names that are broken in classic-db: per block
+(items, mobs, objects, quests) {id: {name, classicdb, why}}. name is
+written instead of the snapshot's text; classicdb is the text classic-db
+had when the correction was made. warnings() names a correction whose
+snapshot text is no longer classicdb (classic-db changed it, perhaps fixed
+it: check whether the correction is still needed) or whose id the English
+files no longer list. questText has no corrections.
+
 Each block by id. The German quest titles include the four corrections of
 locales/OtherLocales_cmangos_fixes.sql (build_db.sh applies it after the
 German files). Only German and English are wanted (format 1 also had
@@ -33,11 +42,16 @@ one; no file reads the locale files.
 
 Licensed Apache-2.0 like the rest of conUI (tools/lootdata/README.md).
 """
-from . import common, luaread
+import os
+
+from . import common, luaread, overrides as overrides_
 
 NAME = "locale"
 OUTPUTS = ["Locale/deDE.lua"]
 TABLES = ["de.locales_item", "de.locales_creature", "de.locales_gameobject", "de.locales_quest"]
+
+OVERRIDES = os.path.join(overrides_.FOLDER, "names_de.json")
+CORRECTED = ["items", "mobs", "objects", "quests"]   # the blocks names_de.json may correct
 
 # output -> (client locale, snapshot database, locale column number)
 LOCALES = {"Locale/deDE.lua": ("deDE", "de", 3)}
@@ -78,8 +92,16 @@ def names(snap, db, number, table, column, ids):
     return out
 
 
-def locale_text(snap, ids, path):
+def load_overrides(path=None):
+    """{block: {id: (name, classicdb, why)}} of overrides/names_de.json."""
+    raw = overrides_.load(path or OVERRIDES, overrides_.NAMES_DE)
+    return {block: {int(k): (v["name"], v["classicdb"], v["why"]) for k, v in raw[block].items()}
+            for block in CORRECTED}
+
+
+def locale_text(snap, ids, path, overrides_path=None):
     client, db, number = LOCALES[path]
+    corrections = load_overrides(overrides_path)
     lines = [
         common.header(snap.commit),
         "",
@@ -90,6 +112,9 @@ def locale_text(snap, ids, path):
     ]
     for block, table, column in BLOCKS:
         table_names = names(snap, db, number, table, column, ids[block])
+        for entry, (name, _was, _why) in corrections.get(block, {}).items():
+            if entry in ids[block]:
+                table_names[entry] = name
         lines.append("LD.L.%s = {" % block)
         lines += ["[%d]=%s," % (entry, common.lua_string(table_names[entry])) for entry in sorted(table_names)]
         lines.append("}")
@@ -97,6 +122,27 @@ def locale_text(snap, ids, path):
     return "\n".join(lines)
 
 
-def generate(snap, data):
+def generate(snap, data, overrides_path=None):
     ids = listed(data)
-    return {path: locale_text(snap, ids, path) for path in OUTPUTS}
+    return {path: locale_text(snap, ids, path, overrides_path) for path in OUTPUTS}
+
+
+def warnings(snap, data, overrides_path=None):
+    """A correction whose snapshot text is no longer the one it was made
+    for, or whose id the English files no longer list."""
+    ids = listed(data)
+    tables = {block: (table, column) for block, table, column in BLOCKS}
+    out = []
+    for block, entries in sorted(load_overrides(overrides_path).items()):
+        if not entries:
+            continue
+        table, column = tables[block]
+        now = names(snap, "de", 3, table, column, set(entries))
+        for entry, (_name, was, _why) in sorted(entries.items()):
+            where = "overrides/names_de.json: %s: %d" % (block, entry)
+            if entry not in ids[block]:
+                out.append("%s is not listed by the English files; the correction is no longer needed" % where)
+            elif now.get(entry, "") != was:
+                out.append("%s is %r in classic-db, the correction was made for %r: check whether it is still "
+                           "needed" % (where, now.get(entry, ""), was))
+    return out

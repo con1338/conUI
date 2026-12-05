@@ -1037,6 +1037,23 @@ local function UnlistedQuestSources(seen, listed)
 	return ids
 end
 
+-- One drop of LD.sources ("n<npc>:<chance>" or "o<object>:<chance>").
+local function DropEntry(kind, id, chance)
+	local value, questOnly = Chance(chance)
+	local entry = { kind = kind == "n" and "npc" or "object", id = id, chance = value, questOnly = questOnly }
+	if kind == "n" then
+		local mob = LG:Mob(id)
+		if mob then
+			entry.name, entry.instance, entry.rank = mob.name, mob.instance, mob.rank
+			entry.minLevel, entry.maxLevel = mob.minLevel, mob.maxLevel
+		end
+		entry.event = LG:EventFor("npc", id)
+	else
+		entry.name = LG:ObjectName(id)
+	end
+	return entry
+end
+
 local function BuildSources(itemID)
 	local list, more = {}, 0
 	local packed = LD and LD.sources and LD.sources[itemID]
@@ -1049,19 +1066,7 @@ local function BuildSources(itemID)
 	for _, part in ipairs(Split(type(packed) == "string" and packed or "", ",")) do
 		local kind, ident, chance = part:match("^([no])(%d+):(.+)$")
 		if kind then
-			local value, questOnly = Chance(chance)
-			local entry = { kind = kind == "n" and "npc" or "object", id = tonumber(ident), chance = value, questOnly = questOnly }
-			if kind == "n" then
-				local mob = LG:Mob(entry.id)
-				if mob then
-					entry.name, entry.instance, entry.rank = mob.name, mob.instance, mob.rank
-					entry.minLevel, entry.maxLevel = mob.minLevel, mob.maxLevel
-				end
-				entry.event = LG:EventFor("npc", entry.id)
-			else
-				entry.name = LG:ObjectName(entry.id)
-			end
-			list[#list + 1] = entry
+			list[#list + 1] = DropEntry(kind, tonumber(ident), chance)
 		elseif part:sub(1, 1) == "+" then
 			more = tonumber(part:sub(2)) or 0
 		elseif part == "w" then
@@ -1152,6 +1157,95 @@ function LG:ItemSources(itemID)
 	if not itemID then return end
 	local entry = Cached("sources", itemID, BuildSources)
 	if entry then return entry.list, entry.more end
+end
+
+-- The drops LD.sources leaves out ("+<n>": it names the best 8 by chance,
+-- on a tie by id). Every creature drop LD.sources counts comes from
+-- LD.loot, so the hidden creatures are found there; hidden objects are not
+-- (their table is not shipped).
+--   ties   hidden creatures that drop the item as often as the weakest
+--          listed drop (open-world ones first, then by id), when that
+--          chance is at least TIE_MIN
+--          percent; at most TIE_MAX of them. The item page lists them: a
+--          tie is as good a source, and only the id cut it.
+--   rest   how many hidden sources are left after those
+--   best   the highest chance any of the rest can have: the weakest
+--          listed chance when a tie was left out or hidden objects are
+--          among them (LD.sources sorts best first, so none beats it),
+--          else the best of the rest
+--   same   every one of the rest is a tie left out (all at `best`)
+-- or nothing when the item has no hidden drops.
+local TIE_MIN, TIE_MAX = 1, 8
+
+local function BuildMoreDrops(itemID)
+	local list, more = LG:ItemSources(itemID)
+	if not list or (more or 0) <= 0 then return end
+	local listed, weakest = {}, nil
+	for _, entry in ipairs(list) do
+		if (entry.kind == "npc" or entry.kind == "object") and entry.chance then
+			if entry.kind == "npc" then listed[entry.id] = true end
+			if not weakest or entry.chance < weakest then weakest = entry.chance end
+		end
+	end
+	local ties, others = {}, {}
+	local needle = "," .. itemID .. ":"
+	for npc, packed in pairs(LD and LD.loot or {}) do
+		if not listed[npc] and type(packed) == "string" then
+			local text = "," .. packed
+			local at = text:find(needle, 1, true)
+			if at then
+				local chance = text:match("^[^,]+", at + #needle)
+				local value = Chance(chance)
+				if value and weakest and value >= weakest then ties[#ties + 1] = { npc, chance }
+				elseif value then others[#others + 1] = value end
+			end
+		end
+	end
+	-- Open-world ties first: they are another way to the item, while more
+	-- trash of the same dungeon adds nothing new. Then by id.
+	for _, tie in ipairs(ties) do
+		local mob = LG:Mob(tie[1])
+		tie[3] = mob and mob.instance and 1 or 0
+	end
+	table.sort(ties, function(a, b) if a[3] ~= b[3] then return a[3] < b[3] end return a[1] < b[1] end)
+	local shown = {}
+	if weakest and weakest >= TIE_MIN then
+		for index = 1, math.min(#ties, TIE_MAX) do shown[index] = DropEntry("n", ties[index][1], ties[index][2]) end
+	end
+	local cut = #ties - #shown
+	local rest = math.max(more - #shown, 0)
+	local best
+	if cut > 0 or rest > #others then
+		best = weakest
+	else
+		for _, chance in ipairs(others) do if not best or chance > best then best = chance end end
+	end
+	return { ties = shown, rest = rest, best = rest > 0 and best or nil, same = rest > 0 and cut == rest }
+end
+
+function LG:MoreDrops(itemID)
+	itemID = tonumber(itemID)
+	if not itemID then return end
+	local entry = Cached("moreDrops", itemID, BuildMoreDrops)
+	if entry then return entry.ties, entry.rest, entry.best, entry.same end
+end
+
+-- An item's sources as the item page lists them: LG:ItemSources with the
+-- ties of LG:MoreDrops after the listed drops. Returns the list, the count
+-- of sources left out, and best and same of LG:MoreDrops. The page, its
+-- source pill and LG:ItemRoute all read this one list.
+function LG:ListedItemSources(itemID)
+	local list, more = self:ItemSources(itemID)
+	if not list then return end
+	local ties, rest, best, same = self:MoreDrops(itemID)
+	if not ties then return list, more end
+	if #ties > 0 then
+		local all = {}
+		for _, entry in ipairs(list) do all[#all + 1] = entry end
+		for _, entry in ipairs(ties) do all[#all + 1] = entry end
+		list = all
+	end
+	return list, rest, best, same
 end
 
 -- The step of WoW: Forever's schedule a source opens with (Phases.lua):

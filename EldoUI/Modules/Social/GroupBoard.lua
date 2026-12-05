@@ -8,26 +8,52 @@ local MAX_POSTS, MAX_LINES = 120, 256
 local MATCH_HIGHLIGHT_SECONDS = 20
 local CHANNELS = { [1] = "general", [2] = "trade", [26] = "looking" }
 local INSTANCES = E.zoneData.instances
+-- The German short forms and names follow EldoUI_GroupBoard/Catalog.lua,
+-- so both boards know the same places (players write them whatever
+-- language conUI shows).
 local ALIASES = {
-	ragefire = { "rfc" }, wailing = { "wc" }, shadowfang = { "sfk" }, blackfathom = { "bfd" },
-	stockade = { "stocks", "stockades" }, gnomeregan = { "gnomer", "gnomeregan" }, kraul = { "rfk" },
-	scarlet = { "sm", "sm gy", "sm lib", "sm arm", "sm cath" }, downs = { "rfd" }, uldaman = { "ulda" },
-	zulfarrak = { "zf", "zulfarrak" }, maraudon = { "mara" }, sunken = { "atal hakkar" },
-	brd = { "brd" }, brs = { "ubrs", "lbrs", "upper blackrock spire", "lower blackrock spire" },
-	diremaul = { "dire maul east", "dire maul west", "dire maul north" },
-	scholomance = { "scholo" }, stratholme = { "strat" }, mc = { "mc" }, onyxia = { "ony", "onyxia" },
-	bwl = { "bwl" }, zg = { "zg" }, aq20 = { "aq20" }, aq40 = { "aq40" }, naxx = { "naxx" },
+	ragefire = { "rfc", "flammenschlund" }, wailing = { "wc", "hdw", "wehklagen", "hohlen des wehklagens" },
+	deadmines = { "vc", "todesminen" }, shadowfang = { "sfk", "bsf", "schattenfang", "burg schattenfang" },
+	blackfathom = { "bfd", "tsg", "tiefschwarze grotte" }, stockade = { "stocks", "stockades", "verlies" },
+	gnomeregan = { "gnomer", "gnomeregan" }, kraul = { "rfk", "kral", "kdk" },
+	scarlet = { "sm", "sm gy", "sm lib", "sm arm", "sm cath", "kloster", "scharlachrote kloster", "scharlachroten kloster" },
+	downs = { "rfd", "hdk" }, uldaman = { "ulda", "uld" },
+	zulfarrak = { "zf", "zulfarrak" }, maraudon = { "mara" }, sunken = { "atal hakkar", "tempel von atalhakkar" },
+	brd = { "brd", "brt", "schwarzfelstiefen" },
+	brs = { "ubrs", "lbrs", "upper blackrock spire", "lower blackrock spire", "schwarzfelsspitze",
+		"untere schwarzfelsspitze", "obere schwarzfelsspitze" },
+	diremaul = { "dire maul east", "dire maul west", "dire maul north", "db", "dusterbruch" },
+	scholomance = { "scholo" }, stratholme = { "strat", "strath" }, mc = { "mc", "geschmolzener kern" },
+	onyxia = { "ony", "onyxia", "onyxias hort" }, bwl = { "bwl", "pechschwingenhort" }, zg = { "zg" },
+	aq20 = { "aq20", "ruinen von ahnqiraj" }, aq40 = { "aq40", "tempel von ahnqiraj" }, naxx = { "naxx" },
 }
--- These words (and "og", "soger gruppe" below) read what other players
--- write in chat, in whatever language they write. They do not follow the
--- client's or conUI's language, so they stay.
+-- These words (and "soger gruppe", "suche gruppe" below) read what other
+-- players write in chat, in whatever language they write (English, Danish,
+-- German). They do not follow the client's or conUI's language, so they
+-- stay. Words are folded (E:FoldText: "benötigt" -> "benotigt"). The German
+-- ones follow EldoUI_GroupBoard/Parse.lua.
 local PAID = { boost = true, boosting = true, gold = true, guld = true, gdkp = true, paid = true }
 local QUEST = { quest = true, quests = true, opgave = true, opgaver = true }
-local NEED = { need = true, needs = true, mangler = true }
+local NEED = { need = true, needs = true, mangler = true, brauche = true, brauchen = true, braucht = true,
+	benotigt = true, benotigen = true, suche = true, suchen = true, sucht = true, fehlt = true, fehlen = true }
 local ROLE = {
 	tank = "tank", tanks = "tank", healer = "healer", healers = "healer", heals = "healer", heal = "healer",
 	dps = "damage", damage = "damage",
+	heiler = "healer", heilerin = "healer", dd = "damage", dds = "damage", schaden = "damage",
 }
+-- Small words and counts between a need word and the roles ("need a tank",
+-- "need 1 tank", "brauchen noch nen Heiler und 2x DD").
+local FILLER = { a = true, one = true, ["and"] = true, ["or"] = true, og = true, x = true,
+	und = true, oder = true, noch = true, ein = true, einen = true, eine = true, ne = true, nen = true }
+local function Filler(token)
+	return FILLER[token] or token:match("^%d+x?$") ~= nil
+end
+-- German lines without an English marker ("Suche Tank für BRD", "Heiler
+-- gesucht", "Heiler sucht Gruppe") are group posts only with a place (or
+-- quests) and without a guild word: else "Suche Tank Schild" or guild
+-- adverts would be listed.
+local SEEK = { suche = true, suchen = true }
+local GUILD = { guild = true, gilde = true, members = true, mitglieder = true, raidgilde = true, gildenwerbung = true }
 local ROLE_LABEL = { tank = "Tank", healer = "Healer", damage = "Damage" }
 local ROLE_ATLAS = { tank = "roleicon-tiny-tank", healer = "roleicon-tiny-healer", damage = "roleicon-tiny-dps" }
 local ROLE_ORDER = { "tank", "healer", "damage" }
@@ -97,7 +123,7 @@ local function FindRoles(tokens, first, recruiting)
 			if role then
 				roles[role] = true
 				asking = asking - 1
-			elseif token ~= "a" and token ~= "one" and token ~= "and" and token ~= "or" and token ~= "og" then
+			elseif not Filler(token) then
 				asking = 0
 			end
 		end
@@ -109,19 +135,47 @@ local function Parse(body)
 	-- Links and color escapes can introduce words that have no visible role in the message.
 	if body:find("[|%c]") then return end
 	local words = Words(Chat:WithoutAddresses(body))
-	local marker = words:match("^([^ ]+)")
-	local recruiting = marker and (marker == "lfm" or marker:match("^lf%d+m$"))
-	local first
-	if recruiting or marker == "lfg" then first = 2
-	elseif words:find("^looking for group ") then first = 4
-	elseif words:find("^soger gruppe ") then first = 3 end
-	if not first then return end
 	local tokens = {}
 	for token in words:gmatch("[^ ]+") do tokens[#tokens + 1] = token end
+	local marker = tokens[1]
+	local recruiting = marker and (marker == "lfm" or marker:match("^lf%d+m$"))
+	local first, german, offered
+	if recruiting or marker == "lfg" then first = 2
+	elseif words:find("^looking for group ") then first = 4
+	elseif words:find("^soger gruppe ") or words:find("^suche gruppe ") or words:find("^suche grp ") then first = 3
+	elseif marker and SEEK[marker] then
+		-- "Suchen (noch einen / 2) Heiler für ...": a group looking for a role.
+		local index = 2
+		while tokens[index] and Filler(tokens[index]) do index = index + 1 end
+		if ROLE[tokens[index] or ""] then recruiting, first, german = true, 2, true end
+	else
+		-- Roles first: "Heiler gesucht für BRT", "2x DD gesucht", "Heiler sucht Gruppe".
+		local index, found = 1, nil
+		while tokens[index] and (ROLE[tokens[index]] or Filler(tokens[index])) do
+			if ROLE[tokens[index]] then
+				found = found or {}
+				found[ROLE[tokens[index]]] = true
+			end
+			index = index + 1
+		end
+		if found and tokens[index] == "gesucht" then
+			recruiting, first, german, offered = true, index + 1, true, found
+		elseif found and tokens[index] == "sucht" and (tokens[index + 1] == "gruppe" or tokens[index + 1] == "grp") then
+			first, german = index + 2, true
+		end
+	end
+	if not first then return end
+	if german then
+		for _, token in ipairs(tokens) do
+			if GUILD[token] then return end
+		end
+	end
 	if not tokens[first] then return end
 	if not aliases then PrepareAliases() end
 	local activity = FindActivity(tokens, first)
-	local roles = activity ~= "other" and FindRoles(tokens, first, recruiting) or {}
+	if german and activity == "other" then return end
+	local roles = activity ~= "other" and FindRoles(tokens, first, recruiting and not offered) or {}
+	for role in pairs(offered or {}) do roles[role] = true end
 	return activity, roles
 end
 

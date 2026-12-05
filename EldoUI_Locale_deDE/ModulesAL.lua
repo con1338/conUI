@@ -7458,7 +7458,7 @@ E:RegisterLocale("deDE", function() return {
 	["Which fishing contest is held in Stranglethorn Vale?"] = "Welcher Angelwettbewerb findet im Schlingendorntal statt?",
 	["Which furbolg faction guards the tunnel between Felwood and Winterspring?"] = "Welche Furbolgfraktion bewacht den Tunnel zwischen Teufelswald und Winterquell?",
 	["Which game volume slider the alarm sounds follow."] = "Welchem Lautstärkeregler des Spiels die Alarmsounds folgen.",
-	["Which gathering profession goes best with Alchemy?"] = "Welcher Sammelberuf passt am besten zu Alchemie?",
+	["Which gathering profession goes best with Alchemy?"] = "Welcher Sammelberuf passt am besten zu Alchimie?",
 	["Which gathering profession goes best with Blacksmithing?"] = "Welcher Sammelberuf passt am besten zu Schmiedekunst?",
 	["Which gathering profession goes best with Leatherworking?"] = "Welcher Sammelberuf passt am besten zu Lederverarbeitung?",
 	["Which goblin company cuts down the forests of Stonetalon?"] = "Welche Goblingesellschaft holzt die Wälder des Steinkrallengebirges ab?",
