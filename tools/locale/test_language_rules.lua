@@ -63,6 +63,9 @@ World.phase = "load"
 World.LoadAddOn("EldoUI")
 local E = World.addons.EldoUI.ns
 local L = E.L
+-- The fonts once EldoUI has loaded (the header font is the default title
+-- font of every skin).
+local startFont, startHeader = E.media.font, E.media.fontHeader
 World.phase = "PLAYER_LOGIN"
 World.loggedIn = true
 World.Fire("PLAYER_LOGIN")
@@ -122,6 +125,8 @@ Is(E:Plural(2, "%d item", "%d items"), german and "%d Gegenstände" or "%d items
 
 -- Fonts: EldoUI's own fonts on German and English clients.
 local FONTS = "Interface\\AddOns\\EldoUI\\Media\\Fonts\\"
+Is(startFont, FONTS .. "BarlowCondensed-SemiBold.ttf", "the font at load")
+Is(startHeader, FONTS .. "Rajdhani-Bold.ttf", "the header font at load")
 Is(E.media.font, FONTS .. "BarlowCondensed-SemiBold.ttf", "the default font")
 Is(E.media.fontHeader, FONTS .. "Rajdhani-Bold.ttf", "the header font")
 Is(E:SkinTitleFont(), FONTS .. "Rajdhani-Bold.ttf", "the window title font")
