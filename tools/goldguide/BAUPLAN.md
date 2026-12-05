@@ -1,7 +1,8 @@
 # Bauplan: Gold-Farm-Guide im Loot Guide
 
-Stand: 2026-12-05. **Nur Plan, noch keine Umsetzung.** Der Plan geht dem Nutzer zur Entscheidung (Abschnitt 6, „Offene
-Fragen“) und wird danach in Paketen umgesetzt (je Paket: Untersitzung, Prüfung, Gegenprüfung, PR).
+Stand: 2026-12-05. Der Nutzer hat entschieden (Abschnitt „Entscheidungen des Nutzers“). **Paket 1 (Daten) und Paket 2
+(Rechnung) sind umgesetzt** (Branch `claude/goldguide-data`, Abschnitt 6.1); die Seite (Paket 3) folgt. Für Spieler ist
+der Guide noch nicht sichtbar. Je Paket: Untersitzung, Prüfung, Gegenprüfung, PR.
 
 Wunsch des Nutzers (Horde, PvE, EU, deutscher Client, Stufe 42, spielt allein): Der Guide zeigt, **welche Stellen sich
 gerade lohnen, um Gold zu farmen**. Zuerst Mobs und ihre Drops, als Zusatz eventuell Angeln; Kürschnern, Kräuter und
@@ -10,8 +11,9 @@ keine externen Preisseiten, keine mitgelieferten Preise.
 
 Alle Zahlen unten sind gemessen: classic-db @ `be949c5` (der Stand von `EldoUI_LootData`, Version „con-2“), gebaut mit
 `tools/lootdata/build_db.sh` (36 s im Container), dazu Client-Tabellen von wago.tools (WoW: Forever 1.60.1.71309 und
-Classic Era 1.15.9.70576). Die Mess-Skripte liegen in [`proto/`](proto/) (Abschnitt 5, „So nachrechnen“). Was sich
-nicht messen ließ, steht als **offen** da.
+Classic Era 1.15.9.70576). Die Planzahlen kamen aus Mess-Skripten in `tools/goldguide/proto/` (bis Commit `14c123f`;
+`git show 14c123f:tools/goldguide/proto/gold_proto.py`); `gen/gold.py` und `tools/lootguide/test_gold.lua` haben sie
+ersetzt, die Skripte sind entfernt (Abschnitt 5, „So nachrechnen“). Was sich nicht messen ließ, steht als **offen** da.
 
 ## Kurzfassung
 
@@ -24,7 +26,8 @@ nicht messen ließ, steht als **offen** da.
   Welt-Drops in `LD.loot`, kein Graues und kaum Handelswaren; nur 123 der 251 Kandidaten der Stufe 38–48 haben
   überhaupt einen `LD.loot`-Eintrag. Vorschlag: **eine neue Datei `Gold.lua`** aus einem neuen Generator
   `gen/gold.py`, rund **880 KB** (kompakt, Welt-Drops pauschal je Qualität) statt 2,2 MB (jedes Item einzeln). Heute
-  sind es 3,8 MB; Ladezeit +10 ms, Lua-Speicher +1,4 MB (gemessen mit Lua 5.1). `LD.format` bleibt 2.
+  sind es 3,8 MB; Ladezeit +10 ms, Lua-Speicher +1,4 MB (gemessen mit Lua 5.1). `LD.format` bleibt 2. *Umgesetzt
+  (Paket 1):* 952 KB mit den Feldern fürs Entzaubern, 2 892 Kreaturen (6.1).
 - **Prototyp Stufe 38–48** (offene Welt, Spieler 42, ohne Elite, Lager ab 4 Spawns): **Variante A** (nur Münzen und
   Händlerpreise) 8,9 bis 12,6 g/h in den Top 15, vorn Todesstoßtaranteln (Sümpfe des Elends), Basilisken und
   Eisenfellbären (Feralas), Wüstenläufer (Tanaris) und Skullsplitter-Trolle (Schlingendorntal). **Variante B** (mit
@@ -37,6 +40,33 @@ nicht messen ließ, steht als **offen** da.
   24 Kupfer pro Wurf (rund 0,25 bis 0,7 g/h bei 300 Würfen). Ohne Auktionspreise für Fisch lohnt es nicht; mit Scan ist
   eine Schätzung je Zone möglich. Empfehlung: als letztes, kleines Paket.
 - **6 Pakete** (Abschnitt 6), **9 offene Fragen** mit Empfehlung, **8 Risiken**.
+
+## Entscheidungen des Nutzers (2026-12-05)
+
+Nummern wie die offenen Fragen in 6.2.
+
+1. **Welt-Drops pauschal je Qualität** (kompakt), bewertet mit einem Faktor aus dem eigenen Scan. Der Faktor ist
+   **vorsichtig**: das **untere Viertel** (25-%-Quantil) von (Netto-Auktionspreis ÷ Händlerpreis), nicht der Median,
+   weil im Auktionshaus nur Angebote stehen, keine Verkäufe. Mindestens **10 Items** der Qualität mit Scan-Preis,
+   sonst Faktor 1 (bei 10 Items liegt das Viertel zwischen dem 3. und 4. billigsten; darunter entscheiden ein bis zwei
+   Items). Der Faktor ist nie kleiner als 1.
+2. **Preis** wie empfohlen: `GetUsualPrice` (Median der Tagestiefs, 14 Tage, ab 3 Tagen); sonst der letzte Preis als
+   „unsicher“ mit den Schutzstufen aus 1.3; netto nach Auktionshaus-Anteil; nie unter dem Händlerpreis. Ohne jeden
+   Scan nur Händlerpreise mit Hinweis.
+3. **Elite standardmäßig aus** (Schalter, Faktor 3 in der Kampfzeit).
+4. **Einträge je Mob** (nicht je Lager).
+5. **Stufenfilter**: Spielerstufe −4 bis +3, dazu „alle Stufen“.
+6. **Kürschnern**: nicht jetzt; das Datenformat lässt es später zu, ohne Format-Bruch.
+7. **Angeln**: ja, als **letztes Paket**, ohne Fischschwärme. Der Nutzer angelt entspannt an einer Stelle; später
+   „Wert pro Wurf je Zone × eigene Würfe pro Stunde aus dem Fanglog“. `goldFormat` 1 lässt eine Tabelle `LD.goldFish`
+   zu.
+8. **Entzaubern: ja, als Schalter** (der Nutzer hat einen Twink mit Verzauberkunst). Zählt für grüne, blaue und
+   violette Rüstung und Waffen, die nicht beim Aufheben gebunden sind; hat der **aktuelle** Charakter selbst
+   Verzauberkunst, auch für gebundene. Wert = max(Netto-Auktionswert bzw. Händlerpreis, Entzauberungswert). Die Regel
+   kommt aus `EldoUI/Modules/Auction.lua` (jetzt ohne `GetItemInfo` aufrufbar: `M:DisenchantResultsFor`). Ein Item
+   zählt nur, wenn ein gespeicherter Charakter (Realm und Fraktion) Verzauberkunst mit genug Fertigkeit für die
+   Itemstufe hat; die nötige Fertigkeit kommt aus Forevers `ItemDisenchantLoot`.
+9. **Angebotszahl im Vollscan**: erst nach Paket 3 entscheiden.
 
 ## 1. Die Rechnung
 
@@ -94,10 +124,11 @@ Item einen Auktionspreis nachzuschlagen, ändert das Ergebnis kaum, kostet aber 
 | seelengebunden beim Aufheben (`bonding` 1) oder Quest-Item (`bonding` 4) | Händlerpreis (oft 0) |
 | sonst, mit Scan-Preis | max(Händlerpreis, Auktionspreis × (1 − Auktionshaus-Anteil)) |
 | sonst, ohne Scan-Preis | Händlerpreis, im Eintrag als „ohne Auktionspreis“ gezählt |
+| grün/blau/violett, Rüstung oder Waffe, mit Verzauberer (Entscheidung 8) | max(Wert oben, Entzauberungswert) |
 
 Der Auktionshaus-Anteil steht schon im Auktions-Modul (`FACTION_CUT` 5 %, `NEUTRAL_CUT` 15 %, `M.HouseCut()`). Der
-Händlerpreis ist die Untergrenze, weil man jedes Item verkaufen kann. Entzauberungswerte
-(`Auction:GetDisenchantValue`) zählen nicht (der Nutzer hat keinen Beruf genannt; Frage 8).
+Händlerpreis ist die Untergrenze, weil man jedes Item verkaufen kann. *Umgesetzt (Entscheidung 8):* Der
+Entzauberungswert zählt, wenn ein Charakter auf Realm und Fraktion Verzauberkunst hat (Abschnitt 6.1, Paket 2).
 
 ### 1.2 Vom Wert pro Kill zum Wert pro Stunde
 
@@ -127,8 +158,8 @@ Begründung der Annahmen:
 | Raren, Bosse | nicht in der Rangliste | Rang 2, 3, 4: Einzelspawns mit langen, oft zufälligen Respawns; sie haben die Welt-Seite |
 | Lager unter 4 Spawns | nicht in der Rangliste | Ein Einzelspawn ist kein Farmplatz; ohne die Grenze stand in Variante B ein Einzelmob (Schlammwühler, 1 Spawn, 10 Kills/h) auf Platz 1 |
 
-**Wie empfindlich die Rangliste ist** (gemessen mit `proto/analyse.py`; „gleich“ = wie viele der 15 Mobs der
-Basis-Rangliste auch nach der Änderung in den Top 15 stehen; Verschiebung = Median der Rangänderung dieser 15):
+**Wie empfindlich die Rangliste ist** (gemessen mit dem Prototyp, `proto/analyse.py` bis `14c123f`; „gleich“ = wie
+viele der 15 Mobs der Basis-Rangliste auch nach der Änderung in den Top 15 stehen; Verschiebung = Median der Rangänderung dieser 15):
 
 | Änderung | A: gleich / Verschiebung | B: gleich / Verschiebung |
 |---|---|---|
@@ -259,7 +290,8 @@ Erweiterungen: `Locale/deDE.lua` `L.mobs` nimmt nach Regel auch die Schlüssel v
 `Core.lua` zählt `goldMobs`. `LD.spawns` bleibt, wie es ist; `LG:SpawnPoints` liest für Gold-Mobs ohne `LD.spawns`
 `LD.goldSpawns`.
 
-**Größe** (gemessen mit `proto/size.py`, Entwurf der Datei mit allen 3 538 Kreaturen):
+**Größe** (Planung: gemessen mit `proto/size.py` bis `14c123f`, Entwurf der Datei mit allen 3 538 Kreaturen; die
+umgesetzte Datei steht in 6.1, Paket 1):
 
 | Teil | je Item | kompakt (Vorschlag) |
 |---|---|---|
@@ -271,7 +303,7 @@ Erweiterungen: `Locale/deDE.lua` `L.mobs` nimmt nach Regel auch die Schlüssel v
 | **Gold.lua** | **2 190 KB** | **880 KB** |
 | `Locale/deDE.lua` dazu | 36 KB | 36 KB |
 
-**Wirkung auf Ladezeit und Speicher** (Lua 5.1 im Container, `proto/load.lua`, je drei Läufe; der Spielclient ist
+**Wirkung auf Ladezeit und Speicher** (Planung: Lua 5.1 im Container, `proto/load.lua`, je drei Läufe; der Spielclient ist
 anders schnell, das Verhältnis zählt):
 
 | | Bytes | Laden | Lua-Speicher |
@@ -297,14 +329,24 @@ Vergleich aller Items (Spalten `item_template.SellPrice` und `ItemSparse.SellPri
 | davon `SellPrice` verschieden | **19** (12 bei Forever niedriger, z. B. Naxxramas-Beute auf rund ein Viertel; 6 bei Forever 0; 1 höher) |
 | davon **nicht in Forevers `ItemSparse`** | **4 447**, vor allem grüne und blaue Rüstung und Waffen (2 504 grüne Rüstungsteile) |
 
-Die Classic-Era-Tabelle (1.15.9.70576) hat 24 442 Items und enthält die fehlenden (Stichprobe 15269). Ob Forever diese
-Items **entfernt** hat oder sie nur nicht in der Client-Tabelle führt (vom Server nachgeladen), ist **offen**; das
-lässt sich nur im Spiel prüfen (`GetItemInfo` auf einige IDs, Risiko 2).
+**Korrektur (2026-12-05, Paket 1): Forever hat diese Items nicht entfernt.** Der Plan las das Fehlen in `ItemSparse`
+als mögliches Entfernen (Risiko 2). Geprüft mit Forevers Client-Tabelle **`Item`** (1.60.1.71139 und 1.60.1.71309,
+beide gleich): `Item` hat 32 011 Zeilen, `ItemSparse` 19 403, und jede Zeile von `ItemSparse` steht auch in `Item`.
+Gezählt über alles, was eine Kreatur-Tabelle samt Referenzen geben kann (7 620 Items; die 6 804 oben zählten enger),
+fehlen 4 449 in `ItemSparse`, und davon stehen **4 448 in `Item`**, mit passender Klasse (bei 26 weicht nur Unterklasse
+oder Inventartyp ab, z. B. Einhand 13 statt Waffenhand 21). Stichproben: 15114 Rigid Cape, 14901 Saltstone Shoulder
+Pads, 7518 Gossamer Robe, alle mit Symbol. Forever führt diese Items also; Name und Preis schickt der Server nach.
+**Das eine Item, das in keiner Forever-Tabelle steht:** 15754 Pattern: Warbear Woolies (weißes Muster, Händlerpreis
+375; Chance 0,02 bis 0,1 %, teils nur mit Event). Was der Client nicht kennt, kann dort nicht fallen; es zählt in
+`Gold.lua` nicht (`tools/lootdata/overrides/gold.json`, `notOnForever`, mit Begründung; eine `WARNING`, sobald es
+nirgends mehr fällt). Der Forever-Generator warnt, wenn ein Item aus `Gold.lua` in `Item` fehlt.
 
-Vorschlag: der Generator nimmt `item_template.SellPrice` und ersetzt ihn durch Forevers Wert, wo Forever das Item führt
-und anders bepreist (wie das Item-Overlay `EldoUI/Data/ItemOverlay.lua`, nur für Preise: eine Datei
-`EldoUI/Data/ForeverSellPrices.lua` aus `tools/forever/generate.py`, oder direkt beim Lesen von `LD.sell`). Zur Laufzeit
-gilt zuerst `GetItemInfo` (11. Wert), wenn das Item im Cache ist; das ist der Preis, den das Spiel wirklich zahlt.
+**Umgesetzt:** Der Generator nimmt `item_template.SellPrice`. Wo Forever ein Item in `ItemSparse` führt und Preis oder
+Bindung anders sind, gilt Forevers Wert: `EldoUI/Data/ForeverGold.lua` aus `tools/forever/generate.py`
+(`gold_overlay`, *Forever − `Gold.lua`*, wie das Item-Overlay; bei 1.60.1.71139 13 Items). Pauschalen behalten die
+Classic-Preise (sie sind im Generator summiert). `GetItemInfo` ruft die Rangliste nicht auf: Für Items außerhalb des
+Caches fragt der Client den Server, über alle Mobs wäre das eine Anfrageflut. Paket 3 holt Namen und Preise der
+angezeigten Drops aus dem Spiel (`Item:ContinueOnItemLoad`).
 
 ### 2.3 Was zur Laufzeit gerechnet wird und was im Generator
 
@@ -325,13 +367,16 @@ Seite zeigt nur die drei wertvollsten Drops je Eintrag und holt deren Namen und 
 - **Kein Format 3.** `Gold.lua` ändert keinen bestehenden Datensatz; die heutigen Leser bleiben gleich. `LD.format`
   bleibt 2. Die neue Datei trägt ein eigenes `LD.goldFormat = 1`; die Gold-Seite liest nur diese Fassung und zeigt
   sonst „Loot-Daten zu alt“.
-- **Version** `con-3` (`overrides/version.json`, `.toc`, README des Ordners); `attuneVersion` bleibt (Gilden-Abgleich
-  unberührt).
+- **Version** `con-3` (`overrides/version.json`, `.toc`, README des Ordners); `attuneVersion` bleibt `con-2-be949c5`
+  (Gilden-Abgleich unberührt, `Attunements.lua` byte-gleich).
 - `generate.py --check` vergleicht auch `Gold.lua`; der Workflow und der Wächter brauchen nichts Neues außer der
   Client-Tabelle `FactionTemplate` (unten).
 - **Client-Tabelle:** `FactionTemplate` kommt wie `CreatureSpellData` über `export.py` in die Momentaufnahme
   (`client.FactionTemplate.tsv.gz`, Classic Era `CLIENT_BUILD`, sha256 in `CLIENT_SHA256`). Lizenzhinweis im README des
-  Ordners wie bei `CreatureSpellData`.
+  Ordners wie bei `CreatureSpellData`. *Entschieden (Paket 1):* **Classic Era 1.15.9.70576**. Forever 1.60.1.71309 hat
+  alle 264 Vorlagen, die classic-db nutzt; 4 davon weichen ab (Forever fügt Feinde hinzu: seine eigenen Fraktionen 2743,
+  2769, 2778 und die Zentauren-Clans 92/93 untereinander), und keine der 4 ändert, wie Horde (Vorlage 2) oder Allianz
+  (Vorlage 1) eine Kreatur sehen. Classic Era hält die Momentaufnahme bei einem Produkt und Build.
 
 ## 3. Die Oberfläche
 
@@ -375,8 +420,11 @@ Todesstoßtarantel – so ist gerechnet
   ≈ 20 g 40 s pro Stunde. Classic-Werte; WoW: Forever kann abweichen.
 ```
 
-**Leistung.** Gemessen (`proto/bench.lua`, Lua 5.1): alle 3 538 Mobs der kompakten Datei bewerten und sortieren
-**rund 48 ms**; mit Stufenfilter sind es wenige hundert Mobs. Vorschlag:
+**Leistung.** Gemessen in der Planung (`proto/bench.lua` bis `14c123f`, Lua 5.1): alle 3 538 Mobs der kompakten Datei
+bewerten und sortieren **rund 48 ms**; mit Stufenfilter sind es wenige hundert Mobs. *Umgesetzt (Paket 2):* alle 2 870
+rankbaren Mobs mit dem vollen Modell (Pauschalen, Entzaubern, „unsicher“, Zeitmodell) **56 bis 65 ms** beim ersten Mal
+(Dekodieren eingeschlossen, bestes von drei), danach Stufe 42 in 3 bis 4 ms; `tools/lootguide/test_gold.lua` misst und
+prüft ≤ 100 ms. Vorschlag:
 
 - Rechnen nur, wenn die Seite offen ist, nie im Kampf; in Häppchen über mehrere Frames (wie der Vollscan schreibt).
 - Zwischenspeicher je Sitzung: Wert pro Kill je Mob (hängt nur an Preisen) und die Werte der Referenzen; verworfen,
@@ -389,7 +437,7 @@ Fassung im Sprachpaket (`tools/locale/deDE.py check` muss grün sein); die Mob-N
 
 ## 4. Angeln (Zusatz)
 
-**Datenlage** (gemessen, `proto/fishing.py`):
+**Datenlage** (gemessen, `proto/fishing.py` bis `14c123f`):
 
 | Quelle | Inhalt |
 |---|---|
@@ -419,28 +467,25 @@ sind; das ist schwer ehrlich zu schätzen).
 
 ## 5. Prototyp
 
-**So nachrechnen** (alles außerhalb des Repos, die Skripte in `proto/`):
+**So nachrechnen** (seit Paket 1 und 2 mit den Werkzeugen des Repos; Momentaufnahme außerhalb des Repos):
 
 ```sh
-# Momentaufnahme wie in tools/lootdata/README.md (classic-db @ be949c5)
+# Momentaufnahme wie in tools/lootdata/README.md (classic-db @ be949c5); im Zielordner darf nichts mit ":" liegen
 GIT_LFS_SKIP_SMUDGE=1 git clone --depth 1 https://github.com/cmangos/classic-db <scratch>/classic-db
 git -C <scratch>/classic-db fetch --depth 1 origin be949c535ef82983399367c4db31bbe9b49bbfdc
 git -C <scratch>/classic-db checkout be949c535ef82983399367c4db31bbe9b49bbfdc
-tools/lootdata/build_db.sh <scratch>/classic-db <scratch>/snap
-# Client-Tabellen (wago.tools, nur lesen)
-python3 tools/goldguide/proto/fetch_client.py <scratch>/client
-# Rangliste, Empfindlichkeit, Größe, Angeln
-python3 tools/goldguide/proto/gold_proto.py <scratch>/snap <scratch>/client tools/lootdata 42 38 48
-export GOLD_SNAP=<scratch>/snap GOLD_WAGO=<scratch>/client GOLD_OUT=<scratch>/out
-python3 tools/goldguide/proto/analyse.py
-python3 tools/goldguide/proto/size.py
-python3 tools/goldguide/proto/fishing.py
-lua5.1 tools/goldguide/proto/load.lua <scratch>/out/Gold_compact.lua
-lua5.1 tools/goldguide/proto/bench.lua <scratch>/out/Gold_compact.lua
+tools/lootdata/build_db.sh <scratch>/classic-db <scratch>/snap        # holt auch FactionTemplate (wago.tools)
+# Gold.lua erzeugen bzw. vergleichen; Forevers Preise und Entzauberungs-Bänder
+python3 tools/lootdata/generate.py --db <scratch>/snap --check
+python3 tools/forever/generate.py --only gold_overlay --check
+# Rangliste: die Top 15 beider Varianten unten, ±1 %, dazu Rechenzeit und Speicher
+lua5.1 tools/lootguide/test_gold.lua
 ```
 
-Die Skripte sind Messwerkzeuge für diesen Plan, nicht die Regel des Addons; Paket 1 und 2 schreiben die Regel neu,
-mit Tests. Rechenzeit der Rangliste in Python: rund 4 s.
+`test_gold.lua` rechnet Variante A ohne Scan und Variante B mit der erfundenen Preisliste unten (als Scan-Eingabe;
+dazu die festen Faktoren ×3/×4 statt des Scan-Faktors, Anteil 0). Die Prototyp-Skripte selbst (Rangliste in Python
+rund 4 s, Empfindlichkeit, Größe, Angeln, Lade- und Rechenzeit) liegen im Verlauf unter `14c123f`
+(`tools/goldguide/proto/`); sie waren Messwerkzeuge für den Plan und sind durch `gen/gold.py` und die Tests ersetzt.
 
 **Einstellungen:** Spieler 42, Mobstufe (Mittel) 38–48, offene Welt, ohne Elite, ohne Raren und Bosse, Lager ab 4
 Spawns, Horde (feindlich oder neutral, ohne Spielerseite). 251 Kandidaten. Die Zone kommt im Prototyp aus den Rechtecken
@@ -467,7 +512,8 @@ von `UiMapAssignment` und ist dort, wo sich Zonen-Rechtecke überlappen, ungenau
 | 14 | Dieb der Wüstenläufer (5616) | Tanaris | 40–41 | 8 s 32 (2 s 02) | 108 (9, 300 s) | **8 g 98** | Magiestoff 0 s 93, Muster: Feste Skorpidhandschuhe 0 s 69 |
 | 15 | Hexendoktor der Skullsplitter (670) | Schlingendorntal | 41–42 | 7 s 78 (2 s 08) | 114 (19, 300 s) | **8 g 88** | Magiestoff 0 s 85, Fläschchen Mojo 0 s 24 |
 
-**Variante B: mit einer erfundenen Preisliste.** ⚠️ **Die Preise sind erfunden** (`FAKE` in `proto/gold_proto.py`,
+**Variante B: mit einer erfundenen Preisliste.** ⚠️ **Die Preise sind erfunden** (`FAKE` im Prototyp, heute in
+`tools/lootguide/test_gold.lua`,
 keine Marktdaten, keine externe Seite): Stoffe (Seide 3 s, Magiestoff 6 s, Runenstoff 12 s, Schattenseide 25 s, Dicke
 Spinnenseide 20 s), Erze (Eisen 6 s, Mithril 15 s, Echtsilber 50 s), Tränke (Großer Heiltrank 15 s, Überragender 30 s,
 Großer/Überragender Manatrank 15/40 s), Verzauberungsmaterial (Visionenstaub 30 s, Traumstaub 50 s, große mystische
@@ -514,18 +560,68 @@ Welt-Drops), fehlen dort aber.
 
 ### 6.1 Pakete
 
-Reihenfolge so, dass jedes Paket für sich prüfbar ist und das nächste darauf steht.
+Reihenfolge so, dass jedes Paket für sich prüfbar ist und das nächste darauf steht. **Erledigt: Pakete 1 und 2**
+(2026-12-05, Branch `claude/goldguide-data`); was anders kam als geplant, steht unter der Tabelle.
 
 | # | Inhalt | Dateien | Tests | Annahme (fertig, wenn …) | Größe |
 |---|---|---|---|---|---|
-| 1 | **Daten im Generator:** Client-Tabelle `FactionTemplate` in die Momentaufnahme; `gen/gold.py` schreibt `Gold.lua` (Abschnitt 2.1, kompakt oder je Item nach Frage 1); `L.mobs` um `LD.goldNames`; Zählung in `Core.lua`; Version `con-3`; Händlerpreise mit Forever-Abgleich (2.2) | `tools/lootdata/export.py`, `build_db.sh` (nur Liste der Client-Tabellen), `gen/gold.py`, `gen/locale.py`, `gen/core.py`, `generate.py` (`GENERATORS`), `overrides/version.json`, `EldoUI_LootData/Gold.lua`, `.toc`, `Locale/deDE.lua`, `Core.lua`, beide READMEs; ggf. `tools/forever/gen/` | `test_generate.py` mit Fixture (Gruppen, Chance 0, Referenzen mit `maxcount`, Welt-Drop-Pauschale, Questdrop, Event-Bedingung, Fraktionen, Münzen, Respawn); `--check` byte-gleich bei zweitem Lauf; Größe im Bericht | `--check` grün, alle bestehenden Dateien bis auf `Core.lua`/`deDE.lua`/`.toc` unverändert, Gold.lua ≤ 1 MB (kompakt), Stichproben gegen den Prototyp gleich | groß |
-| 2 | **Rechnung und Tests:** Modul `LootGuide/Gold.lua` (Wert pro Kill, Preiswahl 1.3, Qualitätsfaktoren, Kills/h 1.2, Gruppen, Filter 1.4, Zwischenspeicher); kein UI | `EldoUI/Modules/LootGuide/Gold.lua`, `.toc`/Ladeliste | `tools/lootguide/test_gold.lua` (Lua 5.1, Stub-Daten und Stub-Preis-DB): Händler/Auktion/grau/gebunden, Netto-Anteil, „unsicher“, kein Scan, Pauschale mit Faktor, Kills/h-Grenzen, Filter Horde/Allianz, Leistung (≤ 100 ms für alle Mobs im Test-Lua) | Tests grün, `luacheck` sauber, Ergebnisse auf echten Daten mit fester Preisliste gleich dem Prototyp (±1 %) | mittel |
+| 1 ✅ | **Daten im Generator:** Client-Tabelle `FactionTemplate` in die Momentaufnahme; `gen/gold.py` schreibt `Gold.lua` (Abschnitt 2.1, kompakt oder je Item nach Frage 1); `L.mobs` um `LD.goldNames`; Zählung in `Core.lua`; Version `con-3`; Händlerpreise mit Forever-Abgleich (2.2) | `tools/lootdata/export.py`, `build_db.sh` (nur Liste der Client-Tabellen), `gen/gold.py`, `gen/locale.py`, `gen/core.py`, `generate.py` (`GENERATORS`), `overrides/version.json`, `EldoUI_LootData/Gold.lua`, `.toc`, `Locale/deDE.lua`, `Core.lua`, beide READMEs; ggf. `tools/forever/gen/` | `test_generate.py` mit Fixture (Gruppen, Chance 0, Referenzen mit `maxcount`, Welt-Drop-Pauschale, Questdrop, Event-Bedingung, Fraktionen, Münzen, Respawn); `--check` byte-gleich bei zweitem Lauf; Größe im Bericht | `--check` grün, alle bestehenden Dateien bis auf `Core.lua`/`deDE.lua`/`.toc` unverändert, Gold.lua ≤ 1 MB (kompakt), Stichproben gegen den Prototyp gleich | groß |
+| 2 ✅ | **Rechnung und Tests:** Modul `LootGuide/Gold.lua` (Wert pro Kill, Preiswahl 1.3, Qualitätsfaktoren, Kills/h 1.2, Gruppen, Filter 1.4, Zwischenspeicher); kein UI | `EldoUI/Modules/LootGuide/Gold.lua`, `.toc`/Ladeliste | `tools/lootguide/test_gold.lua` (Lua 5.1, Stub-Daten und Stub-Preis-DB): Händler/Auktion/grau/gebunden, Netto-Anteil, „unsicher“, kein Scan, Pauschale mit Faktor, Kills/h-Grenzen, Filter Horde/Allianz, Leistung (≤ 100 ms für alle Mobs im Test-Lua) | Tests grün, `luacheck` sauber, Ergebnisse auf echten Daten mit fester Preisliste gleich dem Prototyp (±1 %) | mittel |
 | 3 | **Seite im Loot Guide:** „Gold farmen“ mit Filtern, Einträgen, Tooltip, Karte, Kreatur-Seite für Gold-Mobs; deutsche Texte | `UI/Pages/Gold.lua`, `Places.lua` (Spawns aus `LD.goldSpawns`), Kreatur-Seite, `EldoUI_Locale_deDE` | Lua-Tests der Lese-Wege (Spawn-Fallback, Namen), `tools/locale/deDE.py check`, Harness-Screenshot | Seite zeigt die Rangliste ohne Scan (Hinweis) und mit Scan; Karte und Kreatur-Seite gehen für alte und neue Mobs; kein Rechnen im Kampf | mittel–groß |
-| 4 | *(optional, Frage 9)* **Angebotszahl im Vollscan:** `n`/`q` je Tag im Auktions-Modul, Anzeige der Liquidität | `EldoUI/Modules/Auction.lua` | Tests des Speicherformats (alte Daten bleiben lesbar), Größe der SavedVariables | alte Preisdaten unverändert lesbar | klein–mittel |
+| 4 | *(Entscheidung 9: nach Paket 3 entscheiden)* **Angebotszahl im Vollscan:** `n`/`q` je Tag im Auktions-Modul, Anzeige der Liquidität | `EldoUI/Modules/Auction.lua` | Tests des Speicherformats (alte Daten bleiben lesbar), Größe der SavedVariables | alte Preisdaten unverändert lesbar | klein–mittel |
 | 5 | **Eichen und daneben stellen:** Farming-Sitzungen je Zone neben der Schätzung; persönlicher Tempo-Faktor; `lv` in neuen Sitzungen; MobInfo-Hinweis bei abweichenden Drops | `Farming.lua` (ein Feld), `LootGuide/Gold.lua`, `UI/Pages/Gold.lua` | Tests: Faktor erst ab 3 Sitzungen, alte Sitzungen ohne `lv` zählen nicht für den Faktor | Schätzung und Messung stehen nebeneinander; Faktor nachvollziehbar im Tooltip | klein–mittel |
-| 6 | *(optional, Frage 7)* **Angeln:** `LD.goldFish` (Fang-Tabellen, Fertigkeit je Gebiet), Reiter „Angeln“ mit Wert pro Wurf × eigenen Würfen/h aus dem Fanglog | `gen/gold.py`, `Gold.lua`, `UI/Pages/Gold.lua`, `Fishing.lua` (nur lesen) | Generator-Fixture; Lua-Tests der Rechnung | Zonen sortiert nach Wert pro Stunde mit eigener Wurfzahl; Hinweis bei fehlender Fertigkeit | klein–mittel |
+| 6 | *(Entscheidung 7: ja, als letztes Paket, ohne Schwärme)* **Angeln:** `LD.goldFish` (Fang-Tabellen, Fertigkeit je Gebiet), Reiter „Angeln“ mit Wert pro Wurf × eigenen Würfen/h aus dem Fanglog | `gen/gold.py`, `Gold.lua`, `UI/Pages/Gold.lua`, `Fishing.lua` (nur lesen) | Generator-Fixture; Lua-Tests der Rechnung | Zonen sortiert nach Wert pro Stunde mit eigener Wurfzahl; Hinweis bei fehlender Fertigkeit | klein–mittel |
+
+
+**Paket 1, umgesetzt** (Commit „Gold farm guide data“):
+
+- `export.py` holt `FactionTemplate` (Classic Era 1.15.9.70576, sha256); Entscheidung Era statt Forever in 2.4.
+  `build_db.sh` brauchte keine Änderung (es nimmt die Liste aus `export.py`).
+- `gen/gold.py` schreibt `Gold.lua` (`LD.goldFormat = 1`, Format im README der Werkzeuge, Abschnitt „Gold.lua“). Anders
+  als im Entwurf aus 2.1: (a) **2 892 Kreaturen** statt 3 538: Der Entwurf nahm Spielerseite (Wachen der anderen
+  Fraktion) und Raren/Bosse mit, die nach 1.2 und 1.4 nie ranken; jetzt Rang 0/1, Spielerseite raus, nicht freundlich zu
+  beiden Seiten. (b) Statt `sell` heißt die Item-Tabelle **`goldItems`** und trägt `sell:quality:itemLevel:kind:bound`
+  für **jedes** Item, das einzeln oder in einer Pauschale steckt (5 054): So rechnet das Addon den Faktor einer
+  Pauschale aus genau ihren Items im Scan und den Entzauberungswert ohne `GetItemInfo`. (c) Pauschalen sind nach
+  Qualität **und** Art (Rüstung/Waffe/sonst), Bindung (BoE/BoP) und **Entzauberungsband** getrennt
+  (`q<qualität><art><band>:<menge>:<kupfer>`, Bänder 15, 20, …, 35, 39, 40, …, 65, 80 — 39/40 trennt Forevers epische
+  Bänder ab Stufe 40), damit gebundene Welt-Drops nie mit Auktionsfaktor zählen und Entzaubern je Band geht. (d) Die
+  Lager-Werte (Karte, Mitte, Spawns, Respawn, Weg) stehen schon fertig im Datensatz; `goldNames` trägt nur den Namen
+  (Stufe und Rang stehen in `goldMobs` für alle).
+- **Größe:** `Gold.lua` **952 KB** (`goldMobs` 720, `goldItems` 122, `goldSpawns` 47, `goldRefs` 37, `goldNames` 25),
+  `Locale/deDE.lua` +29 KB (918 Namen). Laden: `Gold.lua` allein 7 ms und 1,6 MB Lua-Speicher; der ganze Ordner 48 →
+  70–74 ms, 9,1 → 10,9 MB (bestes von drei, Lua 5.1; der Plan schätzte +7–11 ms, der Rest ist die Speicherbereinigung
+  bei mehr Tabellen).
+- `--check` 0 von 17 Dateien; zweiter Lauf und zwei Neubauten der Momentaufnahme byte-gleich. Alle anderen Dateien
+  bleiben byte-gleich außer `Core.lua` (Version, Zählung `goldMobs`), `Locale/deDE.lua` (neue Namen) und `.toc`.
+- **Händlerpreise:** `EldoUI/Data/ForeverGold.lua` aus dem Forever-Generator (`gold_overlay`; 2.2), dazu Forevers
+  Entzauberungs-Bänder. Der Loot-Daten-Workflow prüft `gold_overlay` mit `item_overlay`; der Forever-Wächter beobachtet
+  `ItemDisenchantLoot`.
+
+**Paket 2, umgesetzt** (Commit „Gold farm guide sums“): `EldoUI/Modules/LootGuide/Gold.lua` (`LG.Gold`):
+
+- API für Paket 3: `Rank(opts, fn)` (Häppchen von 250 Mobs je Frame, nie im Kampf), `RankNow(opts)`,
+  `Explain(npc, opts)` (Münzen, jedes Item mit Preisquelle, Tagen und Zeit, Pauschalen mit Faktor und Zahl der Items im
+  Scan, Kampfzeit, Rast, Weg, Lager, Respawn, Grenze, Alter des ältesten Preises der drei wertvollsten Drops),
+  `ScanState()` (kein Scan / Preise, letzter Vollscan), `SourceText(source)` (deutsche Texte der Preisquellen, Gruppen
+  und des Hinweises ohne Scan).
+- Anders als geplant: Der **Faktor gilt je Qualität**, nicht je Qualität und 10er-Itemstufe (Entscheidung 1 nennt nur
+  die Qualität; mit Stufenbändern bliebe die Mindestzahl meist unerreicht). **„Unsicher“** (Schutzstufe 2) ist so
+  umgesetzt: Ein Item mit 1–2 Tagen Preis zählt höchstens so viel wie der ganze Rest des Kills (= höchstens 50 %), nie
+  unter dem Händlerpreis. Die **Entzauberungsfertigkeit** kommt aus Forevers `ItemDisenchantLoot.SkillRequired`; dort
+  ist sie bei 1.60.1.71139 (und Classic Era 1.15.9) **in allen Zeilen 0**, und der CMaNGOS-classic-Kern prüft beim
+  Entzaubern ebenfalls keine Fertigkeit (`Spell::CheckCast`: nur `DisenchantID`). Heute reicht also jede
+  Verzauberkunst-Fertigkeit; setzt Forever Werte, folgt der Guide (die Prüfung ist da und getestet).
+  `GetItemInfo` ruft die Rangliste nicht auf (2.2). Ein Entzauberungs-Twink zählt auf Realm und Fraktion (Post).
+- Zwischenspeicher: neue Preise (Preis-Lauscher des Auktions-Moduls, 5 s gesammelt), anderer Markt (Realm/Fraktion),
+  Stufenaufstieg, Berufsänderung, neue Loot-Daten.
+- Prototyp: Variante A und B geben dieselben Top 15 wie in Abschnitt 5, Gold/h höchstens 0,20 % (A) bzw. 0,31 % (B)
+  auseinander (Rundung der gespeicherten Mengen auf 4 Stellen, Respawn und Weg auf ganze Sekunden und Yards; bei B
+  zählen die Pauschalen je Tabelle; Forevers 13 eigene Preise bleiben für den Vergleich weg).
 
 ### 6.2 Offene Fragen an den Nutzer
+
+*Beantwortet am 2026-12-05, siehe „Entscheidungen des Nutzers“ oben; die Fragen bleiben als Begründung stehen.*
 
 1. **Welt-Drops pauschal oder je Item?**
    *Empfehlung: pauschal je Qualität mit Faktor aus dem eigenen Scan.* Folgen: pauschal 880 KB statt 2,2 MB, +1,4 MB
@@ -565,10 +661,10 @@ Reihenfolge so, dass jedes Paket für sich prüfbar ist und das nächste darauf 
 
 1. **Drops auf Forever ≠ classic-db.** Die Chancen sind Classic-Werte (der Hinweis steht in jeder Datei). Wo Forever
    Drops geändert hat, lenkt die Rangliste falsch. Gegenmittel: MobInfo-Vergleich (Paket 5), Hinweis im Tooltip.
-2. **Items, die es auf Forever nicht gibt.** 4 447 der 6 804 Drop-Items fehlen in Forevers `ItemSparse` (vor allem
-   grüne/blaue Ausrüstung, also Welt-Drops). Fehlen sie im Spiel ganz, ist der pauschale Welt-Drop-Wert zu hoch.
-   Vor Paket 1 im Spiel prüfen (`GetItemInfo` auf eine Stichprobe von 20 IDs); falls sie fehlen, gehören sie im
-   Generator heraus.
+2. **Items, die es auf Forever nicht gibt.** *Korrigiert (Paket 1, 2.2):* Die 4 447 Drop-Items, die in Forevers
+   `ItemSparse` fehlen, stehen alle bis auf eines in Forevers Client-Tabelle `Item`: Forever hat sie nicht entfernt.
+   Das eine (15754 Pattern: Warbear Woolies) zählt nicht (`overrides/gold.json`), und der Forever-Generator warnt bei
+   jedem weiteren. Bleibt: Ob Forever Drop-*Chancen* geändert hat, zeigt erst der MobInfo-Vergleich (Risiko 1).
 3. **Respawn und Spawns auf Forever.** classic-db-Respawns (meist 5 min) können auf Forever anders sein (dynamischer
    Respawn, andere Lager). Die Respawn-Grenze bestimmt im Prototyp bei 2 der Top 15 in A und 4 in B die Kills/h. Gegenmittel: die eigene
    Messung daneben (Paket 5).

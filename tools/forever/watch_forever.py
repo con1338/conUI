@@ -61,6 +61,7 @@ TABLES = [
     {"name": "ItemSet", "label": "Name_lang", "why": "Ausrüstungssets"},
     {"name": "ItemLimitCategory", "kind": "limitGroups", "label": "Name_lang",
      "why": "Gruppen „nur eins davon angelegt“"},
+    {"name": "ItemDisenchantLoot", "why": "Entzauberungs-Bänder und nötige Fertigkeit (Data/ForeverGold.lua)"},
     {"name": "QuestV2", "kind": "quests", "why": "Quests (der Client kennt nur ihre IDs)"},
     {"name": "QuestLine", "kind": "questLines", "label": "Name_lang", "why": "Questreihen"},
     {"name": "QuestLineXQuest", "kind": "quests", "ref": "QuestID", "why": "Quests in Questreihen"},

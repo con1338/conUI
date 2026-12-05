@@ -452,7 +452,7 @@ r = G:RankNow(PROTO)
 Is(#r.entries, 251, "the prototype's 251 candidates")
 Compare(r, A, "Variante A (no scan)")
 
--- Variante B: the prototype's INVENTED prices (FAKE in the removed tools/goldguide/proto/gold_proto.py,
+-- Variante B: the prototype's INVENTED prices (FAKE in tools/goldguide/proto/gold_proto.py at 14c123f, since removed;
 -- copper per unit; no market data), green world drops x 3, blue and better x 4, no cut.
 local FAKE = {
 	[4306] = 300, [4338] = 600, [14047] = 1200, [10285] = 2500, [4337] = 2000,

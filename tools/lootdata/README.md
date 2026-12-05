@@ -4,9 +4,11 @@
 unveröffentlichten Generator. Der Plan mit allen Regeln und Arbeitspaketen steht in [`BAUPLAN.md`](BAUPLAN.md).
 Stand: Stufe 3 ist abgeschlossen, Pakete P0 bis P10 (P10: Workflow, Wächter, Lizenzhinweise; siehe
 „Workflow und Wächter“ unten), danach **Paket E: `format = 2`** (unten) und **Paket F: classic-db `be949c5`**
-(2026-12-04, Version „con-2“; der Ablauf steht im BAUPLAN unter „So geht das nächste Update“). Erzeugt werden alle 16 Dateien:
+(2026-12-04, Version „con-2“; der Ablauf steht im BAUPLAN unter „So geht das nächste Update“), dann **`Gold.lua`** für
+den Gold-Farm-Guide (Version „con-3“, gleicher Commit; Abschnitt „Gold.lua“ unten und
+[`tools/goldguide/BAUPLAN.md`](../goldguide/BAUPLAN.md)). Erzeugt werden alle 17 Dateien:
 `Attunements.lua`, `Instances.lua`, `Quests.lua`, `Journey.lua`, `Vendors.lua`, `Recipes.lua`, `World.lua`,
-`Creatures.lua`, `Events.lua`, `Spawns.lua`, `Services.lua`, `Sources.lua`, `Items.lua`, `Routes.lua`,
+`Creatures.lua`, `Events.lua`, `Spawns.lua`, `Services.lua`, `Sources.lua`, `Items.lua`, `Routes.lua`, `Gold.lua`,
 `Locale/deDE.lua` und `Core.lua`.
 
 **Referenz ist unser eigener Stand.** Bis Stufe 3 war der Maßstab EldoUIs Fassung (format 1, byte-genau bis auf die
@@ -31,7 +33,8 @@ Format 2 lässt weg, was kein Leser nutzte (Durchsicht aller Leser in `EldoUI/`,
 
 `LD.format` ist 2; `EldoUI/Modules/LootGuide/Data.lua` nimmt nur 2 an (eine Datei in format 1 hat den Status „old“).
 Versionen nach eigenem Schema (BAUPLAN, Entscheidungen 6): `LD.version` „con-1“, `attuneVersion` „con-1-ec4f596“,
-`.toc` `Version: con-1` (seit Paket F „con-2“, „con-2-be949c5“). `tools/lootguide/test_lootdata_format.lua` prüft die umgestellten Leser an bekannten
+`.toc` `Version: con-1` (seit Paket F „con-2“, „con-2-be949c5“; seit `Gold.lua` „con-3“, `attuneVersion` bleibt
+„con-2-be949c5“, weil sich die Zugangsdaten nicht änderten). `tools/lootguide/test_lootdata_format.lua` prüft die umgestellten Leser an bekannten
 Datensätzen der echten Dateien und den Format-Check. Dass jeder verbliebene Wert gleich blieb (format 1 gegen 2, nach
 Abbildung der Feldpositionen), zeigte beim Umbau ein einmaliges Skript; es liegt nicht im Repo.
 
@@ -43,9 +46,10 @@ GIT_LFS_SKIP_SMUDGE=1 git clone --depth 1 https://github.com/cmangos/classic-db 
 git -C ~/src/classic-db fetch --depth 1 origin <commit> && git -C ~/src/classic-db checkout <commit>
 
 # 2. Datenbank bauen und die Momentaufnahme schreiben (braucht MariaDB: apt-get install mariadb-server,
-#    und Netz zu wago.tools für die Client-Tabelle CreatureSpellData)
+#    und Netz zu wago.tools für die Client-Tabellen CreatureSpellData und FactionTemplate)
 tools/lootdata/build_db.sh ~/src/classic-db /tmp/lootsnap
-#    ohne Netz: die Client-Tabellen aus einem Ordner (<ordner>/CreatureSpellData.csv, wie wago.tools sie gibt)
+#    ohne Netz: die Client-Tabellen aus einem Ordner (<ordner>/CreatureSpellData.csv und FactionTemplate.csv,
+#    wie wago.tools sie gibt)
 LOOTDATA_CLIENT_CSV=~/src/client-csv tools/lootdata/build_db.sh ~/src/classic-db /tmp/lootsnap
 
 # 3. Dateien erzeugen oder vergleichen (reines Python, ohne Server und ohne Netz)
@@ -55,8 +59,8 @@ python3 tools/lootdata/generate.py --db /tmp/lootsnap                    # schre
 python3 tools/lootdata/generate.py --db /tmp/lootsnap --only core --out /tmp/out  # nach /tmp/out schreiben
 python3 tools/lootdata/generate.py --db /tmp/lootsnap --check --summary /tmp/sum.md  # Ergebnis je Datei als Markdown
 
-# 4. nach einem neuen Items.lua: das Forever-Overlay daraus (Stufe 2, braucht Netz zu wago.tools)
-python3 tools/forever/generate.py --check --only item_overlay
+# 4. nach einem neuen Items.lua oder Gold.lua: die Forever-Overlays daraus (Stufe 2, braucht Netz zu wago.tools)
+python3 tools/forever/generate.py --check --only item_overlay,gold_overlay
 
 # 5. gibt es einen neueren classic-db-Stand? (Wächter, Netz zu github.com; --build braucht MariaDB und wago.tools)
 python3 tools/lootdata/watch_lootdata.py                                 # Trockenlauf: Issue-Text ausgeben
@@ -109,8 +113,8 @@ Hash der Client-Tabelle).
 | Datei | Was |
 |---|---|
 | `build_db.sh` | Client-Tabellen holen und prüfen (`export.py --fetch-client`, mit `LOOTDATA_CLIENT_CSV` aus einem Ordner); MariaDB: Dump, `Updates/[0-9]*.sql`, `Updates/Instances/[0-9]*.sql` in `lootdata_world` (der erste Fehler bricht ab, ein Ordner ohne Dateien auch); `locales/German/*.sql` und danach `locales/OtherLocales_cmangos_fixes.sql` in `lootdata_de` (utf8mb4, `--force`; nur der bekannte Fehler geht durch und wird genannt, erkannt an Datei **und** Fehlermeldung); seit format 2 keine chinesischen Locales; dann `export.py` |
-| `export.py` | schreibt die Tabellen als `<db>.<tabelle>.tsv.gz` (db: `world`, `de`), dazu die Client-Tabellen, die classic-db fehlen, als `client.<tabelle>.tsv.gz` (bisher nur `CreatureSpellData`, von wago.tools über `tools/forever/wago.py`, Produkt `wow_classic_era`, Build `CLIENT_BUILD` 1.15.9.70576; ohne Netz mit `--client-csv <ordner>`), und `meta.json` (Commit, Datum, Server, Client-Build und sha256 je Client-Tabelle, Spalten, Schlüssel, Zeilenzahlen). Erst in einen temporären Ordner, der bei Erfolg die alte Momentaufnahme ersetzt; jeder Fehler: Exit-Code 2 |
-| `generate.py` | `--db`, `--check`, `--only`, `--data`, `--out`, `--lines`; ruft die Generatoren aus `gen/` auf: `attunements`, `instances`, `quests`, `vendors`, `recipes`, `world`, `creatures`, `events`, `spawns`, `services`, `sources`, `items`, `routes`, `locale`, `core` |
+| `export.py` | schreibt die Tabellen als `<db>.<tabelle>.tsv.gz` (db: `world`, `de`), dazu die Client-Tabellen, die classic-db fehlen, als `client.<tabelle>.tsv.gz` (`CreatureSpellData` und `FactionTemplate`, von wago.tools über `tools/forever/wago.py`, Produkt `wow_classic_era`, Build `CLIENT_BUILD` 1.15.9.70576; ohne Netz mit `--client-csv <ordner>`), und `meta.json` (Commit, Datum, Server, Client-Build und sha256 je Client-Tabelle, Spalten, Schlüssel, Zeilenzahlen). Erst in einen temporären Ordner, der bei Erfolg die alte Momentaufnahme ersetzt; jeder Fehler: Exit-Code 2 |
+| `generate.py` | `--db`, `--check`, `--only`, `--data`, `--out`, `--lines`; ruft die Generatoren aus `gen/` auf: `attunements`, `instances`, `quests`, `vendors`, `recipes`, `world`, `creatures`, `events`, `spawns`, `services`, `sources`, `items`, `routes`, `gold`, `locale`, `core` |
 | `gen/common.py` | Leser der Momentaufnahme (eine fehlende Spalte ist ein Fehler mit Tabellenname), Fehlerklassen, Kopfzeile und ihr Commit, Lua-Ausgabe (Quoting, Zahlen, sortierte Schlüssel), Zählen der Einträge, Gemeinsames (`NOT_GEAR`, `CHEST`, `int_`) |
 | `gen/inputs.py` | liest die Felder von `LD.quests`, `LD.journey` und `LD.attunes`, die andere Generatoren brauchen (ein Leser für `items`, `creatures`, `vendors` und `sources`; `quests` nimmt daraus die Feldnummern von `LD.attunes`); das gestellte Item einer Quest aus der Momentaufnahme (`SrcItemId`) |
 | `gen/overrides.py` | liest `overrides/*.json` und prüft jede Datei gegen ihr Schema (erlaubte Schlüssel, Typen, Listen, `true`/`false`) |
@@ -127,13 +131,14 @@ Hash der Client-Tabelle).
 | `gen/sources.py` | `Sources.lua`: `LD.sources`, eine Zusammenfassung der anderen Tabellen (Regeln unten) |
 | `gen/routes.py` | `Routes.lua`: `LD.routePacks`, `LD.routeShipped`, `LD.routeMobs` (Regeln unten) |
 | `gen/items.py` | `Items.lua`: `LD.items` (Regeln unten) und `LD.itemNotes` aus `overrides/notes.json`; `with_source()`, die Regel für Quest-Belohnungen und Crafts, die `quests` und `sources` teilen |
+| `gen/gold.py` | `Gold.lua`: `LD.goldFormat`, `LD.goldMobs`, `goldRefs`, `goldItems`, `goldNames`, `goldSpawns` für den Gold-Farm-Guide (Regeln unten) |
 | `gen/locale.py` | `Locale/deDE.lua`: `LD.L.items`, `.mobs`, `.objects`, `.quests`, `.questText` (Regeln unten) |
 | `gen/loot.py` | Dropchancen von Kreaturen, Objekten und Referenzen (Regel unten); geteilt von creatures, world und instances |
 | `gen/creatures.py` | `Creatures.lua`: `LD.mobs`, `LD.tameSpells`, `LD.loot`, `LD.objects` (Regeln unten); `object_loot()`, was die Objekte geben, nutzt `sources` |
 | `gen/core.py` | `Core.lua`: Version (aus `overrides/version.json`), Format, Commit, Datum, Zählungen (aus den anderen Dateien) |
 | `gen/luaread.py` | liest Lua-Literale der Datendateien zurück (für `overrides/extract.py` und Tests) |
 | `overrides/` | handgepflegte Eingaben als JSON (GPL-3.0-or-later, [`overrides/README.md`](overrides/README.md)); `extract.py` zieht sie einmalig aus den heutigen Lua-Dateien. Bisher: `notes.json` (`itemNotes`) und, von Hand und nicht aus den Lua-Dateien (`extract.HAND_KEPT`), `quests.json` (benannte Ausnahmen der Quest-Auswahl und von `questByItem`, je mit Begründung), `world.json`
-(benannte Ausnahmen von `LD.worldDrops`), `spawns.json` und `services.json` (benannte Ausnahmen von `Spawns.lua` und
+(benannte Ausnahmen von `LD.worldDrops`), `gold.json` (Items, die `Gold.lua` nicht zählt, weil Forever sie nicht hat), `spawns.json` und `services.json` (benannte Ausnahmen von `Spawns.lua` und
 `Services.lua`), `names_de.json` (benannte Korrekturen kaputter deutscher Namen aus classic-db, für `Locale/deDE.lua`) und `version.json` (`LD.version`, `attuneVersion` und der Commit, für den sie gelten); aus den Lua-Dateien gezogen und danach von Hand eingegrenzt: `instances.json`, `attunements.json` (Abschnitt unten) |
 | `fixtures/snapshot/` | kleine Momentaufnahme für `test_generate.py` |
 | `watch_lootdata.py` | der classic-db-Wächter (unten); die Issue-Anfragen teilt er mit dem Forever-Wächter über `tools/ci/gh_issues.py` |
@@ -165,7 +170,8 @@ mit `persist-credentials: false`. Job „Loot-Daten neu erzeugen und vergleichen
 3. classic-db genau an diesem Commit holen: `git init`, `git fetch --depth 1` des Commits, ohne LFS-Dateien
    (`GIT_LFS_SKIP_SMUDGE=1`).
 4. `build_db.sh`, 5. `generate.py --db <snap> --check --summary …`, 6. `tools/forever/generate.py --only
-   item_overlay --check` (das Overlay ist *Forever − `Items.lua`* und folgt den Loot-Daten; BAUPLAN Abschnitt 7).
+   item_overlay,gold_overlay --check` (die Overlays sind *Forever − `Items.lua`* und *Forever − `Gold.lua`* und folgen
+   den Loot-Daten; BAUPLAN Abschnitt 7).
 
 Die Job-Zusammenfassung nennt den Commit, die Dauer jedes Schritts und das Ergebnis je Datei (scheitert der Bau,
 das Ende des Logs von `build_db.sh`); die Momentaufnahme (rund 13 MB) liegt 7 Tage als Artefakt
@@ -173,12 +179,13 @@ das Ende des Logs von `build_db.sh`); die Momentaufnahme (rund 13 MB) liegt 7 Ta
 macht den Lauf rot. Lokal nachgestellt (Container, 4 Kerne, MariaDB schon installiert): Commit 0 s, MariaDB 3 s,
 classic-db 2 s, `build_db.sh` 55 s, `--check` 55 s, Overlay 2 s; auf GitHub kommen rund eine Minute für apt dazu.
 
-**Netz:** `build_db.sh` holt die Client-Tabelle `CreatureSpellData` von wago.tools und prüft ihren sha256
+**Netz:** `build_db.sh` holt die Client-Tabellen `CreatureSpellData` und `FactionTemplate` von wago.tools und prüft
+ihren sha256
 (`export.py`). Antwortet wago.tools nicht, endet der Lauf rot mit „wago.tools is not reachable or does not answer
 (…). Without wago.tools: … LOOTDATA_CLIENT_CSV=<folder>“; lehnt es ab (HTTP 403 und andere 4xx), ist es überlastet
 (429) oder hat es selbst einen Fehler (5xx), sagt die Meldung das statt „not reachable“. Hat die Tabelle andere
 Zeilen: „sha256 …, expected …“ mit demselben Ausweg. Der Ausweg ist ein lokaler Bau mit `LOOTDATA_CLIENT_CSV=<ordner>`
-(darin `CreatureSpellData.csv`, wie wago.tools sie gibt), oder, nach einem Blick auf die Zeilen, der neue Hash
+(darin `CreatureSpellData.csv` und `FactionTemplate.csv`, wie wago.tools sie gibt), oder, nach einem Blick auf die Zeilen, der neue Hash
 bewusst in `CLIENT_SHA256`. Schritt 6 liest ebenfalls wago.tools (die Forever-Tabellen). classic-db kommt von
 github.com.
 
@@ -325,7 +332,8 @@ dort, eine Kreatur mit Loot auf zwei Instanzkarten; Zielquest, -item,
 Instanz oder Fraktion eines Ziels fehlt, `notClassChain` nicht mehr nötig, eine Zugangs-Fraktion, die keine Quest- oder Kill-Ruf-Zeile von classic-db nennt
 (classic-db hat keine Fraktionstabelle; `attunements.factions()`). Laufzeit der drei zusammen rund
 11 s (davon `instances` 10 s: `Selection` und `LootRule` noch einmal). Der volle `--check` über alle 16 Dateien braucht
-rund 42 bis 52 s, je nach Container (gemessen mit 4 Kernen: 42 s; ein zweiter Container: 52 s).
+rund 42 bis 52 s, je nach Container (gemessen mit 4 Kernen: 42 s; ein zweiter Container: 52 s); seit `Gold.lua` (17
+Dateien) rund 50 s, `--only gold` allein 4 s.
 
 ## Quests.lua und Journey.lua (gen/quests.py)
 
@@ -743,7 +751,8 @@ braucht der Nutzer nicht. Die Texte kommen aus den Locale-Tabellen der Momentauf
 
 - `L.items`: die Schlüssel von `LD.items` (`locales_item.name`).
 - `L.mobs`: die Schlüssel von `LD.mobs` **und** von `LD.services` (`Services.lua`; die 254 Mobs mehr als `LD.mobs` sind
-  genau die Stadt-Dienste, `locales_creature.name`).
+  genau die Stadt-Dienste, `locales_creature.name`) **und** von `LD.goldNames` (`Gold.lua`: die 918 Kreaturen des
+  Gold-Farm-Guides, die `LD.mobs` nicht hat; seit „con-3“).
 - `L.objects`: die Schlüssel von `LD.objects` (`locales_gameobject.name`).
 - `L.quests`: die Schlüssel von `LD.quests` und `LD.journey` (`locales_quest.Title`).
 - `L.questText`: nur die Schlüssel von `LD.quests` (`locales_quest.Objectives`). Zwei Quests (9339, 9365) haben einen
@@ -886,6 +895,61 @@ Bedingung unter 2 % in 4 entfällt. Ein Objekt ohne Eintrag fällt weg (315 von 
 `creatures` liest dafür `Quests.lua`, `Journey.lua`, `Attunements.lua`, `Instances.lua`, `World.lua`, `Vendors.lua`
 und `Recipes.lua` über `data(path)`; ihre Generatoren müssen vor `creatures` laufen und dürfen `Creatures.lua` nicht
 lesen (BAUPLAN, Abhängigkeiten).
+
+## Gold.lua (gen/gold.py)
+
+Die Daten des Gold-Farm-Guides ([`tools/goldguide/BAUPLAN.md`](../goldguide/BAUPLAN.md), Paket 1); die Rechnung macht
+`EldoUI/Modules/LootGuide/Gold.lua` zur Laufzeit mit den Preisen des eigenen Auktionshaus-Scans. Eine eigene Datei, die
+keinen bestehenden Datensatz ändert: `LD.format` bleibt 2, `Gold.lua` trägt `LD.goldFormat = 1`. Bei `be949c5`:
+2 892 Kreaturen, 340 Referenztabellen, 5 054 Items, 918 neue Namen und Spawns, **952 KB** (Ziel ≤ 1 MB).
+
+```lua
+LD.goldFormat = 1
+LD.goldMobs   = { [npc] = "minLevel:maxLevel:rank|coins|map:x:y:spawns:respawn:walk|sides|drops" }
+LD.goldRefs   = { [ref] = "drops" }                        -- 60000-60999 nur Pauschalen
+LD.goldItems  = { [item] = "sell:quality:itemLevel:kind:bound" }
+LD.goldNames  = { [npc] = "name" }                         -- nur Kreaturen ohne LD.mobs
+LD.goldSpawns = { [npc] = "map|x,y,z,count;..." }          -- nur Kreaturen ohne LD.spawns, Form wie LD.spawns
+```
+
+**Welche Kreaturen:** jede mit Spawn (`creatures.spawn_guids`), Rang 0 oder 1 (Raren und Bosse ranken nie), ohne
+`NpcFlags`, kein Kleintier (`CreatureType` 8), angreifbar und wählbar (`UnitFlags` ohne 0x2, 0x100, 0x2000000), nicht
+Mitglied von Allianz oder Horde (`FactionTemplate.FactionGroup & 6`: Wachen, Städte), nicht freundlich zu beiden
+Seiten, mit Münzen oder mindestens einem Drop, der zählt. Der Bauplan zählte 3 538, weil er Spielerseite, Raren und
+Bosse mitnahm.
+
+**Felder:** Stufen und Rang aus `creature_template`; `coins` das Mittel von `MinLootGold`/`MaxLootGold` (Kupfer).
+**Lager:** mindestens die Hälfte der Spawns auf Karte 0 oder 1 → nur diese, sonst alle; davon die Karte mit den meisten
+Spawns und das größte Lager nach der Regel von `Spawns.lua` (`camps.kmeans`, `merge`); `x`, `y` die Mitte (ganze
+Yards), `spawns` die Zahl, `respawn` das Mittel von (`spawntimesecsmin` + `spawntimesecsmax`) / 2 (ganze Sekunden),
+`walk` der mittlere Abstand zum nächsten Spawn des Lagers (ganze Yards, 0 bei einem Spawn). **`sides`:** wie ein
+Spieler der Horde, dann der Allianz die Kreatur sieht (`h` feindlich, `n` neutral, `f` freundlich), nach der Regel
+des Clients mit der Client-Tabelle `FactionTemplate` (Horde-Template 2, Allianz-Template 1: Feind, wenn die Fraktion
+des Spielers in `Enemies` oder seine Gruppe in `EnemyGroup` steht; Freund entsprechend; sonst neutral).
+
+**`drops`:** durch Komma getrennt, je die **erwartete Menge pro Kill** (nicht die Chance auf mindestens eins):
+`<item>:<ev>`, `r<ref>:<mal>` (Referenz, im Mittel so oft gewürfelt: Chance × `maxcount`) und Pauschalen
+`q<qualität><art><band>:<ev>:<kupfer>` (Art `a` Rüstung, `w` Waffe, `o` sonst, groß geschrieben für beim Aufheben
+gebunden oder Quest-Item; Band = Entzauberungsband der Itemstufe aus `BANDS`, 0 für alles, was sich nicht
+entzaubern lässt). Gruppe 0: Chance × mittlere Anzahl; Gruppe > 0: Zeilen mit Chance 0 teilen sich den Rest von 100
+(wie Regel 2 in `gen/loot.py`); Questdrops (negative Chance) und Event-Zeilen (`loot.Conditions.is_event`) zählen
+nicht. Einzeln steht ein Item der Kreatur-Tabelle ab 0,1 % pro Kill, darunter pauschal; Referenzen außerhalb
+60000–60999 führen ihre Items einzeln, Welt-Drop-Tabellen nur Pauschalen. Ein Item ohne Händlerpreis, das sich nicht
+entzaubern lässt, fällt weg; ebenso die Items aus `overrides/gold.json` (`notOnForever`: bisher nur 15754 Pattern:
+Warbear Woolies, das einzige Drop-Item, das Forevers Client weder in `Item` noch in `ItemSparse` hat).
+
+**`goldItems`:** jedes Item, das ein Drop einzeln nennt oder das in einer Pauschale steckt (so kann das Addon den
+Faktor einer Pauschale aus dem Scan rechnen und entzaubern ohne `GetItemInfo`): `SellPrice`, Qualität, Itemstufe,
+Art und Bindung (1 bei `bonding` 1 oder 4). Forevers eigene Händlerpreise und Bindungen stehen in
+`EldoUI/Data/ForeverGold.lua` (`tools/forever/generate.py`, `gold_overlay`); Pauschalen behalten die Classic-Preise.
+
+**Erweiterbar ohne Format-Bruch:** Ein Leser überspringt unbekannte Präfixe in `drops` und unbekannte Tabellen; so
+können Kürschnern (eigener Präfix je Mob) und Angeln (`LD.goldFish`) später in `goldFormat` 1 dazukommen.
+
+**Prüfen:** `generate.py --check` vergleicht `Gold.lua` wie jede andere Datei; `test_generate.py` (Abschnitt „gold“)
+deckt Gruppen mit Chance 0, Referenzen mit `maxcount`, Welt-Drop-Pauschalen, Quest- und Event-Zeilen, beide Seiten
+samt Spielerseite, Münzen, Respawn und die Entzauberungsfelder ab; `tools/lootguide/test_lootdata_format.lua` liest die
+echte Datei zurück, `tools/lootguide/test_gold.lua` rechnet mit ihr.
 
 ## Bekannte Eigenheiten
 
@@ -1157,9 +1221,10 @@ lesen (BAUPLAN, Abhängigkeiten).
   Daten ([`overrides/README.md`](overrides/README.md), Lizenztext `EldoUI_LootData/LICENSE`).
 - Die **Testdaten** in `fixtures/snapshot/` sind Zeilen aus classic-db und stehen damit ebenfalls unter
   **GPL-3.0-or-later** ([`fixtures/README.md`](fixtures/README.md)); sie sind weder Code noch Overrides.
-- `tools/forever/wago.py` (Apache-2.0) holt die Client-Tabelle `CreatureSpellData`; beide gehören zur
-  „corresponding source“. Die Tabelle sind Blizzards Client-Daten (Classic Era 1.15.9.70576, über wago.tools),
-  nicht classic-db; aus ihr kommen die Begleiterfähigkeiten `LD.tameSpells`.
+- `tools/forever/wago.py` (Apache-2.0) holt die Client-Tabellen `CreatureSpellData` und `FactionTemplate`; beide
+  gehören zur „corresponding source“. Die Tabellen sind Blizzards Client-Daten (Classic Era 1.15.9.70576, über
+  wago.tools), nicht classic-db; aus ihnen kommen die Begleiterfähigkeiten `LD.tameSpells` und die Einstufung je
+  Seite in `LD.goldMobs`. Ins Repo kommen nur die abgeleiteten Werte, nicht die Tabellen.
 - Die **erzeugten Dateien** (`EldoUI_LootData/`) sind von classic-db (GPL-3.0) abgeleitet und stehen unter
   GPL-3.0-or-later. Dieser Ordner ist ihre „corresponding source“ im Sinne der GPL: die Skripte und Eingaben, mit
   denen die Daten aus classic-db entstehen.
