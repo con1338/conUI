@@ -9,9 +9,44 @@ stand-in server.
 
 A marker is an HTML comment in the issue body, "<!-- name:value -->": the
 key a watcher deduplicates by. GitHub does not show it.
+
+Text from elsewhere (commit subjects, game texts) goes through defang() or
+at least neutralize(): an "@name" in it would notify that person, a "#12"
+or "owner/repo#12" would link to (and leave a reference on) an issue.
 """
 import json
 import re
+
+
+def neutralize(text):
+    """No mentions and no issue references: a zero-width space after "@"
+    before a name, after "#" before a number and in "GH-" before a number.
+    Safe to apply twice; leaves everything else as it is."""
+    text = re.sub(r"@(?=[A-Za-z0-9])", "@\u200b", text)
+    text = re.sub(r"#(?=[0-9])", "#\u200b", text)
+    return re.sub(r"\b(GH)-(?=[0-9])", "\\1-\u200b", text, flags=re.I)
+
+
+def defang(text, limit=None):
+    """Text from elsewhere for one line of an issue (also a table cell):
+    one line, HTML as text, Markdown characters escaped, no mentions or
+    references; cut to limit characters."""
+    text = " ".join(re.sub(r"[\x00-\x1f\x7f]+", " ", str(text)).split())
+    if limit and len(text) > limit:
+        text = text[:limit - 1] + "…"
+    text = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    text = re.sub(r"([\\`*_\[\]|~])", r"\\\1", text)
+    return neutralize(text)
+
+
+def code(text, limit=None):
+    """Text from elsewhere for inside `backticks` (also in a table cell):
+    there Markdown and HTML are not read, so only one line, no backtick, a
+    pipe escaped for tables, no mentions or references; cut to limit."""
+    text = " ".join(re.sub(r"[\x00-\x1f\x7f]+", " ", str(text)).split()).replace("`", "'")
+    if limit and len(text) > limit:
+        text = text[:limit - 1] + "…"
+    return neutralize(text.replace("|", "\\|"))
 
 
 def _w():
@@ -62,6 +97,21 @@ def create_issue(repo, token, title, body, label):
                            data={"title": title, "body": body, "labels": [label]})
     if status != 201:
         raise RuntimeError("GitHub, new issue: HTTP %d %s" % (status, text[:200]))
+    return json.loads(text).get("html_url")
+
+
+def close_issue(repo, token, number, comment):
+    """Comment on an issue, then close it -> its URL. RuntimeError unless
+    GitHub answers 201 and 200."""
+    W = _w()
+    status, text = W.fetch("%s/repos/%s/issues/%d/comments" % (W.API, repo, number), token, method="POST",
+                           data={"body": comment})
+    if status != 201:
+        raise RuntimeError("GitHub, comment on issue #%d: HTTP %d %s" % (number, status, text[:200]))
+    status, text = W.fetch("%s/repos/%s/issues/%d" % (W.API, repo, number), token, method="PATCH",
+                           data={"state": "closed", "state_reason": "completed"})
+    if status != 200:
+        raise RuntimeError("GitHub, closing issue #%d: HTTP %d %s" % (number, status, text[:200]))
     return json.loads(text).get("html_url")
 
 

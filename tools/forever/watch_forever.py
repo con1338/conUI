@@ -25,7 +25,6 @@ own interface code. This watcher reads every build from wago.tools:
 """
 import argparse
 import collections
-import json
 import os
 import re
 import sys
@@ -402,8 +401,10 @@ def compare(client, old, new, root=ROOT):
 # Report
 # ----------------------------------------------------------------------
 def clean(text, limit=60):
-    """Game text for Markdown: no mentions, no backticks, no line breaks, short."""
-    text = re.sub(r"[\x00-\x1f]+", " ", str(text)).replace("`", "'").replace("@", "@​")
+    """Game text for Markdown: no mentions or issue references (tools/ci/gh_issues.py
+    neutralize), no backticks, no line breaks, short."""
+    import gh_issues
+    text = gh_issues.neutralize(re.sub(r"[\x00-\x1f]+", " ", str(text)).replace("`", "'"))
     return text if len(text) <= limit else text[:limit - 1] + "…"
 
 
