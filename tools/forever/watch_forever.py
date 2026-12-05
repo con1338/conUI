@@ -666,39 +666,20 @@ def plan(builds, reported, floor, limit=MAX_BUILDS_PER_RUN):
 # ----------------------------------------------------------------------
 # Issues
 # ----------------------------------------------------------------------
-def github():
-    import watch_versions as W  # tools/ci: fetch() with retries and GitHub headers
-    return W
-
-
 def reported_builds(repo, token):
-    W = github()
-    found, page = set(), 1
-    while True:
-        status, text = W.fetch("%s/repos/%s/issues?labels=%s&state=all&per_page=100&page=%d"
-                               % (W.API, repo, LABEL, page), token)
-        if status == 410:
-            raise RuntimeError("issues are turned off for %s" % repo)
-        if status != 200:
-            raise RuntimeError("GitHub, issues of %s: HTTP %d" % (repo, status))
-        batch = json.loads(text)
-        for issue in batch:
-            found.update(re.findall(r"<!-- %s:(\S+) -->" % MARKER, issue.get("body") or ""))
-        if len(batch) < 100:
-            return found
-        page += 1
+    """The builds that already have an issue (open or closed)."""
+    import gh_issues  # tools/ci: shared with tools/lootdata/watch_lootdata.py
+    found = set()
+    for issue in gh_issues.list_issues(repo, token, LABEL):
+        found.update(gh_issues.markers(issue, MARKER))
+    return found
 
 
 def file_issue(repo, token, title, body):
-    W = github()
-    W.fetch("%s/repos/%s/labels" % (W.API, repo), token, method="POST",
-            data={"name": LABEL, "color": "0e8a16",
-                  "description": "Was ein neuer WoW: Forever-Build ändert (Forever-Wächter)"})
-    status, text = W.fetch("%s/repos/%s/issues" % (W.API, repo), token, method="POST",
-                           data={"title": title, "body": body, "labels": [LABEL]})
-    if status != 201:
-        raise RuntimeError("GitHub, new issue: HTTP %d %s" % (status, text[:200]))
-    return json.loads(text).get("html_url")
+    import gh_issues
+    gh_issues.ensure_label(repo, token, LABEL, "0e8a16",
+                           "Was ein neuer WoW: Forever-Build ändert (Forever-Wächter)")
+    return gh_issues.create_issue(repo, token, title, body, LABEL)
 
 
 # ----------------------------------------------------------------------

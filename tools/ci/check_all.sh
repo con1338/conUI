@@ -157,6 +157,8 @@ check_tests() {
 	python3 tools/forever/test_generate.py || bad+=("$name")
 	name="Loot data generators: a classic-db snapshot to EldoUI_LootData (offline, no MariaDB)"; step "$name"
 	python3 tools/lootdata/test_generate.py || bad+=("$name")
+	name="classic-db watcher: new update files, the tables we read, one open issue per state (offline)"; step "$name"
+	python3 tools/lootdata/test_watch_lootdata.py || bad+=("$name")
 	name="Journal data reports: the bot reads the addon's block (offline)"; step "$name"
 	python3 tools/journal/test_journal_intake.py || bad+=("$name")
 	if [ "${#bad[@]}" -gt 0 ]; then
