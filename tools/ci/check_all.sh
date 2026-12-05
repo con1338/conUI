@@ -143,6 +143,8 @@ check_tests() {
 	lua5.1 tools/lootguide/test_lootdata_format.lua || bad+=("$name")
 	name="Loot Guide: the item page's line about the sources it does not list is true"; step "$name"
 	lua5.1 tools/lootguide/test_more_sources.lua || bad+=("$name")
+	name="Trade Board and Group Board: German chat words, English lines unchanged"; step "$name"
+	lua5.1 tools/chat/test_board_words.lua || bad+=("$name")
 	name="Party Quests: the panel steps aside in combat, a minimap button shows or hides it"; step "$name"
 	lua5.1 tools/partyquests/test_combat_hide.lua || bad+=("$name")
 	name="Loot: every open roll gets a visible bar, also the next time (F32)"; step "$name"

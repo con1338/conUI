@@ -18,16 +18,23 @@ local ALIASES = {
 	scholomance = { "scholo" }, stratholme = { "strat" }, mc = { "mc" }, onyxia = { "ony", "onyxia" },
 	bwl = { "bwl" }, zg = { "zg" }, aq20 = { "aq20" }, aq40 = { "aq40" }, naxx = { "naxx" },
 }
--- These words (and "og", "soger gruppe" below) read what other players
--- write in chat, in whatever language they write. They do not follow the
--- client's or conUI's language, so they stay.
+-- These words (and "og", "soger gruppe", "suche gruppe" below) read what
+-- other players write in chat, in whatever language they write (English,
+-- Danish, German). They do not follow the client's or conUI's language, so
+-- they stay. Words are folded (E:FoldText: "benötigt" -> "benotigt").
 local PAID = { boost = true, boosting = true, gold = true, guld = true, gdkp = true, paid = true }
 local QUEST = { quest = true, quests = true, opgave = true, opgaver = true }
-local NEED = { need = true, needs = true, mangler = true }
+local NEED = { need = true, needs = true, mangler = true,
+	brauche = true, brauchen = true, benotigt = true, benotigen = true, suche = true, suchen = true }
 local ROLE = {
 	tank = "tank", tanks = "tank", healer = "healer", healers = "healer", heals = "healer", heal = "healer",
 	dps = "damage", damage = "damage",
+	heiler = "healer", heilerin = "healer", dd = "damage", dds = "damage", schaden = "damage",
 }
+-- Small words between a need word and the roles ("need a tank", "brauchen
+-- noch einen Heiler und DD").
+local FILLER = { a = true, one = true, ["and"] = true, ["or"] = true, og = true,
+	und = true, oder = true, noch = true, ein = true, einen = true, eine = true }
 local ROLE_LABEL = { tank = "Tank", healer = "Healer", damage = "Damage" }
 local ROLE_ATLAS = { tank = "roleicon-tiny-tank", healer = "roleicon-tiny-healer", damage = "roleicon-tiny-dps" }
 local ROLE_ORDER = { "tank", "healer", "damage" }
@@ -97,7 +104,7 @@ local function FindRoles(tokens, first, recruiting)
 			if role then
 				roles[role] = true
 				asking = asking - 1
-			elseif token ~= "a" and token ~= "one" and token ~= "and" and token ~= "or" and token ~= "og" then
+			elseif not FILLER[token] then
 				asking = 0
 			end
 		end
@@ -114,7 +121,14 @@ local function Parse(body)
 	local first
 	if recruiting or marker == "lfg" then first = 2
 	elseif words:find("^looking for group ") then first = 4
-	elseif words:find("^soger gruppe ") then first = 3 end
+	elseif words:find("^soger gruppe ") or words:find("^suche gruppe ") then first = 3
+	elseif (marker == "suche" or marker == "suchen") and (ROLE[words:match("^[^ ]+ ([^ ]+)") or ""]
+		or ROLE[words:match("^[^ ]+ noch ([^ ]+)") or ""]) then
+		-- German "Suchen (noch) Heiler für ...": a group looking for a role.
+		-- Without a role after it ("Suche Gilde", "suche noch Leinenstoff")
+		-- the line is no group post.
+		recruiting, first = true, 2
+	end
 	if not first then return end
 	local tokens = {}
 	for token in words:gmatch("[^ ]+") do tokens[#tokens + 1] = token end

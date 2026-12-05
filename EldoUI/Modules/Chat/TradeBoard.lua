@@ -7,24 +7,34 @@ local MAX_OFFERS, MAX_LINES, MAX_BODY, MAX_ITEMS = 300, 600, 1024, 8
 -- The native channel ID is independent of the chat slot and game language.
 local CHANNELS = { [1] = "tradeGeneral", [2] = "tradeChannel", [26] = "tradeLooking" }
 -- The words below read what other players write in chat, in whatever
--- language they write (Danish, French, Spanish words included). They do not
--- follow the client's or conUI's language, so they stay.
+-- language they write (Danish, German, French, Spanish words included). They
+-- do not follow the client's or conUI's language, so they stay. MARKERS keys
+-- are folded (E:FoldText: lower case, no accents, "ü" -> "u"); the first word
+-- of a line only. A German client also adds the game's own names of the
+-- crafts (C_Spell) and of the coins (SILVER_AMOUNT: "Silber"), see NewState.
+-- Not taken: "k" (5k is a thousand gold in chat, not Kupfer), "ek".
 local MARKERS = {
 	wts = "sell", selling = "sell", saelger = "sell", verkaufe = "sell", vends = "sell", vendo = "sell",
+	vk = "sell", verkaufen = "sell", verkauf = "sell", biete = "sell",
 	wtb = "buy", buying = "buy", kober = "buy", koeber = "buy", kaufe = "buy", achete = "buy", compro = "buy",
+	kaufen = "buy",
 	lf = "find", lfw = "find", soger = "find", soeger = "find", suche = "find", cherche = "find", busco = "find",
 }
 local SERVICES = {
-	{ function() return L["Enchanting"] end, 7411, "enchant", "enchanting", "fortryllelse", "fortryller" },
-	{ function() return L["Lockpicking"] end, 1804, "lockpick", "lockpicking", "pick lock", "låseåbning" },
-	{ function() return L["Tailoring"] end, 3908, "tailoring", "tailor", "skrædder" },
-	{ function() return L["Leatherworking"] end, 2108, "leatherworking", "leatherworker", "læderarbejde" },
-	{ function() return L["Blacksmithing"] end, 2018, "blacksmithing", "blacksmith", "smedearbejde" },
-	{ function() return L["Alchemy"] end, 2259, "alchemy", "alchemist", "alkymi" },
-	{ function() return L["Engineering"] end, 4036, "engineering", "engineer", "ingeniørkunst" },
-	{ function() return L["Cooking"] end, 2550, "cooking", "cook", "madlavning" },
+	{ function() return L["Enchanting"] end, 7411, "enchant", "enchanting", "fortryllelse", "fortryller",
+		"verzauberkunst", "verzauberung", "verzauberungen", "verzauberer", "vz" },
+	{ function() return L["Lockpicking"] end, 1804, "lockpick", "lockpicking", "pick lock", "låseåbning",
+		"schlossknacken", "schlossknacker" },
+	{ function() return L["Tailoring"] end, 3908, "tailoring", "tailor", "skrædder", "schneiderei", "schneider" },
+	{ function() return L["Leatherworking"] end, 2108, "leatherworking", "leatherworker", "læderarbejde",
+		"lederverarbeitung", "lederverarbeiter" },
+	{ function() return L["Blacksmithing"] end, 2018, "blacksmithing", "blacksmith", "smedearbejde", "schmiedekunst", "schmied" },
+	{ function() return L["Alchemy"] end, 2259, "alchemy", "alchemist", "alkymi", "alchemie" },
+	{ function() return L["Engineering"] end, 4036, "engineering", "engineer", "ingeniørkunst", "ingenieurskunst", "ingenieur" },
+	{ function() return L["Cooking"] end, 2550, "cooking", "cook", "madlavning", "kochkunst" },
 }
-local COINS = { g = 1, gold = 1, guld = 1, s = 2, silver = 2, ["sølv"] = 2, c = 3, copper = 3, kobber = 3 }
+local COINS = { g = 1, gold = 1, guld = 1, s = 2, silver = 2, ["sølv"] = 2, c = 3, copper = 3, kobber = 3,
+	silber = 2, kupfer = 3 }
 local COIN_GLOBALS = { "GOLD_AMOUNT", "SILVER_AMOUNT", "COPPER_AMOUNT" }
 local WORD = "[%w\128-\255]"
 
