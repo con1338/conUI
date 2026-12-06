@@ -760,7 +760,8 @@ Dateien in format 2, Referenz ist der eigene Stand), der Workflow prüft das wö
 
 ### So geht das nächste Update
 
-So lief Paket F; die Schritte gelten für jeden neuen classic-db-Stand, den der Wächter meldet.
+So lief Paket F; die Schritte gelten für jeden neuen classic-db-Stand, den der Wächter meldet. Zuletzt so gelaufen für
+„con-6“ (classic-db `0be6987`, 2026-12-05; nur Kopfzeilen geändert, README „con-6“).
 
 1. **Aufsetzen:** `apt-get install mariadb-server lua5.1 lua-check`, classic-db mit Historie klonen
    (`GIT_LFS_SKIP_SMUDGE=1`), außerhalb des Repos; je ein `git worktree` für `LD.commit` und den Ziel-Commit.
@@ -779,7 +780,8 @@ So lief Paket F; die Schritte gelten für jeden neuen classic-db-Stand, den der 
    ohne Quelle ist ein Generatorfehler. Warnungen einzeln ansehen; `overrides/version.json` meldet sich immer.
 5. **Hand-Daten und Regeln:** prüfen, dass `overrides/*.json` auf Vorhandenes zeigt, und die Regeln mit nur einem
    Beleg (README) samt den Spielräumen der Schwellen nachmessen.
-6. **Version:** `overrides/version.json` (`con-<n+1>`, `attuneVersion` mit 7 Zeichen des Commits), `.toc`
+6. **Version:** `overrides/version.json` (`con-<n+1>`; `attuneVersion` nur, wenn sich die Zugangsdaten ändern, dann
+   `con-<n+1>-` mit 7 Zeichen des Commits; „con-6“ ließ sie bei „con-2-be949c5“), `.toc`
    `Version` und `X-Data-Source` (`tools/ci/check_toc.py` prüft beide gegen `Core.lua`); dann
    `generate.py --db <snap-neu>` ins Repo, `--check` neu 0, gegen den alten Stand ≠ 0. Der Test von
    `test_watch_lootdata.py` zum letzten Wechsel nennt den Commit fest und muss mitwandern.

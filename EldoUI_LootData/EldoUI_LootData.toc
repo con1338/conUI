@@ -3,14 +3,14 @@
 ## Notes: Loot tables, drop chances, creatures, spawns, quests, the pet abilities of tameable beasts and the gold farm data for conUI's Loot Guide and Training. Classic values from CMaNGOS classic-db; WoW: Forever may differ.
 ## Author: conUI
 ## X-Credits: Eldodeldo (original loot data and its generator); data from CMaNGOS classic-db
-## Version: con-5
+## Version: con-6
 ## Group: EldoUI
 ## Category: User Interface
 ## IconTexture: Interface\AddOns\EldoUI\Media\Textures\EldoIcon.tga
 ## Dependencies: EldoUI
 ## LoadOnDemand: 1
 ## X-License: GPL-3.0-or-later
-## X-Data-Source: https://github.com/cmangos/classic-db @ be949c535ef82983399367c4db31bbe9b49bbfdc
+## X-Data-Source: https://github.com/cmangos/classic-db @ 0be6987cc739e9e02d3c8558f8ba30d4c9fd8353
 ## X-Generator: tools/lootdata/generate.py
 
 Core.lua

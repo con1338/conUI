@@ -258,16 +258,17 @@ i3 = issue(3, "open", C, B)
 check("plan: an open issue of an older LD.commit is closed", L.plan_issues([i3], A, B, True),
       [("close", i3), ("create", None)])
 check("plan: closed also when HEAD is LD.commit", L.plan_issues([i3], A, A, False), [("close", i3)])
-# The real case of the update to con-2: issue #31 names ec4f596..be949c5; with LD.commit be949c5 (Core.lua
-# since con-2), which is also HEAD, it is closed and nothing is created.
+# The real case of issue #31: it names ec4f596..be949c5 (opened before con-2). With LD.commit 0be6987 (Core.lua
+# since con-6), which is also HEAD, it is closed and nothing is created.
 EC4F596, BE949C5 = "ec4f596146be6467ea93c57397858e329e2db852", "be949c535ef82983399367c4db31bbe9b49bbfdc"
+OBE6987 = "0be6987cc739e9e02d3c8558f8ba30d4c9fd8353"
 i31 = issue(31, "open", EC4F596, BE949C5)
-# Tied to the repository: Core.lua must name be949c5 (the next update moves this test along with LD.commit).
-check("plan: issue #31: the repository's LD.commit is be949c5",
-      L.data_commit(os.path.join(HERE, "..", "..", "EldoUI_LootData")), BE949C5)
-check("plan: issue #31 of ec4f596 is closed once LD.commit is be949c5",
-      L.plan_issues([i31], BE949C5, BE949C5, L.is_new(BE949C5, BE949C5)), [("close", i31)])
-check("plan: issue #31, the close comment names the new LD.commit", "`be949c5`" in L.close_comment(BE949C5), True)
+# Tied to the repository: Core.lua must name 0be6987 (the next update moves this test along with LD.commit).
+check("plan: issue #31: the repository's LD.commit is 0be6987",
+      L.data_commit(os.path.join(HERE, "..", "..", "EldoUI_LootData")), OBE6987)
+check("plan: issue #31 of ec4f596 is closed once LD.commit is 0be6987",
+      L.plan_issues([i31], OBE6987, OBE6987, L.is_new(OBE6987, OBE6987)), [("close", i31)])
+check("plan: issue #31, the close comment names the new LD.commit", "`0be6987`" in L.close_comment(OBE6987), True)
 check("plan: a closed issue of an older LD.commit stays", L.plan_issues([issue(4, "closed", C, B)], A, B, True),
       [("create", None)])
 i5 = issue(5, "open", A, C)
