@@ -471,6 +471,14 @@ for name, broken, want in [("no block", "LD.goldMobs = {\n}\n", "no LD.goldItems
         check("gold overlay: %s fails" % name, "no error", want)
     except ValueError as exc:
         ok("gold overlay: %s fails (%s)" % (name, exc), want in str(exc))
+# con-5: the items only fishing gives count too (an older Gold.lua has no such block)
+fish_text = gold_text.replace("LD.goldNames = {", 'LD.goldFishItems = {\n[20]="4:1:35:o:0",\n}\nLD.goldNames = {')
+check("gold overlay: the items only fishing gives are read too", gold_overlay.gold_items(fish_text).get(20), (4, 0, 1))
+try:
+    gold_overlay.gold_items(fish_text.replace('[20]="4:1:35:o:0"', '[20]="4"'))
+    check("gold overlay: a broken fishing item fails", "no error", "is not an item")
+except ValueError as exc:
+    ok("gold overlay: a broken fishing item fails (%s)" % exc, "LD.goldFishItems line" in str(exc))
 
 # ----------------------------------------------------------------------
 # generate.py: --check, writing, the default build

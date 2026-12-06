@@ -27,6 +27,16 @@
 -- Farming session ("farm") only paints the head and the lines on screen
 -- again; new corpses in Mob and Loot Info ("seen") fill their lines again. The page only works it out while it is on screen. Nothing new is
 -- saved but the filters.
+--
+-- Fishing (package 6): the switch Mobs | Fishing (kept per character) shows
+-- the fishing areas instead (LG.Gold:RankFish): the head has the prices,
+-- your casts per hour (from your Fishing sessions, else the assumption)
+-- and your skill; a line the area and its zone, the skill it needs, the
+-- chance, gold per catch and per hour, the three most valuable catches and
+-- the notes; the areas under your skill in a section of their own. Hover:
+-- the sums (LG.Gold:ExplainFish). No Map button: the Loot Guide has no way
+-- from an area to the map. A saved Fishing session ("fish") paints the
+-- casts line again; a new casts per hour comes as "gold".
 local _, E = ...
 local LG = E.LootGuide
 local Kit = LG.Kit

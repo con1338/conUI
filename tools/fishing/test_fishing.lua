@@ -30,7 +30,10 @@
 -- LOOT_READY, once per loot (a second LOOT_READY and a LOOT_OPENED after it
 -- add nothing), from LOOT_OPENED alone too, not before the loot has a slot,
 -- never for loot that isn't fishing loot, and again after the next cast
--- when LOOT_CLOSED never came.
+-- when LOOT_CLOSED never came. Fishing sessions (gold farm guide, package
+-- 6): saved when fishing mode ends, on logout and with the module off;
+-- pauses over 2 minutes left out; at most 20; the zone of most casts; old
+-- stores without sessions readable; the catch log unchanged; listeners.
 local ROOT = (arg and arg[0] or ""):match("^(.-)tools/fishing/") or "./"
 
 local function ReadFile(path)
@@ -599,15 +602,23 @@ do
 	list = M:Sessions()
 	Check(#list == M.MAX_SESSIONS and M.MAX_SESSIONS == 20, "at most 20 sessions: " .. #list)
 	Check(list[20].casts == 25 % 3 + 1 and list[1].casts == 6 % 3 + 1, "the 20 newest are kept, oldest first")
-	-- The zone with most casts.
-	FishingOn(M)
-	Fish(1, 20)
+	-- The zone with most casts (both ways round, so the order of a table cannot pass it).
 	local zoneText = GetRealZoneText
-	GetRealZoneText = function() return "Westfall" end
+	local function Westfall() return "Westfall" end
+	FishingOn(M)
 	Fish(2, 20)
+	GetRealZoneText = Westfall
+	Fish(3, 20)
 	GetRealZoneText = zoneText
 	FishingOff(M)
-	Check(M:Sessions()[20].zone == "Westfall", "the zone of most casts")
+	Check(M:Sessions()[20].zone == "Westfall", "the zone of most casts: Westfall")
+	FishingOn(M)
+	Fish(3, 20)
+	GetRealZoneText = Westfall
+	Fish(1, 20)
+	GetRealZoneText = zoneText
+	FishingOff(M)
+	Check(M:Sessions()[20].zone == "Elwynn Forest", "the zone of most casts: Elwynn Forest")
 	-- The catch log keeps its form: zones, spots and items, no session fields.
 	local zone = E:GetGlobal("FishingLog").zones["Elwynn Forest"]
 	Check(zone and zone.spots["Crystal Lake"] and zone.spots["Crystal Lake"].items[6303] and zone.sessions == nil

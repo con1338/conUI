@@ -25,8 +25,8 @@
 # artifact for 7 days (about 13 MB). Nothing of it goes into the
 # repository. A difference, a warning or an error makes the run red.
 #
-# Network: build_db.sh fetches the client tables CreatureSpellData and
-# FactionTemplate from wago.tools (tools/forever/wago.py) and checks their
+# Network: build_db.sh fetches the client tables CreatureSpellData,
+# FactionTemplate and AreaTable from wago.tools (tools/forever/wago.py) and checks their
 # sha256. If wago.tools does not answer, refuses or a table has other
 # rows, the run goes red at the step "Datenbank bauen" with a message that
 # says which; the way out is

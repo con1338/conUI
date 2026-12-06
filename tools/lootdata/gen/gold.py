@@ -784,9 +784,8 @@ class Gold:
             if continent not in OPEN_WORLD:
                 continue
             zone = parent or area
-            table = area if area in tables else zone if zone in tables else None
-            if table is None:
-                continue   # a skill without any table: the cast catches nothing
+            # A skill without any table catches nothing: its table is empty and it gives no parts below.
+            table = area if area in tables else zone
             skill = skills.get(area) or skills.get(zone) or None
             items, refs = self.drops.table("fishing", table)
             inner = set()

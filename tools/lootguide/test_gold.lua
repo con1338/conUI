@@ -20,6 +20,9 @@
 -- the tempo and not the respawn, in the rank key, the switch) and the drop
 -- check against Mob and Loot Info (corpses, ratio, binomial tail, expected
 -- rate, the chances of the loot data, coins, older data, the module off).
+-- Package 6: fishing (the worth of a catch, the core's chance on your skill,
+-- your casts per hour, areas under your skill, the key, the callback, the
+-- catch log, the real data's time).
 local ROOT = (arg and arg[0] or ""):match("^(.-)tools/lootguide/") or "./"
 
 local passed, failed = 0, 0
@@ -969,6 +972,13 @@ Near(G:FishPace().catchRate, 1, "the catch rate: catches / casts of every sessio
 Is(G:FishPace().catchCasts, 30 + 29 + 60 + 90, "... over every saved session")
 Session(40, 0)            -- no fishing time: does not count
 Near(G:FishPace().value, 240, "a session without fishing time does not count")
+-- A new casts per hour drops the lists of the old one (also when asked for again with those casts)
+local oldCasts = G:RankFishNow({ skill = 150, casts = G:FishPace().value })
+Session(1000, 3600)       -- 1000/h: the median moves to 270
+Check(G:RankFishNow({ skill = 150, casts = 240 }) ~= oldCasts, "a new casts per hour drops the old fishing lists")
+table.remove(fishSessions)
+fishCallback(nil)
+Near(G:FishPace().value, 240, "(the session taken back)")
 -- A session that changes nothing keeps the lists
 fr = G:RankFishNow({ skill = 150 })
 wipe(fired)
@@ -977,6 +987,7 @@ Is(fired.gold, nil, "a session that changes the casts per hour nothing: no new l
 Is(G:RankFishNow({ skill = 150 }), fr, "... and the list stays")
 Session(300, 1800)        -- 600/h: the median moves
 Check(G:RankFishNow({ skill = 150 }) ~= fr and fired.gold == 1, "new casts per hour: a new list")
+Near(G:FishPace().value, 270, "the median of 180, 240, 300 and 600 (not their mean)")
 -- The key: skill, casts, prices
 local a = G:RankFishNow(FISH)
 Is(G:RankFishNow(FISH), a, "the same options: the kept list")
@@ -1063,6 +1074,28 @@ print(("Gold.lua: %d mobs, %d of them ranked in the world or an instance: %.1f m
 -- The time depends on the machine; the check only catches a real slip (the plan aims at about 100 ms).
 Check(cold <= 500, ("every mob well within 500 ms in Lua 5.1 (%.1f ms)"):format(cold))
 Check(#warm.entries > 100, "level 42: more than 100 mobs")
+-- Fishing on the real data (vendor prices with Forever's, no scan): the time, and what a cast brings
+E.Fishing = nil
+local fishCold = math.huge
+for _ = 1, 3 do
+	G:Invalidate()
+	local t1 = os.clock()
+	G:RankFishNow({ skill = 225, casts = 300 })
+	fishCold = math.min(fishCold, (os.clock() - t1) * 1000)
+end
+local fishAt = G:RankFishNow({ skill = 225, casts = 300 })
+local top = {}
+for i = 1, math.min(5, #fishAt.entries) do
+	local entry = fishAt.entries[i]
+	top[i] = ("%d %.1f c/cast %.0f%%"):format(entry.area, entry.perCast, entry.chance * 100)
+end
+print(("fishing: %d areas at skill 225, %d under it, %.1f ms the first time; best at vendor prices: %s"):format(
+	#fishAt.entries, #fishAt.below, fishCold, table.concat(top, "; ")))
+Check(fishCold <= 100 and #fishAt.entries > 50, "fishing: every area well within 100 ms")
+-- Stranglethorn (33, skill 130): Forever's trophy catfish sell for far more than Classic's; the worth comes from them
+local stv = G:ExplainFish(33, { skill = 225, casts = 300 })
+Near(stv.chance, 1, "Stranglethorn at skill 225: every cast catches")
+Check(stv.perCatch > 0, ("Stranglethorn: %.1f copper per catch at vendor prices"):format(stv.perCatch))
 
 ---------------------------------------------------------------------------
 -- The plan's example (BAUPLAN 5): player 42, mob level 38-48, open world,

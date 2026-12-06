@@ -19,7 +19,9 @@
 -- Package 5: the Farming bar's new fields (lv, n) over a /reload, corpses
 -- looted in combat, old sessions still read, the zone name, the pace line
 -- and switch, a new list only for a new pace factor, the notes and the two
--- tooltip blocks, the drop check on the creature page.
+-- tooltip blocks, the drop check on the creature page. Package 6: the
+-- Mobs | Fishing switch, the fishing head, lines, tooltip, the section under
+-- your skill, sessions, combat, older loot data and the time to open.
 local ROOT = (arg and arg[0] or ""):match("^(.-)tools/lootguide/") or "./"
 
 local passed, failed = 0, 0
@@ -1373,6 +1375,13 @@ do
 	Is(Plain(page.pace.text:GetText()), "Würfe: 180/h aus Euren 2 Sitzungen", "the casts line from your sessions")
 	Is(page.result and page.result.casts, 180, "the list uses your casts per hour")
 	Check(Plain(page.paceLineTip or ""):find("Fangquote Eurer Sitzungen: 67 %", 1, true) ~= nil, "the casts tooltip: the catch rate as information")
+	-- A session that leaves the casts per hour as they are ("fish" only): the casts line and its tooltip again
+	fishing.session = fishing:NewSession()
+	fishing.session.casts, fishing.session.seconds, fishing.session.catches = 10, 100, 0
+	fishing:SaveSession()
+	World.RunTimers(1)
+	Refresh({ fish = true })
+	Check(Plain(page.paceLineTip or ""):find("Fangquote Eurer Sitzungen: 60 %", 1, true) ~= nil, "a session repaints the casts tooltip")
 	-- Combat: nothing worked out
 	combat = true
 	rankFish = 0
