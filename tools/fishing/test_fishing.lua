@@ -518,13 +518,127 @@ do
 	Fire("LOOT_CLOSED")
 	Check(Catches(M) == 7, "LOOT_READY more than 5 s after the cast doesn't count: " .. Catches(M))
 
-	-- Outside fishing mode nothing counts.
+	-- Outside fishing mode nothing counts: the session was saved and ended.
 	FishingOff(M)
+	local saved = M:Sessions()
+	Check(#saved == 1 and saved[1].catches == 7, "fishing mode off saves the session with its 7 catches")
+	local logged = E:GetGlobal("FishingLog").zones["Elwynn Forest"].catches
 	world.loot = { fishing = true, links = { FISH } }
 	Fire("LOOT_READY", true)
 	world.loot = nil
 	Fire("LOOT_CLOSED")
-	Check(Catches(M) == 7, "outside fishing mode nothing counts: " .. Catches(M))
+	Check(Catches(M) == 0 and M.session == nil and #M:Sessions() == 1, "outside fishing mode nothing counts: " .. Catches(M))
+	Check(E:GetGlobal("FishingLog").zones["Elwynn Forest"].catches == logged, "nor in the catch log")
+end
+
+---------------------------------------------------------------------------
+-- Fishing sessions (BAUPLAN package 6): saved per character when fishing
+-- mode ends and on logout; pauses over 2 minutes do not count; at most 20;
+-- older stores without sessions stay readable; the catch log is the same
+---------------------------------------------------------------------------
+geterrorhandler = geterrorhandler or function() return function(err) error(err) end end
+local function Catch()
+	world.loot = { fishing = true, links = { FISH } }
+	Fire("LOOT_READY", true)
+	world.loot = nil
+	Fire("LOOT_CLOSED")
+end
+-- One cast every `gap` seconds: the channel runs `wait` seconds, then a catch.
+local function Fish(n, gap, wait)
+	for _ = 1, n do
+		Cast()
+		world.now = world.now + (wait or 10) - 1
+		StopChannel()
+		Catch()
+		world.now = world.now + gap - (wait or 10)
+	end
+end
+
+do
+	NewWorld()
+	local E, M, private = Start()
+	local heard = {}
+	M:RegisterCallback("test", function(record) heard[#heard + 1] = record end)
+	FishingOn(M)
+	Fish(10, 20)                    -- 10 casts, 20 s apart
+	world.now = world.now + 600     -- a film: 10 minutes without a cast
+	Fish(10, 20)
+	FishingOff(M)
+	local list = M:Sessions()
+	local r = list[1]
+	Check(#list == 1 and r.casts == 20 and r.catches == 20, "the session: 20 casts, 20 catches")
+	-- each run: 9 gaps of 20 s plus the last cast to its catch (9 s); the pause in between does not count
+	Check(r.seconds == 2 * (9 * 20 + 9), "fishing time without the pause over 2 minutes: " .. tostring(r.seconds))
+	Check(r.zone == "Elwynn Forest" and type(r.t) == "number", "the session's zone and time")
+	Check(#heard == 1 and heard[1] == r, "the listener hears the saved session")
+	Check(M.session == nil, "the session ends with fishing mode")
+	-- A pause of exactly 2 minutes still counts (his real pace); a minute more does not.
+	FishingOn(M)
+	Fish(2, 120)
+	FishingOff(M)
+	Check(M:Sessions()[2].seconds == 120 + 9, "a gap of 120 s counts: " .. tostring(M:Sessions()[2].seconds))
+	FishingOn(M)
+	Fish(2, 121)
+	FishingOff(M)
+	Check(M:Sessions()[3].seconds == 9 + 9, "a gap of 121 s does not: " .. tostring(M:Sessions()[3].seconds))
+	-- Without a cast nothing is saved.
+	FishingOn(M)
+	FishingOff(M)
+	Check(#M:Sessions() == 3 and #heard == 3, "fishing mode without a cast saves nothing")
+	-- On logout (and /reload) the running session is saved.
+	FishingOn(M)
+	Fish(3, 20)
+	Fire("PLAYER_LOGOUT")
+	Check(#M:Sessions() == 4 and M:Sessions()[4].casts == 3 and M.session == nil, "logout saves the running session")
+	-- At most 20, the newest kept.
+	for i = 1, 25 do
+		FishingOn(M)
+		Fish(i % 3 + 1, 20)
+		FishingOff(M)
+	end
+	list = M:Sessions()
+	Check(#list == M.MAX_SESSIONS and M.MAX_SESSIONS == 20, "at most 20 sessions: " .. #list)
+	Check(list[20].casts == 25 % 3 + 1 and list[1].casts == 6 % 3 + 1, "the 20 newest are kept, oldest first")
+	-- The zone with most casts.
+	FishingOn(M)
+	Fish(1, 20)
+	local zoneText = GetRealZoneText
+	GetRealZoneText = function() return "Westfall" end
+	Fish(2, 20)
+	GetRealZoneText = zoneText
+	FishingOff(M)
+	Check(M:Sessions()[20].zone == "Westfall", "the zone of most casts")
+	-- The catch log keeps its form: zones, spots and items, no session fields.
+	local zone = E:GetGlobal("FishingLog").zones["Elwynn Forest"]
+	Check(zone and zone.spots["Crystal Lake"] and zone.spots["Crystal Lake"].items[6303] and zone.sessions == nil
+		and private.Fishing.zones["Elwynn Forest"].catches == zone.catches, "the catch log as before, account and character")
+	-- An older character store without sessions: read, and a list starts.
+	private.Fishing = { zones = { ["Duskwood"] = { catches = 4, spots = {} } } }
+	Check(#M:Sessions() == 0 and private.Fishing.zones.Duskwood.catches == 4, "an old store: no sessions, its catches kept")
+	FishingOn(M)
+	Fish(1, 20)
+	FishingOff(M)
+	Check(#private.Fishing.sessions == 1 and private.Fishing.zones.Duskwood.catches == 4, "an old store takes new sessions")
+	-- A listener that fails does not stop the save; Unregister stops it.
+	M:RegisterCallback("bad", function() error("boom") end)
+	local errors = 0
+	geterrorhandler = function() return function() errors = errors + 1 end end
+	FishingOn(M)
+	Fish(1, 20)
+	FishingOff(M)
+	Check(errors == 1 and #private.Fishing.sessions == 2, "a failing listener: the error is reported, the session saved")
+	M:UnregisterCallback("bad")
+	M:UnregisterCallback("test")
+	local before = #heard
+	FishingOn(M)
+	Fish(1, 20)
+	FishingOff(M)
+	Check(#heard == before and errors == 1, "unregistered listeners hear nothing")
+	-- The module off saves too.
+	FishingOn(M)
+	Fish(2, 20)
+	M:OnDisable()
+	Check(#private.Fishing.sessions == 4 and M.session == nil, "the module off saves the running session")
 end
 
 Check(DEFAULT_DB and DEFAULT_DB.interact == true, "the option is on by default")

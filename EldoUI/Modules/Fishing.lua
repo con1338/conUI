@@ -19,6 +19,16 @@
 -- With "Start a Farming session" a Farming session runs while you fish
 -- (Farming counts the loot itself).
 --
+-- Fishing sessions (for the Loot Guide's gold farm guide, BAUPLAN package
+-- 6): a session runs while fishing mode is on and is saved per character
+-- when fishing mode ends and on logout (private.Fishing.sessions, the
+-- MAX_SESSIONS newest): { t, casts, catches, seconds, zone }. seconds is
+-- the fishing time: the gaps between two casts (and from the last cast to
+-- its end) count up to PAUSE; a longer gap is a pause (a film, a break) and
+-- does not count. zone is where most of its casts were. The catch log and the
+-- account log stay as they are. M:RegisterCallback(owner, fn): fn(record)
+-- after a session was saved; Fishing itself depends on no listener.
+--
 -- Never built (they act for the player): auto-equip and auto-lure chains,
 -- auto-open clams, auto-recast, AFK fishing. Loot is the game's own auto-loot.
 --
@@ -87,6 +97,22 @@ M.LURES = {
 local SUBCLASS_POLE = (Enum and Enum.ItemWeaponSubclass and Enum.ItemWeaponSubclass.Fishingpole) or 20
 local CLASS_WEAPON = (Enum and Enum.ItemClass and Enum.ItemClass.Weapon) or 2
 local CVAR_OWNER = "fishing"
+M.MAX_SESSIONS = 20      -- saved fishing sessions per character
+M.PAUSE = 120            -- seconds between two casts that still count as fishing time
+
+---------------------------------------------------------------------------
+-- Who listens for saved sessions (the gold farm guide)
+---------------------------------------------------------------------------
+local callbacks = {}
+
+function M:RegisterCallback(owner, fn)
+	if owner == nil or type(fn) ~= "function" then return end
+	callbacks[owner] = fn
+end
+
+function M:UnregisterCallback(owner)
+	if owner ~= nil then callbacks[owner] = nil end
+end
 
 local function FishingName()
 	local name = C_Spell and C_Spell.GetSpellName and Clean(Try(C_Spell.GetSpellName, M.FISHING_SPELL))
@@ -341,11 +367,14 @@ function M:SetMode(on)
 		return
 	end
 	self.fishingMode = on
-	if not on then self.bobber = false end
+	if not on then
+		self.bobber = false
+		self:SaveSession()
+	end
 	self:ApplyCVars(on)
 	self:UpdateBindings()
 	if on then
-		self.session = self.session or { started = time(), casts = 0, catches = 0, items = 0, firstCast = nil, lastCatch = nil }
+		self.session = self.session or self:NewSession()
 		local farming = E.Farming
 		if self.db.feedFarming and farming and farming.active and not farming:Running() then farming:Start() end
 	end
@@ -410,6 +439,14 @@ function M:Evaluate()
 	self:SetMode(self:WantMode())
 end
 
+-- Where you fish: the zone and the spot (subzone, else the zone).
+local function Place()
+	local zone = Clean(Try(GetRealZoneText)) or "?"
+	local spot = Clean(Try(GetSubZoneText)) or ""
+	if zone == "" then zone = "?" end
+	return zone, spot ~= "" and spot or zone
+end
+
 -- The bobber: the player's Fishing channel.
 function M:OnChannel(started, spellID)
 	spellID = Clean(spellID)
@@ -426,9 +463,15 @@ function M:OnChannel(started, spellID)
 	if started then self.lootCounted = nil end
 	-- When your cast ended (fork, F21): LOOT_READY counts only right after it.
 	self.castEnded = not started and GetTime() or nil
-	if started and self.session and self.fishingMode then
-		self.session.casts = self.session.casts + 1
-		self.session.firstCast = self.session.firstCast or GetTime()
+	if self.session and self.fishingMode then
+		local s = self.session
+		self:Tick(started)
+		if started then
+			s.casts = s.casts + 1
+			s.firstCast = s.firstCast or GetTime()
+			local zone = Place()
+			s.zones[zone] = (s.zones[zone] or 0) + 1
+		end
 	end
 	self:UpdateBindings()
 	self:RefreshBar()
@@ -469,13 +512,6 @@ function M:Log()
 	return log
 end
 
-local function Place()
-	local zone = Clean(Try(GetRealZoneText)) or "?"
-	local spot = Clean(Try(GetSubZoneText)) or ""
-	if zone == "" then zone = "?" end
-	return zone, spot ~= "" and spot or zone
-end
-
 local function RecordCatch(zones, zone, spot, items)
 	local z = zones[zone] or { catches = 0, spots = {} }
 	zones[zone] = z
@@ -505,6 +541,7 @@ function M:RecordLoot(items)
 		self.session.catches = self.session.catches + 1
 		self.session.items = self.session.items + total
 		self.session.lastCatch = GetTime()
+		self:Tick()
 	end
 	self:QueueCatchJournalRefresh()
 end
@@ -556,13 +593,75 @@ function M:OnLootOpened(isFromItem, ready)
 	self:RefreshBar()
 end
 
--- Fishing skill-ups (from the profession list).
+-- The fishing skill from the profession list: rank, maxRank and the bonus
+-- on top (GetProfessionInfo's skill modifier: pole and lure; the server
+-- adds the same bonus field, Player::GetSkillValue, when it rolls a catch).
 function M:FishingSkill()
 	if not (GetProfessions and GetProfessionInfo) then return nil end
 	local fishing = select(4, Try(GetProfessions))
 	if not fishing then return nil end
-	local _, _, rank, maxRank = Try(GetProfessionInfo, fishing)
-	return tonumber(Clean(rank)), tonumber(Clean(maxRank))
+	local _, _, rank, maxRank, _, _, _, modifier = Try(GetProfessionInfo, fishing)
+	modifier = tonumber(Clean(modifier))
+	return tonumber(Clean(rank)), tonumber(Clean(maxRank)), modifier and modifier >= 0 and modifier < math.huge and modifier or 0
+end
+
+---------------------------------------------------------------------------
+-- Fishing sessions (saved per character)
+---------------------------------------------------------------------------
+function M:NewSession()
+	return { started = time(), casts = 0, catches = 0, items = 0, firstCast = nil, lastCatch = nil, seconds = 0,
+		zones = {} }
+end
+
+-- The fishing time: a cast adds the time since the cast before, up to
+-- PAUSE (a longer gap is a pause); the end of a cast or its catch is kept,
+-- so the last cast adds its own time when the session is saved.
+function M:Tick(cast)
+	local s = self.session
+	if not s then return end
+	local now = GetTime()
+	if cast then
+		if s.lastCast and now - s.lastCast <= self.PAUSE and now > s.lastCast then
+			s.seconds = s.seconds + now - s.lastCast
+		elseif s.lastCast and s.lastEnd and s.lastEnd - s.lastCast <= self.PAUSE then
+			-- After a pause: the cast before it still counts up to its end.
+			s.seconds = s.seconds + s.lastEnd - s.lastCast
+		end
+		s.lastCast, s.lastEnd = now, nil
+	elseif s.lastCast then
+		s.lastEnd = now
+	end
+end
+
+-- The saved sessions of this character, oldest first (a new list for an
+-- older store without one).
+function M:Sessions()
+	local store = E:GetPrivate("Fishing")
+	if type(store) ~= "table" then return nil end
+	if type(store.sessions) ~= "table" then store.sessions = {} end
+	return store.sessions
+end
+
+-- Saves the running session (with at least one cast) and ends it.
+function M:SaveSession()
+	local s = self.session
+	self.session = nil
+	if not (s and s.casts > 0) then return end
+	if s.lastCast and s.lastEnd and s.lastEnd - s.lastCast <= self.PAUSE then s.seconds = s.seconds + s.lastEnd - s.lastCast end
+	local list = self:Sessions()
+	if not list then return end
+	local zone, most = nil, 0
+	for name, count in pairs(s.zones or {}) do
+		if count > most or (count == most and zone and name < zone) then zone, most = name, count end
+	end
+	local record = { t = time(), casts = s.casts, catches = s.catches, seconds = floor((s.seconds or 0) + 0.5), zone = zone }
+	list[#list + 1] = record
+	while #list > self.MAX_SESSIONS do table.remove(list, 1) end
+	for _, fn in pairs(callbacks) do
+		local ok, err = pcall(fn, record)
+		if not ok then geterrorhandler()(err) end
+	end
+	return record
 end
 
 function M:OnSkill()
@@ -1138,6 +1237,8 @@ local function OnEvent(_, event, unit, source, spellID)
 		M:Evaluate()
 	elseif event == "BAG_UPDATE_DELAYED" then
 		M:UpdateButtons()
+	elseif event == "PLAYER_LOGOUT" then
+		M:SaveSession()
 	elseif event == "PLAYER_ENTERING_WORLD" then
 		M:RememberWeapons()
 		M:UpdateButtons()
@@ -1147,14 +1248,14 @@ local function OnEvent(_, event, unit, source, spellID)
 end
 
 local EVENTS = { "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "UNIT_SPELLCAST_CHANNEL_START", "UNIT_SPELLCAST_CHANNEL_STOP",
-	"LOOT_READY", "LOOT_OPENED", "LOOT_CLOSED", "SKILL_LINES_CHANGED", "PLAYER_EQUIPMENT_CHANGED", "BAG_UPDATE_DELAYED", "PLAYER_ENTERING_WORLD" }
+	"LOOT_READY", "LOOT_OPENED", "LOOT_CLOSED", "SKILL_LINES_CHANGED", "PLAYER_EQUIPMENT_CHANGED", "BAG_UPDATE_DELAYED", "PLAYER_ENTERING_WORLD", "PLAYER_LOGOUT" }
 
 function E:ToggleFishingMode()
 	if M.active then M:Toggle() else E:Print(E:ModuleOffHint("Fishing")) end
 end
 
 function M:OnInitialize()
-	E:RegisterPrivate("Fishing", { zones = {} })
+	E:RegisterPrivate("Fishing", { zones = {}, sessions = {} })
 	E:RegisterGlobal("FishingLog", { zones = {}, skill = {} })
 end
 
@@ -1180,6 +1281,7 @@ function M:OnDisable()
 	for _, event in ipairs(EVENTS) do E:UnregisterEvent(event, EVENT_OWNER) end
 	self.toggled = false
 	self.paused = nil
+	self:SaveSession()
 	self.fishingMode = false
 	self.bobber = false
 	self:ApplyCVars(false)
@@ -1219,7 +1321,7 @@ E:AddCommand("fish", "[mode | log | reset]  fishing mode and the catch log", fun
 	if arg == "mode" then
 		M:Toggle()
 	elseif arg == "reset" then
-		M.session = M.fishingMode and { started = time(), casts = 0, catches = 0, items = 0 } or nil
+		M.session = M.fishingMode and M:NewSession() or nil
 		M:RefreshBar()
 		E:Print(L["Fishing session count cleared."])
 	elseif arg == "log" then

@@ -21,7 +21,8 @@ error comes before the long database build, and passes the folder on with
 build.
 
 Every client table is checked before it is used: the exact header
-(CLIENT_HEADERS), at least one row, every cell a whole number, no ID twice,
+(CLIENT_HEADERS), at least one row, every cell a whole number (a table with
+text columns keeps only the CLIENT_KEEP ones, read as CSV), no ID twice,
 and the sha256 of its rows (CLIENT_SHA256, per table and build; the text
 with \\n line ends, without a BOM and empty lines). The hash goes into
 meta.json. Another hash is an error: wago.tools re-exported the table or
@@ -47,6 +48,7 @@ Licensed Apache-2.0 like the rest of conUI; the snapshot it writes is
 classic-db's data, GPL-3.0 (tools/lootdata/README.md).
 """
 import argparse
+import csv
 import gzip
 import hashlib
 import json
@@ -104,7 +106,12 @@ DATABASES = {"world": WORLD_TABLES, "de": LOCALE_TABLES}
 # creatures use; 4 of them differ from Classic Era (Forever adds enemies of
 # its own factions and the centaur clans to each other), and none of the 4
 # changes how Horde or Alliance see a creature (tools/lootdata/README.md).
-CLIENT_TABLES = ["CreatureSpellData", "FactionTemplate"]
+# AreaTable (the zone of a subzone, LD.goldFish: the core falls back from a
+# subzone to its zone for the fishing skill and loot; only ID, ContinentID
+# and ParentAreaID are kept, CLIENT_KEEP). WoW: Forever 1.60.1.71309 has
+# every area classic-db's fishing tables name, with the same ContinentID and
+# ParentAreaID.
+CLIENT_TABLES = ["CreatureSpellData", "FactionTemplate", "AreaTable"]
 CLIENT_PRODUCT = "wow_classic_era"
 CLIENT_BUILD = "1.15.9.70576"
 CLIENT_HEADERS = {
@@ -113,12 +120,22 @@ CLIENT_HEADERS = {
     "FactionTemplate": "ID,Faction,Flags,FactionGroup,FriendGroup,EnemyGroup,Enemies_0,Enemies_1,Enemies_2,Enemies_3,"
                        "Enemies_4,Enemies_5,Enemies_6,Enemies_7,Friend_0,Friend_1,Friend_2,Friend_3,Friend_4,Friend_5,"
                        "Friend_6,Friend_7",
+    "AreaTable": "ID,ZoneName,AreaName_lang,ContinentID,ParentAreaID,AreaBit,SoundProviderPref,"
+                 "SoundProviderPrefUnderwater,AmbienceID,UwAmbience,ZoneMusic,UwZoneMusic,ExplorationLevel,IntroSound,"
+                 "UwIntroSound,FactionGroupMask,Ambient_multiplier,MountFlags,PvpCombatWorldStateID,"
+                 "WildBattlePetLevelMin,WildBattlePetLevelMax,WindSettingsID,Flags_0,Flags_1,LiquidTypeID_0,"
+                 "LiquidTypeID_1,LiquidTypeID_2,LiquidTypeID_3",
 }
+# The columns a client table with text in it keeps (the others are checked
+# by the header and the hash only). A table not named here keeps every
+# column, and every cell must be a whole number.
+CLIENT_KEEP = {"AreaTable": ["ID", "ContinentID", "ParentAreaID"]}
 # sha256 of client_rows_text() per (table, build). Change it only after
 # looking at the new rows (module docstring).
 CLIENT_SHA256 = {
     ("CreatureSpellData", "1.15.9.70576"): "2d8bbbc2476251e97cbbc7a245d32da6ffb3f93a2ca63d6143a5ba12a40a4ed1",
     ("FactionTemplate", "1.15.9.70576"): "9dfeedd9b266ff0fd900af7e2974b48cbec545b55a3692d317aeba3511c81151",
+    ("AreaTable", "1.15.9.70576"): "2d7dbadd2f9dc005cd2b8139b50db18bb26cecb61ee2551edcc755d63e01ec41",
 }
 NUMBER = re.compile(r"-?[0-9]+")
 
@@ -263,7 +280,18 @@ def check_client(table, build, text):
     if not lines or lines[0] != want:
         raise ExportError("%s: header %r, expected %r" % (table, lines[0][:200] if lines else "", want))
     header = want.split(",")
-    rows = [line.split(",") for line in lines[1:]]
+    keep = CLIENT_KEEP.get(table)
+    if keep:
+        # Text columns may hold commas in quotes: read as CSV, keep the number columns.
+        at = [header.index(name) for name in keep]
+        rows = []
+        for cells in csv.reader(lines[1:]):
+            if len(cells) != len(header):
+                raise ExportError("%s: a row that is not %d columns: %s" % (table, len(header), ",".join(cells)))
+            rows.append([cells[i] for i in at])
+        header = list(keep)
+    else:
+        rows = [line.split(",") for line in lines[1:]]
     if not rows:
         raise ExportError("%s: no rows (only the header)" % table)
     seen = set()

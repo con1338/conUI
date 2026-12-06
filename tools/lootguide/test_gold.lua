@@ -837,6 +837,191 @@ Is(G:DropCheck(17), nil, "Mob and Loot Info off: no check")
 LG.SeenItems = seenItems
 
 ---------------------------------------------------------------------------
+-- Package 6: fishing. The worth of a catch (scan, unsure, vendor, grey,
+-- bound), the core's chance on your skill, your casts per hour (from 2
+-- sessions with 30 casts; else 300 as an assumption), areas under your
+-- skill, subzone and zone, the key, the callback, chunks and combat
+---------------------------------------------------------------------------
+local fishSessions, fishCallback, fishSkill = {}, nil, { 140, 300, 10 }
+E.Fishing = {
+	Sessions = function() return fishSessions end,
+	FishingSkill = function() return fishSkill[1], fishSkill[2], fishSkill[3] end,
+	RegisterCallback = function(_, _, fn) fishCallback = fn end,
+	UnregisterCallback = function() fishCallback = nil end,
+}
+local fishLog = { zones = {} }
+E.GetGlobal = function(_, name) if name == "FishingLog" then return fishLog end end
+local AREA = { [1000] = "Seezone", [1001] = "Bucht", [1002] = "Tiefsee", [1003] = "Weiher", [1004] = "Hafen",
+	[1005] = "Riff" }
+C_Map = { GetAreaInfo = function(id) return AREA[id] end }
+
+local function FishFixture()
+	Fixture()
+	LD.goldFish = {
+		[1000] = "0|100|70:1,71:.5",          -- a zone: a white fish (sell 20) and half a grey one (sell 5)
+		[1001] = "1000|100|72:1",              -- its subzone, with a fish only fishing gives
+		[1002] = "0|300|72:1",                 -- above your skill
+		[1003] = "0||70:1",                    -- no skill in the data: the core takes 0
+		[1004] = "1000|100|73:.5,74:1,r200:1", -- an item with 2 days of prices, a bound one, a reference
+		[1005] = "0|100|q1o0:1:40",            -- a lump
+	}
+	LD.goldRefs[200] = "70:.5"
+	LD.goldItems[70] = "20:1:30:o:0"
+	LD.goldItems[71] = "5:0:30:o:0"
+	LD.goldItems[74] = "50:1:30:o:1"
+	LD.goldFishItems = { [72] = "30:1:30:o:0", [73] = "10:1:30:o:0" }
+	-- 20 green items only fishing gives, all far above their vendor price: never in the creatures' factor
+	for id = 80, 99 do LD.goldFishItems[id] = "100:2:30:a:0" end
+	wipe(fishSessions)
+	fishLog.zones = {}
+	fishSkill = { 140, 300, 10 }
+	Load()
+	G:SetPriceSource(source)
+	LG:OnEnableGold()
+end
+local function Fish(result, area)
+	for _, entry in ipairs(result.entries) do if entry.area == area then return entry end end
+	for _, entry in ipairs(result.below or {}) do if entry.area == area then return entry, true end end
+end
+local FISH = { skill = 150, casts = 300 }
+
+FishFixture()
+-- The core's chance (GameObject::Use): skill - need + 5 against a roll of 1-100, nothing below the need.
+Is(G.FishChance(99, 100), 0, "chance: one point below the need: 0")
+Near(G.FishChance(100, 100), 0.05, "chance: at the need: 5 %")
+Near(G.FishChance(101, 100), 0.06, "chance: one above: 6 %")
+Near(G.FishChance(194, 100), 0.99, "chance: 94 above: 99 %")
+Is(G.FishChance(195, 100), 1, "chance: 95 above: every cast")
+Is(G.FishChance(300, 100), 1, "chance: never above 1")
+Near(G.FishChance(1, -70), 0.76, "chance: a negative need (Dun Morogh -70) at skill 1: 76 %")
+Near(G.FishChance(0, nil), 0.05, "chance: no skill in the data counts as 0")
+-- No scan: vendor prices
+local fr = G:RankFishNow(FISH)
+local f = Fish(fr, 1000)
+Near(f.perCatch, 20 + 0.5 * 5, "a catch's worth without a scan: vendor prices")
+Near(f.chance, 0.55, "the chance at skill 150 against 100")
+Near(f.gph, 22.5 * 0.55 * 300, "gold per hour: worth x chance x casts per hour")
+Near(Fish(fr, 1001).perCatch, 30, "a subzone with its own table: its own catch (an item only fishing gives)")
+Near(Fish(fr, 1003).chance, 1, "no skill in the data at skill 150: every cast")
+Near(Fish(fr, 1005).perCatch, 40, "a lump at vendor value")
+local below, isBelow = Fish(fr, 1002)
+Check(isBelow and below.chance == 0, "an area above your skill does not rank: it stands below")
+Is(#fr.entries + #fr.below, 6, "every area is in one of the two lists")
+Is(fr.entries[1].area, 1004, "the best area first (65 x 0.55 against 20 x 1)")
+Check(fr.noScan and fr.kind == "fish", "the result says there is no scan, and that it is fishing")
+-- With a scan: the net median, the vendor floor, grey and bound at the vendor, unsure capped
+prices[70] = Price(100, 5)
+prices[71] = Price(9999, 5)
+prices[72] = Price(10, 5)
+prices[73] = Price(9999, 2, 9999)
+prices[74] = Price(9999, 5)
+G.PricesChanged()
+fr = G:RankFishNow(FISH)
+Near(Fish(fr, 1000).perCatch, 95 + 2.5, "with a scan: the usual price less the cut; grey at the vendor")
+Near(Fish(fr, 1001).perCatch, 30, "never below the vendor price")
+local fe = G:ExplainFish(1004, FISH)
+Near(Part(fe, 74).value, 50, "bound on pickup: the vendor price")
+Is(Part(fe, 73).source, "unsure", "1-2 days of prices: unsure")
+Check(Part(fe, 73).capped and fe.unsure == 1, "an unsure fish is capped at half the catch")
+Near(fe.perCatch, (50 + 0.5 * 95) * 2, "the unsure fish counts as much as the rest of the catch")
+Near(Fish(fr, 1004).perCatch, fe.perCatch, "the list and Explain give the same worth")
+Near(fe.gph, fe.perCatch * fe.chance * 300, "Explain's gold per hour")
+Is(fe.need, 100, "Explain: the need")
+Is(fe.skill, 150, "Explain: your skill")
+Check(fe.priceAt == clock - 3600 and not fe.priceOld, "Explain: the age of the prices")
+-- The creatures' lump factor ignores the items only fishing gives
+for id = 80, 99 do prices[id] = Price(100000, 5) end
+G.PricesChanged()
+local factors = G:RankNow(ALL).factors
+Is(factors[2].items, 0, "goldFishItems never count for a creature's lump factor")
+-- Your skill: live, with the bonus (pole, lure)
+local live = G:FishSkill()
+Check(live and live.rank == 140 and live.bonus == 10 and live.total == 150, "your skill: 140 + 10")
+Is(G:FishOptions().skill, 150, "the options take your live skill with the bonus")
+fishSkill = { nil }
+Is(G:FishSkill(), nil, "no Fishing: no skill")
+Is(G:FishOptions().skill, 0, "... and the sums use 0")
+fishSkill = { 140, 300, 10 }
+-- Casts per hour: an assumption until 2 sessions with 30 casts
+local pace = G:FishPace()
+Check(pace.value == 300 and not pace.own and pace.missing == 2 and pace.sessions == 0, "no session: 300/h assumed, 2 to go")
+local function Session(casts, seconds, catches)
+	fishSessions[#fishSessions + 1] = { t = clock, casts = casts, catches = catches or casts, seconds = seconds, zone = "Seezone" }
+	if fishCallback then fishCallback(fishSessions[#fishSessions]) end
+end
+Session(30, 600)          -- 180/h
+pace = G:FishPace()
+Check(pace.value == 300 and not pace.own and pace.missing == 1 and pace.sessions == 1, "one session: still the assumption")
+Session(29, 60)           -- 1740/h, but under 30 casts
+pace = G:FishPace()
+Check(pace.value == 300 and pace.sessions == 1, "a session of 29 casts does not count")
+wipe(fired)
+Session(60, 900)          -- 240/h
+pace = G:FishPace()
+Check(pace.own and pace.sessions == 2 and pace.missing == 0, "two sessions with 30 casts: your own")
+Near(pace.value, 210, "the median of 180 and 240")
+Is(fired.fish, 1, "a saved session tells the page (fish)")
+Is(fired.gold, 1, "a new casts per hour: the lists again (gold)")
+Near(G:FishOptions().casts, 210, "the options take your casts per hour")
+Session(90, 1080)         -- 300/h
+Near(G:FishPace().value, 240, "the median of three")
+Near(G:FishPace().catchRate, 1, "the catch rate: catches / casts of every session")
+Is(G:FishPace().catchCasts, 30 + 29 + 60 + 90, "... over every saved session")
+Session(40, 0)            -- no fishing time: does not count
+Near(G:FishPace().value, 240, "a session without fishing time does not count")
+-- A session that changes nothing keeps the lists
+fr = G:RankFishNow({ skill = 150 })
+wipe(fired)
+Session(10, 100)
+Is(fired.gold, nil, "a session that changes the casts per hour nothing: no new list")
+Is(G:RankFishNow({ skill = 150 }), fr, "... and the list stays")
+Session(300, 1800)        -- 600/h: the median moves
+Check(G:RankFishNow({ skill = 150 }) ~= fr and fired.gold == 1, "new casts per hour: a new list")
+-- The key: skill, casts, prices
+local a = G:RankFishNow(FISH)
+Is(G:RankFishNow(FISH), a, "the same options: the kept list")
+Check(G:RankFishNow({ skill = 151, casts = 300 }) ~= a, "another skill: another list")
+Check(G:RankFishNow({ skill = 150, casts = 301 }) ~= a, "other casts per hour: another list")
+G.PricesChanged()
+Check(G:RankFishNow(FISH) ~= a, "new prices: another list")
+-- A skill change tells an open page
+wipe(fired)
+fishSkill = { 141, 300, 10 }
+events.SKILL_LINES_CHANGED()
+Is(fired.gold, 1, "a new fishing skill: the page ranks again")
+wipe(fired)
+events.SKILL_LINES_CHANGED()
+Is(fired.gold, nil, "the same skill: nothing")
+-- Chunks and combat
+G:Invalidate()
+local got
+combat = true
+Is(G:RankFish(FISH, function(result) got = result end), nil, "RankFish: nothing at once")
+Run(5)
+Is(got, nil, "in combat nothing is worked out")
+combat = false
+Run(5)
+Check(got and got.kind == "fish" and #got.entries == 5, "after combat: the fishing list")
+Is(G:RankFish(FISH), got, "asked again: the kept list at once")
+-- Your catches in the catch log: a subzone's spot; a zone without its fishing subzones
+fishLog.zones = { Seezone = { catches = 12, spots = { Bucht = { catches = 5 }, Hafen = { catches = 3 },
+	Seezone = { catches = 4 } } } }
+Is(G:FishCatches(1001), 5, "catches in a subzone: its spot")
+Is(G:FishCatches(1000), 4, "catches in a zone: without the subzones that are areas of their own")
+Is(G:FishCatches(1002), 0, "no catches there: 0")
+AREA[1003] = nil
+Is(G:FishCatches(1003), nil, "an area without a name: unknown")
+Is(G:ExplainFish(1001, FISH).catches, 5, "Explain: your catches there")
+-- The Loot Guide off: the callback goes
+LG:OnDisableGold()
+Is(fishCallback, nil, "the Loot Guide off: no listener at the Fishing module")
+LG:OnEnableGold()
+Check(fishCallback ~= nil, "on again: listening")
+E.Fishing = nil
+G:Invalidate()
+Check(G:FishPace().value == 300 and G:FishSkill() == nil, "without the Fishing module: the assumption, no skill")
+
+---------------------------------------------------------------------------
 -- The real data: the time for every mob
 ---------------------------------------------------------------------------
 EldoUI_LootData = {}

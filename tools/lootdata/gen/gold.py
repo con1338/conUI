@@ -8,6 +8,8 @@ farmed, for the gold farm guide (tools/goldguide/BAUPLAN.md, package 1).
   LD.goldNames   npc  = "name"                    (only creatures LD.mobs lacks)
   LD.goldSpawns  npc  = "map|x,y,z,count;..."     (only creatures LD.spawns lacks)
   LD.goldLoot    npc  = chance                    (only below 1: the chance a corpse has any loot)
+  LD.goldFish    area = "zone|skill|drops"        (fishing: what a catch brings in each area; con-5)
+  LD.goldFishItems item = "sell:quality:itemLevel:kind:bound"   (the items only fishing gives)
 
 Which creatures: every creature that lives somewhere in the mean (Presence:
 expected copies above 0, so not one that only comes with an event or a quest
@@ -110,6 +112,29 @@ skinning or fishing loot can name its items too). sell: SellPrice in copper;
 quality, itemLevel; kind a armor (class 4), w weapon (class 2), o other;
 bound 1 when bonding is 1 (on pickup) or 4 (quest item), else 0.
 
+goldFish (BAUPLAN 4, package 6): what one catch brings in each fishing area
+of the open world, by the rules of the CMaNGOS classic core (mangos-classic
+src/game): GameObject::Use (Entities/GameObject.cpp, GAMEOBJECT_TYPE_FISHINGNODE)
+takes the area and its zone of the bobber (TerrainManager::
+GetZoneAndAreaIdByAreaFlag, Maps/GridMap.cpp: the zone is AreaTable's
+ParentAreaID, or the area itself without one) and the skill
+skill_fishing_base_level has for the area, else for the zone (0 when neither
+has one: the core logs an error and goes on with 0; an entry of 0 counts as
+none); Loot::CreateLoot (Loot/LootMgr.cpp, LOOT_FISHING) fills the loot from
+the area's fishing_loot_template, else from the zone's; there is no step
+beyond the zone. Written: every area on map 0 or 1 (AreaTable ContinentID)
+that has a fishing table or a skill of its own and whose cast takes a table
+that gives something. zone: ParentAreaID (0 for a zone); skill: the skill
+the core takes there, empty without one; drops: as in goldMobs, the expected
+copies per catch (the same rules: groups, references, quest drops and event
+rows count nothing, world drop tables as lumps) and c<item> where the chance
+of at least one copy differs. The chance a cast catches anything at all is
+the core's formula on your skill and is worked out by the addon. Dungeons
+and raids are left out (nobody fishes there for gold), and so is a skill
+without any table (its cast catches nothing). goldFishItems: the items of
+goldFish that no creature gives (goldItems' format); goldItems stays the
+creatures' alone, so the lump factors of the creatures do not change.
+
 Licensed Apache-2.0 like the rest of conUI (tools/lootdata/README.md).
 """
 import math
@@ -122,7 +147,7 @@ OUTPUTS = ["Gold.lua"]
 TABLES = ["creature_template", "creature", "creature_loot_template", "reference_loot_template", "conditions",
           "item_template", "client.FactionTemplate", "creature_spawn_entry", "spawn_group", "spawn_group_entry",
           "spawn_group_spawn", "pool_template", "pool_creature", "pool_creature_template", "pool_pool", "game_event",
-          "game_event_creature"]
+          "game_event_creature", "fishing_loot_template", "skill_fishing_base_level", "client.AreaTable"]
 OVERRIDES = os.path.join(overrides_.FOLDER, "gold.json")
 FORMAT = 1
 
@@ -234,7 +259,8 @@ class Drops:
 
     def __init__(self, snap, skip=()):
         self.tables = {"creature": loot._rows_by_entry(snap, "creature_loot_template"),
-                       "reference": loot._rows_by_entry(snap, "reference_loot_template")}
+                       "reference": loot._rows_by_entry(snap, "reference_loot_template"),
+                       "fishing": loot._rows_by_entry(snap, "fishing_loot_template")}
         self.conditions = loot.Conditions(snap)
         self.skip = set(skip)
         self._cache = {}
@@ -628,6 +654,8 @@ class Gold:
         self.mobs, self.refs, self.used, self.ref_cache = {}, {}, set(), {}
         self.unknown_factions = set()
         self._build()
+        self.fish, self.fish_used, self.unknown_areas = {}, set(), set()
+        self._build_fish()
         self.known_mobs = set(luaread.assignment(data("Creatures.lua"), "mobs"))
         self.known_spawns = set(luaread.assignment(data("Spawns.lua"), "spawns"))
 
@@ -681,8 +709,8 @@ class Gold:
         self.ref_cache[ref] = (text, used, inner)
         return text
 
-    def written_refs(self, roots):
-        """Every reference the written creatures reach, and the items in them."""
+    def written_refs(self, roots, into):
+        """Every reference the written records reach; the items in them go into `into`."""
         todo, seen = list(roots), set()
         while todo:
             ref = todo.pop()
@@ -691,7 +719,7 @@ class Gold:
             seen.add(ref)
             text, used, inner = self.ref_cache[ref]
             self.refs[ref] = text
-            self.used |= used
+            into |= used
             todo.extend(inner)
         return seen
 
@@ -731,7 +759,7 @@ class Gold:
                 continue
             self.used |= used
             roots |= inner
-            parts += self.chance_entries(loot_id, parts)
+            parts += self.chance_entries("creature", loot_id, parts)
             miss = (self.chances.empty("creature", loot_id) if loot_id else 1.0) * coins_miss(
                 int_(row, "MinLootGold"), int_(row, "MaxLootGold"))
             if round(1 - miss, 4) < 1:
@@ -739,7 +767,37 @@ class Gold:
             self.mobs[npc] = "%d:%d:%d|%s|%s|%s|%s" % (
                 int_(row, "MinLevel"), int_(row, "MaxLevel"), int_(row, "Rank"), common.lua_number(coins),
                 ":".join(common.lua_number(v) for v in where), sides, ",".join(parts))
-        self.written_refs(roots)
+        self.written_refs(roots, self.used)
+
+    def _build_fish(self):
+        """goldFish (the module docstring)."""
+        areas = {int_(r, "ID"): (int_(r, "ContinentID"), int_(r, "ParentAreaID"))
+                 for r in self.snap.rows("client.AreaTable")}
+        tables = self.drops.tables["fishing"]
+        skills = {int_(r, "entry"): int_(r, "skill") for r in self.snap.rows("skill_fishing_base_level")}
+        roots, used = set(), set()
+        for area in sorted(set(tables) | set(skills)):
+            if area not in areas:
+                self.unknown_areas.add(area)
+                continue
+            continent, parent = areas[area]
+            if continent not in OPEN_WORLD:
+                continue
+            zone = parent or area
+            table = area if area in tables else zone if zone in tables else None
+            if table is None:
+                continue   # a skill without any table: the cast catches nothing
+            skill = skills.get(area) or skills.get(zone) or None
+            items, refs = self.drops.table("fishing", table)
+            inner = set()
+            parts = self.entries(items, refs, False, used, inner)
+            if not parts:
+                continue
+            roots |= inner
+            parts += self.chance_entries("fishing", table, parts)
+            self.fish[area] = "%d|%s|%s" % (parent, "" if skill is None else skill, ",".join(parts))
+        self.written_refs(roots, used)
+        self.fish_used = used - self.used
 
     def reader_items(self, parts, scale=1.0, out=None, busy=()):
         """{item: ev} as the reader sums them: the single items of the parts
@@ -755,12 +813,13 @@ class Gold:
                 self.reader_items(text.split(",") if text else [], scale * float(rest), out, set(busy) | {ref})
         return out
 
-    def chance_entries(self, loot_id, parts):
+    def chance_entries(self, kind, loot_id, parts):
         """The c<item>:<chance> parts: each single item whose chance of at
-        least one copy per kill is more than CHANCE_OFF off its ev (at most 1)."""
+        least one copy per kill (or catch) is more than CHANCE_OFF off its ev
+        (at most 1)."""
         if not loot_id:
             return []
-        misses = self.chances.misses("creature", loot_id)
+        misses = self.chances.misses(kind, loot_id)
         out = []
         for item, ev in sorted(self.reader_items(parts).items()):
             chance = 1 - misses.get(item, 1.0)
@@ -810,6 +869,9 @@ HEADS = {
     "goldNames": '-- npc = "name" of the creatures LD.mobs does not have',
     "goldSpawns": '-- npc = "map|x,y,z,count;..." of the creatures LD.spawns does not have',
     "goldLoot": '-- npc = the chance a corpse has any loot, only where it is below 1',
+    "goldFish": '-- area = "zone|skill|drops" of each fishing area of the open world: zone the AreaTable parent (0 for a '
+                'zone), skill the fishing skill the core takes there (empty: none), drops per catch as in goldMobs',
+    "goldFishItems": '-- item = "sell:quality:itemLevel:kind:bound" of the items only fishing gives',
 }
 
 
@@ -831,6 +893,8 @@ def generate(snap, data, overrides_path=None):
     lines += [HEADS["goldLoot"], "LD.goldLoot = {"]
     lines += ["[%d]=%s," % (npc, number(round(p, 4))) for npc, p in sorted(g.loot_chance.items())]
     lines.append("}")
+    lines += _block("goldFish", g.fish)
+    lines += _block("goldFishItems", {item: g.item_text(item) for item in g.fish_used})
     lines.append("")
     return {OUTPUTS[0]: "\n".join(lines)}
 
@@ -841,7 +905,7 @@ def warnings(snap, data, overrides_path=None):
     g = gold(snap, data, overrides_path)
     out = []
     droppers = set()
-    for kind in ("creature", "reference"):
+    for kind in ("creature", "reference", "fishing"):
         for rows in g.drops.tables[kind].values():
             droppers.update(int_(r, "item") for r in rows if int_(r, "mincountOrRef") >= 0)
     for item in sorted(g.skip):
@@ -850,4 +914,6 @@ def warnings(snap, data, overrides_path=None):
                        "needed" % item)
     for template in sorted(g.unknown_factions):
         out.append("gold: faction template %d is not in client.FactionTemplate; its creatures are left out" % template)
+    for area in sorted(g.unknown_areas):
+        out.append("gold: fishing area %d is not in client.AreaTable; it is left out" % area)
     return out
