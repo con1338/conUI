@@ -585,6 +585,7 @@ local e2592 = EntryOf(2592)
 Check(e2592 ~= nil, "Rumbling Exile (2592) is in the list at 42")
 local kept = page.result
 Check(G:Explain(2592, { level = 42 }).perKill > e2592.perKill + 1, "2592 is worth more with the disenchant value on (the review's case)")
+G:Explain(2592, { level = 42, cut = 0.07 })    -- a price state no one asked for before
 Check(G:Rank(GP.Options()) == kept, "the sums of another option keep the list")
 local openedArg
 do
