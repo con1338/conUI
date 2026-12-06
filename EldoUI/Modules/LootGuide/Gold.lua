@@ -84,6 +84,7 @@ G.PACE_LAST = 10         -- the factor is the median of the last this many
 G.PACE_KILLS = 10        -- looted corpses a session needs
 G.PACE_UNKNOWN = 0.2     -- a session counts while at most this share of its corpses are of creatures Gold.lua lacks
 G.PACE_MIN, G.PACE_MAX = 0.3, 2   -- the factor's bounds
+G.PACE_STEP = 0.02       -- a new factor less than this (relative) off the one in use is not taken
 G.MIN_LOOT_CHANCE = 0.05 -- P_beute never below this (a looted corpse counts at most as 20)
 G.CHECK_CORPSES = 50     -- corpses before drops are compared
 G.CHECK_RATE = 0.05      -- an item is compared from this expected rate per looted corpse on
@@ -159,12 +160,13 @@ function G:Mob(npc)
 		known = known ~= nil }
 end
 
--- A drops text, parsed into three flat arrays: items { id, ev, ... }, refs
--- { ref, times, ... } and lumps { key, ev, copper, ... }. A prefix this
--- file does not know belongs to a later goldFormat 1 addition (skinning,
--- ...): skipped.
+-- A drops text, parsed into flat arrays: items { id, ev, ... }, refs
+-- { ref, times, ... }, lumps { key, ev, copper, ... } and chances { id,
+-- chance, ... } (c<item>: the chance of at least one copy per kill where it
+-- differs from ev; con-4). A prefix this file does not know belongs to a
+-- later goldFormat 1 addition (skinning, ...): skipped.
 local function Parse(text)
-	local items, refs, lumps = {}, {}, {}
+	local items, refs, lumps, chances = {}, {}, {}, {}
 	for kind, a, b, c in text:gmatch("(%a?)(%w+):([^:,]+):?([^,]*)") do
 		if kind == "" then
 			items[#items + 1] = tonumber(a)
@@ -176,9 +178,12 @@ local function Parse(text)
 			lumps[#lumps + 1] = "q" .. a
 			lumps[#lumps + 1] = tonumber(b)
 			lumps[#lumps + 1] = tonumber(c)
+		elseif kind == "c" then
+			chances[#chances + 1] = tonumber(a)
+			chances[#chances + 1] = tonumber(b)
 		end
 	end
-	return { items = items, refs = refs, lumps = lumps }
+	return { items = items, refs = refs, lumps = lumps, chances = chances }
 end
 
 -- A reference table: its parsed drops and every item it gives with the
@@ -659,16 +664,18 @@ end
 
 -- The chance a corpse has any loot (P_beute). The Farming bar and Mob and
 -- Loot Info count a corpse only through its loot window, and a corpse
--- without loot opens none: a creature with coins always has loot (the core
--- rolls MinLootGold..MaxLootGold, and every creature of Gold.lua with coins
--- has MinLootGold > 0), one without has it with
+-- without loot opens none. From con-4 the loot data has it, worked out by
+-- the core's rules (LD.goldLoot, only where it is below 1; BAUPLAN 1.2).
+-- Older data: a creature with coins always has loot (every creature of
+-- Gold.lua with coins has MinLootGold > 0), one without has it with
 -- 1 - prod(1 - min(1, ev)) over its items and lumps (references rolled in),
--- as if each dropped on its own. Groups make this a little low or high for a
--- few creatures (BAUPLAN 1.2); never below MIN_LOOT_CHANCE.
+-- as if each dropped on its own. Never below MIN_LOOT_CHANCE.
 function G.LootChance(LD, mob)
 	if mob.lootChance then return mob.lootChance end
 	local chance = 1
-	if mob.coins <= 0 then
+	if type(LD.goldLoot) == "table" then
+		chance = max(G.MIN_LOOT_CHANCE, tonumber(LD.goldLoot[mob.npc]) or 1)
+	elseif mob.coins <= 0 then
 		local drops = Parse(LD.goldMobs[mob.npc]:sub(mob.at))
 		local items, lumps = {}, {}
 		local list = drops.items
@@ -943,7 +950,7 @@ function G:Explain(npc, opts)
 	-- page show these same numbers).
 	local farmed = self:Farmed()
 	entry.pace = { factor = opts.tempo, on = opts.pace, value = farmed.pace.value, sessions = farmed.pace.sessions,
-		applies = farmed.pace.applies }
+		applies = farmed.pace.applies, median = farmed.pace.median, bounded = farmed.pace.bounded }
 	entry.zone = self:Zone(mob)
 	entry.farmed = entry.zone and farmed.zones[entry.zone] or nil
 	entry.lootChance = G.LootChance(LD, mob)
@@ -999,7 +1006,9 @@ end
 -- the respawn cap) / how long the session took. nil when it does not count:
 -- under PACE_KILLS corpses, or more than PACE_UNKNOWN of them of creatures
 -- Gold.lua lacks (also those beyond the MAX_NPCS the session names).
-local function SessionPace(LD, r)
+local function SessionPace(LD, r, seconds)
+	seconds = seconds or tonumber(r.d) or 0
+	if seconds <= 0 then return nil end
 	local named, unknown, hours = 0, 0, 0
 	for npc, count in pairs(r.n) do
 		npc, count = tonumber(npc), tonumber(count)
@@ -1016,7 +1025,7 @@ local function SessionPace(LD, r)
 	local total = max(named, tonumber(r.k) or 0)
 	unknown = unknown + (total - named)
 	if total < G.PACE_KILLS or unknown > total * G.PACE_UNKNOWN or hours <= 0 then return nil end
-	return hours / (r.d / 3600)
+	return hours / (seconds / 3600)
 end
 G.SessionPace = SessionPace
 
@@ -1024,10 +1033,13 @@ G.SessionPace = SessionPace
 -- pace): { zones = { [zone] = { sessions, seconds, money, gph, kills,
 -- killSeconds, kph } }, pace = { list (the factors of the sessions that
 -- count, newest first, at most PACE_LAST), sessions, applies, median, value
--- (within PACE_MIN..PACE_MAX) } }. money is the Farming bar's: looted gold
+-- (within PACE_MIN..PACE_MAX), bounded (value is not the median), used (the
+-- factor the sums use: value, or the one before while value is less than
+-- PACE_STEP off it) } }. money is the Farming bar's: looted gold
 -- plus its own item value (its price source, before any house cut). Read
 -- once and kept until a session is saved or deleted (or new loot data).
 local farmed
+local paceUsed           -- { char, value }: the pace factor the sums use (PACE_STEP)
 function G:Farmed()
 	local char = E.charKey
 	if farmed and farmed.char == char then return farmed end
@@ -1048,7 +1060,9 @@ function G:Farmed()
 					z.money = z.money + (tonumber(r.g) or 0) + (tonumber(r.v) or 0)
 					local kills = tonumber(r.k)
 					if kills then z.kills, z.killSeconds = z.kills + kills, z.killSeconds + seconds end
-					if LD and type(r.lv) == "number" and type(r.n) == "table" then candidates[#candidates + 1] = r end
+					if LD and type(r.lv) == "number" and type(r.n) == "table" then
+						candidates[#candidates + 1] = { r = r, t = tonumber(r.t) or 0, d = seconds }
+					end
 				end
 			end
 		end
@@ -1058,14 +1072,13 @@ function G:Farmed()
 		z.kph = z.killSeconds > 0 and z.kills * 3600 / z.killSeconds or nil
 	end
 	table.sort(candidates, function(a, b)
-		local ta, tb = tonumber(a.t) or 0, tonumber(b.t) or 0
-		if ta ~= tb then return ta > tb end
+		if a.t ~= b.t then return a.t > b.t end
 		return a.d > b.d
 	end)
 	local pace = out.pace
-	for _, r in ipairs(candidates) do
+	for _, candidate in ipairs(candidates) do
 		if #pace.list >= G.PACE_LAST then break end
-		local factor = SessionPace(LD, r)
+		local factor = SessionPace(LD, candidate.r, candidate.d)
 		if factor then pace.list[#pace.list + 1] = factor end
 	end
 	pace.sessions = #pace.list
@@ -1073,6 +1086,17 @@ function G:Farmed()
 	if pace.sessions > 0 then
 		pace.median = Median(pace.list)
 		pace.value = min(G.PACE_MAX, max(G.PACE_MIN, pace.median))
+		pace.bounded = pace.value ~= pace.median or nil
+	end
+	-- The factor the sums use: a new one only from PACE_STEP off the one in
+	-- use, so a session that moves it a little keeps the lists.
+	if pace.applies then
+		if not (paceUsed and paceUsed.char == char and math.abs(pace.value / paceUsed.value - 1) < G.PACE_STEP) then
+			paceUsed = { char = char, value = pace.value }
+		end
+		pace.used = paceUsed.value
+	else
+		paceUsed = nil
 	end
 	farmed = out
 	return out
@@ -1081,7 +1105,7 @@ end
 -- The pace factor the sums use, or nil while it does not count yet.
 function G:PaceFactor()
 	local pace = self:Farmed().pace
-	return pace.applies and pace.value or nil
+	return pace.applies and pace.used or nil
 end
 
 -- One zone's sessions (Farmed().zones[zone]) or nil.
@@ -1110,28 +1134,20 @@ end
 
 G.SEEN_ITEMS = 40        -- Mob and Loot Info keeps the 40 most frequent items of a creature
 
--- Does an item come more than one at a time? Armor and weapons never; any
--- other item only when the game says it stacks to 1 (nil: unknown).
-local function Single(LD, id)
-	local item = Item(LD, id)
-	if not item then return false end
-	if item.kind ~= "o" then return true end
-	local stack = C_Item and C_Item.GetItemMaxStackSizeByID and E.PlainCall(C_Item.GetItemMaxStackSizeByID, id)
-	return stack == 1
-end
-
 -- What Mob and Loot Info saw from a creature against the data, or nil
 -- without any corpse there (or with that module off): { corpses, lootChance,
--- coins = { seen, expected, off }, items = { { id, drops, seen, expected,
--- chance, tail, off } }, off }. Corpses only count with loot, so the rate
--- the data expects per looted corpse is chance / P_beute. The chance is the
--- Classic chance of the creature's own drops (LG:MobLoot: LD.loot, at least one per
--- kill), else Gold.lua's expected copies for an item that comes one at a
--- time; an item without either is not compared. From CHECK_CORPSES corpses:
--- an item expected in at least CHECK_RATE of the corpses is off when seen /
--- expected is at least CHECK_RATIO (or at most its inverse) and the binomial
--- tail is below CHECK_TAIL; the coins when their mean is CHECK_RATIO off. A
--- note only: nothing here changes the sums.
+-- compared (how many items and coins were compared), coins = { seen,
+-- expected, off }, items = { { id, drops, seen, expected, chance, tail, off }
+-- }, off }. Corpses only count with loot, so the rate the data expects per
+-- looted corpse is chance / P_beute. The chance of an item the drops name
+-- singly (here or in a reference) is its chance of at least one copy per
+-- kill (c<item>, else its expected copies, at most 1): from con-4 the loot
+-- data has it for every such item; older data has none, so only the coins
+-- are compared. From CHECK_CORPSES corpses: an item expected in at least
+-- CHECK_RATE of the corpses is off when seen / expected is at least
+-- CHECK_RATIO (or at most its inverse) and the binomial tail is below
+-- CHECK_TAIL; the coins when their mean is CHECK_RATIO off. A note only:
+-- nothing here changes the sums.
 function G:DropCheck(npc)
 	local LD = Data()
 	local mob = LD and Header(LD, npc)
@@ -1140,33 +1156,28 @@ function G:DropCheck(npc)
 	corpses = tonumber(corpses) or 0
 	if type(seen) ~= "table" or corpses <= 0 then return nil end
 	local chance = G.LootChance(LD, mob)
-	local out = { corpses = corpses, lootChance = chance, items = {} }
+	local out = { corpses = corpses, lootChance = chance, items = {}, compared = 0 }
 	copper = tonumber(copper)
 	if copper then
 		out.coins = { seen = copper / corpses, expected = mob.coins / chance }
 		if corpses >= G.CHECK_CORPSES and mob.coins > 0 then
 			local ratio = out.coins.seen / out.coins.expected
 			out.coins.off = (ratio >= G.CHECK_RATIO or ratio <= 1 / G.CHECK_RATIO) or nil
+			out.compared = out.compared + 1
 		end
 	end
-	if corpses >= G.CHECK_CORPSES then
-		local chances = {}
-		for _, row in ipairs(LG.MobLoot and LG:MobLoot(npc) or {}) do
-			if row.itemID and type(row.chance) == "number" and row.chance > 0 and not row.questOnly then
-				chances[row.itemID] = row.chance / 100
-			end
-		end
+	if corpses >= G.CHECK_CORPSES and type(LD.goldLoot) == "table" then
 		local drops = Parse(LD.goldMobs[npc]:sub(mob.at))
-		local items = {}
+		local chances = {}
 		local list = drops.items
-		for i = 1, #list, 2 do items[list[i]] = (items[list[i]] or 0) + list[i + 1] end
+		for i = 1, #list, 2 do chances[list[i]] = (chances[list[i]] or 0) + list[i + 1] end
 		list = drops.refs
 		for i = 1, #list, 2 do
-			for id, ev in pairs(Ref(LD, list[i]).items) do items[id] = (items[id] or 0) + ev * list[i + 1] end
+			for id, ev in pairs(Ref(LD, list[i]).items) do chances[id] = (chances[id] or 0) + ev * list[i + 1] end
 		end
-		for id, ev in pairs(items) do
-			if not chances[id] and Single(LD, id) then chances[id] = min(1, ev) end
-		end
+		for id, ev in pairs(chances) do chances[id] = min(1, ev) end
+		list = drops.chances
+		for i = 1, #list, 2 do chances[list[i]] = list[i + 1] end
 		local kept = 0
 		for _ in pairs(seen) do kept = kept + 1 end
 		for id, itemChance in pairs(chances) do
@@ -1185,6 +1196,7 @@ function G:DropCheck(npc)
 					chance = itemChance, tail = tail, off = tail and tail < G.CHECK_TAIL or nil }
 			end
 		end
+		out.compared = out.compared + #out.items
 		table.sort(out.items, function(a, b)
 			if (a.off or false) ~= (b.off or false) then return a.off == true end
 			local da = math.abs(math.log(max(a.seen, 1e-9) / a.expected))
@@ -1278,17 +1290,41 @@ G.OnPrice = OnPrice
 -- page paints its notes); the lists only when the pace factor they use
 -- changed (it is part of their key).
 local function OnFarm()
-	local before = farmed and farmed.pace.applies and farmed.pace.value or nil
+	local before = farmed and farmed.pace.applies and farmed.pace.used or nil
 	farmed = nil
 	if not LG.active then return end
 	if LG.Fire then LG:Fire("farm") end
-	if G:PaceFactor() ~= before then Changed() end
+	local after = G:PaceFactor()
+	if after ~= before then
+		-- The lists of the old factor go; those of the model (tempo 1, the
+		-- switch off) stay.
+		for key, result in pairs(results) do
+			if result.options.tempo ~= 1 then results[key] = nil end
+		end
+		Changed()
+	end
 end
 G.OnFarm = OnFarm
+
+-- Mob and Loot Info recorded corpses: "seen" with the creatures (the page
+-- fills their lines again; the sums stay).
+G.seen = {}
+local function OnSeen(npcs)
+	if not LG.active then return end
+	for npc in pairs(type(npcs) == "table" and npcs or {}) do G.seen[npc] = true end
+	if LG.Fire then LG:Fire("seen") end
+end
+G.OnSeen = OnSeen
+
+local function MobInfo()
+	return E.GetModule and E:GetModule("MobInfo")
+end
 
 function LG:OnDisableGold()
 	local farming = E.Farming
 	if farming and farming.UnregisterCallback then farming:UnregisterCallback(G) end
+	local mobInfo = MobInfo()
+	if mobInfo and mobInfo.UnregisterCallback then mobInfo:UnregisterCallback(G) end
 	farmed = nil
 end
 
@@ -1296,6 +1332,9 @@ function LG:OnEnableGold()
 	-- The Farming bar's sessions (it does not know the Loot Guide).
 	local farming = E.Farming
 	if farming and farming.RegisterCallback then farming:RegisterCallback(G, OnFarm) end
+	-- Mob and Loot Info's new corpses (the drop check of their lines).
+	local mobInfo = MobInfo()
+	if mobInfo and mobInfo.RegisterCallback then mobInfo:RegisterCallback(G, OnSeen) end
 	local A = E.modules and E.modules.Auction
 	if A and A.RegisterPriceListener then A:RegisterPriceListener(G, OnPrice) end
 	-- The level (the fight time and the level filter) is part of each rank key;

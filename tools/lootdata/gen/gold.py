@@ -7,6 +7,7 @@ farmed, for the gold farm guide (tools/goldguide/BAUPLAN.md, package 1).
   LD.goldItems   item = "sell:quality:itemLevel:kind:bound"
   LD.goldNames   npc  = "name"                    (only creatures LD.mobs lacks)
   LD.goldSpawns  npc  = "map|x,y,z,count;..."     (only creatures LD.spawns lacks)
+  LD.goldLoot    npc  = chance                    (only below 1: the chance a corpse has any loot)
 
 Which creatures: every creature that lives somewhere in the mean (Presence:
 expected copies above 0, so not one that only comes with an event or a quest
@@ -51,6 +52,13 @@ kill (not the chance of at least one: gold counts every copy):
                               the reference table it is in)
   r<ref>:<times>              reference table <ref>, rolled <times> per kill
                               in the mean (chance x maxcount)
+  c<item>:<chance>            the chance of at least one copy per kill, for
+                              an item the drops name singly (here or in a
+                              reference they roll) whose chance differs from
+                              its expected copies (the reader's sum of ev,
+                              at most 1) by more than CHANCE_OFF; without it
+                              the chance is that ev. A reader of goldFormat 1
+                              that does not know the prefix skips it.
   q<quality><kind><band>:<ev>:<copper>
                               a lump of items: ev copies per kill, worth
                               <copper> at the vendor; kind a armor, w weapon,
@@ -78,6 +86,24 @@ disenchanted (unbound ones stay: the guide counts them with a scan price
 only) and the items of overrides/gold.json notOnForever (named, with the
 reason).
 
+Chance and goldLoot (BAUPLAN 1.2, "Eichen"): what a player without the quest
+sees at a kill, by the core's rules (mangos-classic src/game/Loot/LootMgr.cpp,
+LootTemplate::Process and LootGroup::Roll): every group 0 row rolls on its
+own; a group n > 0 gives one of its rows, with the shares of the expected
+amount above (a row with a chance of its own keeps it, the rows with chance 0
+share the rest of 100); a reference row with chance p is rolled maxcount times
+when it hits. A quest drop (negative chance) is invisible without the quest
+and an event row gives nothing while its event is off, but both still take
+their share of a group's roll; an item of overrides/gold.json notOnForever
+gives nothing (not on Forever). The chance of an item is 1 minus the product
+of its misses over all these ways (world drop tables included). goldLoot: the
+chance that a corpse has anything at all (an item through any row, world drop
+tables included, or coins: Loot::GenerateMoneyLoot rolls MinLootGold to
+MaxLootGold, so coins are sure with MinLootGold > 0 and miss 1 in
+MaxLootGold + 1 with MinLootGold 0); written only below 1 (four decimals).
+The Farming bar and Mob and Loot Info count a corpse only through its loot
+window, which a corpse without loot does not fill.
+
 goldItems: every item a drop names singly or that sits in a lump (so the
 addon can work out the auction factor of a lump from your scan, and later
 skinning or fishing loot can name its items too). sell: SellPrice in copper;
@@ -101,6 +127,7 @@ OVERRIDES = os.path.join(overrides_.FOLDER, "gold.json")
 FORMAT = 1
 
 SINGLE = 0.001                # expected copies per kill from which an item of a creature's own table is single
+CHANCE_OFF = 0.01             # a chance this much (relative) off the expected copies is written (c<item>)
 OPEN_WORLD = (0, 1)           # Eastern Kingdoms, Kalimdor
 RANKS = (0, 1)                # normal, elite
 CRITTER = 8                   # CreatureType
@@ -264,6 +291,112 @@ class Drops:
         total += sum(times * self.value("reference", ref, sell, busy) for ref, times in refs.items())
         busy.discard((kind, entry))
         return total
+
+
+class Chances:
+    """What a kill shows a player without the quest, by the core's rules (the
+    module docstring): misses(kind, entry) -> {item: chance of no copy} over
+    every way to the item, empty(kind, entry) -> chance of no item at all."""
+
+    def __init__(self, drops):
+        self.drops = drops
+        self._misses, self._empty = {}, {}
+
+    def _rows(self, kind, entry):
+        """(group, [(share, row)]) with each row's share of a roll (the
+        expected-amount rule of Drops._walk)."""
+        groups = {}
+        for row in self.drops.tables[kind].get(entry, []):
+            groups.setdefault(int_(row, "groupid"), []).append(row)
+        for group in sorted(groups):
+            rows = groups[group]
+            share = 0.0
+            if group:
+                own = sum(abs(float(r["ChanceOrQuestChance"])) for r in rows)
+                zero = [r for r in rows if float(r["ChanceOrQuestChance"]) == 0]
+                share = max(0.0, 100 - own) / len(zero) if zero else 0.0
+            out = []
+            for row in rows:
+                chance = abs(float(row["ChanceOrQuestChance"]))
+                if chance == 0 and group:
+                    chance = share
+                out.append((min(1.0, chance / 100), row))
+            yield group, out
+
+    def _visible(self, row):
+        """Does a hit of the row show anything (a reference: maybe)?"""
+        if float(row["ChanceOrQuestChance"]) < 0 or self.drops.conditions.is_event(int_(row, "condition_id")):
+            return False
+        low = int_(row, "mincountOrRef")
+        return low < 0 or int_(row, "item") not in self.drops.skip
+
+    def _hit(self, row, busy, item_misses):
+        """{item: chance of at least one} for one hit of a visible row, or the
+        chance it shows nothing at all (item_misses False)."""
+        low = int_(row, "mincountOrRef")
+        rolls = max(1, int_(row, "maxcount"))
+        if low >= 0:
+            return {int_(row, "item"): 1.0} if item_misses else 0.0
+        if item_misses:
+            return {i: 1 - m ** rolls for i, m in self.misses("reference", -low, busy).items()}
+        return self.empty("reference", -low, busy) ** rolls
+
+    def misses(self, kind, entry, busy=frozenset()):
+        key = (kind, entry)
+        if key in self._misses:
+            return self._misses[key]
+        if key in busy:
+            return {}
+        busy = busy | {key}
+        out = {}
+        for group, rows in self._rows(kind, entry):
+            got = {}
+            for share, row in rows:
+                if share <= 0 or not self._visible(row):
+                    continue
+                for item, p in self._hit(row, busy, True).items():
+                    if group:
+                        got[item] = got.get(item, 0.0) + share * p
+                    else:
+                        out[item] = out.get(item, 1.0) * (1 - share * p)
+            for item, p in got.items():
+                out[item] = out.get(item, 1.0) * max(0.0, 1 - p)
+        self._misses[key] = out
+        return out
+
+    def empty(self, kind, entry, busy=frozenset()):
+        key = (kind, entry)
+        if key in self._empty:
+            return self._empty[key]
+        if key in busy:
+            return 1.0
+        busy = busy | {key}
+        total = 1.0
+        for group, rows in self._rows(kind, entry):
+            hit = 0.0
+            for share, row in rows:
+                if share <= 0 or not self._visible(row):
+                    continue
+                shows = share * (1 - self._hit(row, busy, False))
+                if group:
+                    hit += shows
+                else:
+                    total *= 1 - shows
+            if group:
+                total *= max(0.0, 1 - hit)
+        self._empty[key] = total
+        return total
+
+
+def coins_miss(low, high):
+    """The chance a corpse gets no coins (Loot::GenerateMoneyLoot)."""
+    if high <= 0:
+        return 1.0
+    if high <= low or low > 0:
+        return 0.0
+    if high - low < 32700:
+        return 1.0 / (high + 1)
+    return 1.0 / ((high >> 8) + 1)
 
 
 # ----------------------------------------------------------------------
@@ -486,6 +619,8 @@ class Gold:
         self.sell = {i: int_(r, "SellPrice") for i, r in self.items.items()}
         self.factions = Factions(snap)
         self.drops = Drops(snap, self.skip)
+        self.chances = Chances(self.drops)
+        self.loot_chance = {}
         self.templates = {int_(r, "Entry"): r for r in snap.rows("creature_template")}
         self.guids, _maps = creatures.spawn_guids(snap)   # LD.spawns' rule, for goldSpawns
         self.presence = Presence(snap)
@@ -596,10 +731,42 @@ class Gold:
                 continue
             self.used |= used
             roots |= inner
+            parts += self.chance_entries(loot_id, parts)
+            miss = (self.chances.empty("creature", loot_id) if loot_id else 1.0) * coins_miss(
+                int_(row, "MinLootGold"), int_(row, "MaxLootGold"))
+            if round(1 - miss, 4) < 1:
+                self.loot_chance[npc] = 1 - miss
             self.mobs[npc] = "%d:%d:%d|%s|%s|%s|%s" % (
                 int_(row, "MinLevel"), int_(row, "MaxLevel"), int_(row, "Rank"), common.lua_number(coins),
                 ":".join(common.lua_number(v) for v in where), sides, ",".join(parts))
         self.written_refs(roots)
+
+    def reader_items(self, parts, scale=1.0, out=None, busy=()):
+        """{item: ev} as the reader sums them: the single items of the parts
+        and of the references they roll, times the rolls."""
+        out = {} if out is None else out
+        for part in parts:
+            what, _, rest = part.partition(":")
+            if what.isdigit():
+                out[int(what)] = out.get(int(what), 0.0) + float(rest.split(":")[0]) * scale
+            elif what.startswith("r") and int(what[1:]) not in busy:
+                ref = int(what[1:])
+                text = self.ref_cache[ref][0]
+                self.reader_items(text.split(",") if text else [], scale * float(rest), out, set(busy) | {ref})
+        return out
+
+    def chance_entries(self, loot_id, parts):
+        """The c<item>:<chance> parts: each single item whose chance of at
+        least one copy per kill is more than CHANCE_OFF off its ev (at most 1)."""
+        if not loot_id:
+            return []
+        misses = self.chances.misses("creature", loot_id)
+        out = []
+        for item, ev in sorted(self.reader_items(parts).items()):
+            chance = 1 - misses.get(item, 1.0)
+            if abs(chance - min(1.0, ev)) > CHANCE_OFF * max(chance, 1e-9):
+                out.append("c%d:%s" % (item, number(chance)))
+        return out
 
     def item_text(self, item):
         row = self.items[item]
@@ -636,12 +803,13 @@ def gold(snap, data, overrides_path=None):
 HEADS = {
     "goldMobs": '-- npc = "minLevel:maxLevel:rank|coins|map:x:y:spawns:respawn:walk|sides|drops"; sides: Horde then '
                 'Alliance, h hostile, n neutral, f friendly; drops: <item>:<ev>, r<ref>:<times>, '
-                'q<quality><kind><band>:<ev>:<copper> (tools/lootdata/gen/gold.py)',
+                'q<quality><kind><band>:<ev>:<copper>, c<item>:<chance> (tools/lootdata/gen/gold.py)',
     "goldRefs": '-- ref = "drops" (60000-60999: lumps only)',
     "goldItems": '-- item = "sell:quality:itemLevel:kind:bound"; kind a armor, w weapon, o other; bound 1 on pickup '
                  'or quest item',
     "goldNames": '-- npc = "name" of the creatures LD.mobs does not have',
     "goldSpawns": '-- npc = "map|x,y,z,count;..." of the creatures LD.spawns does not have',
+    "goldLoot": '-- npc = the chance a corpse has any loot, only where it is below 1',
 }
 
 
@@ -660,6 +828,9 @@ def generate(snap, data, overrides_path=None):
     lines += _block("goldItems", {item: g.item_text(item) for item in g.used})
     lines += _block("goldNames", g.names())
     lines += _block("goldSpawns", g.spawns())
+    lines += [HEADS["goldLoot"], "LD.goldLoot = {"]
+    lines += ["[%d]=%s," % (npc, number(round(p, 4))) for npc, p in sorted(g.loot_chance.items())]
+    lines.append("}")
     lines.append("")
     return {OUTPUTS[0]: "\n".join(lines)}
 

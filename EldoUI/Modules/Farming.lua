@@ -11,7 +11,10 @@
 -- mobs). They come from the loot window's own sources (GetLootSourceInfo);
 -- a hidden (secret) source or slot count is skipped untouched. It counts
 -- what you looted, not what you killed: a corpse without loot opens no
--- loot window and is not counted.
+-- loot window and is not counted, and neither does the loot window of your
+-- own skinning, mining, herb gathering or pick pocketing
+-- (E:LootFromGathering, Core/LootKind.lua): skinning an empty corpse is no
+-- corpse looted.
 --
 -- A saved session also keeps which of your characters farmed it (c =
 -- charKey), so My Adventure reads it as the journal source
@@ -398,6 +401,7 @@ local function IsCorpse(guid)
 end
 
 function M:OnLootWindow()
+	if E.LootFromGathering and E:LootFromGathering() then return end
 	if IsInInstance and Clean(Try(IsInInstance)) ~= false then return end
 	if not (GetNumLootItems and GetLootSourceInfo) then return end
 	local slots = Clean(Try(GetNumLootItems))

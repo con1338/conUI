@@ -5,7 +5,12 @@
 --   * Hostile NPC tooltips: corpses looted, average money per corpse and
 --     the top drops in quality color.
 -- Only loot windows the player opens are counted, through the data the game
--- gives addons (GetLootSourceInfo). No combat log, no combat math: secret
+-- gives addons (GetLootSourceInfo); the window of your own skinning, mining,
+-- herb gathering or pick pocketing is no corpse's loot and is left out
+-- (E:LootFromGathering, Core/LootKind.lua). Corpses recorded before that
+-- rule stay as they were.
+--   M:RegisterCallback(owner, fn): fn({ [npcID] = true }) after corpses were
+--   recorded (the Loot Guide's gold farm guide listens). No combat log, no combat math: secret
 -- values are skipped, never compared. All tooltip lines go through
 -- E:RegisterTooltipSection (Modules/Tooltip.lua).
 -- Written from scratch for EldoUI; no code from other addons.
@@ -309,8 +314,27 @@ end
 ---------------------------------------------------------------------------
 -- Loot tracking
 ---------------------------------------------------------------------------
+local callbacks = {}
+
+function M:RegisterCallback(owner, fn)
+	if owner == nil or type(fn) ~= "function" then return end
+	callbacks[owner] = fn
+end
+
+function M:UnregisterCallback(owner)
+	if owner ~= nil then callbacks[owner] = nil end
+end
+
+local function Recorded(npcs)
+	for _, fn in pairs(callbacks) do
+		local ok, err = pcall(fn, npcs)
+		if not ok then geterrorhandler()(err) end
+	end
+end
+
 function M:ScanLoot()
 	if not self.db.track or not GetLootSourceInfo then return end
+	if E.LootFromGathering and E:LootFromGathering() then return end
 	local corpses
 	for slot = 1, GetNumLootItems() do
 		local slotType = Plain(GetLootSlotType(slot))
@@ -353,7 +377,9 @@ function M:ScanLoot()
 
 	local targetGUID = Plain(UnitGUID("target"))
 	local now = time()
+	local npcs = {}
 	for guid, corpse in pairs(corpses) do
+		npcs[corpse.npc] = true
 		Remember(guid)
 		local mob = GetMob(corpse.npc)
 		if targetGUID and targetGUID == guid then
@@ -375,6 +401,7 @@ function M:ScanLoot()
 		CapItems(mob)
 	end
 	PruneMobs()
+	Recorded(npcs)
 end
 
 function M:LOOT_READY() self:ScanLoot() end

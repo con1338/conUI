@@ -25,7 +25,7 @@
 -- combat; on open, on a filter change and when LG.Gold drops its sums (new
 -- prices, data, level, a new pace factor; the "gold" message). A saved
 -- Farming session ("farm") only paints the head and the lines on screen
--- again. The page only works it out while it is on screen. Nothing new is
+-- again; new corpses in Mob and Loot Info ("seen") fill their lines again. The page only works it out while it is on screen. Nothing new is
 -- saved but the filters.
 local _, E = ...
 local LG = E.LootGuide
@@ -374,7 +374,7 @@ local function PaceText()
 	local G = Gold()
 	if not State().pace then return L["Pace: model (your pace is off)"] end
 	local pace = G:Farmed().pace
-	if pace.applies then return (L["Pace: × %s from your %d sessions"]):format(Decimal(pace.value), pace.sessions) end
+	if pace.applies then return (L["Pace: × %s from your %d sessions"]):format(Decimal(pace.used), pace.sessions) end
 	return (L["Pace: model (%d of %d sessions with kills to go)"]):format(G.PACE_SESSIONS - pace.sessions, G.PACE_SESSIONS)
 end
 
@@ -384,9 +384,12 @@ local function PaceTip()
 	local G = Gold()
 	local pace = G:Farmed().pace
 	local lines = {
-		L["Kills per hour come from a model: fight, rest, looting and walking. Your Farming sessions set your own pace: for each, how long the model takes for the corpses you looted, divided by how long you took. The factor is the median of your last 10 such sessions, from 0.3 to 2; it counts from 3 sessions on and multiplies the pace, not the respawn limit."],
-		L["A session counts when it is this character's, saved with your level (new sessions), with at least 10 corpses looted and at most 20 % of them from creatures the guide does not know. Only corpses with loot open a loot window: one of a creature without coins counts as 1 / its chance of loot. Walks between camps and to a vendor count too: that is your real pace."],
+		L["Kills per hour come from a model: fight, rest, looting and walking. Your Farming sessions set your own pace: for each, how long the model takes for the corpses you looted, divided by how long you took. The factor is the median of your last 10 such sessions, held between 0.3 and 2; it applies from 3 sessions on and multiplies the pace, not the respawn limit. A new median less than 2 % off the factor in use does not change the list."],
+		L["A session counts when it is this character's, saved with your level (new sessions), with at least 10 corpses looted and at most 20 % of them from creatures the guide does not know. Only corpses with loot fill a loot window: one of a creature with a chance of loot below 1 counts as 1 / that chance. Skinning, mining or herb gathering a corpse is no corpse looted. Walks between camps and to a vendor count too: that is your real pace."],
 	}
+	if pace.applies and pace.median then
+		lines[#lines + 1] = (L["Median %s, the list uses × %s."]):format(Decimal(pace.median), Decimal(pace.used))
+	end
 	if pace.sessions > 0 then
 		local list = {}
 		for i, factor in ipairs(pace.list) do list[i] = "× " .. Decimal(factor) end
@@ -407,7 +410,7 @@ local function FarmLines(info)
 	return {
 		{ text = (L["Your sessions in %s"]):format(info.zone) },
 		{ text = text },
-		{ text = L["The Farming bar's numbers: looted gold and its own item value (its price source, before the house cut), not the sums above."], color = "dim" },
+		{ text = L["The Farming bar's numbers: looted gold and its own item value (its price source, before the auction house cut), not the sums above."], color = "dim" },
 	}
 end
 
@@ -432,11 +435,14 @@ local function ObservedLines(info)
 		if item.off then Add((L["%s: %s instead of %s"]):format(ItemText(item.id, 12), Percent(item.seen), Percent(item.expected)), "warn") end
 	end
 	if d.corpses < G.CHECK_CORPSES then
-		Add((L["Drops are compared with the data from %d corpses on."]):format(G.CHECK_CORPSES), "dim")
+		Add((L["The loot is compared with the loot data from %d corpses on."]):format(G.CHECK_CORPSES), "dim")
+	elseif d.compared == 0 then
+		Add(L["Nothing from this creature can be compared with the loot data yet."], "dim")
 	elseif not d.off then
-		Add(L["No drop differs clearly from the data."], "dim")
+		Add(L["No loot differs clearly from the loot data."], "dim")
 	end
-	if d.lootChance < 1 then
+	-- The expected rates were divided by P_beute only where items were compared.
+	if #d.items > 0 and d.lootChance < 1 then
 		Add((L["Only corpses with loot are counted: this creature has loot in about %s of kills, so the data's rates are divided by that."]):format(Percent(d.lootChance)), "dim")
 	end
 	return out
@@ -485,7 +491,15 @@ local function TipLines(npc)
 	Add((L["Kills/h ≈ %d"]):format(math.floor(info.kph + 0.5)))
 	local pace = info.pace
 	if pace and pace.on and pace.applies then
-		Add((L["Pace × %s (median of %d sessions)"]):format(Decimal(pace.factor), pace.sessions), nil, "dim")
+		if pace.bounded and pace.factor == pace.value then
+			Add((L["Pace × %s (bounded; median %s of %d sessions)"]):format(Decimal(pace.factor), Decimal(pace.median),
+				pace.sessions), nil, "dim")
+		elseif pace.factor ~= pace.value then
+			Add((L["Pace × %s (kept: the median %s of %d sessions is less than 2 %% off)"]):format(Decimal(pace.factor),
+				Decimal(pace.median), pace.sessions), nil, "dim")
+		else
+			Add((L["Pace × %s (median of %d sessions)"]):format(Decimal(pace.factor), pace.sessions), nil, "dim")
+		end
 	elseif pace and pace.on then
 		Add(PaceText(), nil, "dim")
 	end
@@ -506,7 +520,7 @@ local function TipLines(npc)
 	if info.limit == "respawn" then
 		Add((L["Limit: the respawn (you could kill %d/h)"]):format(math.floor(info.tempo + 0.5)), nil, "dim")
 	else
-		Add(L["Limit: your pace (a mob is always there)"], nil, "dim")
+		Add(L["Limit: the pace (a mob is always there)"], nil, "dim")
 	end
 	Add((L["≈ %s per hour"]):format(PerHour(info.gph)))
 	local missing, could = NoPrice(info)
@@ -620,7 +634,7 @@ local function EntryTexts(entry, summary)
 		for _, part in ipairs(summary.parts) do bits[#bits + 1] = PartName(part) end
 		local farmed = zone and Gold():ZoneFarmed(zone)
 		if farmed then notes[#notes + 1] = (L["measured here %s/h"]):format(PerHour(farmed.gph)) end
-		if summary.dropsOff then notes[#notes + 1] = Hex(Kit.WARN) .. L["drops differ"] .. "|r" end
+		if summary.dropsOff then notes[#notes + 1] = Hex(Kit.WARN) .. L["loot differs"] .. "|r" end
 		if summary.priceAt then
 			local age = (L["prices: %s"]):format(AgeText(summary.priceAt))
 			notes[#notes + 1] = summary.priceOld and (Hex(Kit.DIM) .. age .. "|r") or age
@@ -864,7 +878,7 @@ local function Create(parent)
 		if has then
 			local pace = G:Farmed().pace
 			if not pace.applies then
-				tip = tip .. "\n\n" .. Hex(Kit.WARN) .. (L["It counts from %d sessions with kills; %d so far, so the list uses the model."]):format(G.PACE_SESSIONS, pace.sessions) .. "|r"
+				tip = tip .. "\n\n" .. Hex(Kit.WARN) .. (L["The factor applies from %d sessions with kills; %d so far, so the list uses the model."]):format(G.PACE_SESSIONS, pace.sessions) .. "|r"
 			end
 		end
 		self.paceTip = tip
@@ -880,11 +894,29 @@ local function Create(parent)
 	function page:RepaintFarm()
 		tipInfo = nil
 		self:DrawPace()
-		for _, widget in ipairs(self.flow.used) do
-			if widget.flowKind == "goldEntry" and widget.entry and not widget.pending and self:InView(widget) then
-				PaintEntry(widget, summaries[widget.npc] or nil)
+		self:Repaint()
+	end
+
+	-- The lines on screen paint again from their summaries; a filled line off
+	-- screen is filled again when it comes into view. npcs: only theirs, and
+	-- their summaries are worked out again (new corpses in Mob and Loot Info).
+	function page:Repaint(npcs)
+		if npcs then
+			for npc in pairs(npcs) do
+				summaries[npc] = nil
+				if tipInfo and tipInfo.npc == npc then tipInfo = nil end
 			end
 		end
+		for _, widget in ipairs(self.flow.used) do
+			if widget.flowKind == "goldEntry" and widget.entry and not widget.pending and (not npcs or npcs[widget.npc]) then
+				if npcs or not self:InView(widget) then
+					widget.pending = true
+				else
+					PaintEntry(widget, summaries[widget.npc] or nil)
+				end
+			end
+		end
+		if npcs then self:FillVisible() end
 	end
 
 	-- Rank for the filters (now when known, else a chunk per frame).
@@ -1031,11 +1063,7 @@ local function Create(parent)
 	-- New item data: the lines on screen paint again (names, icons) from
 	-- their summaries; nothing is worked out again.
 	function page:RepaintItems()
-		for _, widget in ipairs(self.flow.used) do
-			if widget.flowKind == "goldEntry" and widget.entry and not widget.pending and self:InView(widget) then
-				PaintEntry(widget, summaries[widget.npc] or nil)
-			end
-		end
+		self:Repaint()
 	end
 	return page
 end
@@ -1054,6 +1082,11 @@ local function Refresh(page, changed)
 	else
 		if changed.farm then page:RepaintFarm() end
 		if changed.items or changed.itemnames then page:RepaintItems() end
+		if changed.seen then
+			local npcs = Gold().seen
+			Gold().seen = {}
+			page:Repaint(npcs)
+		end
 	end
 end
 

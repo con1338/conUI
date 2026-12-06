@@ -62,8 +62,8 @@ Check(LG:LoadData() and LG:HasData(), "EldoUI_LootData is loaded")
 World.RunTimers(3)
 local LD = rawget(_G, "EldoUI_LootData")
 Is(LD and LD.format, 2, "LD.format")
-Is(LD and LD.version, "con-3", "LD.version")
--- con-3 only adds Gold.lua: the attunement data and so the guild sync's key stay those of con-2.
+Is(LD and LD.version, "con-4", "LD.version")
+-- con-3 adds Gold.lua, con-4 its chances: the attunement data and so the guild sync's key stay those of con-2.
 Is(LD and LD.attuneVersion, "con-2-" .. tostring(LD and LD.commit):sub(1, 7), "LD.attuneVersion")
 
 ---------------------------------------------------------------------------
@@ -232,7 +232,7 @@ Check(instance and instance.name and instance.area == nil and instance.phase == 
 Check(LD.L == nil, "an English client has no LD.L")
 
 ---------------------------------------------------------------------------
--- Gold.lua (con-3): its own format number, records that read back, and every
+-- Gold.lua (con-3, chances since con-4): its own format number, records that read back, and every
 -- reference, item, name and spawn it names is there
 ---------------------------------------------------------------------------
 Is(LD.goldFormat, 1, "LD.goldFormat")
@@ -249,7 +249,11 @@ local function Drops(text)
 		local ref = part:match("^r(%d+):[%d.e-]+$")
 		local itemID = part:match("^(%d+):[%d.e-]+$")
 		local lump = part:match("^q[0-5][awoAWO]%d+:[%d.e-]+:[%d.e-]+$")
-		if ref then
+		local chanceItem, chance = part:match("^c(%d+):([%d.e-]+)$")
+		if chanceItem then
+			chance = tonumber(chance)
+			if not (chance and chance > 0 and chance <= 1) then badRecord = part end
+		elseif ref then
 			if not LD.goldRefs[tonumber(ref)] then badRef = ref end
 		elseif itemID then
 			if not LD.goldItems[tonumber(itemID)] then badItem = itemID end
@@ -271,6 +275,16 @@ for npc in pairs(LD.goldNames) do if not LD.goldMobs[npc] or mobs[npc] then badN
 for npc in pairs(LD.goldSpawns) do if not LD.goldMobs[npc] or LD.spawns[npc] then badSpawn = npc end end
 Is(badName, nil, "goldNames: only gold mobs LD.mobs lacks")
 Is(badSpawn, nil, "goldSpawns: only gold mobs LD.spawns lacks")
+-- con-4: the chance a corpse has loot, below 1 only, for gold mobs
+local badLoot, lootCount = nil, 0
+for npc, chance in pairs(LD.goldLoot or {}) do
+	lootCount = lootCount + 1
+	if not LD.goldMobs[npc] or type(chance) ~= "number" or chance <= 0 or chance >= 1 then badLoot = npc end
+end
+Check(lootCount > 800 and badLoot == nil, "goldLoot: chances below 1 of gold mobs (" .. lootCount .. ")")
+Is(LD.goldLoot[769], 0.8598, "goldLoot[769] Deathstrike Tarantula: loot in 86 % of kills")
+Is(LD.goldLoot[5615], nil, "goldLoot: a creature with coins always has loot")
+Check((LD.goldMobs[2592] or ""):find(",c7912:.2678", 1, true) ~= nil, "goldMobs[2592]: a chance entry")
 Check((LD.goldItems[4337] or ""):find("^%d+:1:%d+:o:0$") ~= nil, "goldItems[4337] Thick Spider's Silk: white, unbound")
 -- The sums read it in the real game start (no saved prices: vendor prices and the hint).
 local gold = LG.Gold and LG.Gold:RankNow({ level = 42 })
@@ -291,7 +305,7 @@ LG:ForgetData()
 LD.format = 2
 Check(LG:LoadData() and LG:HasData(), "format 2: loaded again")
 Is((LG:DataStatus()), "loaded", "format 2: status loaded")
-Is(LG:DataStatusText(true), "EldoUI_LootData con-3", "the footer names the version")
+Is(LG:DataStatusText(true), "EldoUI_LootData con-4", "the footer names the version")
 
 local errors = {}
 for _, entry in ipairs(World.errors) do errors[#errors + 1] = ("[%s] %s"):format(entry.phase, entry.message:match("^[^\n]*")) end

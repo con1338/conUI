@@ -3641,6 +3641,14 @@ GOLD_MOBS = [
     gmob(22, loot=1002),                                 # gone at night
     gmob(23, loot=1002),                                 # gone during a holiday: always counts
     gmob(24, loot=1002),                                 # a child pool in a mother pool
+    # the chance of at least one copy (c<item>) and of any loot (goldLoot)
+    gmob(25, loot=1010),                                 # one copy at 30 %: chance = ev, loot 0.3
+    gmob(26, loot=1011),                                 # 1 to 2 copies at 50 %: ev 0.75, chance 0.5
+    gmob(27, loot=1012),                                 # one item in two sure groups: ev 0.5, chance 0.44
+    gmob(28, loot=1013),                                 # a reference rolled twice: ev 0.5, chance 0.4375
+    gmob(29, loot=1014),                                 # a group with a sure drop: loot 1 (no goldLoot)
+    gmob(30, loot=1015),                                 # quest rows: invisible, but they take their share
+    gmob(31, gold=(0, 9)),                               # coins from 0: no coins 1 in 10
 ]
 GOLD_LOOT = [
     lrow(1001, 10, "50", maxcount=3),                    # 1 to 3: 0.5 x 2 = 1
@@ -3660,11 +3668,19 @@ GOLD_LOOT = [
     lrow(1001, 0, "100", ref=502),                       # a reference that gives nothing: left out
     lrow(1002, 10, "100"),
     lrow(1003, 18, "100"),
+    lrow(1010, 40, "30"),
+    lrow(1011, 41, "50", maxcount=2),
+    lrow(1012, 42, "20", 1), lrow(1012, 43, "80", 1), lrow(1012, 42, "30", 2), lrow(1012, 44, "70", 2),
+    lrow(1013, 0, "100", ref=510, maxcount=2),
+    lrow(1014, 46, "0", 1), lrow(1014, 47, "0", 1),
+    lrow(1015, 48, "-100"), lrow(1015, 49, "10"), lrow(1015, 50, "-60", 1), lrow(1015, 51, "40", 1),
+    lrow(1015, 53, "-60", 2), lrow(1015, 52, "0", 2),    # the quest row's 60 % are not the zero row's
 ]
 GOLD_REFS = [
     lrow(500, 20, "25"), lrow(500, 0, "100", ref=501),   # a reference that rolls another one
     lrow(501, 28, "50"),
     lrow(502, 18, "100"),
+    lrow(510, 45, "25"),
     lrow(60001, 21, "0", 1), lrow(60001, 22, "0", 1), lrow(60001, 23, "0", 1), lrow(60001, 24, "0", 1),
     lrow(60001, 25, "0", 1),
 ]
@@ -3681,7 +3697,7 @@ GOLD_ITEMS = [
     gitem(27, cls=12, quality=1, sell=0, bonding=4),                 # a quest item
     gitem(28, sell=3), gitem(29, sell=2),
     gitem(30, cls=4, quality=2, level=30, sell=0, bonding=1),        # bound green armor without a sell price
-]
+] + [gitem(i, sell=i) for i in range(40, 54)]
 GOLD_FACTIONS = [
     faction(1, fid=1, group=3),                          # Alliance player (human)
     faction(2, fid=2, group=5),                          # Horde player (orc)
@@ -3704,7 +3720,8 @@ GOLD_SPAWNS = (
     + square(120, 0, 0, 4000, 0, 6) + square(130, 0, 0, 5000, 0, 2)
     + square(140, 18, 0, 6000, 0, 4) + square(150, 19, 0, 7000, 0, 4)
     + square(160, 20, 0, 8000, 0, 4) + square(170, 21, 0, 9000, 0, 4) + square(180, 22, 0, 10000, 0, 4)
-    + square(190, 23, 0, 11000, 0, 4) + square(200, 24, 0, 12000, 0, 4))
+    + square(190, 23, 0, 11000, 0, 4) + square(200, 24, 0, 12000, 0, 4)
+    + [g for n in range(25, 32) for g in square(300 + 10 * (n - 25), n, 0, 13000 + 1000 * (n - 25), 0, 4)])
 gtmp = tempfile.mkdtemp(prefix="lootdata-gold-")
 gold_snap = os.path.join(gtmp, "snap")
 os.makedirs(gold_snap)
@@ -3760,7 +3777,18 @@ gm = {int(line[1:line.index("]")]): line for line in mob_lines}
 # r500 (0.5 x maxcount 2), r60001 (0.1), the lump of 17 (0.0005 copies, 0.05 copper); no 11, 12, 18, 27, r502
 check("gold: creature 1", gm.get(1),
       '[1]="40:41:0|15.5|0:5:10:4:300:10|hh|10:1,13:.2,14:.2,19:.5,26:.5,29:.001,30:.5,r500:1,r60001:.1,'
-      'q2a30:.0005:.05",')
+      'q2a30:.0005:.05,c10:.5,c20:.2188,c28:.375",')
+# the chance of at least one copy where it is not ev: 10 comes 1-3 at 50 % (ev 1); 20 and 28 through reference 500,
+# which hits at 50 % and then rolls twice: 0.5 x (1 - 0.75^2) and 0.5 x (1 - 0.5^2)
+check("gold: one copy at 30 %: no chance entry (chance = ev)", gm.get(25, "").split("|")[4][:-2], "40:.3")
+check("gold: 1 to 2 copies at 50 %: ev 0.75, chance 0.5", gm.get(26, "").split("|")[4][:-2], "41:.75,c41:.5")
+check("gold: one item in two groups: ev 0.2 + 0.3, chance 1 - 0.8 x 0.7",
+      gm.get(27, "").split("|")[4][:-2], "42:.5,43:.8,44:.7,c42:.44")
+check("gold: a reference rolled twice: ev 2 x 0.25, chance 1 - 0.75^2", gm.get(28, "").split("|")[4][:-2], "r510:2,c45:.4375")
+check("gold: quest rows give nothing visible (they still take their group's share)",
+      gm.get(30, "").split("|")[4][:-2], "49:.1,51:.4,52:.4")
+check("gold: coins only, from 0: 4.5, no drops", (gm.get(31, "").split("|")[1], gm.get(31, "").split("|")[4]),
+      ("4.5", '",'))
 check("gold: not in the open world (3 of 4 spawns in map 36): the camp in the instance", gm.get(4),
       '[4]="30:30:0|0|36:30:0:3:600:30|hf|10:1",')
 check("gold: neutral, coins only, an elite", gm.get(5), '[5]="40:41:1|50|1:7:9:1:300:0|nn|",')
@@ -3786,6 +3814,7 @@ check("gold: the rest of the file", gold_lines[gold_lines.index(gold_gen.HEADS["
     gold_gen.HEADS["goldRefs"], "LD.goldRefs = {",
     '[500]="20:.25,r501:1",',
     '[501]="28:.5",',
+    '[510]="45:.25",',
     # the world drop table: lumps only, five items of a group at 0.2 each
     '[60001]="q0o0:.2:1.8,q2A45:.2:60,q2w45:.2:80,q3a40:.2:200,q4a39:.2:1000",',
     "}",
@@ -3794,15 +3823,29 @@ check("gold: the rest of the file", gold_lines[gold_lines.index(gold_gen.HEADS["
     '[19]="0:1:30:o:0",', '[20]="40:1:30:o:0",', '[21]="400:2:42:w:0",', '[22]="300:2:42:a:1",',
     '[23]="1000:3:40:a:0",', '[24]="5000:4:38:a:0",', '[25]="9:0:40:o:0",', '[26]="0:2:30:a:0",',
     '[28]="3:1:30:o:0",', '[29]="2:1:30:o:0",', '[30]="0:2:30:a:1",',
+    '[40]="40:1:30:o:0",', '[41]="41:1:30:o:0",', '[42]="42:1:30:o:0",', '[43]="43:1:30:o:0",', '[44]="44:1:30:o:0",',
+    '[45]="45:1:30:o:0",', '[46]="46:1:30:o:0",', '[47]="47:1:30:o:0",', '[49]="49:1:30:o:0",', '[51]="51:1:30:o:0",',
+    '[52]="52:1:30:o:0",',
     "}",
     gold_gen.HEADS["goldNames"], "LD.goldNames = {", '[4]="Half \\"Friend\\"",', '[5]="Mob 5",', '[12]="Mob 12",',
     '[13]="Mob 13",', '[14]="Mob 14",', '[15]="Mob 15",', '[16]="Mob 16",', '[18]="Mob 18",', '[21]="Mob 21",',
-    '[22]="Mob 22",', '[23]="Mob 23",', '[24]="Mob 24",', "}",
+    '[22]="Mob 22",', '[23]="Mob 23",', '[24]="Mob 24",', '[25]="Mob 25",', '[26]="Mob 26",', '[27]="Mob 27",',
+    '[28]="Mob 28",', '[29]="Mob 29",', '[30]="Mob 30",', '[31]="Mob 31",', "}",
     # goldSpawns keep the rule of LD.spawns (every point that can show the creature, for the map)
     gold_gen.HEADS["goldSpawns"], "LD.goldSpawns = {", '[4]="36|30,0,0,3",', '[5]="1|7,9,0,1",',
     '[12]="36|2015,0,0,4",', '[13]="0|3040,0,0,9",', '[14]="0|3040,0,0,9",', '[15]="0|4025,0,0,6",',
     '[16]="0|4025,0,0,6",', '[18]="0|6015,0,0,4",', '[21]="0|9015,0,0,4",', '[22]="0|10015,0,0,4",',
-    '[23]="0|11015,0,0,4",', '[24]="0|12015,0,0,4",', "}", ""])
+    '[23]="0|11015,0,0,4",', '[24]="0|12015,0,0,4",', '[25]="0|13015,0,0,4",', '[26]="0|14015,0,0,4",',
+    '[27]="0|15015,0,0,4",', '[28]="0|16015,0,0,4",', '[29]="0|17015,0,0,4",', '[30]="0|18015,0,0,4",',
+    '[31]="0|19015,0,0,4",', "}",
+    # the chance a corpse has any loot, below 1 only: 25 one row at 30 %; 26 at 50 %; 27 and 29 sure groups (none);
+    # 28 the reference twice; 30 1 - 0.9 x 0.6 x 0.6 (the quest rows of groups 1 and 2 take 60 % of their rolls);
+    # 31 coins from 0 to 9
+    gold_gen.HEADS["goldLoot"], "LD.goldLoot = {", "[25]=.3,", "[26]=.5,", "[28]=.4375,", "[30]=.676,", "[31]=.9,", "}",
+    ""])
+check("gold: no coins 1 in max + 1 from 0, never with a minimum; a range of 32700 or more in steps of 256",
+      [gold_gen.coins_miss(*v) for v in ((0, 9), (5, 9), (9, 9), (0, 0), (0, 70000))],
+      [0.1, 0.0, 0.0, 1.0, 1 / 274])
 gg = gold_gen.gold(gsnap_obj, GOLD_DATA.get, gold_override)
 check("gold: sides of every faction template (Horde, Alliance; None for a player faction)",
       [gg.factions.sides(t) for t in (14, 11, 35, 7, 100, 1, 2)], ["hh", None, "ff", "nn", "hf", None, None])

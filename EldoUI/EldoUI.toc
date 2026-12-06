@@ -106,6 +106,7 @@ Core\Tour.lua
 Core\TourHelps.lua
 Core\Comm.lua
 Core\BagCache.lua
+Core\LootKind.lua
 Core\ChatLinks.lua
 Core\Alerts.lua
 Core\ErrorWindow.lua
