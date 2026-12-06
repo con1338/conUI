@@ -3,7 +3,8 @@
 Stand: 2026-12-05. Der Nutzer hat entschieden (Abschnitt „Entscheidungen des Nutzers“). **Paket 1 (Daten) und Paket 2
 (Rechnung) sind umgesetzt** (Branch `claude/goldguide-data`, Abschnitt 6.1), **Paket 3 (die Seite „Gold farmen“) auch**
 (Branch `claude/goldguide-page`, Abschnitt 6.1): Seit Paket 3 ist der Guide für Spieler sichtbar (Reiter „Gold farmen“,
-`/eui gold`). Je Paket: Untersitzung, Prüfung, Gegenprüfung, PR.
+`/eui gold`). **Paket 5 (Eichen und daneben stellen)** ist umgesetzt (2026-12-06, Branch `claude/goldguide-calibrate`,
+Abschnitte 1.2 „Eichen“ und 6.1). Je Paket: Untersitzung, Prüfung, Gegenprüfung, PR.
 
 Wunsch des Nutzers (Horde, PvE, EU, deutscher Client, Stufe 42, spielt allein): Der Guide zeigt, **welche Stellen sich
 gerade lohnen, um Gold zu farmen**. Zuerst Mobs und ihre Drops, als Zusatz eventuell Angeln; Kürschnern, Kräuter und
@@ -184,19 +185,137 @@ Modell hängt die Reihenfolge innerhalb der Top 15 vor allem an Kampfzeit und St
 (A: 12,6 bis 8,9 g/h). Folge für die Oberfläche: **Gruppen statt Plätze** (z. B. „Spitze“ = bis 15 % unter dem
 Besten, „gut“ = bis 35 %), die Annahmen im Tooltip, und die eigene Messung daneben.
 
-**Eichen mit der Farming-Leiste.** `EldoUI/Modules/Farming.lua` speichert jede Sitzung je Zone
-(`FarmSessions.zones[zone] = { t, d = Sekunden, g = Münzen, v = Itemwert, x, i, k = geplünderte Leichen, c }`). Daraus
-lassen sich je Zone messen: Kills pro Stunde (`k × 3600 ÷ d`) und Gold pro Stunde (`(g + v) × 3600 ÷ d`). Pro Mob gibt
-es keine Messung (eine Sitzung mischt Mobs), wohl aber pro Zone. Vorschlag (Paket 5):
+**Eichen mit der Farming-Leiste und MobInfo** (Paket 5, umgesetzt; was anders kam als im Vorschlag, steht unter
+„Paket 5, umgesetzt“ in 6.1). Die Farmleiste (`EldoUI/Modules/Farming.lua`) speichert jede Sitzung je Zone:
+`FarmSessions.zones[zone] = { t, d = Sekunden, g = Münzen, v = Gegenstandswert, x, i, k = geplünderte Leichen, c = Charakter,
+lv, n }`. **Neu seit Paket 5:** `lv` = Spielerstufe beim Start der Sitzung (übersteht ein `/reload` mitten in der
+Sitzung über `SaveSession`/`RestoreSession`), `n = { [npcID] = Anzahl }` = geplünderte Leichen je Kreatur aus den GUIDs
+der Leichen (`Creature-0-…-npcID-…`), die 20 häufigsten (Gleichstand: kleinere ID). Alte Sitzungen haben beides nicht
+und bleiben lesbar (Verlauf, Summen, Tagebuch unverändert). `LG.Gold` meldet sich mit `Farming:RegisterCallback(owner,
+fn)` an, wenn der Loot Guide startet, und wieder ab, wenn er aus geht; nach jedem Speichern und Löschen ruft die
+Farmleiste die angemeldeten Funktionen (`fn(record)` bzw. `fn(nil)`, jede geschützt, ein Fehler stoppt die anderen
+nicht). MobInfo hat denselben kleinen Rückruf für neu aufgezeichnete Leichen (`fn({ [npc] = true })`). Beide Module
+kennen den Loot Guide nicht.
 
-1. **Daneben stellen:** Im Eintrag „Deine Sitzungen in dieser Zone: 11 g/h, 96 Kills/h (3 Sitzungen)“.
-2. **Eichen:** ein persönlicher Tempo-Faktor = Median über Sitzungen mit mindestens 10 Kills von (gemessene Kills/h ÷
-   Modell-Tempo der Zone bei der Spielerstufe der Sitzung). Er ersetzt die 20 s Kampfzeit, sobald 3 solche Sitzungen
-   da sind; vorher gilt das Modell. Offen: Die Sitzung speichert die Spielerstufe nicht (nur `c` = Charakter); Paket 5
-   müsste `lv` dazuschreiben (eine kleine Änderung an `Farming.lua`).
-3. **Drops prüfen:** `MobInfo` zählt Kills und beobachtete Drops je Mob (`LG:Seen(npc, itemID)`). Weicht ein häufiger
-   Drop deutlich von classic-db ab (etwa Faktor 2 bei mindestens 50 Kills), zeigt der Eintrag einen Hinweis; das ist
-   der einzige Weg, Forever-Abweichungen bei Drops zu sehen (Risiko 1).
+*Nur Leichen mit Beute zählen.* Farming zählt `k` über das Beutefenster (`OnLootWindow`: die Quellen der Plätze,
+`GetLootSourceInfo`), MobInfo zählt `k` je Kreatur ebenso (`ScanLoot`). Eine Leiche ohne Beute hat kein Beutefenster
+mit Plätzen und zählt nicht. Im CMaNGOS-classic-Kern (`mangos-classic` @ `255ab4b`) zeigt der Server mit
+`Corpse.EmptyLootShow = 1` (Voreinstellung) zwar auch für eine leere Leiche ein Beutefenster (`Loot::CreateLoot`,
+`m_isFakeLoot`), aber ohne Plätze: `GetNumLootItems()` ist 0, beide Module zählen nichts. Folge: Gezählte Kills sind zu
+niedrig und beobachtete Dropraten zu hoch (Rate unter der Bedingung „Leiche hatte Beute“). Ausgleich mit `P_beute`, der
+Wahrscheinlichkeit, dass eine Leiche Beute hat (`LG.Gold.LootChance`):
+
+- **Mit Münzen: 1.** `Loot::CreateLoot` (`src/game/Loot/LootMgr.cpp`, Fall `LOOT_CORPSE`) ruft
+  `GenerateMoneyLoot(MinLootGold, MaxLootGold)` auf, sobald `MaxLootGold > 0` ist, auch wenn die Loot-Tabelle nichts gibt
+  (`if ((LootId && FillLoot(…)) || MaxLootGold > 0)`); `Loot::GenerateMoneyLoot` würfelt `urand(min, max)` (bei
+  `max <= min` genau `max`), also nie unter `MinLootGold`. Alle Kreaturen in `Gold.lua` mit Münzen haben
+  `MinLootGold > 0` (gemessen bei `be949c5`: keine mit `MinLootGold` 0 und `MaxLootGold` > 0), ihre Leiche hat also immer
+  Geld. Forever ist Blizzards Server, nicht CMaNGOS; der Kern ist die Referenz für die Regeln, kein Beweis für Forever.
+- **Ohne Münzen, seit der Korrekturrunde aus den Daten:** `gen/gold.py` rechnet `P_beute` genau nach den Regeln des
+  Kerns und schreibt es in `LD.goldLoot` (nur unter 1, 843 Kreaturen; README der Werkzeuge, Abschnitt `Gold.lua`).
+  Bedingte Zeilen zählen, wie ein Spieler ohne die Quest sie sieht: Questdrops unsichtbar, Event-Zeilen ohne ihr
+  Event leer, beide nehmen in ihrer Gruppe trotzdem ihren Anteil. Münzen ab `MinLootGold` 0 rechnet der Generator mit
+  (fehlen 1-mal in `MaxLootGold` + 1; bei `be949c5` keine solche Kreatur). Nie unter 0,05 (`MIN_LOOT_CHANCE`: eine
+  Leiche zählt höchstens als 20 Kills). Ältere Beutedaten (ohne `goldLoot`) nimmt die Laufzeit mit der Näherung
+  `1 − Π(1 − min(1, ev))` über die Items (Referenzen eingerechnet) und die Pauschalen, als fiele jedes für sich; sie
+  ist der Grund für den Generator: Gruppen (genau eine Zeile je Wurf) machen die Näherung für einige Kreaturen zu niedrig, Quest- und
+  Event-Zeilen (sie geben nichts Sichtbares) oder Referenzen mit `maxcount` > 1 zu hoch. **Gemessen** gegen den genauen
+  Wert nach den Server-Regeln (Gruppe 0 jede Zeile für sich; Gruppe > 0: eigene Chancen nacheinander, die Zeilen mit
+  Chance 0 teilen den Rest; Referenz `maxcount`-mal; Quest- und Event-Zeilen geben nichts) auf der Momentaufnahme
+  `be949c5`, alle 889 Kreaturen von `Gold.lua` ohne Münzen: Näherung ÷ genau im Median 1,000, 5–95 % 0,986 bis 1,182;
+  höchstens 5 % daneben bei 727, 10 % bei 771, 20 % bei 843. Die Spitzenmobs fast genau: 769 0,860/0,860, 1551
+  0,724/0,724, 5268 0,749/0,752, 5272 0,770/0,772, 5286 0,850/0,852, 2592 0,912/0,893. Die größten Ausreißer: 3472, 3473,
+  4130, 4131, 4133 (Gruppen mit sicherem Drop: 0,58 bis 0,68 statt 1,0) und 6220, 12803 (1,8-mal zu hoch). Nach der
+  Korrekturrunde bei den 44 Spitzenmobs (Top 15 bei Spielerstufe 38–48) ohne Münzen genau gegen Näherung: 769
+  0,860/0,860, 1551 0,724/0,724, 5268 0,752/0,749, 5272 0,772/0,770, 8956 0,829/0,828, 5305 0,744/0,741, 2592
+  0,892/0,912, 2736 0,887/0,911, 92 0,894/0,914, 2791 0,891/0,914.
+- **Tempo:** Ein geplünderter Kill zählt als `1 / P_beute` Kills. **Drop-Vergleich:** Die erwartete Rate je geplünderter
+  Leiche ist `Chance / P_beute`.
+
+*Häuten, Bergbau, Kräuter, Taschendiebstahl.* Ein Kürschner-Fenster hat dieselbe Kreatur-GUID wie die Leiche; vor der
+Korrekturrunde zählten Farming und MobInfo es als Leiche, auch bei einer leeren Leiche, die man nur häutet, und MobInfo
+nahm Leder und Bälge als Beute der Kreatur auf. Für einen Kürschner war der Tempo-Faktor dadurch bei 14 der 20
+Spitzen-Wildtiere um ×1,11 bis 1,38 zu hoch, und der Drop-Vergleich meldete fälschlich „seltener als erwartet“. Jetzt
+markiert `E:LootFromGathering()` (`Core/LootKind.lua`, ohne neue Abhängigkeit) das Beutefenster nach einem eigenen
+erfolgreichen Zauber (`UNIT_SPELLCAST_SUCCEEDED` für `"player"`, höchstens 5 s vorher, bis das Fenster schließt):
+Häuten 8613, 8617, 8618, 10768 und Forevers eigene 1240952, 1240963, 1240974, 1240987; Bergbau 2575, 2576, 3564, 10248,
+1235230, 1240951, 1240962, 1240973, 1240986; Kräutersammeln 2366, 2368, 3570, 11993, 1235236 (Forevers Client-Tabelle
+`SkillLineAbility`, Build 1.60.1.71309, Fertigkeitslinien 393, 186, 182); Taschendiebstahl 921 (öffnet ebenfalls ein
+Beutefenster mit Kreatur-GUID). Beide Module zählen ein solches Fenster nicht, MobInfo nimmt auch seinen Inhalt nicht
+auf. **Schon gespeicherte MobInfo-Daten bleiben, wie sie sind:** Wer vorher gehäutet hat, hat dort zu viele Leichen und
+Leder als „Beute“; das wächst mit neuen Leichen heraus.
+
+*Kills im Kampf.* `Farming:OnLootWindow` zählte im Kampf nichts (`InCombatLockdown()`), MobInfo prüft das nicht. Die
+Sperre stand ohne Begründung im Code (seit dem Import von EldoUI 0.7.2001); im Kommentar stand nur „out of combat
+only; a secret source is skipped untouched“. Beim Plündern wird nichts Geschütztes aufgerufen (kein Taint); was im
+Kampf geheim sein kann, fangen die Prüfungen ohnehin ab: die Zahl der Plätze über `E.Plain` (geheim → nichts) und jede
+Quelle über `E:IsSecret` (geheim → übersprungen, nie als Schlüssel benutzt). **Entfernt:** Wer zwischen zwei Mobs
+plündert, verliert keine Kills mehr; die Instanz-Sperre bleibt.
+
+*Daneben stellen, je Zone.* `LG.Gold:Farmed()` liest `FarmSessions` einmal (nur lesen, auch bei ausgeschaltetem
+Farming-Modul) und behält das Ergebnis bis zur nächsten gespeicherten oder gelöschten Sitzung. Es zählen **nur Sitzungen
+des aktuellen Charakters** (`c == E.charKey`). Je Zone: Anzahl, Gold pro Stunde `Σ(g + v) × 3600 ÷ Σd` und, aus den
+Sitzungen mit `k`, geplünderte Leichen pro Stunde `Σk × 3600 ÷ Σd`. Beschriftet als Zahlen der Farmleiste: `v` ist ihr
+eigener Itemwert (ihre Preisquelle, vor dem Auktionshaus-Anteil), nicht die Netto-Rechnung der Seite. Die Zone eines
+Mobs: `LG.Gold:Zone(mob)` = `C_Map.GetMapInfo(C_Map.GetMapPosFromWorldPos(Kontinent, Lagermitte)).name` (wie die
+Welt-Seite); Farming speichert `C_Map.GetMapInfo(C_Map.GetBestMapForUnit("player")).name`. Beides ist der Kartenname des
+Clients; in der offenen Welt derselbe (im Harness geprüft; Classic Era hat keine Unterkarten für Höhlen, nur die
+UiMap-Typen 1, 2, 3 und 6). Sitzungen aus einem anderssprachigen Client passen nicht.
+
+*Persönlicher Tempo-Faktor* (ersetzt den Vorschlag „ersetzt die 20 s Kampfzeit“). Je Sitzung mit `lv`, `n` und
+mindestens 10 geplünderten Kills (`k`, sonst `Σn`):
+
+```
+f = (Σ_i n_i ÷ P_beute,i ÷ KillsProStunde_i(lv)) ÷ (d ÷ 3600)
+```
+
+`KillsProStunde_i(lv)` ist das Modell für Mob i bei der Stufe der Sitzung, mit der Respawn-Grenze seines größten
+Lagers: wie lange die Kills nach Modell gedauert hätten, geteilt durch die gemessene Zeit. Mobs, die nicht in
+`LD.goldMobs` stehen, fallen aus der Summe; stammen mehr als 20 % der Kills von ihnen (dazu zählen auch die Leichen
+jenseits der 20 Kreaturen in `n`, `k − Σn`), zählt die Sitzung nicht. Faktor = Median der `f` der letzten 10 solchen
+Sitzungen, erst ab 3, begrenzt auf 0,3 bis 2; vorher gilt das Modell. Ein neuer Median, der weniger als 2 %
+(`PACE_STEP`) vom verwendeten Faktor abweicht, ändert ihn nicht (die Tempo-Zeile nennt dann Median und verwendeten
+Faktor, der Tooltip „beibehalten“ bzw. bei einem begrenzten Median „begrenzt“). Der Faktor multipliziert das Tempo (Kills pro
+Stunde, wenn immer ein Mob da ist), nicht die Respawn-Grenze: `Kills/h = min(Tempo × Faktor, Respawn)`. Er steckt in den
+Optionen (`opts.tempo`, Schalter `opts.pace`) und damit im Schlüssel jeder Rangliste; eine neue Sitzung meldet „gold“
+(neu rechnen) nur, wenn sich der verwendete Faktor ändert, und verwirft dann die Ranglisten mit anderem Tempo (die mit
+Tempo 1 für den ausgeschalteten Schalter bleiben; vorher sammelten sie sich an, +9,9 MB nach 10 Wechseln bei allen
+Stufen); sonst nur „farm“ (die Seite malt Kopf und Notizen neu, Zeilen außerhalb des Bildes beim nächsten Sichtbarwerden).
+Die anderen Optionen aus Paket 3 behalten ihren eigenen Zustand.
+
+Wo die Näherung schwach ist:
+
+- **Vom Respawn begrenzte Sitzung** (ein kleines Lager): Die Formel fängt sie ab, weil `KillsProStunde_i` die Grenze
+  enthält (24 Leichen in einer Stunde an einem Lager mit höchstens 24/h geben `f = 1`, getestet). Sie sagt dann aber
+  nichts über das eigene Tempo und zieht den Median Richtung 1.
+- **Anderes Lager:** Das Modell rechnet mit dem größten Lager eines Mobs; farmt man ein kleineres, gilt dort eine andere
+  Grenze und ein anderer Weg.
+- **Gemischte Mobs, Wege zwischen Lagern, Händlergänge, Tode, Pausen** zählen in `d` mit. Das ist gewollt: Es ist das
+  echte Tempo, und die Seite multipliziert damit auch nur das Tempo.
+- **`P_beute`** ist seit der Korrekturrunde genau nach den Regeln des Kerns; nur mit älteren Beutedaten gilt die
+  Näherung (oben).
+- Die Stufe zählt nur zum Start der Sitzung; wer in einer Sitzung aufsteigt, hat danach ein etwas zu langes Modell.
+
+*Drop-Vergleich mit MobInfo* (`LG.Gold:DropCheck(npc)`, nur ein Hinweis, die Rechnung bleibt). MobInfo speichert je
+Kreatur `k` (Leichen), `c` (Kupfer zusammen) und `i[item]` (Leichen mit dem Item, nicht die Stückzahl; höchstens 40
+Items). Gelesen über `LG:SeenItems(npc)` (jetzt mit `c` als drittem Wert); ist MobInfo aus oder ohne Daten: kein
+Hinweis, kein Fehler. Neue Leichen meldet MobInfos Rückruf; die Seite füllt dann nur die Zeilen dieser Kreaturen neu
+(die sichtbaren sofort). **Erwartete Chance je Item** (seit der Korrekturrunde): jedes Item, das die Kreatur oder eine
+ihrer Referenzen einzeln nennt, mit seiner Chance auf mindestens ein Exemplar pro Kill aus `Gold.lua` (`c<item>`, wo
+sie von `ev` abweicht, sonst `ev`, höchstens 1). Die Stapelgröße als Ersatz (`Single()`) und `LG:MobLoot` sind weg.
+Ältere Beutedaten haben keine Chancen; dann werden nur die Münzen verglichen. Ein Item fehlt in einer vollen Liste
+(40 Items) vielleicht, weil MobInfo es verworfen hat: dann kein Vergleich. Hinweis nur, wenn alles zutrifft:
+mindestens 50 Leichen; erwartete Rate `Chance / P_beute` mindestens 5 %; beobachtet zu erwartet mindestens 2 oder
+höchstens 0,5; Binomial-Rand (genau, über log-Fakultäten) unter 1 %. Münzen: mindestens 50 Leichen, erwartete Münzen
+> 0, Mittel `c / k` gegen `coins / P_beute`, Faktor 2. `DropCheck` zählt, was verglichen wurde (`compared`: Items plus
+Münzen, wenn die Kreatur welche hat); bei 0 sagt der Tooltip ehrlich „Von dieser Kreatur lässt sich noch nichts mit den
+Beutedaten vergleichen“, und den `P_beute`-Hinweis gibt es nur, wenn Items verglichen wurden (bei Kreaturen mit Münzen
+ist `P_beute` 1). **Abdeckung:** vor der Korrekturrunde hatten von den 44 Spitzenmobs (Top 15 bei Spielerstufe 38–48)
+5 einen Item-Vergleich, 23 nur Münzen, 16 nichts, und von den 1 234 normalen Kreaturen der offenen Welt (Stufe 20–60)
+nur 27 einen Item-Vergleich ab 5 % (`LD.loot` nennt keine Handelswaren, Stapelware hatte keine verlässliche Chance).
+Jetzt: alle 44 Spitzenmobs und 1 195 der 1 234 Kreaturen. In classic-db kommen die Drops ab 5 % der Spitzen-Wildtiere
+aus Zeilen mit `mincount = maxcount = 1` (Dicke Spinnenseide 20,1 %, Weißes Spinnenfleisch 47 %, Bärenflanke 43 %);
+Solider Stein (1–2) bei den Steinelementaren hat jetzt seine eigene Chance.
 
 ### 1.3 Preise
 
@@ -586,8 +705,8 @@ Welt-Drops), fehlen dort aber.
 ### 6.1 Pakete
 
 Reihenfolge so, dass jedes Paket für sich prüfbar ist und das nächste darauf steht. **Erledigt: Pakete 1 und 2**
-(2026-12-05, Branch `claude/goldguide-data`), **Paket 3** (2026-12-05, Branch `claude/goldguide-page`); was anders kam
-als geplant, steht unter der Tabelle.
+(2026-12-05, Branch `claude/goldguide-data`), **Paket 3** (2026-12-05, Branch `claude/goldguide-page`), **Paket 5**
+(2026-12-06, Branch `claude/goldguide-calibrate`); was anders kam als geplant, steht unter der Tabelle.
 
 | # | Inhalt | Dateien | Tests | Annahme (fertig, wenn …) | Größe |
 |---|---|---|---|---|---|
@@ -595,7 +714,7 @@ als geplant, steht unter der Tabelle.
 | 2 ✅ | **Rechnung und Tests:** Modul `LootGuide/Gold.lua` (Wert pro Kill, Preiswahl 1.3, Qualitätsfaktoren, Kills/h 1.2, Gruppen, Filter 1.4, Zwischenspeicher); kein UI | `EldoUI/Modules/LootGuide/Gold.lua`, `.toc`/Ladeliste | `tools/lootguide/test_gold.lua` (Lua 5.1, Stub-Daten und Stub-Preis-DB): Händler/Auktion/grau/gebunden, Netto-Anteil, „unsicher“, kein Scan, Pauschale mit Faktor, Kills/h-Grenzen, Filter Horde/Allianz, Leistung (≤ 100 ms für alle Mobs im Test-Lua) | Tests grün, `luacheck` sauber, Ergebnisse auf echten Daten mit fester Preisliste gleich dem Prototyp (±1 %) | mittel |
 | 3 ✅ | **Seite im Loot Guide:** „Gold farmen“ mit Filtern, Einträgen, Tooltip, Karte, Kreatur-Seite für Gold-Mobs; deutsche Texte | `UI/Pages/Gold.lua`, `Places.lua` (Spawns aus `LD.goldSpawns`), Kreatur-Seite, `EldoUI_Locale_deDE` | Lua-Tests der Lese-Wege (Spawn-Fallback, Namen), `tools/locale/deDE.py check`; umgesetzt: `test_gold_page.lua` zeichnet die Seite im Offline-Spiel (`tools/harness/wow.lua`, ohne echtes Zeichnen: Texte, Zustände, Zeiten) und prüft Texte, Tooltip, Karte, Kreaturenseite, Kampf, Frames und Speicher; kein Screenshot (der Harness zeichnet nicht) | Seite zeigt die Rangliste ohne Scan (Hinweis) und mit Scan; Karte und Kreatur-Seite gehen für alte und neue Mobs; kein Rechnen im Kampf | mittel–groß |
 | 4 | *(Entscheidung 9: nach Paket 3 entscheiden)* **Angebotszahl im Vollscan:** `n`/`q` je Tag im Auktions-Modul, Anzeige der Liquidität | `EldoUI/Modules/Auction.lua` | Tests des Speicherformats (alte Daten bleiben lesbar), Größe der SavedVariables | alte Preisdaten unverändert lesbar | klein–mittel |
-| 5 | **Eichen und daneben stellen:** Farming-Sitzungen je Zone neben der Schätzung; persönlicher Tempo-Faktor; `lv` in neuen Sitzungen; MobInfo-Hinweis bei abweichenden Drops | `Farming.lua` (ein Feld), `LootGuide/Gold.lua`, `UI/Pages/Gold.lua` | Tests: Faktor erst ab 3 Sitzungen, alte Sitzungen ohne `lv` zählen nicht für den Faktor | Schätzung und Messung stehen nebeneinander; Faktor nachvollziehbar im Tooltip | klein–mittel |
+| 5 ✅ | **Eichen und daneben stellen:** Farming-Sitzungen je Zone neben der Schätzung; persönlicher Tempo-Faktor; `lv` in neuen Sitzungen; MobInfo-Hinweis bei abweichenden Drops | `Farming.lua` (ein Feld), `LootGuide/Gold.lua`, `UI/Pages/Gold.lua` | Tests: Faktor erst ab 3 Sitzungen, alte Sitzungen ohne `lv` zählen nicht für den Faktor | Schätzung und Messung stehen nebeneinander; Faktor nachvollziehbar im Tooltip | klein–mittel |
 | 6 | *(Entscheidung 7: ja, als letztes Paket, ohne Schwärme)* **Angeln:** `LD.goldFish` (Fang-Tabellen, Fertigkeit je Gebiet), Reiter „Angeln“ mit Wert pro Wurf × eigenen Würfen/h aus dem Fanglog | `gen/gold.py`, `Gold.lua`, `UI/Pages/Gold.lua`, `Fishing.lua` (nur lesen) | Generator-Fixture; Lua-Tests der Rechnung | Zonen sortiert nach Wert pro Stunde mit eigener Wurfzahl; Hinweis bei fehlender Fertigkeit | klein–mittel |
 
 
@@ -770,6 +889,108 @@ page“): `EldoUI/Modules/LootGuide/UI/Pages/Gold.lua`, ein Reiter nach „Welt�
   Plündern, Kreaturenseite, Elitegegner).
 - **Mutationen:** 38 gefahren (die 12 aus Paket 3, die 14 der Gegenprüfung, 12 zu dieser Runde), alle schlagen fehl.
 
+**Paket 5, umgesetzt** (2026-12-06, Branch `claude/goldguide-calibrate`): Farmleiste, `LG.Gold` und die Seite wie in
+Abschnitt 1.2 „Eichen“. Abweichungen vom Plan und Entscheidungen:
+
+- **Farming: zwei Felder statt einem.** Neben `lv` speichert eine neue Sitzung `n` (Leichen je Kreatur, die 20
+  häufigsten), sonst ginge der Faktor nur je Zone, nicht je Mob. `n` kommt aus den GUIDs, die `corpses` schon für
+  `/reload` sichert; `lv` steht jetzt auch dort. Dazu ein loser Rückruf (`Farming:RegisterCallback`), damit die Seite nach
+  einer Sitzung neu rechnet, ohne dass Farming vom Loot Guide abhängt.
+- **Kampf-Sperre entfernt** (1.2): Leichen, die man im Kampf plündert, zählen jetzt. Der Kopfkommentar von `Farming.lua`
+  und der CHANGELOG sagen es; die Showcase-Seite der Farmleiste nennt die Leichen nicht, die MobInfo-Doku ändert sich
+  nicht (MobInfo zählte schon im Kampf).
+- **`P_beute`** zur Laufzeit aus den Drops (Näherung, gemessen in 1.2), kein neues Feld im Generator. Für Kreaturen mit
+  Münzen 1 (CMaNGOS `Loot::CreateLoot` und `Loot::GenerateMoneyLoot`). *In der Korrekturrunde ersetzt: genau aus dem
+  Generator (`LD.goldLoot`).*
+- **Tempo-Faktor statt neuer Kampfzeit:** Er multipliziert das Tempo, nicht nur die 20 s; Rast, Plündern und Weg stecken
+  im gemessenen Tempo mit drin. Nur die Sitzungen des aktuellen Charakters zählen (Klasse, Stufe, Ausrüstung).
+- **Die Zone des Mobs** rechnet jetzt `LG.Gold:Zone` (vorher die Seite), damit `Explain` die Sitzungen der Zone gleich
+  mitgibt; die Seite nimmt denselben Weg.
+- **`Explain`** gibt zusätzlich `pace` (Faktor, an/aus, Sitzungen, ob er gilt), `zone`, `farmed` (die Sitzungen dort),
+  `lootChance` und `drops` (der Vergleich) mit; Zeile, Tooltip und Kreaturenseite zeigen dieselben Zahlen.
+- **Die Seite:** neben der Preiszeile die Tempo-Zeile („Tempo: × 0,9 aus Euren 3 Sitzungen“ bzw. „Tempo: Modell (noch 2
+  von 3 Sitzungen mit Kills)“; ihr Tooltip erklärt die Rechnung, welche Sitzungen zählen, und nennt deren Faktoren); der
+  Schalter „Euer Tempo“ (an, je Charakter; sein Tooltip sagt, was bis 3 Sitzungen fehlt); in der Notizzeile „gemessen
+  hier 86 s/h“ und „Drops weichen ab“ (vor den Preis-Notizen); im Tooltip „Tempo × 0,9 (Median aus 4 Sitzungen)“ in der
+  Kills-Rechnung und die Blöcke „Eure Sitzungen in <Zone>“ und „Eure Beobachtung (Gegner- und Beuteinfo)“ (so heißt
+  MobInfo im deutschen Client); die Kreaturenseite zeigt den Beobachtungs-Block unter eigener Überschrift. Die
+  Farming-Leiste heißt deutsch „Farmleiste“ (wie im Sprachpaket).
+- **Neu rechnen:** Eine gespeicherte oder gelöschte Sitzung meldet „farm“; die Seite malt Kopf und Notizen der Zeilen auf
+  dem Bildschirm neu (1,5 ms im Harness mit Sitzungen und MobInfo-Daten auf jeder Zeile). „gold“ (neue Rangliste) nur,
+  wenn sich der Faktor ändert.
+- **Chancen** für den Vergleich über das vorhandene `LG:MobLoot(npc)` (`UI/Pages/World.lua`: `LD.loot`, dazu Forevers
+  Raren-Drops ohne Chance, die nicht verglichen werden); kein zweiter Parser. *In der Korrekturrunde ersetzt durch die
+  Chancen aus `Gold.lua`.*
+- **Der Item-Vergleich deckte wenig ab** (64 + 27 von 1 234 Kreaturen): `LD.loot` hat keine Handelswaren, und
+  Stapelware hatte ohne Generator-Feld keine verlässliche Chance. *In der Korrekturrunde behoben (1 195 von 1 234).*
+- **Gemessen** (Harness, Lua 5.1, maschinenabhängig): größter Frame beim Öffnen aller Stufen 33 ms, Scrollschritte im
+  Median 8–9 ms (größter 24–27 ms), auch mit 20 Sitzungen und MobInfo-Daten für jede Kreatur.
+- **Tests:** `test_gold.lua` 259 Prüfungen (80 neu: `P_beute`, Faktor, Zone, Drop-Vergleich), `test_gold_page.lua` 234
+  (57 neu: Farming-Felder über `/reload`, Kills im Kampf, alte Sitzungen, Zonenname, Tempo-Zeile, Schalter, neue Liste nur
+  bei neuem Faktor, Notizen, beide Tooltip-Blöcke, Kreaturenseite, `LG:MobLoot`, Münzen aus `LG:SeenItems`, MobInfo aus,
+  Frames).
+- **Mutationen:** 59 eigene gefahren, alle schlugen fehl; die Gegenprüfung fand mit ihren eigenen 13 überlebende
+  (Korrekturrunde unten). Farming (10): ohne `lv`, ohne `n`, `SaveSession`/`RestoreSession`
+  ohne Stufe, Start ohne Stufe, ohne Grenze von 20, Gleichstand andersherum, Kampf-Sperre zurück, kein Rückruf beim
+  Speichern bzw. Löschen. `LG.Gold` (36): zwei Sitzungen genügen, unter 10 Leichen zählen, andere Charaktere zählen,
+  Anteil Unbekannter egal, Leichen jenseits von `n` nicht unbekannt, Mittel statt Median, keine Grenzen, nicht nur die
+  letzten 10, ohne `1 / P_beute`, Faktor auch auf die Respawn-Grenze, Faktor nicht im Schlüssel, „gold“ bei jeder bzw. bei
+  keiner Sitzung, Schalter wirkungslos, `P_beute` bei Münzen nicht 1, ohne Pauschalen, ohne Referenzen, ohne Untergrenze,
+  49 Leichen genügen, Verhältnis > 2 statt ≥ 2, Rand 2 %, Mindestrate weg, erwartete Rate ohne `P_beute`, Stapelware
+  verglichen, Rüstung nicht einzeln, volle Liste als 0, Münzen unter 50 Leichen, Münzen ab 1,9, Questdrops verglichen,
+  Zone ohne Itemwert, Leichen/h aus allen Sitzungen, Binomial-Rand um eins verschoben, `Explain` ohne Zonen-Sitzungen,
+  Meldung bei ausgeschaltetem Loot Guide, kein Abmelden. Seite und Lesewege (13): Schalter standardmäßig aus, Optionen
+  ohne Schalter, keine „gemessen hier“-Notiz, keine „Drops weichen ab“-Notiz, keine Tempo-Zeile im Tooltip, kein
+  Sitzungs-Block, kein Beobachtungs-Block, Kreaturenseite ohne ihn, jede Sitzung rechnet neu, Tempo-Zeile nicht neu
+  gemalt, falsche Restzahl, gar kein Neumalen, `LG:MobLoot` ohne `LD.loot`, `LG:SeenItems` ohne Münzen. Zwei überlebten
+  zuerst und sind jetzt getötet: Questdrops (der Stub gab eine negative Chance statt `questOnly` wie `LG.ParseChance`)
+  und `LG:MobLoot` (eine zweite Fassung in `Places.lua` wurde von der vorhandenen in `World.lua` überdeckt; entfernt).
+
+**Korrekturrunde Paket 5** (2026-12-06, nach einer unabhängigen Gegenprüfung; Branch `claude/goldguide-calibrate`).
+Bestätigt und unverändert: die `P_beute`-Belege, `SessionPace` (Respawn-Grenze, Sitzungsstufe, Median, Grenzen,
+letzte 10, nur dieser Charakter), der Faktor aufs Tempo, der Rang-Schlüssel, `BinomialTail`, die Schwellen und die
+40-Item-Regel, gleiche Zahlen in Zeile, Tooltip, Kopf und Kreaturenseite, die Farming-Felder, der Wegfall der
+Kampf-Sperre, die Zonennamen. Geändert:
+
+- **A. Chancen und `P_beute` aus dem Generator** (`gen/gold.py`, Klasse `Chances`; Regeln im README der Werkzeuge,
+  Abschnitt `Gold.lua`): je Mob `c<item>:<chance>` (Chance auf mindestens ein Exemplar pro Kill, über Gruppen,
+  Referenzen und mehrfach gewürfelte Referenzen, nur wo sie mehr als 1 % von `ev` abweicht; 2 926 Einträge) und
+  `LD.goldLoot` (843 Kreaturen unter 1). **Entscheidung:** ein eigener Eintrag statt eines dritten Felds
+  `<item>:<ev>:<chance>`, weil Items aus Referenzen keinen eigenen Eintrag beim Mob haben und ihre Chance vom Mob abhängt;
+  der alte `Parse` überspringt den unbekannten Präfix `c` (geprüft), darum bleibt `goldFormat` 1. `LD.version` „con-4“,
+  `attuneVersion` bleibt „con-2-be949c5“. `Gold.lua` **966 → 1 014 KB**; `generate.py --check` 0 von 17 Dateien, zweiter
+  Lauf byte-gleich, außer `Gold.lua` ändern sich nur `Core.lua` und die `.toc` (Version). Die Laufzeit liest alte und neue Daten:
+  ohne `goldLoot` gilt die Näherung und es werden nur Münzen verglichen. `Single()`, die Stapelgröße und der Weg über
+  `LG:MobLoot` sind entfernt. Fixture-Fälle in `test_generate.py`: ein Exemplar, 1–2 Exemplare, ein Item in zwei
+  Gruppen, Referenz zweimal gewürfelt, sichere Gruppe, Quest-Zeilen in Gruppe 0 und mit Anteil in einer Gruppe, Münzen
+  ab 0.
+- **B. Häuten zählt nicht als Leiche** (1.2): `Core/LootKind.lua`, beide Module; Bergbau, Kräutersammeln und
+  Taschendiebstahl gleich mit. Alte MobInfo-Daten bleiben.
+- **C. Fehler:** (1) „Kein Drop weicht ab“, obwohl nichts verglichen wurde → `compared`, ehrliche Zeile, `P_beute`-Hinweis
+  nur mit verglichenen Items; (2) Ranglisten je Faktor sammelten sich an → bei einem Faktorwechsel nur die mit Tempo 1
+  behalten, Änderungen unter 2 % nicht übernehmen (Tooltip „beibehalten“); (3) Zeilen außerhalb des Bildes behielten
+  alte Notizen → nach „farm“ und neuen Gegenstandsnamen als „neu zu füllen“ markiert; (4) eine Sitzung mit `d` als
+  Text legte `Farmed()` lahm → Sekunden mit dem Kandidaten gemerkt und als Zahl sortiert; (5) neue MobInfo-Daten
+  erneuerten Notizen und Tooltip nicht → MobInfo-Rückruf, „seen“, die Zeilen dieser Kreaturen neu gefüllt.
+- **D. Testlücken** der Gegenprüfung mit Tests geschlossen (Stufe beim Stop statt beim Start, Zuhörer ohne `pcall`,
+  Sitzungen ohne `c`, `Invalidate` behielt `farmed`, `applies` in `OnFarm`, Charakterwechsel, `RepaintFarm` ohne
+  Neumalen bzw. mit alten Tooltip-Summen, „gemessen hier“ als Geld, `P_beute`-Hinweis bei Münz-Kreaturen,
+  50-Leichen-Grenze der Notizen, Warnfarbe der Kreaturenseite); der Absturz bei `F.session` ist abgesichert.
+- **E. Texte:** „Beutefenster“, „Gegenstandswert“, „Beute weicht ab“ (statt „Drops“), „Der Faktor gilt ab …“, die Grenze
+  heißt „Grenze: das Tempo (es ist immer ein Mob da)“ (nicht mehr „Euer Tempo“, das ist der Schalter), ein begrenzter
+  Faktor „Tempo × 2 (begrenzt; Median 2,4 aus 3 Sitzungen)“.
+- **Gemessen:** Abdeckung und `P_beute` in 1.2; `test_gold.lua` 291, `test_gold_page.lua` 249, `test_generate.py` 775,
+  `test_lootdata_format.lua` 96 Prüfungen.
+- **Mutationen:** 92 gefahren, alle schlagen fehl: die 59 der ersten Runde (vier an den geänderten Code angepasst; drei
+  entfielen mit dem entfernten Code: Stapelgröße, Rüstung einzeln, `LG:MobLoot`), dazu Generator 7 (Chance immer
+  geschrieben, Referenzen einmal gewürfelt, Gruppen addiert, Quest-Zeilen sichtbar, Quest-Zeilen ohne Anteil, Münzen ab 0
+  immer, `goldLoot` auch bei 1), Laufzeit 4 (`goldLoot` übergangen, Chance-Einträge übergangen, alte Daten vergleichen
+  Items, Münzen nicht als verglichen gezählt), Häuten 6 (Farming, MobInfo, Markierung bleibt, fremde Zauber, Forevers
+  Häuten fehlt, MobInfo meldet nichts), Fehler C 8, Testlücken D 11, Texte 2. Vier überlebten zuerst und sind mit
+  Tests getötet: Quest-Zeilen ohne Anteil (die erste Fassung der Mutation war gleichwertig zum Code; jetzt mit einer
+  Gruppe aus Quest-Zeile und Zeile mit Chance 0), das Verwerfen der alten Faktor-Liste, die Anzeige „begrenzt“ und
+  `P_beute` = 1 bei Münz-Kreaturen in alten Daten.
+
 ### 6.2 Offene Fragen an den Nutzer
 
 *Beantwortet am 2026-12-05, siehe „Entscheidungen des Nutzers“ oben; die Fragen bleiben als Begründung stehen.*
@@ -811,17 +1032,20 @@ page“): `EldoUI/Modules/LootGuide/UI/Pages/Gold.lua`, ein Reiter nach „Welt�
 ### 6.3 Risiken
 
 1. **Drops auf Forever ≠ classic-db.** Die Chancen sind Classic-Werte (der Hinweis steht in jeder Datei). Wo Forever
-   Drops geändert hat, lenkt die Rangliste falsch. Gegenmittel: MobInfo-Vergleich (Paket 5), Hinweis im Tooltip.
+   Drops geändert hat, lenkt die Rangliste falsch. Gegenmittel: MobInfo-Vergleich (*umgesetzt in Paket 5*: „Drops
+   weichen ab“ in der Zeile, Details im Tooltip und auf der Kreaturenseite; für Münzen bei 2/3 der Kreaturen, für Items
+   nur, wo eine verlässliche Chance da ist, 1.2), Hinweis im Tooltip.
 2. **Items, die es auf Forever nicht gibt.** *Korrigiert (Paket 1, 2.2):* Die 4 447 Drop-Items, die in Forevers
    `ItemSparse` fehlen, stehen alle bis auf eines in Forevers Client-Tabelle `Item`: Forever hat sie nicht entfernt.
    Das eine (15754 Pattern: Warbear Woolies) zählt nicht (`overrides/gold.json`), und der Forever-Generator warnt bei
    jedem weiteren. Bleibt: Ob Forever Drop-*Chancen* geändert hat, zeigt erst der MobInfo-Vergleich (Risiko 1).
 3. **Respawn und Spawns auf Forever.** classic-db-Respawns (meist 5 min) können auf Forever anders sein (dynamischer
    Respawn, andere Lager). Die Respawn-Grenze bestimmt im Prototyp bei 2 der Top 15 in A und 4 in B die Kills/h. Gegenmittel: die eigene
-   Messung daneben (Paket 5).
+   Messung daneben (*umgesetzt in Paket 5*: „gemessen hier“ je Zone; der Tempo-Faktor ändert die Respawn-Grenze nicht).
 4. **Ein Modell, das Spieler auf eine Stelle lenkt, die im Spiel anders ist.** Andere Spieler im Lager, Patrouillen,
    Mobs anderer Arten im Weg, Wege ohne Reittier: nichts davon steht in den Daten. Gegenmittel: Gruppen statt Plätze,
-   „≈“ vor jedem Wert, Annahmen im Tooltip, „Classic-Werte; Forever kann abweichen“.
+   „≈“ vor jedem Wert, Annahmen im Tooltip, „Classic-Werte; Forever kann abweichen“, seit Paket 5 das eigene Tempo
+   (es enthält Wege, Patrouillen und Pausen) und die eigenen Sitzungen je Zone.
 5. **Größe der Daten.** +0,9 MB (kompakt) bzw. +2,2 MB (je Item). Bei „je Item“ wächst der Speicher des Ordners um
    rund 40 %.
 6. **Fraktion.** Die Einstufung ist die Standard-Reaktion der FactionTemplate-Tabelle; Ruf (Blutsegel, Dunkelmond,

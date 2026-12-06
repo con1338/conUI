@@ -424,6 +424,18 @@ local function DrawGold(flow, npc, opts)
 	end
 	P.FlowText(flow, (L["= %s per kill"]):format(E:FormatMoney(info.perKill) or ""), 12, nil, 0, 6)
 	P.FlowText(flow, L["The Gold farming page shows the sums in a line's tooltip, with kills per hour."], 11, "dim")
+	-- What Mob and Loot Info saw: the same lines as the list's tooltip.
+	local observed = LG.GoldPage and LG.GoldPage.ObservedLines(info) or {}
+	if #observed > 0 then
+		P.FlowCaption(flow, L["Your observation (Mob and Loot Info)"], tostring(info.drops.corpses))
+		for _, line in ipairs(observed) do
+			if line.color == "warn" then
+				P.FlowText(flow, Kit.Hex(unpack(Kit.WARN)) .. line.text .. "|r", 12)
+			else
+				P.FlowText(flow, line.text, line.color == "dim" and 11 or 12, line.color)
+			end
+		end
+	end
 end
 
 local function DrawMob(page, npc, gold)

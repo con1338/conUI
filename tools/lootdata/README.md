@@ -5,7 +5,8 @@ unveröffentlichten Generator. Der Plan mit allen Regeln und Arbeitspaketen steh
 Stand: Stufe 3 ist abgeschlossen, Pakete P0 bis P10 (P10: Workflow, Wächter, Lizenzhinweise; siehe
 „Workflow und Wächter“ unten), danach **Paket E: `format = 2`** (unten) und **Paket F: classic-db `be949c5`**
 (2026-12-04, Version „con-2“; der Ablauf steht im BAUPLAN unter „So geht das nächste Update“), dann **`Gold.lua`** für
-den Gold-Farm-Guide (Version „con-3“, gleicher Commit; Abschnitt „Gold.lua“ unten und
+den Gold-Farm-Guide (Version „con-3“, gleicher Commit; seit „con-4“ mit den Chancen je Item und `LD.goldLoot`;
+Abschnitt „Gold.lua“ unten und
 [`tools/goldguide/BAUPLAN.md`](../goldguide/BAUPLAN.md)). Erzeugt werden alle 17 Dateien:
 `Attunements.lua`, `Instances.lua`, `Quests.lua`, `Journey.lua`, `Vendors.lua`, `Recipes.lua`, `World.lua`,
 `Creatures.lua`, `Events.lua`, `Spawns.lua`, `Services.lua`, `Sources.lua`, `Items.lua`, `Routes.lua`, `Gold.lua`,
@@ -33,8 +34,8 @@ Format 2 lässt weg, was kein Leser nutzte (Durchsicht aller Leser in `EldoUI/`,
 
 `LD.format` ist 2; `EldoUI/Modules/LootGuide/Data.lua` nimmt nur 2 an (eine Datei in format 1 hat den Status „old“).
 Versionen nach eigenem Schema (BAUPLAN, Entscheidungen 6): `LD.version` „con-1“, `attuneVersion` „con-1-ec4f596“,
-`.toc` `Version: con-1` (seit Paket F „con-2“, „con-2-be949c5“; seit `Gold.lua` „con-3“, `attuneVersion` bleibt
-„con-2-be949c5“, weil sich die Zugangsdaten nicht änderten). `tools/lootguide/test_lootdata_format.lua` prüft die umgestellten Leser an bekannten
+`.toc` `Version: con-1` (seit Paket F „con-2“, „con-2-be949c5“; seit `Gold.lua` „con-3“, seit dessen Chancen
+„con-4“; `attuneVersion` bleibt „con-2-be949c5“, weil sich die Zugangsdaten nicht änderten). `tools/lootguide/test_lootdata_format.lua` prüft die umgestellten Leser an bekannten
 Datensätzen der echten Dateien und den Format-Check. Dass jeder verbliebene Wert gleich blieb (format 1 gegen 2, nach
 Abbildung der Feldpositionen), zeigte beim Umbau ein einmaliges Skript; es liegt nicht im Repo.
 
@@ -131,7 +132,7 @@ Hash der Client-Tabelle).
 | `gen/sources.py` | `Sources.lua`: `LD.sources`, eine Zusammenfassung der anderen Tabellen (Regeln unten) |
 | `gen/routes.py` | `Routes.lua`: `LD.routePacks`, `LD.routeShipped`, `LD.routeMobs` (Regeln unten) |
 | `gen/items.py` | `Items.lua`: `LD.items` (Regeln unten) und `LD.itemNotes` aus `overrides/notes.json`; `with_source()`, die Regel für Quest-Belohnungen und Crafts, die `quests` und `sources` teilen |
-| `gen/gold.py` | `Gold.lua`: `LD.goldFormat`, `LD.goldMobs`, `goldRefs`, `goldItems`, `goldNames`, `goldSpawns` für den Gold-Farm-Guide (Regeln unten) |
+| `gen/gold.py` | `Gold.lua`: `LD.goldFormat`, `LD.goldMobs`, `goldRefs`, `goldItems`, `goldNames`, `goldSpawns`, `goldLoot` für den Gold-Farm-Guide (Regeln unten) |
 | `gen/locale.py` | `Locale/deDE.lua`: `LD.L.items`, `.mobs`, `.objects`, `.quests`, `.questText` (Regeln unten) |
 | `gen/loot.py` | Dropchancen von Kreaturen, Objekten und Referenzen (Regel unten); geteilt von creatures, world und instances |
 | `gen/creatures.py` | `Creatures.lua`: `LD.mobs`, `LD.tameSpells`, `LD.loot`, `LD.objects` (Regeln unten); `object_loot()`, was die Objekte geben, nutzt `sources` |
@@ -901,7 +902,8 @@ lesen (BAUPLAN, Abhängigkeiten).
 Die Daten des Gold-Farm-Guides ([`tools/goldguide/BAUPLAN.md`](../goldguide/BAUPLAN.md), Paket 1); die Rechnung macht
 `EldoUI/Modules/LootGuide/Gold.lua` zur Laufzeit mit den Preisen des eigenen Auktionshaus-Scans. Eine eigene Datei, die
 keinen bestehenden Datensatz ändert: `LD.format` bleibt 2, `Gold.lua` trägt `LD.goldFormat = 1`. Bei `be949c5`:
-2 843 Kreaturen, 337 Referenztabellen, 5 155 Items, 896 neue Namen und Spawns, **966 KB** (Ziel ≤ 1 MB).
+2 843 Kreaturen, 337 Referenztabellen, 5 155 Items, 896 neue Namen und Spawns, **966 KB** (Ziel ≤ 1 MB); seit
+„con-4“ (Paket 5 des Gold-Bauplans) dazu 2 926 Chancen (`c<item>`) und 843 Einträge in `LD.goldLoot`: **1 014 KB**.
 
 ```lua
 LD.goldFormat = 1
@@ -910,6 +912,7 @@ LD.goldRefs   = { [ref] = "drops" }                        -- 60000-60999 nur Pa
 LD.goldItems  = { [item] = "sell:quality:itemLevel:kind:bound" }
 LD.goldNames  = { [npc] = "name" }                         -- nur Kreaturen ohne LD.mobs
 LD.goldSpawns = { [npc] = "map|x,y,z,count;..." }          -- nur Kreaturen ohne LD.spawns, Form wie LD.spawns
+LD.goldLoot   = { [npc] = chance }                         -- seit con-4: Chance auf irgendeine Beute, nur unter 1
 ```
 
 **Welche Kreaturen:** jede, die im Mittel irgendwo lebt (erwartete Exemplare über 0, unten), mit Rang 0 oder 1 (Rang
@@ -955,6 +958,29 @@ Guide zählt es dann nur mit Scan-Preis); gebundene und graue ohne Preis fallen 
 `overrides/gold.json` (`notOnForever`: bisher nur 15754 Pattern:
 Warbear Woolies, das einzige Drop-Item, das Forevers Client weder in `Item` noch in `ItemSparse` hat).
 
+**Chancen (seit con-4):** `c<item>:<chance>` in `drops` der Kreatur ist die Chance auf mindestens ein Exemplar pro
+Kill, für jedes Item, das die Kreatur oder eine ihrer Referenzen einzeln nennt, wo sie um mehr als 1 % (relativ,
+`CHANCE_OFF`) von der Summe der erwarteten Mengen abweicht, die ein Leser bildet (eigenes `ev` plus Referenz-`ev` ×
+`mal`, höchstens 1); sonst ist die Chance dieses `ev`. Als eigener Eintrag statt als drittes Feld von `<item>:<ev>`,
+weil Items aus Referenzen keinen eigenen Eintrag in `drops` der Kreatur haben, ihre Chance aber von der Kreatur
+abhängt (Referenzen werden mit Chance `p` und `maxcount` gewürfelt, `mal` = `p` × `maxcount` reicht dafür nicht). Ein
+Leser von `goldFormat` 1 überspringt den unbekannten Präfix `c` (geprüft an `Parse` in `LootGuide/Gold.lua` vor
+„con-4“), darum bleibt `goldFormat` 1. Gerechnet nach den Regeln des Kerns (`mangos-classic`
+`src/game/Loot/LootMgr.cpp`, `LootTemplate::Process`, `LootGroup::Roll`; Klasse `gold.Chances`): jede Zeile der Gruppe
+0 für sich, eine Gruppe > 0 gibt eine ihrer Zeilen mit denselben Anteilen wie bei `ev`, eine Referenz-Zeile mit Chance
+`p` wird bei Treffer `maxcount`-mal gewürfelt; die Chance eines Items ist 1 − das Produkt seiner Fehlwürfe über alle
+Wege (Welt-Drop-Tabellen eingeschlossen). Bei 1 bis 2 Exemplaren ist die Chance kleiner als `ev`, bei einem Item in
+zwei Gruppen 1 − (1 − a)(1 − b) statt a + b. **Bedingte Zeilen** zählen, wie ein Spieler ohne die Quest sie sieht: Ein
+Questdrop (negative Chance) ist ohne die Quest unsichtbar, eine Event-Zeile gibt nichts, solange ihr Event nicht läuft;
+beide nehmen in einer Gruppe trotzdem ihren Anteil des Wurfs (der Kern würfelt die Zeile und zeigt sie dann nur dem
+Questinhaber). Der Guide misst mit dem Beutefenster des Spielers selbst, und farmen heißt hier meist ohne die Quest.
+Items aus `overrides/gold.json` (`notOnForever`) geben nichts. **`LD.goldLoot`:** die Chance, dass eine Leiche
+überhaupt Beute hat (ein Item über irgendeine Zeile, Welt-Drop-Tabellen eingeschlossen, oder Münzen:
+`Loot::GenerateMoneyLoot` würfelt `MinLootGold` bis `MaxLootGold`, mit `MinLootGold` > 0 also sicher, mit 0 fehlen
+sie 1-mal in `MaxLootGold` + 1, bei einem Bereich ab 32 700 in Schritten von 256; bei `be949c5` hat keine Kreatur mit
+Münzen `MinLootGold` 0); nur unter 1, vier Nachkommastellen. Die Farmleiste und MobInfo zählen eine Leiche nur über
+ihr Beutefenster, und eine Leiche ohne Beute füllt keines.
+
 **`goldItems`:** jedes Item, das ein Drop einzeln nennt oder das in einer Pauschale steckt (so kann das Addon den
 Faktor einer Pauschale aus dem Scan rechnen und entzaubern ohne `GetItemInfo`): `SellPrice`, Qualität, Itemstufe,
 Art und Bindung (1 bei `bonding` 1 oder 4). Forevers eigene Händlerpreise, Bindungen und Qualitäten stehen in
@@ -966,8 +992,10 @@ können Kürschnern (eigener Präfix je Mob) und Angeln (`LD.goldFish`) später 
 **Prüfen:** `generate.py --check` vergleicht `Gold.lua` wie jede andere Datei; `test_generate.py` (Abschnitt „gold“)
 deckt Gruppen mit Chance 0, Referenzen mit `maxcount` und verschachtelt, Welt-Drop-Pauschalen, die Grenze 0,1 %,
 Quest- und Event-Zeilen, Items ohne Händlerpreis, beide Seiten samt Spielerseite, Münzen, Respawn, geteilte Punkte,
-Spawngruppen, Pools, Event-Spawns, die Hälfte-Regel der offenen Welt, den Weg in der Ebene und die Entzauberungsfelder
-(Pauschalen-Schlüssel) ab; `tools/lootguide/test_lootdata_format.lua` liest die
+Spawngruppen, Pools, Event-Spawns, die Hälfte-Regel der offenen Welt, den Weg in der Ebene, die Entzauberungsfelder
+(Pauschalen-Schlüssel) und seit „con-4“ die Chancen (ein Exemplar, 1 bis 2 Exemplare, ein Item in zwei Gruppen, eine
+Referenz zweimal gewürfelt, Quest-Zeilen in Gruppe 0 und in einer Gruppe) und `goldLoot` (sichere Gruppe, Münzen ab 0)
+ab; `tools/lootguide/test_lootdata_format.lua` liest die
 echte Datei zurück, `tools/lootguide/test_gold.lua` rechnet mit ihr.
 
 ## Bekannte Eigenheiten

@@ -14,7 +14,12 @@
 -- the level filter, the groups; dropping the sums on new prices, another
 -- market, another level; ranking a chunk per frame and not in combat; the
 -- time for every mob; the prototype's top 15 without and with (invented)
--- auction prices.
+-- auction prices. Package 5: the chance a corpse has loot (P_beute), your
+-- Farming sessions per zone (this character's only), the pace factor (from
+-- 3 sessions, the median of the last 10, 0.3 to 2, sessions that count, on
+-- the tempo and not the respawn, in the rank key, the switch) and the drop
+-- check against Mob and Loot Info (corpses, ratio, binomial tail, expected
+-- rate, the chances of the loot data, coins, older data, the module off).
 local ROOT = (arg and arg[0] or ""):match("^(.-)tools/lootguide/") or "./"
 
 local passed, failed = 0, 0
@@ -59,14 +64,25 @@ end
 
 local LD
 local listeners, events = {}, {}
-local LG = {}
+local LG = { active = true }
+local fired = {}          -- LG:Fire messages
+function LG:Fire(message) fired[message] = (fired[message] or 0) + 1 end
+-- Mob and Loot Info (LG:SeenItems).
+local seen = {}
+function LG:SeenItems(npc)
+	local mob = seen[npc]
+	if mob then return mob.i, mob.k, mob.c end
+end
 function LG:DataStatus() return LD and "loaded" or "pending", nil, LD end
 function LG:Player() return { level = 42 } end
 function LG:Listen(event, key, fn) events[event] = fn end
 function LG:On(key, fn) listeners[key] = fn end
 local skills = {}
 local characterUpdated   -- the Characters store's "Updated" callback the module registers
-local E = { LootGuide = LG, modules = {}, charKey = "Me - Realm",
+local farmCallback       -- the Farming bar's callback the module registers
+local E = { LootGuide = LG, modules = {}, charKey = "Me - Realm", global = { FarmSessions = { zones = {} } },
+	Farming = { RegisterCallback = function(_, _, fn) farmCallback = fn end,
+		UnregisterCallback = function() farmCallback = nil end },
 	L = setmetatable({}, { __index = function(_, key) return key end }),
 	PlainCall = function(fn, ...) return fn(...) end,
 	Characters = { RegisterCallback = function(_, event, fn) if event == "Updated" then characterUpdated = fn end end } }
@@ -136,7 +152,18 @@ local function Fixture()
 	for id = 20, 39 do LD.goldItems[id] = "100:2:30:a:0" end
 	for id = 40, 49 do LD.goldItems[id] = "100:2:30:a:1" end   -- bound green items: never in a factor
 	LD.goldItems[50] = "100:1:30:o:0"
+	-- Package 5: no coins (P_beute from the drops in older data, from LD.goldLoot in con-4)
+	LD.goldMobs[17] = "42:42:0|0|0:0:0:10:300:20|hh|1:.5"                  -- half the corpses have loot
+	LD.goldMobs[18] = "42:42:0|0|0:0:0:10:300:20|hh|1:.5,q2a45:.5:150"     -- an item and a lump
+	LD.goldMobs[19] = "42:42:0|0|0:0:0:10:300:20|hh|r100:2"                -- a reference rolled twice
+	LD.goldMobs[20] = "42:42:0|100|0:0:0:10:300:20|hh|4:.3,60:.3,61:.3"    -- armor, a single item, a stack
+	LD.goldMobs[21] = "42:42:0|0|0:0:0:10:300:20|hh|1:.001"                -- nearly never loot
+	LD.goldItems[60] = "100:1:30:o:0"
+	LD.goldItems[61] = "100:1:30:o:0"
 	E.ForeverGold = { items = { [50] = "120:0:0" }, disenchant = { { 4, 2, 41, 45, 0 }, { 2, 3, 36, 40, 0 } } }
+	E.global.FarmSessions.zones = {}
+	wipe(seen)
+	wipe(fired)
 	wipe(prices)
 	wipe(skills)
 	market, cut = "Realm - Horde", nil
@@ -463,6 +490,351 @@ for _, call in ipairs(calls) do
 	if not (call[2] and call[2].options.level == level) then ok = false end
 end
 Check(ok, "Rank: each callback gets the result for its own options")
+
+---------------------------------------------------------------------------
+-- Package 5: the chance a corpse has loot (P_beute), older data (the approximation)
+---------------------------------------------------------------------------
+Fixture()
+local function Mob(npc)
+	local explained = G:Explain(npc, ALL)
+	return explained and explained.mob
+end
+Near(G.LootChance(LD, Mob(1)), 1, "P_beute: a creature with coins always has loot")
+Near(G.LootChance(LD, Mob(20)), 1, "... also when its drops alone would miss (three items at 0.3)")
+Near(G.LootChance(LD, Mob(17)), 0.5, "P_beute: no coins, one item at 0.5 per kill")
+Near(G.LootChance(LD, Mob(18)), 1 - 0.5 * 0.5, "P_beute: an item and a lump, each on its own")
+-- reference 100 = 0.25 of item 1 and a lump of 0.1, rolled twice: 0.5 of item 1, 0.2 of the lump
+Near(G.LootChance(LD, Mob(19)), 1 - 0.5 * 0.8, "P_beute: through a reference (its items and lumps)")
+Near(G.LootChance(LD, Mob(21)), G.MIN_LOOT_CHANCE, "P_beute: never below MIN_LOOT_CHANCE")
+Is(G:Explain(17, ALL).lootChance, 0.5, "Explain gives P_beute")
+
+---------------------------------------------------------------------------
+-- Package 5: your sessions and the pace factor
+---------------------------------------------------------------------------
+-- Mob 1: level 42, 10 in the camp, respawn 300 s, walk 20: the model's tempo
+-- 3600 / (20 x 1.25 + 5 + 20 / 7) = 109.57 an hour, under the cap of 120.
+local MODEL1 = 3600 / (25 + 5 + 20 / 7)
+local stamp = 5000
+-- A session with pace f: its corpses took (corpses / P_beute / kph) / f hours.
+local function Session(zone, list, opts)
+	opts = opts or {}
+	local hours = 0
+	for npc, count in pairs(list) do
+		local mob = Mob(npc)
+		if mob then hours = hours + count / G.LootChance(LD, mob) / G.KillsPerHour(mob, opts.lv or 42).kph end
+	end
+	local total = 0
+	for _, count in pairs(list) do total = total + count end
+	stamp = stamp + 100
+	local record = { t = opts.t or stamp, d = opts.d or (hours / (opts.f or 1) * 3600), g = opts.g or 10000,
+		v = opts.v or 5000, k = opts.k or total, c = opts.c or E.charKey, lv = opts.lv or 42, n = list,
+		i = 10, x = 0 }
+	if opts.old then record.lv, record.n = nil, nil end
+	local zones = E.global.FarmSessions.zones
+	zones[zone] = zones[zone] or {}
+	table.insert(zones[zone], 1, record)
+	return record
+end
+local function Saved()
+	farmCallback(nil)
+end
+Check(type(farmCallback) == "function", "LG.Gold listens for saved Farming sessions (Farming:RegisterCallback)")
+Is(G:PaceFactor(), nil, "no session: no pace factor")
+Is(G:Options({}).tempo, 1, "no session: the model's pace (tempo 1)")
+Session("Swamp", { [1] = 20 }, { f = 0.8 })
+Session("Swamp", { [1] = 20 }, { f = 0.6 })
+Saved()
+local pace = G:Farmed().pace
+Check(pace.sessions == 2 and not pace.applies and G:PaceFactor() == nil, "two sessions: the factor does not count yet")
+Near(pace.list[1], 0.6, "a session's factor: the model's time for its corpses / its time")
+Session("Swamp", { [1] = 20 }, { f = 1.1 })
+Saved()
+pace = G:Farmed().pace
+Check(pace.applies and pace.sessions == 3, "three sessions: the factor counts")
+Near(G:PaceFactor(), 0.8, "the factor is the median (0.6, 0.8, 1.1)")
+Near(G:Options({}).tempo, 0.8, "the options carry it")
+Session("Swamp", { [1] = 20 }, { f = 0.9 })
+Saved()
+Near(G:PaceFactor(), 0.85, "an even count: the mean of the middle two (0.6, 0.8, 0.9, 1.1)")
+-- Sessions that do not count
+local before = G:PaceFactor()
+Session("Swamp", { [1] = 20 }, { f = 0.1, old = true })
+Session("Swamp", { [1] = 9 }, { f = 0.1, k = 9 })
+Session("Swamp", { [1] = 20 }, { f = 0.1, c = "Twink - Realm" })
+Session("Swamp", { [1] = 15, [999] = 5 }, { f = 0.1 })            -- 25 % unknown
+Session("Swamp", { [1] = 20 }, { f = 0.1, k = 26 })                -- 6 of 26 corpses beyond the named creatures
+Saved()
+Is(G:Farmed().pace.sessions, 4, "an old session (no lv, n), one under 10 corpses, another character's and more than 20 % unknown creatures do not count")
+Near(G:PaceFactor(), before, "... and leave the factor as it was")
+Is(G:Farmed().pace.list[1] and G:Farmed().pace.list[1] < 0.5, false, "the newest counting session is the 0.9 one")
+-- Exactly 20 % unknown still counts (4 of 20); the unknown corpses add no model time.
+Session("Swamp", { [1] = 16, [999] = 4 }, { d = 16 / MODEL1 * 3600 / 0.5 })
+Saved()
+Is(G:Farmed().pace.sessions, 5, "20 % unknown creatures still count")
+Near(G:Farmed().pace.list[1], 0.5, "... with the model time of the known ones only")
+-- 1 / P_beute: mob 17 (no coins, P 0.5): 20 corpses are 40 kills.
+local r17 = Session("Swamp", { [17] = 20 }, { d = 40 / MODEL1 * 3600 })
+Near(G.SessionPace(LD, r17), 1, "a creature without coins: each looted corpse counts as 1 / P_beute kills")
+Near(G.SessionPace(LD, { n = { [17] = 20 }, lv = 42, d = 20 / MODEL1 * 3600 }), 2, "... (the same time for 20 kills would be twice the pace)")
+-- A session in a small camp held back by the respawn: mob 4 (4 in the camp,
+-- 600 s: at most 24 an hour) with 24 corpses in an hour is the model's pace.
+Near(G.SessionPace(LD, { n = { [4] = 24 }, lv = 42, d = 3600 }), 1, "a session held back by the respawn: factor 1 (the model's kills per hour have the cap)")
+-- The session's level: mob 1 at level 40 (two levels above) takes longer.
+local at40 = G.SessionPace(LD, { n = { [1] = 20 }, lv = 40, d = 20 / MODEL1 * 3600 })
+Check(at40 > 1, ("a session at a lower level: the model's time at that level (%.3f)"):format(at40))
+
+-- Median of the last 10 and the bounds
+Fixture()
+for _ = 1, 11 do Session("Swamp", { [1] = 20 }, { f = 0.5 }) end
+for _ = 1, 10 do Session("Swamp", { [1] = 20 }, { f = 1.5 }) end
+Saved()
+Is(G:Farmed().pace.sessions, 10, "only the last 10 sessions")
+Near(G:PaceFactor(), 1.5, "the median of the last 10 (all 21 would give 0.5)")
+Fixture()
+for _ = 1, 3 do Session("Swamp", { [1] = 20 }, { f = 0.1 }) end
+Saved()
+Near(G:PaceFactor(), G.PACE_MIN, "bounded below by 0.3")
+Near(G:Farmed().pace.median, 0.1, "... the median itself is kept")
+Fixture()
+for _ = 1, 3 do Session("Swamp", { [1] = 20 }, { f = 3 }) end
+Saved()
+Near(G:PaceFactor(), G.PACE_MAX, "bounded above by 2")
+
+-- The factor scales the tempo, not the respawn
+Fixture()
+r = G:RankNow({ allLevels = true, minCamp = 1, tempo = 2 })
+Near(Entry(r, 1).kph, 120, "factor 2: mob 1's tempo doubles, the respawn caps it at 120")
+Near(Entry(r, 1).tempo, MODEL1 * 2, "... its tempo is the model's x 2")
+Near(Entry(r, 4).kph, 24, "a small camp stays at its respawn cap")
+r = G:RankNow({ allLevels = true, minCamp = 1, tempo = 0.5 })
+Near(Entry(r, 1).kph, MODEL1 * 0.5, "factor 0.5: half the model's tempo")
+Near(Entry(r, 4).cap, 24, "... the respawn cap is the same")
+Near(G.KillsPerHour(Mob(1), 42, 0.5).kph, MODEL1 * 0.5, "KillsPerHour takes the factor")
+
+-- The rank key: a new list only when the factor changes; the switch
+Fixture()
+for _ = 1, 3 do Session("Swamp", { [1] = 20 }, { f = 0.8 }) end
+Saved()
+wipe(fired)
+local listed = G:RankNow({})
+Near(Entry(listed, 1).kph, MODEL1 * 0.8, "the list uses your pace")
+Session("Swamp", { [1] = 20 }, { f = 0.8 })
+Saved()
+Is(fired.gold, nil, "a session that leaves the factor: no \"gold\" (the lists stay)")
+Is(fired.farm, 1, "... but \"farm\" (the measurements)")
+Check(G:RankNow({}) == listed, "... and the same list")
+for _ = 1, 5 do Session("Swamp", { [1] = 20 }, { f = 1.2 }) end
+Saved()
+Is(fired.gold, 1, "a session that changes the factor: \"gold\"")
+local relisted = G:RankNow({})
+Check(relisted ~= listed and Entry(relisted, 1).kph > Entry(listed, 1).kph, "... and a new list with the new pace")
+local model = G:RankNow({ pace = false })
+Near(Entry(model, 1).kph, MODEL1, "the switch off: the model")
+Check(model ~= relisted, "... a list of its own")
+wipe(fired)
+LG.active = false
+Session("Swamp", { [1] = 20 }, { f = 0.3 })
+Saved()
+Check(fired.gold == nil and fired.farm == nil, "the Loot Guide off: a saved session tells no one")
+LG.active = true
+LG:OnDisableGold()
+Is(farmCallback, nil, "the Loot Guide turned off stops listening to the Farming bar")
+
+-- A third session with the same median brings the factor: a new list
+Fixture()
+Session("Swamp", { [1] = 20 }, { f = 0.8 })
+Session("Swamp", { [1] = 20 }, { f = 0.8 })
+Saved()
+wipe(fired)
+local early = G:RankNow({})
+Session("Swamp", { [1] = 20 }, { f = 0.8 })
+Saved()
+Is(fired.gold, 1, "the third session (same median) makes the factor apply: \"gold\"")
+Check(G:RankNow({}) ~= early, "... and a new list")
+-- Changes under 2 % keep the factor in use (and the lists); the lists of
+-- an old factor go, the model's (tempo 1) stay.
+local model1 = G:RankNow({ pace = false })
+local paced = G:RankNow({})
+wipe(fired)
+Session("Swamp", { [1] = 20 }, { f = 0.81 })
+Saved()
+Near(G:Farmed().pace.median, 0.8, "four sessions 0.8, 0.8, 0.8, 0.81: the median")
+Session("Swamp", { [1] = 20 }, { f = 0.81 })
+Session("Swamp", { [1] = 20 }, { f = 0.81 })
+Saved()
+Near(G:Farmed().pace.median, 0.805, "a median 0.6 % off")
+Near(G:PaceFactor(), 0.8, "... the factor in use stays 0.8")
+Is(fired.gold, nil, "... no new list")
+Check(G:RankNow({}) == paced, "... the same list")
+for _ = 1, 6 do Session("Swamp", { [1] = 20 }, { f = 0.9 }) end
+Saved()
+Near(G:PaceFactor(), G:Farmed().pace.value, "from 2 % on the new median is taken")
+Check(G:Farmed().pace.value > 0.82, "(it is " .. G:Farmed().pace.value .. ")")
+Is(fired.gold, 1, "... with a new list")
+Check(G:RankNow({ pace = false }) == model1, "the model's list (tempo 1) stays")
+Check(G:RankNow({}) ~= paced, "a new list with the new factor")
+Check(G:RankNow({ tempo = paced.options.tempo }) ~= paced, "the old factor's list is gone (asked again, it is worked out anew)")
+-- A damaged session (seconds as text, the same start as another) neither
+-- breaks the sums nor counts wrong.
+Fixture()
+local textual = Session("Swamp", { [1] = 20 }, { f = 0.8, t = 7000 })
+textual.d = tostring(textual.d)
+Session("Swamp", { [1] = 20 }, { f = 0.8, t = 7000 })
+Session("Swamp", { [1] = 20 }, { f = 0.8, t = 7000 })
+Saved()
+local okFarmed, farmedOut = pcall(G.Farmed, G)
+Check(okFarmed and farmedOut.pace.sessions == 3, "seconds written as text: read as a number, no error")
+Near(G:PaceFactor(), 0.8, "... and counted")
+-- A session without a character (from before the field) is no one's
+Fixture()
+for _ = 1, 3 do Session("Swamp", { [1] = 20 }, { f = 0.8 }).c = nil end
+Saved()
+Is(G:Farmed().pace.sessions, 0, "sessions without a character do not count for the factor")
+Is(G:ZoneFarmed("Swamp"), nil, "... nor for the zone")
+-- Another character logged in: its own sessions; new data: read again
+for _ = 1, 3 do Session("Swamp", { [1] = 20 }, { f = 0.8 }) end
+Saved()
+Is(G:Farmed().pace.sessions, 3, "this character's three sessions")
+E.charKey = "Twink - Realm"
+Is(G:Farmed().pace.sessions, 0, "another character: none of them")
+E.charKey = "Me - Realm"
+Is(G:Farmed().pace.sessions, 3, "back: the three")
+Session("Swamp", { [1] = 20 }, { f = 0.8 })      -- added without telling LG.Gold
+G:Invalidate()
+Is(G:Farmed().pace.sessions, 4, "new loot data reads the sessions again")
+
+-- Per zone: this character's sessions only
+Fixture()
+Session("Swamp", { [1] = 20 }, { d = 1800, g = 20000, v = 10000, k = 40 })
+Session("Swamp", { [1] = 20 }, { d = 1800, g = 10000, v = 0, k = 20 })
+Session("Swamp", { [1] = 20 }, { d = 3600, g = 99999, v = 0, c = "Twink - Realm" })
+Session("Swamp", { [1] = 20 }, { d = 1800, g = 0, v = 0, old = true })
+Session("Desert", { [1] = 20 }, { d = 3600, g = 50000, v = 0 })
+E.global.FarmSessions.zones.Swamp[1].k = nil       -- an old session without corpses
+Saved()
+local swamp = G:ZoneFarmed("Swamp")
+Is(swamp and swamp.sessions, 3, "the zone: this character's sessions, old ones too, not the twink's")
+Near(swamp.gph, (20000 + 10000 + 10000) * 3600 / 5400, "gold per hour: (looted gold + item value) x 3600 / seconds")
+Near(swamp.kph, 60 * 3600 / 3600, "corpses per hour from the sessions that have them")
+Is(G:ZoneFarmed("Nowhere"), nil, "a zone without sessions")
+-- The zone of a camp: the map API's name (as the Farming bar saves it)
+LG.MapPosition = function(_, point) return point.map == 0 and 1435 or nil end
+LG.MapName = function(_, id) return id == 1435 and "Swamp" or nil end
+G:Invalidate()
+local explained1 = G:Explain(1, ALL)
+Is(explained1.zone, "Swamp", "Explain names the camp's zone (the map API)")
+Check(explained1.farmed and explained1.farmed.sessions == 3, "and gives your sessions there")
+Check(explained1.pace and explained1.pace.on and explained1.pace.factor == 1 and not explained1.pace.applies,
+	"and the pace (on, factor 1 while it does not count)")
+LG.MapPosition, LG.MapName = nil, nil
+
+---------------------------------------------------------------------------
+-- Package 5: P_beute and chances from the loot data (con-4)
+---------------------------------------------------------------------------
+Fixture()
+LD.goldLoot = { [17] = 0.6, [21] = 0.01 }
+G:Invalidate()
+Near(G.LootChance(LD, Mob(17)), 0.6, "con-4: P_beute from LD.goldLoot, not the approximation (0.5)")
+Near(G.LootChance(LD, Mob(18)), 1, "con-4: a creature LD.goldLoot does not name has loot at every kill")
+Near(G.LootChance(LD, Mob(1)), 1, "con-4: coins")
+Near(G.LootChance(LD, Mob(21)), G.MIN_LOOT_CHANCE, "con-4: still never below MIN_LOOT_CHANCE")
+local parsed = 0
+for _ in pairs(G:Explain(1, ALL).parts) do parsed = parsed + 1 end
+LD.goldMobs[1] = LD.goldMobs[1] .. ",c1:.9"
+G:Invalidate()
+local reparsed = 0
+for _ in pairs(G:Explain(1, ALL).parts) do reparsed = reparsed + 1 end
+Is(reparsed, parsed, "a chance entry adds no part to the sums")
+Near(G:Explain(1, ALL).perKill, 100 + 100 + 25, "... and changes no worth")
+
+---------------------------------------------------------------------------
+-- Package 5: the drop check against Mob and Loot Info
+---------------------------------------------------------------------------
+Near(G.BinomialTail(7, 50, 0.05, true), 0.011786447797264, "the binomial tail, exact (7 of 50 at 5 %)", 1e-9)
+Near(G.BinomialTail(10, 50, 0.4, false), 0.0021971447572467, "the lower tail (10 of 50 at 40 %)", 1e-9)
+Check(G.BinomialTail(2000, 5000, 0.5, true) > 0.4 and G.BinomialTail(100, 5000, 0.5, false) == 0,
+	"thousands of corpses neither overflow nor fail")
+Fixture()
+LD.goldLoot = {}
+-- Creature 30: coins 100 (P_beute 1), its drops set per check.
+local HEAD30 = "42:42:0|100|0:0:0:10:300:20|hh|"
+local function Check30(drops, i, k, c)
+	LD.goldMobs[30] = HEAD30 .. drops
+	G:Invalidate()
+	seen[30] = { i = i, k = k, c = c or 100 * k }
+	return G:DropCheck(30)
+end
+local function Item(check, id)
+	for _, item in ipairs(check and check.items or {}) do if item.id == id then return item end end
+end
+local check = Check30("1:.4", { [1] = 10 }, 49)
+Is(Item(check, 1), nil, "49 corpses: no comparison")
+Is(check and check.corpses, 49, "... but the corpses are there")
+check = Check30("1:.4", { [1] = 10 }, 50)
+Check(Item(check, 1) and Item(check, 1).off and check.off, "50 corpses, 20 % instead of 40 % (tail 0.2 %): off")
+Is(check.compared, 2, "compared: the item and the coins")
+check = Check30("1:.4", { [1] = 12 }, 50)
+Check(Item(check, 1) and not Item(check, 1).off and not check.off, "24 % instead of 40 %: under the ratio, not off")
+check = Check30("1:.1", { [1] = 38 }, 200)
+Check(Item(check, 1) and not Item(check, 1).off, "ratio 1.9: not off")
+check = Check30("1:.1", { [1] = 40 }, 200)
+Check(Item(check, 1) and Item(check, 1).off, "ratio 2 with a clear tail: off")
+check = Check30("1:.05", { [1] = 7 }, 50)
+Check(Item(check, 1) and not Item(check, 1).off, ("7 of 50 at 5 %%: the tail 1.18 %% is above 1 %% (%s)"):format(tostring(Item(check, 1) and Item(check, 1).tail)))
+check = Check30("1:.05", { [1] = 8 }, 50)
+Check(Item(check, 1) and Item(check, 1).off, "8 of 50 at 5 %: the tail 0.32 % is below 1 %")
+check = Check30("1:.04", {}, 300)
+Is(Item(check, 1), nil, "an expected rate under 5 %: not compared (none in 300 is no alarm)")
+Is(check.compared, 1, "... only the coins were compared")
+-- The chance of at least one copy (c<item>) wins over the expected copies:
+-- an item that comes 1-3 at a time, 0.5 copies a kill in 25 % of the kills.
+check = Check30("1:.5,c1:.25", { [1] = 12 }, 50)
+Check(Item(check, 1) and math.abs(Item(check, 1).expected - 0.25) < 1e-9 and not Item(check, 1).off,
+	"a chance entry: 24 % against 25 % (not against 50 %)")
+check = Check30("1:.5", { [1] = 12 }, 50)
+Check(Item(check, 1) and Item(check, 1).off, "without it the expected copies are the chance (24 % against 50 %: off)")
+-- Items of a reference count with its rolls (reference 100: item 1 at 0.25 a roll, twice a kill)
+check = Check30("r100:2,c1:.4375", { [1] = 22 }, 50)
+Check(Item(check, 1) and math.abs(Item(check, 1).expected - 0.4375) < 1e-9, "an item of a reference rolled twice: 1 - 0.75²")
+-- Stacking does not matter any more: every single item has its chance.
+check = Check30("4:.3,60:.3,61:.3", { [4] = 15, [60] = 15, [61] = 15 }, 50)
+Check(Item(check, 4) and Item(check, 60) and Item(check, 61), "armor, single and stacking items are all compared")
+-- A full list (40 items) may have dropped an item: not compared as 0
+local full = {}
+for id = 1001, 1040 do full[id] = 1 end
+Is(Item(Check30("1:.4", full, 100), 1), nil, "a full list of 40 items: a missing item is not counted as never seen")
+-- P_beute: creature 17 (no coins, loot in half the corpses: LD.goldLoot), item 1 at 50 % a kill.
+LD.goldLoot[17] = 0.5
+G:Invalidate()
+seen[17] = { i = { [1] = 50 }, k = 50, c = 0 }
+local c17 = G:DropCheck(17)
+Check(Item(c17, 1) and math.abs(Item(c17, 1).expected - 1) < 1e-9 and not c17.off,
+	"no coins: the expected rate per looted corpse is chance / P_beute (50 % / 0.5), not off")
+Near(c17.lootChance, 0.5, "the check names P_beute")
+Is(c17.compared, 1, "no coins to compare: only the item")
+-- Coins: their mean against the data's
+check = Check30("", {}, 50, 50 * 200)
+Check(check.coins and check.coins.off and check.off, "coins: twice the data's (200 against 100): off")
+Near(check.coins.seen, 200, "coins: the mean per corpse")
+Check(not Check30("", {}, 50, 50 * 190).coins.off, "coins: 1.9 times: not off")
+Check(Check30("", {}, 50, 50 * 50).coins.off == true, "coins: half: off")
+check = Check30("", {}, 49, 49 * 200)
+Check(not check.coins.off and check.compared == 0, "coins: 49 corpses: nothing compared")
+check = G:Explain(30, ALL)
+Check(check.drops and check.drops.corpses == 49, "Explain gives the check")
+-- Older loot data (no LD.goldLoot): no chances, so only the coins are compared
+LD.goldLoot = nil
+check = Check30("1:.4", { [1] = 10 }, 50)
+Check(Item(check, 1) == nil and check.compared == 1 and check.coins, "older data: only the coins")
+LD.goldLoot = {}
+-- Mob and Loot Info off or without the creature
+seen[30] = nil
+Is(G:DropCheck(30), nil, "no corpses seen: no check")
+Is(G:Explain(30, ALL).drops, nil, "... and Explain has none, without an error")
+local seenItems = LG.SeenItems
+LG.SeenItems = function() return nil end
+Is(G:DropCheck(17), nil, "Mob and Loot Info off: no check")
+LG.SeenItems = seenItems
 
 ---------------------------------------------------------------------------
 -- The real data: the time for every mob

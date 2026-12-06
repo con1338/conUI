@@ -16,6 +16,10 @@
 -- the creature page for a mob in LD.mobs and one only in LD.goldNames;
 -- nothing worked out in combat; the empty state and loot data too old;
 -- LG:Mob unchanged; the time to rank, to draw and to load item names.
+-- Package 5: the Farming bar's new fields (lv, n) over a /reload, corpses
+-- looted in combat, old sessions still read, the zone name, the pace line
+-- and switch, a new list only for a new pace factor, the notes and the two
+-- tooltip blocks, the drop check on the creature page.
 local ROOT = (arg and arg[0] or ""):match("^(.-)tools/lootguide/") or "./"
 
 local passed, failed = 0, 0
@@ -278,7 +282,7 @@ Is(Find("pro Kill", tip), "= 10s 27c pro Kill", "tooltip: the sum per kill")
 Is(Find("Kills/h", tip), "Kills/h ≈ 122", "tooltip: kills per hour")
 Is(Find("Kampf", tip), "Kampf 18 s (Stufe 40-41 gegen 42), Rast 25 %, Plündern 5 s, Weg 17 Meter", "tooltip: fight, rest, loot, walk")
 Is(Find("Lager:", tip), "Lager: 20 erwartete Exemplare, Respawn 6 Min. 15 s → höchstens 192/h", "tooltip: camp of 20, respawn 375 s")
-Is(Find("Grenze", tip), "Grenze: Euer Tempo (es ist immer ein Mob da)", "tooltip: which limit holds")
+Is(Find("Grenze", tip), "Grenze: das Tempo (es ist immer ein Mob da)", "tooltip: which limit holds")
 Is(Find("pro Stunde", tip), "≈ 13g pro Stunde", "tooltip: about gold per hour")
 Is(tip[#tip], "Classic-Werte; WoW: Forever kann abweichen.", "tooltip: the Classic note last")
 Is(Find("Ohne Auktionspreis", tip), nil, "tooltip: no \"no auction price\" line without a scan")
@@ -831,6 +835,308 @@ LG:Close()
 World.RunTimers(3)
 
 ---------------------------------------------------------------------------
+-- 20. Package 5: the Farming bar's sessions, your pace, Mob and Loot Info
+---------------------------------------------------------------------------
+do
+	local F = E.Farming
+	Check(F and F.active, "the Farming bar runs")
+	local MI = E:GetModule("MobInfo")
+	Check(MI and MI:IsEnabled() and LG:ObservedAvailable(), "Mob and Loot Info runs")
+	local SWAMP_NAME = "Sümpfe des Elends"
+	C_Map.GetBestMapForUnit = function(unit) if unit == "player" then return SWAMP end end
+	-- The loot window: one slot per corpse.
+	local lootGuids = {}
+	GetNumLootItems = function() return #lootGuids end
+	GetLootSourceInfo = function(slot) return lootGuids[slot], 1 end
+	IsInInstance = function() return false end
+	local spawn = 0
+	local function Guid(npc)
+		spawn = spawn + 1
+		return ("Creature-0-4170-0-12-%d-%010X"):format(npc, spawn)
+	end
+	local function Loot(npc, count)
+		for _ = 1, count do
+			lootGuids = { Guid(npc) }
+			F:OnLootWindow()
+		end
+		lootGuids = {}
+	end
+	local store = F:Store()
+	local function Wipe()
+		for zone in pairs(store.zones) do store.zones[zone] = nil end
+		F:Reset()
+	end
+	Wipe()
+	-- 769's model at 42 (P_beute 0.86, no coins): hours for its corpses at pace f.
+	local m769 = G:Explain(769, { level = 42 }).mob
+	local P769 = G.LootChance(LD, m769)
+	local KPH769 = G.KillsPerHour(m769, 42).kph
+	Check(P769 > 0.8 and P769 < 0.9, ("769 has loot in %.0f %% of kills (no coins)"):format(P769 * 100))
+	local function Farm(corpses, f, others)
+		Loot(769, corpses)
+		for npc = 1, others or 0 do Loot(900000 + npc, 1) end
+		local s = F.session
+		s.elapsed = corpses / P769 / KPH769 / f * 3600
+		s.gold = 5000
+		return F:Stop()
+	end
+
+	-- Corpses looted in combat count (looting between two mobs).
+	combat = true
+	Loot(769, 1)
+	combat = false
+	Check(F.session and F.session.kills == 1, "a corpse looted in combat counts")
+	if not F.session then Loot(769, 1) end    -- the rest goes on (out of combat) when that check failed
+	Is(F.session and F.session.level, 42, "the session keeps the level at its start")
+	Is(F.session and F.session.zone, SWAMP_NAME, "the Farming bar's zone: the map's name")
+	Is(G:Explain(769, GP.Options()).zone, SWAMP_NAME, "the page's zone of 769's camp is the Farming bar's name for it")
+	Is(GP.ZoneName(m769), SWAMP_NAME, "... the zone on the line too")
+	-- 99 more of 769 and 24 creatures Gold.lua lacks, one corpse each: 24 of 124 are unknown (19 %).
+	Loot(769, 99)
+	for npc = 1, 24 do Loot(900000 + npc, 1) end
+	Is(F.session.kills, 124, "124 corpses looted")
+	-- A /reload mid-session at a new level: the level and the corpses stay.
+	F:SaveSession()
+	local kept = E:GetPrivate("Farming").session
+	Check(kept and kept.level == 42 and kept.kills == 124, "the saved session keeps level and corpses")
+	F.session = nil
+	level = 43
+	F:RestoreSession()
+	level = 42
+	Check(F.session and F.session.level == 42 and F.session.kills == 124, "after /reload: the level at the start and the corpses")
+	Loot(769, 1)
+	Is(F.session.kills, 125, "the same corpse list goes on")
+	-- Skinning: a corpse looted before and skinned after counts once; an empty
+	-- corpse that is only skinned does not count (the skinning loot window
+	-- has the same creature GUID).
+	local guid = next(F.session.corpses)      -- a corpse looted before
+	lootGuids = { guid }
+	F:OnLootWindow()
+	World.Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-1", 8613)
+	F:OnLootWindow()
+	World.Fire("LOOT_CLOSED")
+	World.Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-2", 1240952)    -- Forever's own Skinning
+	lootGuids = { Guid(769) }
+	F:OnLootWindow()
+	Check(E:LootFromGathering(), "the loot window after your Skinning is marked")
+	World.Fire("LOOT_CLOSED")
+	Check(not E:LootFromGathering(), "... until it closes")
+	World.Fire("UNIT_SPELLCAST_SUCCEEDED", "target", "Cast-3", 8613)
+	Check(not E:LootFromGathering(), "someone else's Skinning marks nothing")
+	lootGuids = {}
+	Is(F.session.kills, 125, "skinning a looted corpse or an empty one adds no corpse")
+	-- Mob and Loot Info: a skinning window is no corpse and no drop; a corpse
+	-- looted tells its listeners.
+	local mobInfo = E:GetModule("MobInfo")
+	local slotType, slotLink, slotInfo = GetLootSlotType, GetLootSlotLink, GetLootSlotInfo
+	GetLootSlotType = function() return Enum and Enum.LootSlotType and Enum.LootSlotType.Item or 1 end
+	GetLootSlotLink = function() return "|cffffffff|Hitem:2318::::::::|h[Leichtes Leder]|h|r" end
+	GetLootSlotInfo = function() return nil, "" end
+	local heard
+	local listener = {}
+	mobInfo:RegisterCallback(listener, function(npcs) heard = npcs end)
+	EldoUIDB.mobInfo.mobs[769] = nil
+	World.Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-4", 8613)
+	lootGuids = { Guid(769) }
+	mobInfo:ScanLoot()
+	World.Fire("LOOT_CLOSED")
+	Check(EldoUIDB.mobInfo.mobs[769] == nil and heard == nil, "Mob and Loot Info: a skinning window records no corpse and no leather")
+	lootGuids = { Guid(769) }
+	mobInfo:ScanLoot()
+	local seen769 = EldoUIDB.mobInfo.mobs[769]
+	Check(seen769 and seen769.k == 1 and heard and heard[769], "a corpse looted is recorded and its listeners hear of it")
+	mobInfo:UnregisterCallback(listener)
+	EldoUIDB.mobInfo.mobs[769] = nil
+	GetLootSlotType, GetLootSlotLink, GetLootSlotInfo = slotType, slotLink, slotInfo
+	lootGuids = {}
+	G.seen = {}
+	F.session.elapsed = 101 / P769 / KPH769 / 0.9 * 3600
+	F.session.gold = 5000
+	-- A listener that fails does not stop the others (LG.Gold) nor the save.
+	local reported, handler = 0, geterrorhandler
+	geterrorhandler = function() return function() reported = reported + 1 end end
+	local broken = {}
+	F:RegisterCallback(broken, function() error("a broken listener") end)
+	level = 43     -- a level-up during the session: lv stays the level at its start
+	local farmedBefore = G:Farmed()
+	local record = F:Stop()
+	level = 42
+	F:UnregisterCallback(broken)
+	geterrorhandler = handler
+	Is(reported, 1, "a failing listener is reported")
+	Check(G:Farmed() ~= farmedBefore, "... and LG.Gold still heard of the session")
+	Check(record and record.lv == 42 and record.k == 125, "the saved session has lv and k")
+	local named = 0
+	for _ in pairs(record and record.n or {}) do named = named + 1 end
+	Is(named, F.MAX_NPCS, "n names at most 20 creatures")
+	Check(record.n[769] == 101 and record.n[900001] == 1 and record.n[900019] == 1 and record.n[900020] == nil,
+		"... the most looted, ties by the lower ID")
+	-- An old session without lv and n, from before package 5.
+	local old = { t = record.t - 86400, d = 600, g = 1000, v = 500, x = 0, i = 3, c = E.charKey }
+	table.insert(store.zones[SWAMP_NAME], old)
+	local rows = F:HistoryRows(SWAMP_NAME)
+	Check(#rows == 2 and rows[1].kills == 125 and rows[2].kills == nil, "the history shows the new and the old session")
+	Is(F:HistoryTotals(rows).sessions, 2, "the totals count both")
+	Is(#F:JournalRows(E.charKey, 0, math.huge), 2, "the journal reads both")
+	Is(F:JournalFacts(E.charKey).farmSessions, 2, "... and its facts")
+	-- Another character's session in the same zone: not yours.
+	table.insert(store.zones[SWAMP_NAME], { t = record.t - 100, d = 600, g = 900000, v = 0, x = 0, i = 1, c = "Andere - Realm",
+		lv = 42, n = { [769] = 50 }, k = 50 })
+	G.OnFarm()     -- as after a saved session (the two rows above came in by hand)
+
+	-- The page: the pace line, the switch, a new list only for a new factor
+	LG:Open("gold")
+	World.RunTimers(30)
+	local live = LG:GetPage("gold").frame
+	live.flow.scroll.GetHeight = function() return 100000 end
+	World.RunTimers(30)
+	Is(Plain(live.pace.text:GetText()), "Tempo: Modell (noch 2 von 3 Sitzungen mit Kills)", "the pace line: the model, 2 sessions to go")
+	Check(live.paceLineTip and live.paceLineTip:find("Median Eurer letzten 10", 1, true) and live.paceLineTip:find("× 0,9", 1, true),
+		"its tooltip: how it is worked out and your sessions")
+	Check(live.paceTip and live.paceTip:find("Der Faktor gilt ab 3 Sitzungen", 1, true), "the switch's tooltip says what is missing")
+	local zoneFarm = G:ZoneFarmed(SWAMP_NAME)
+	Is(zoneFarm and zoneFarm.sessions, 2, "your sessions in the zone, not the other character's")
+	local function Row(npc)
+		for _, row in ipairs(live.drawn) do if row.npc == npc then return row end end
+	end
+	local before = live.result
+	local ranks = calls.rank
+	Farm(40, 0.9)
+	World.RunTimers(30)
+	Check(live.result == before, "a second session: the factor does not count yet, the same list")
+	Farm(40, 0.9)
+	World.RunTimers(30)
+	Check(live.result ~= before, "the third session brings the factor: the list again")
+	Is(Plain(live.pace.text:GetText()), "Tempo: × 0,9 aus Euren 3 Sitzungen", "the pace line: × 0,9 from your 3 sessions")
+	local e769 = EntryOf(769)
+	Near(e769 and e769.kph, KPH769 * 0.9, "769: the model's kills per hour × 0,9")
+	before, ranks = live.result, calls.rank
+	Check(Find("4 Sitzungen:", TipText(769)), "the tooltip before the next session: 4 sessions in the zone")
+	local rowBefore = Row(769)
+	local notesBefore = rowBefore and rowBefore.texts and rowBefore.texts.notes
+	-- A line filled before, now off screen (a 600 px view at the top): filled again when it comes back.
+	live.flow.scroll.GetHeight = function() return 600 end
+	local far
+	for _, r in ipairs(live.drawn) do
+		if not r.pending and r.texts and r.top and r.top > 1500 then far = r end
+	end
+	Farm(40, 0.9)
+	World.RunTimers(30)
+	Check(live.result == before and calls.rank == ranks, "a session that leaves the factor: no new list")
+	Check(far and far.pending, "a filled line off screen is filled again when it comes into view")
+	live.flow.scroll.GetHeight = function() return 100000 end
+	live:FillVisible()
+	Is(Plain(live.pace.text:GetText()), "Tempo: × 0,9 aus Euren 4 Sitzungen", "... the pace line counts it")
+	-- The line: your sessions in the zone
+	local row = Row(769)
+	local measured = "gemessen hier " .. Plain(GP.PerHour(G:ZoneFarmed(SWAMP_NAME).gph)) .. "/h"
+	Check(row and Plain(row.texts.notes):find(measured, 1, true) == 1, "769's line: " .. measured .. " (" .. Plain(row and row.texts.notes) .. ")")
+	Check(row and row.texts.notes ~= notesBefore, "... painted again after the session")
+	local tipLines = TipText(769)
+	Check(Find("Tempo × 0,9 (Median aus 4 Sitzungen)", tipLines), "tooltip: the pace in the kills' sums")
+	Check(Find("Eure Sitzungen in Sümpfe des Elends", tipLines), "tooltip: your sessions in the zone")
+	Check(Find("5 Sitzungen:", tipLines) and Find("geplünderte Leichen/h", tipLines), "tooltip: sessions, gold and corpses per hour")
+	Check(Find("Zahlen der Farmleiste", tipLines), "tooltip: labeled as the Farming bar's numbers")
+	-- The switch, kept per character
+	live:SetFilter("pace", false)
+	World.RunTimers(30)
+	local savedUI = EldoUIDB.lootGuide[E.charKey].ui.gold
+	Is(savedUI.pace, false, "the switch is saved per character")
+	Is(Plain(live.pace.text:GetText()), "Tempo: Modell (Euer Tempo ist aus)", "switched off: the model")
+	Near(EntryOf(769).kph, KPH769, "... 769 at the model's pace")
+	Is(GP.Options().pace, false, "the options say so")
+	savedUI.pace = nil
+	Is(GP.Options().pace, true, "a cleared record: on")
+	live:SetFilter("pace", true)
+	World.RunTimers(30)
+
+	-- Mob and Loot Info: 49 corpses of 769 are too few for a note; with 120,
+	-- Thick Spider's Silk (20.1 % a kill, P_beute 0.86) in 5 of them is off.
+	-- New corpses come through Mob and Loot Info's callback ("seen").
+	EldoUIDB.mobInfo.mobs[769] = { n = "Todesstoßtarantel", k = 49, c = 0, i = { [4337] = 2, [4585] = 30 } }
+	G.OnSeen({ [769] = true })
+	World.RunTimers(3)
+	row = Row(769)
+	Check(row and not Plain(row.texts.notes):find("Beute weicht ab", 1, true), "49 corpses: no note")
+	-- the other drops about as the data expects (P_beute 0.86): only the silk is off
+	EldoUIDB.mobInfo.mobs[769] = { n = "Todesstoßtarantel", k = 120, c = 0,
+		i = { [4337] = 5, [4585] = 68, [12205] = 66, [1074] = 20, [10285] = 13, [5637] = 9 } }
+	G.OnSeen({ [769] = true })
+	World.RunTimers(3)
+	row = Row(769)
+	Check(row and Plain(row.texts.notes):find("Beute weicht ab", 1, true), "new corpses in Mob and Loot Info: the line says the loot differs")
+	tipLines = TipText(769)
+	Check(Find("Eure Beobachtung (Gegner- und Beuteinfo)", tipLines), "tooltip: your observation")
+	Check(Find("Geplünderte Leichen: 120", tipLines), "tooltip: the corpses")
+	local silk = Find("statt", tipLines)
+	Check(silk and silk:find("4 %% statt 23 %%"), "tooltip: the silk, seen against expected (" .. tostring(silk) .. ")")
+	Check(Find("Nur Leichen mit Beute werden gezählt", tipLines), "tooltip: why the rates are divided by P_beute")
+	local detailFrame2 = LG:GetPage("detail").create(UIParent)
+	wipe(texts)
+	local raw = {}
+	local flowText = P.FlowText
+	P.FlowText = function(flow, text, ...) raw[#raw + 1] = text return flowText(flow, text, ...) end
+	LG:GetPage("detail").show(detailFrame2, { npc = 769, gold = GP.Options() })
+	P.FlowText = flowText
+	Is(Find("statt"), silk, "the creature page shows the same line")
+	local warnHex = LG.Kit.Hex(unpack(LG.Kit.WARN))
+	local warned
+	for _, text in ipairs(raw) do if text:find("statt", 1, true) and text:find(warnHex, 1, true) then warned = true end end
+	Check(warned, "... in the warning color")
+	Check(Find("# Eure Beobachtung (Gegner- und Beuteinfo) | 120"), "... under its own caption")
+	-- Nothing compared: an honest line, no P_beute note.
+	local nothing = GP.ObservedLines({ drops = { corpses = 60, compared = 0, items = {}, lootChance = 0.5 } })
+	local nothingText = {}
+	for _, line in ipairs(nothing) do nothingText[#nothingText + 1] = line.text end
+	nothingText = table.concat(nothingText, " / ")
+	Check(nothingText:find("Von dieser Kreatur lässt sich noch nichts", 1, true) and not nothingText:find("Kein", 1, true)
+		and not nothingText:find("Nur Leichen mit Beute", 1, true), "nothing compared: says so (" .. nothingText .. ")")
+	-- LG:SeenItems gives the coins of the corpses.
+	local coinMob
+	for _, entry in ipairs(live.result.entries) do
+		if entry.mob.coins > 0 and not coinMob then coinMob = entry end
+	end
+	Check(coinMob ~= nil, "a creature with coins in the list")
+	EldoUIDB.mobInfo.mobs[coinMob.npc] = { k = 60, c = 60 * math.floor(coinMob.mob.coins * 3), i = {} }
+	local coinCheck = G:DropCheck(coinMob.npc)
+	Check(coinCheck and coinCheck.coins and math.abs(coinCheck.coins.seen - math.floor(coinMob.mob.coins * 3)) < 1e-9
+		and coinCheck.coins.off, "LG:SeenItems gives the coins: three times the data's mean is off")
+	GP.Forget()
+	local coinTip = TipText(coinMob.npc)
+	Check(Find("Münzen: Ø", coinTip), "the tooltip names the coins that differ")
+	Is(Find("Nur Leichen mit Beute", coinTip), nil, "a creature with coins: no P_beute note")
+	EldoUIDB.mobInfo.mobs[coinMob.npc] = nil
+	-- Mob and Loot Info off: no note, no error
+	E:SetModuleEnabled("MobInfo", false)
+	GP.Forget()
+	live:Draw(true)
+	row = Row(769)
+	Check(row and not Plain(row.texts.notes):find("Beute weicht ab", 1, true), "Mob and Loot Info off: no note")
+	Is(Find("Eure Beobachtung", TipText(769)), nil, "... and no block in the tooltip")
+	E:SetModuleEnabled("MobInfo", true)
+	EldoUIDB.mobInfo.mobs[769] = nil
+	-- Leave the store as it was: no sessions, no factor (the last one deleted
+	-- through the Farming bar, which tells LG.Gold).
+	local last = store.zones[SWAMP_NAME][1]
+	Wipe()
+	store.zones[SWAMP_NAME] = { last }
+	F:DeleteSession(SWAMP_NAME, last)
+	World.RunTimers(1)
+	Is(store.zones[SWAMP_NAME], nil, "the last session deleted")
+	LG:Close()
+	World.RunTimers(30)
+	Is(G:PaceFactor(), nil, "sessions gone: no factor")
+	-- A median above 2 is bounded, and the tooltip says so.
+	for _ = 1, 3 do Farm(40, 3) end
+	World.RunTimers(3)
+	Near(G:PaceFactor(), 2, "a median of 3: the factor is bounded to 2")
+	GP.Forget()
+	Check(Find("Tempo × 2 (begrenzt; Median 3 aus 3 Sitzungen)", TipText(769)), "the tooltip: bounded, with the median")
+	Wipe()
+	G.OnFarm()
+end
+
+---------------------------------------------------------------------------
 -- 14. Time (machine-dependent; printed, failing only far off)
 ---------------------------------------------------------------------------
 local function Best(fn)
@@ -895,6 +1201,18 @@ Check(rank42 < 0.5 and rankAll < 1 and redraw < 0.25, "ranking and drawing take 
 ---------------------------------------------------------------------------
 do
 	for id in pairs(LD.goldItems) do itemNames[id] = itemNames[id] or ("Gegenstand " .. id) end
+	-- Package 5 on every line: 20 sessions of yours (the pace factor counts)
+	-- and Mob and Loot Info with 100 corpses of every creature.
+	local farmZones = E.Farming:Store().zones
+	farmZones["Testzone 1400"] = {}
+	for i = 1, 20 do
+		table.insert(farmZones["Testzone 1400"], { t = 1000 + i, d = 1800, g = 20000, v = 10000, x = 0, i = 5, k = 60,
+			c = E.charKey, lv = 42, n = { [769] = 60 } })
+	end
+	G.OnFarm()
+	local mobStore = EldoUIDB.mobInfo.mobs
+	for npc in pairs(LD.goldMobs) do mobStore[npc] = { k = 100, c = 5000, i = { [4337] = 10 } } end
+	Check(G:PaceFactor() ~= nil, "frames: with your pace factor")
 	local function Ms(fn)
 		collectgarbage("collect")
 		local started = os.clock()
@@ -961,6 +1279,12 @@ do
 	Check(caches < 5, "the page's caches stay under 5 MB")
 	Check(openMax < 100 and moreTime < 100 and repaintTime < 100 and refreshTime < 100 and redrawTime < 100
 		and steps[math.ceil(#steps / 2)] < 50, "no frame of the page near a tenth of a second")
+	local farmRepaint = Best3(function() view:RepaintFarm() end)
+	print(("frames with sessions and Mob and Loot Info on every line: a saved session repaints in %.1f ms"):format(farmRepaint))
+	Check(farmRepaint < 100, "a saved session repaints quickly")
+	farmZones["Testzone 1400"] = nil
+	for npc in pairs(LD.goldMobs) do mobStore[npc] = nil end
+	G.OnFarm()
 	saved.scope = nil
 	LG:Close()
 	World.RunTimers(3)

@@ -402,7 +402,8 @@ function LG:InstanceLoot(key)
 end
 
 -- Items you saw drop from a creature that the data does not list:
--- { itemID = drops }, kills. Read-only from Mob and Loot Info's store.
+-- { itemID = drops }, kills, copper (the coins of those corpses together).
+-- Read-only from Mob and Loot Info's store.
 function LG:SeenItems(npc)
 	npc = tonumber(npc)
 	if not npc or not self:ObservedAvailable() then return end
@@ -410,7 +411,7 @@ function LG:SeenItems(npc)
 	if type(store) ~= "table" or store.v ~= 1 or type(store.mobs) ~= "table" then return end
 	local mob = store.mobs[npc]
 	if type(mob) ~= "table" or type(mob.i) ~= "table" then return end
-	return mob.i, tonumber(mob.k) or 0
+	return mob.i, tonumber(mob.k) or 0, tonumber(mob.c) or 0
 end
 
 -- True when every source of an item is a raid or world boss WoW: Forever

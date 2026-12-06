@@ -7,14 +7,27 @@
 -- looted or clicked for you.
 --
 -- Corpses looted: the corpses whose loot window you opened in the open
--- world, out of combat, each one once per session. They come from the loot
--- window's own sources (GetLootSourceInfo); a hidden source is skipped. It
--- counts what you looted, not what you killed.
+-- world, each one once per session, also in combat (looting between two
+-- mobs). They come from the loot window's own sources (GetLootSourceInfo);
+-- a hidden (secret) source or slot count is skipped untouched. It counts
+-- what you looted, not what you killed: a corpse without loot opens no
+-- loot window and is not counted, and neither does the loot window of your
+-- own skinning, mining, herb gathering or pick pocketing
+-- (E:LootFromGathering, Core/LootKind.lua): skinning an empty corpse is no
+-- corpse looted.
 --
 -- A saved session also keeps which of your characters farmed it (c =
 -- charKey), so My Adventure reads it as the journal source
 -- "farming": one "farm" row per session (older sessions count for all your
--- characters and stay out of the journal).
+-- characters and stay out of the journal). Since the Loot Guide's gold farm
+-- guide reads them (BAUPLAN package 5) a new session also keeps the
+-- character's level at its start (lv) and the corpses looted per creature
+-- (n = { [npcID] = count }, the MAX_NPCS most looted); older sessions have
+-- neither and stay readable.
+--
+-- M:RegisterCallback(owner, fn): fn(record) after a session was saved, and
+-- fn(nil) after one was deleted. Others (the Loot Guide) listen here;
+-- Farming itself depends on none of them.
 local _, E = ...
 local L = E.L
 
@@ -80,13 +93,41 @@ local function Short(n)
 end
 
 ---------------------------------------------------------------------------
+-- Who listens for saved sessions (the gold farm guide)
+---------------------------------------------------------------------------
+local callbacks = {}
+
+function M:RegisterCallback(owner, fn)
+	if owner == nil or type(fn) ~= "function" then return end
+	callbacks[owner] = fn
+end
+
+function M:UnregisterCallback(owner)
+	if owner ~= nil then callbacks[owner] = nil end
+end
+
+local function Saved(record)
+	for _, fn in pairs(callbacks) do
+		local ok, err = pcall(fn, record)
+		if not ok then geterrorhandler()(err) end
+	end
+end
+
+---------------------------------------------------------------------------
 -- The session
 ---------------------------------------------------------------------------
 -- session = { started, elapsed (seconds before the current run), running
--- since, paused, gold, value, items, xp, zone, looted = { itemID = count } }
+-- since, paused, gold, value, items, xp, zone, level (at the start),
+-- looted = { itemID = count }, kills, corpses = { [guid] = true } }
 M.session = nil
+M.MAX_NPCS = 20           -- creatures a saved session names in n (the most looted)
 
 local function Now() return GetTime() end
+
+local function PlayerLevel()
+	local level = UnitLevel and Clean(Try(UnitLevel, "player"))
+	return type(level) == "number" and level > 0 and level or nil
+end
 
 function M:Elapsed()
 	local s = self.session
@@ -106,7 +147,8 @@ end
 function M:Start()
 	if self.session and self.session.runningSince then return end
 	if not self.session then
-		self.session = { elapsed = 0, gold = 0, value = 0, items = 0, xp = 0, kills = 0, corpses = {}, zone = ZoneName(), looted = {}, startedAt = time() }
+		self.session = { elapsed = 0, gold = 0, value = 0, items = 0, xp = 0, kills = 0, corpses = {}, zone = ZoneName(),
+			level = PlayerLevel(), looted = {}, startedAt = time() }
 		self.goalReached = false
 	end
 	self.session.runningSince = Now()
@@ -131,6 +173,33 @@ function M:Running()
 	return self.session and self.session.runningSince ~= nil
 end
 
+-- The creature of a corpse's GUID ("Creature-0-server-instance-zone-npcID-spawn").
+local function NpcOf(guid)
+	if type(guid) ~= "string" then return nil end
+	return tonumber(guid:match("^%a+%-%d+%-%d+%-%d+%-%d+%-(%d+)%-"))
+end
+
+-- Corpses looted per creature, { [npcID] = count }: the MAX_NPCS most looted
+-- (ties: the lower ID), or nil without any.
+function M.CorpseCounts(corpses)
+	local counts, list = {}, {}
+	for guid in pairs(type(corpses) == "table" and corpses or {}) do
+		local npc = NpcOf(guid)
+		if npc then
+			if not counts[npc] then list[#list + 1] = npc end
+			counts[npc] = (counts[npc] or 0) + 1
+		end
+	end
+	if #list == 0 then return nil end
+	table.sort(list, function(a, b)
+		if counts[a] ~= counts[b] then return counts[a] > counts[b] end
+		return a < b
+	end)
+	local out = {}
+	for i = 1, math.min(#list, M.MAX_NPCS) do out[list[i]] = counts[list[i]] end
+	return out
+end
+
 -- Stop: save the session under its zone and clear the bar.
 function M:Stop()
 	local s = self.session
@@ -139,7 +208,7 @@ function M:Stop()
 	local record
 	if self:Elapsed() >= 60 and (s.gold > 0 or s.value > 0 or s.xp > 0) then
 		record = { t = s.startedAt, d = floor(s.elapsed), g = floor(s.gold), v = floor(s.value), x = s.xp, i = s.items,
-			k = (s.kills or 0) > 0 and s.kills or nil, c = E.charKey }
+			k = (s.kills or 0) > 0 and s.kills or nil, c = E.charKey, lv = s.level, n = M.CorpseCounts(s.corpses) }
 		local store = self:Store()
 		store.zones[s.zone] = store.zones[s.zone] or {}
 		local list = store.zones[s.zone]
@@ -150,6 +219,7 @@ function M:Stop()
 	self:Refresh()
 	if record and E.Journal and E.Journal.Changed then E.Journal:Changed("farming") end
 	if record and self.history and self.history:IsShown() then self:RefreshHistory() end
+	if record then Saved(record) end
 	return record
 end
 
@@ -323,14 +393,15 @@ function M:OnLoot(text)
 end
 
 -- Corpses looted: creature sources of the open loot window, each once.
--- Open world and out of combat only; a secret source is skipped untouched.
+-- Open world only; in combat too (looting between two mobs), since a
+-- secret slot count or source is skipped untouched either way.
 local function IsCorpse(guid)
 	if E:IsSecret(guid) or type(guid) ~= "string" then return false end
 	return guid:find("^Creature%-") ~= nil or guid:find("^Vehicle%-") ~= nil
 end
 
 function M:OnLootWindow()
-	if InCombatLockdown() then return end
+	if E.LootFromGathering and E:LootFromGathering() then return end
 	if IsInInstance and Clean(Try(IsInInstance)) ~= false then return end
 	if not (GetNumLootItems and GetLootSourceInfo) then return end
 	local slots = Clean(Try(GetNumLootItems))
@@ -742,6 +813,7 @@ function M:DeleteSession(zone, record)
 			if #list == 0 then zones[zone] = nil end
 			if E.Journal and E.Journal.Changed then E.Journal:Changed("farming") end
 			if self.history and self.history:IsShown() then self:RefreshHistory() end
+			Saved(nil)
 			return true
 		end
 	end
@@ -846,7 +918,7 @@ function M:SaveSession()
 	store.session = {
 		elapsed = self:Elapsed(), running = self:Running() or nil, paused = s.paused,
 		gold = s.gold, value = s.value, items = s.items, xp = s.xp, kills = s.kills, corpses = s.corpses, zone = s.zone,
-		looted = s.looted, startedAt = s.startedAt, savedAt = time(), goalReached = self.goalReached or nil,
+		level = s.level, looted = s.looted, startedAt = s.startedAt, savedAt = time(), goalReached = self.goalReached or nil,
 	}
 end
 
@@ -860,6 +932,7 @@ function M:RestoreSession()
 		elapsed = saved.elapsed, gold = tonumber(saved.gold) or 0, value = tonumber(saved.value) or 0,
 		items = tonumber(saved.items) or 0, xp = tonumber(saved.xp) or 0, zone = saved.zone or ZoneName(),
 		kills = tonumber(saved.kills) or 0, corpses = type(saved.corpses) == "table" and saved.corpses or {},
+		level = tonumber(saved.level),
 		looted = type(saved.looted) == "table" and saved.looted or {}, startedAt = saved.startedAt or time(),
 		paused = saved.paused or (not saved.running and "paused") or nil,
 	}
