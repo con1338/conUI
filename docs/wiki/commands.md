@@ -79,6 +79,7 @@ Commands that belong to one module.
 | `/eui journey [section\|text]` | My Adventure | Open or close My Adventure, on a section or searched; also `data`, `report`, `check`, `export` and `import` ([all of them](my-adventure.md#commands)) |
 | `/eui jot [text]` | My Adventure | Write a quick journal note here and now |
 | `/eui adventure [on\|off\|toggle\|<section>]` | My Adventure | Switch My Adventure on or off, open its settings, or open a section |
+| `/eui gold` | Loot Guide | The Loot Guide on the Gold farming tab |
 | `/eui attune [name]` | Loot Guide | The Loot Guide on the Attunements tab, or one attunement by name |
 | `/eui sim [bis\|char\|stop]` | Loot Guide | The Loot Guide simulator: open its window, or start or stop a run |
 | `/eui tour lootguide`, `/eui tour journal` | Loot Guide | Start the Loot Guide or My Adventure tour again |

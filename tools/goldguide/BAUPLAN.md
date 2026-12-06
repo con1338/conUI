@@ -1,8 +1,9 @@
 # Bauplan: Gold-Farm-Guide im Loot Guide
 
 Stand: 2026-12-05. Der Nutzer hat entschieden (Abschnitt „Entscheidungen des Nutzers“). **Paket 1 (Daten) und Paket 2
-(Rechnung) sind umgesetzt** (Branch `claude/goldguide-data`, Abschnitt 6.1); die Seite (Paket 3) folgt. Für Spieler ist
-der Guide noch nicht sichtbar. Je Paket: Untersitzung, Prüfung, Gegenprüfung, PR.
+(Rechnung) sind umgesetzt** (Branch `claude/goldguide-data`, Abschnitt 6.1), **Paket 3 (die Seite „Gold farmen“) auch**
+(Branch `claude/goldguide-page`, Abschnitt 6.1): Seit Paket 3 ist der Guide für Spieler sichtbar (Reiter „Gold farmen“,
+`/eui gold`). Je Paket: Untersitzung, Prüfung, Gegenprüfung, PR.
 
 Wunsch des Nutzers (Horde, PvE, EU, deutscher Client, Stufe 42, spielt allein): Der Guide zeigt, **welche Stellen sich
 gerade lohnen, um Gold zu farmen**. Zuerst Mobs und ihre Drops, als Zusatz eventuell Angeln; Kürschnern, Kräuter und
@@ -585,13 +586,14 @@ Welt-Drops), fehlen dort aber.
 ### 6.1 Pakete
 
 Reihenfolge so, dass jedes Paket für sich prüfbar ist und das nächste darauf steht. **Erledigt: Pakete 1 und 2**
-(2026-12-05, Branch `claude/goldguide-data`); was anders kam als geplant, steht unter der Tabelle.
+(2026-12-05, Branch `claude/goldguide-data`), **Paket 3** (2026-12-05, Branch `claude/goldguide-page`); was anders kam
+als geplant, steht unter der Tabelle.
 
 | # | Inhalt | Dateien | Tests | Annahme (fertig, wenn …) | Größe |
 |---|---|---|---|---|---|
 | 1 ✅ | **Daten im Generator:** Client-Tabelle `FactionTemplate` in die Momentaufnahme; `gen/gold.py` schreibt `Gold.lua` (Abschnitt 2.1, kompakt oder je Item nach Frage 1); `L.mobs` um `LD.goldNames`; Zählung in `Core.lua`; Version `con-3`; Händlerpreise mit Forever-Abgleich (2.2) | `tools/lootdata/export.py`, `build_db.sh` (nur Liste der Client-Tabellen), `gen/gold.py`, `gen/locale.py`, `gen/core.py`, `generate.py` (`GENERATORS`), `overrides/version.json`, `EldoUI_LootData/Gold.lua`, `.toc`, `Locale/deDE.lua`, `Core.lua`, beide READMEs; ggf. `tools/forever/gen/` | `test_generate.py` mit Fixture (Gruppen, Chance 0, Referenzen mit `maxcount`, Welt-Drop-Pauschale, Questdrop, Event-Bedingung, Fraktionen, Münzen, Respawn); `--check` byte-gleich bei zweitem Lauf; Größe im Bericht | `--check` grün, alle bestehenden Dateien bis auf `Core.lua`/`deDE.lua`/`.toc` unverändert, Gold.lua ≤ 1 MB (kompakt), Stichproben gegen den Prototyp gleich | groß |
 | 2 ✅ | **Rechnung und Tests:** Modul `LootGuide/Gold.lua` (Wert pro Kill, Preiswahl 1.3, Qualitätsfaktoren, Kills/h 1.2, Gruppen, Filter 1.4, Zwischenspeicher); kein UI | `EldoUI/Modules/LootGuide/Gold.lua`, `.toc`/Ladeliste | `tools/lootguide/test_gold.lua` (Lua 5.1, Stub-Daten und Stub-Preis-DB): Händler/Auktion/grau/gebunden, Netto-Anteil, „unsicher“, kein Scan, Pauschale mit Faktor, Kills/h-Grenzen, Filter Horde/Allianz, Leistung (≤ 100 ms für alle Mobs im Test-Lua) | Tests grün, `luacheck` sauber, Ergebnisse auf echten Daten mit fester Preisliste gleich dem Prototyp (±1 %) | mittel |
-| 3 | **Seite im Loot Guide:** „Gold farmen“ mit Filtern, Einträgen, Tooltip, Karte, Kreatur-Seite für Gold-Mobs; deutsche Texte | `UI/Pages/Gold.lua`, `Places.lua` (Spawns aus `LD.goldSpawns`), Kreatur-Seite, `EldoUI_Locale_deDE` | Lua-Tests der Lese-Wege (Spawn-Fallback, Namen), `tools/locale/deDE.py check`, Harness-Screenshot | Seite zeigt die Rangliste ohne Scan (Hinweis) und mit Scan; Karte und Kreatur-Seite gehen für alte und neue Mobs; kein Rechnen im Kampf | mittel–groß |
+| 3 ✅ | **Seite im Loot Guide:** „Gold farmen“ mit Filtern, Einträgen, Tooltip, Karte, Kreatur-Seite für Gold-Mobs; deutsche Texte | `UI/Pages/Gold.lua`, `Places.lua` (Spawns aus `LD.goldSpawns`), Kreatur-Seite, `EldoUI_Locale_deDE` | Lua-Tests der Lese-Wege (Spawn-Fallback, Namen), `tools/locale/deDE.py check`, Harness-Screenshot | Seite zeigt die Rangliste ohne Scan (Hinweis) und mit Scan; Karte und Kreatur-Seite gehen für alte und neue Mobs; kein Rechnen im Kampf | mittel–groß |
 | 4 | *(Entscheidung 9: nach Paket 3 entscheiden)* **Angebotszahl im Vollscan:** `n`/`q` je Tag im Auktions-Modul, Anzeige der Liquidität | `EldoUI/Modules/Auction.lua` | Tests des Speicherformats (alte Daten bleiben lesbar), Größe der SavedVariables | alte Preisdaten unverändert lesbar | klein–mittel |
 | 5 | **Eichen und daneben stellen:** Farming-Sitzungen je Zone neben der Schätzung; persönlicher Tempo-Faktor; `lv` in neuen Sitzungen; MobInfo-Hinweis bei abweichenden Drops | `Farming.lua` (ein Feld), `LootGuide/Gold.lua`, `UI/Pages/Gold.lua` | Tests: Faktor erst ab 3 Sitzungen, alte Sitzungen ohne `lv` zählen nicht für den Faktor | Schätzung und Messung stehen nebeneinander; Faktor nachvollziehbar im Tooltip | klein–mittel |
 | 6 | *(Entscheidung 7: ja, als letztes Paket, ohne Schwärme)* **Angeln:** `LD.goldFish` (Fang-Tabellen, Fertigkeit je Gebiet), Reiter „Angeln“ mit Wert pro Wurf × eigenen Würfen/h aus dem Fanglog | `gen/gold.py`, `Gold.lua`, `UI/Pages/Gold.lua`, `Fishing.lua` (nur lesen) | Generator-Fixture; Lua-Tests der Rechnung | Zonen sortiert nach Wert pro Stunde mit eigener Wurfzahl; Hinweis bei fehlender Fertigkeit | klein–mittel |
@@ -684,6 +686,57 @@ bestätigte die erwarteten Mengen aller Mobs (0,03 %), Münzen, Fraktionen, Bän
 - Kleinigkeiten: Schutz für fehlende Tabellen, alte Ranglisten werden bei einem neuen Preisstand verworfen,
   `gold_overlay` übernimmt auch Forevers Qualität (9 Items), leere Referenzen fallen samt Verweis weg (bei `be949c5`
   gibt es nach der Preis-0-Regel keine mehr).
+
+**Paket 3, umgesetzt** (Commits „Gold farm guide: the ways the page needs“ und „Gold farm guide: the Gold farming
+page“): `EldoUI/Modules/LootGuide/UI/Pages/Gold.lua`, ein Reiter nach „Welt“ (`order` 35, `/eui gold`, Seitenschalter
+`pages.gold` unter Loot Guide > Seiten). Wie in Abschnitt 3, mit diesen Abweichungen und Entscheidungen:
+
+- **Wie viele Einträge:** „Spitze“ und „Gut“ ganz, darunter die nächsten **40** („Weitere“), jeder Klick auf „Mehr zeigen“
+  100 mehr. Bei Stufe 42 sind es 168 Einträge (Spitze 2, Gut 14 ohne Scan), mit „alle Stufen“ 1 368 (offene Welt, ohne Elite); was weit unter
+  „Gut“ liegt, hilft beim Farmen nicht, die Liste bleibt kurz zum Lesen. Flüssig bleibt sie ohnehin: Die Seite baut eine
+  Zeile erst, wenn sie ins Bild rollt (`P.Flow` virtuell, wie die Welt-Seite), und rechnet die Teile einer Zeile
+  (`Explain`) erst dann.
+- **Die Zeile:** Name, Zone, Stufe, Gold pro Kill, ≈ Gold/h (ganze Gold, darunter Silber), die drei wertvollsten Teile
+  (Münzen zählen als Teil; Pauschalen gleicher Qualität und Bindung zusammengefasst, die Daten trennen sie nach Art und
+  Entzauberungsband), Preisalter, Hinweise. Kein Porträt (die 896 Kreaturen nur aus `goldNames` haben keine Display-ID)
+  und kein „16 s/Kill“ der Skizze (statt der Kampfzeit steht dort Gold pro Kill; die Zeit steht im Tooltip). „Deine
+  Sitzungen in …“ bleibt Paket 5.
+- **Item-Namen** kommen aus dem Spiel über `LG:RequestItem`, den gedrosselten Lader des Loot Guides (er wartet wie
+  `Item:ContinueOnItemLoad` auf `GET_ITEM_INFO_RECEIVED`/`ITEM_DATA_LOAD_RESULT`, fragt aber höchstens einige je Sekunde);
+  kommt ein Name, malt die Seite nur die sichtbaren Zeilen neu, ohne die Liste neu aufzubauen. Bis dahin steht der Name
+  aus `LD.items` bzw. dem Sprachpaket oder „…“.
+- **Lager und Karte passen meist, nicht immer:** Die Rechnung nimmt das Lager mit den meisten *erwarteten Exemplaren*, die
+  Karte (`LG:SpawnPoints`) ordnet nach *Spawnpunkten*. Gemessen über alle 2 843 Kreaturen: 2 732 Mal ist das Lager der
+  Rechnung das erste Kartenlager, 92 Mal ein späteres, 18 Mal liegt es 5 bis 82 Yards neben einem Kartenlager (andere
+  Lagermitte durch anteilige Punkte), einmal 193 Yards (8555). Darum beginnt der Karten-Knopf mit dem Lager der Rechnung
+  (dem nächsten Kartenlager bis 100 Yards; `LG:CycleCamps` hat dafür ein `first`), dann kommen die anderen; ohne Treffer
+  sagt sein Tooltip, dass die Karte die Lager nach Spawnpunkten zeigt. Der Tooltip nennt „erwartete Exemplare“, nie
+  „Spawns“.
+- **Kreatur-Seite:** die Detailseite mit `{ npc, gold = true }`. Name, Stufe und Rang einer Kreatur nur aus `goldNames`
+  kommen aus `LG.Gold:Mob` (Name über `LG:DataName("mob", …)`, also deutsch aus `Locale/deDE.lua`); `LG:Mob` und seine
+  Leser bleiben unverändert (getestet). Darunter „Gold pro Kill – Werte, keine Chancen“: Münzen, jedes Item mit Menge ×
+  Wert und Quelle, die Pauschalen in einer Zeile, die Summe; die Beute aus `LD.loot` mit Chancen folgt, wenn es sie gibt.
+- **`LG:SpawnPoints`** liest `LD.goldSpawns`, wenn `LD.spawns` die Kreatur nicht hat; das sind nur Kreaturen ohne
+  `LD.mobs`-Eintrag (geprüft: keine der 896 steht in `LD.mobs`), andere Leser ändern sich nicht.
+- **An `LG.Gold`** kamen drei kleine Dinge dazu, weil die Seite sie braucht: `HasData()` (alte Daten erkennen), `Mob(npc)`
+  (oben) und die Nachricht „gold“ auf dem Bus, wenn die Summen verworfen werden (neue Preise, Daten, Stufe,
+  Verzauberer): So rechnet eine offene Seite neu, ohne eigenen Preis-Lauscher und ohne Wettlauf mit den 5 s Sammelzeit.
+  `LG:UpdatePageEmpty` (Fenster) zeigt den leeren Zustand, wenn das Rechnen nach dem Öffnen fertig wird.
+- **Tooltip:** wie das Beispiel, gekürzt auf die 8 wertvollsten Teile; der Rest steht als eine Zeile „N weitere Teile“ mit
+  Summe (ein Mob hat bis zu 30 Teile, die meisten unter 1 Kupfer pro Kill; die Summe bleibt genau). Dazu die Grenze
+  („Euer Tempo“ oder „der Respawn“ mit dem Tempo allein), „ohne Auktionspreis: N von M“, „unsicher“, „hängt an einem
+  Gegenstand“ und „Entzauberungswert ab 3 Tagen Preisen“.
+- **Nie im Kampf:** Die Seite fragt `LG.Gold` im Kampf nichts (weder Rangliste noch Tooltip-Rechnung), zeigt „Im Kampf
+  wird nichts berechnet“ und rechnet nach `PLAYER_REGEN_ENABLED`; das Fenster schließt sich im Kampf ohnehin.
+- **Gemessen** (`tools/lootguide/test_gold_page.lua`, Lua 5.1 im Container, bestes von drei, maschinenabhängig):
+  Rangliste Stufe 42 kalt (Dekodieren eingeschlossen) 26–28 ms, alle Stufen kalt 72–73 ms; mit dekodierten Datensätzen
+  (neue Preise) 8–9 bzw. 52–54 ms; die Seite verteilt „alle Stufen“ auf 12 Frames zu höchstens 250 Kreaturen. Seite
+  öffnen bei Stufe 42 (Rangliste, Zeichnen, Tooltip-Teile der sichtbaren Zeilen) 75–107 ms beim ersten Mal, die Liste neu
+  zeichnen 4–8 ms (alle 56 Zeilen gebaut, ein sehr hohes Fenster), Item-Namen nachladen und die Zeilen neu malen 5–6 ms.
+- **Tests:** `test_gold_page.lua` (117 Prüfungen; in `check_all.sh`), Mutationen siehe Commit-Bericht: Hinweis ohne Scan,
+  Gruppen, Stufen-Standard, Erhalt der Filter, `goldSpawns`-Rückfall, Kreatur-Seite für `goldNames`, Rechnen im Kampf,
+  `LG:Mob` (Rückfall auf Gold-Namen und veränderte Datensätze), Lager im Tooltip, Karten-Knopf ohne Lager der Rechnung,
+  kein Neurechnen bei neuen Preisen: jede schlägt fehl.
 
 ### 6.2 Offene Fragen an den Nutzer
 
