@@ -4,7 +4,8 @@ Stand: 2026-12-05. Der Nutzer hat entschieden (Abschnitt „Entscheidungen des N
 (Rechnung) sind umgesetzt** (Branch `claude/goldguide-data`, Abschnitt 6.1), **Paket 3 (die Seite „Gold farmen“) auch**
 (Branch `claude/goldguide-page`, Abschnitt 6.1): Seit Paket 3 ist der Guide für Spieler sichtbar (Reiter „Gold farmen“,
 `/eui gold`). **Paket 5 (Eichen und daneben stellen)** ist umgesetzt (2026-12-06, Branch `claude/goldguide-calibrate`,
-Abschnitte 1.2 „Eichen“ und 6.1). Je Paket: Untersitzung, Prüfung, Gegenprüfung, PR.
+Abschnitte 1.2 „Eichen“ und 6.1). **Paket 6 (Angeln)** ist umgesetzt (2026-12-06, Branch `claude/goldguide-fishing`,
+Abschnitte 4 und 6.1). Je Paket: Untersitzung, Prüfung, Gegenprüfung, PR.
 
 Wunsch des Nutzers (Horde, PvE, EU, deutscher Client, Stufe 42, spielt allein): Der Guide zeigt, **welche Stellen sich
 gerade lohnen, um Gold zu farmen**. Zuerst Mobs und ihre Drops, als Zusatz eventuell Angeln; Kürschnern, Kräuter und
@@ -564,33 +565,76 @@ Fassung im Sprachpaket (`tools/locale/deDE.py check` muss grün sein); die Mob-N
 
 ## 4. Angeln (Zusatz)
 
-**Datenlage** (gemessen, `proto/fishing.py` bis `14c123f`):
+*Stand nach Paket 6 (2026-12-06, umgesetzt; was anders kam als geplant, steht in 6.1 unter „Paket 6, umgesetzt“).*
+
+**Datenlage** (classic-db @ `be949c5`):
 
 | Quelle | Inhalt |
 |---|---|
-| `fishing_loot_template` | 135 Gebiete (Zonen und Unterzonen, Schlüssel = AreaTable-ID), 155 Zeilen; fast alle verweisen auf wenige gemeinsame Referenztabellen je Stufe |
-| `skill_fishing_base_level` | 65 Gebiete mit nötiger Fertigkeit (z. B. Tanaris 205, Östliche Pestländer 330); 9 davon (Instanzen) ohne Fang-Tabelle |
-| Fischschwärme (`gameobject_template` Typ 25) | 33 Arten, 24 mit Spawn, 1 471 Spawns; Loot über `gameobject_loot_template`; aktiv ist nur ein Teil (Pools: `pool_gameobject` 20 081 Zeilen, `pool_template` 4 090) |
-| conUI heute | `Fishing.lua`: Fanglog je Zone und Stelle, Würfe und Fänge je Sitzung, Fertigkeitsanstiege; `Gathering`: gefundene Schwärme als Kartenpunkte. In `EldoUI_LootData` nichts zum Angeln |
+| `fishing_loot_template` | 135 Gebiete (Zonen und Unterzonen, Schlüssel = AreaTable-ID), 155 Zeilen; fast alle verweisen auf wenige gemeinsame Referenztabellen je Stufe (11000–11106); Questfische mit negativer Chance, Winterkalmar/Sommerbarsch nur mit Jahreszeit-Bedingung |
+| `skill_fishing_base_level` | 65 Gebiete mit nötiger Fertigkeit (−70 bis 330, z. B. Dun Morogh −70, Tanaris 205, Östliche Pestländer 330); 9 davon ohne eigene Fang-Tabelle (meist Instanzen) |
+| Client-Tabelle `AreaTable` (Classic Era 1.15.9.70576) | die Zone (`ParentAreaID`) und Karte (`ContinentID`) jeder Unterzone; neu in der Momentaufnahme (`export.py`, nur diese drei Spalten, sha256 geprüft) |
+| Fischschwärme | **nicht Teil des Guides** (Entscheidung des Nutzers) |
+| conUI | `Fishing.lua`: Fanglog je Zone und Stelle, seit Paket 6 die letzten 20 Angel-Sitzungen je Charakter; `Gold.lua`: `LD.goldFish` (129 Gebiete der offenen Welt) und `LD.goldFishItems` (79 Items) |
 
-**Wert pro Wurf** zu Händlerpreisen: Zonen mit Fertigkeit 330 (Östliche Pestländer, Winterquell, Silithus, Brennende
-Steppe) 23,9 Kupfer (Plattenpanzerfisch, erhebliche Heiltränke), Küste von Azshara 17,2, Tanaris 9,5, Zonen mit 205
-(Hinterland, Teufelswald, Un'Goro) 8,3.
+**Was der Kern rechnet** (CMaNGOS classic, `mangos-classic` @ `cd5e79c`, Stand 2026-12-06):
 
-**Gold pro Stunde Angeln** lässt sich schätzen als Würfe/h × Wert pro Wurf × Fangquote:
+- **Welches Gebiet:** `TerrainManager::GetZoneAndAreaIdByAreaFlag` (`src/game/Maps/GridMap.cpp`): `areaid` ist das Gebiet unter dem
+  Schwimmer, `zoneid` dessen `ParentAreaID` aus `AreaTable` (die Zone selbst, wenn es keine Eltern hat). In der Classic-Tabelle hat
+  keine Unterzone der Angelgebiete selbst wieder Eltern; es gibt also genau zwei Stufen.
+- **Welche Fertigkeit:** `GameObject::Use` (`src/game/Entities/GameObject.cpp`, `GAMEOBJECT_TYPE_FISHINGNODE`):
+  `zone_skill = GetFishingBaseSkillLevel(subzone)`, bei 0 die der Zone; hat keine einen Eintrag, schreibt der Kern einen Fehler ins
+  Log und rechnet mit 0 weiter. Ein Eintrag mit 0 zählt darum wie keiner.
+- **Welche Fang-Tabelle:** `Loot::CreateLoot` (`src/game/Loot/LootMgr.cpp`, `LOOT_FISHING`): `FillLoot(subzone)`, und nur wenn es
+  dafür keine Tabelle gibt, `FillLoot(zone)`. **Kein weiterer Rückfall** über die Zone hinaus. Eine Instanz ohne Tabelle (z. B.
+  Blackrock-Gebirge 25) gibt also keinen Fang. Umgekehrt nimmt der Kern die Tabelle einer Unterzone **auch dann**, wenn sie für
+  einen Spieler ohne Quest nichts gibt (`Loot::FillLoot`, `LootMgr.cpp` 1006–1013, gibt nur ohne Template `false` zurück): An
+  13 Stellen fängt man so nur Saisonfische (Jaguero-Insel 297, Die Aussichtsklippen 307, Revantusk 3317, Die Vergessene Küste
+  1108, Mondfederfeste 1116, Ruinen von Solarsal 1117, Insel Sardor 1120, Insel des Schreckens 1121) oder nur Nat Pagles
+  Questfische (Nebelschilfstrand 300, Die Wilde Küste 301, Sar'therisstrand 598, Südliche Wilde Küste 1578, Verdantisfluss 2521),
+  nicht die Fische der Zone. Der Junk-Fang bei Misserfolg (Eintrag 0, `SkillFail.Loot.Fishing`) ist im Kern
+  standardmäßig aus.
+- **Erfolgschance:** in `GameObject::Use`: `chance = skill - zone_skill + 5`, `roll = irand(1, 100)`, Erfolg bei
+  `skill >= zone_skill && chance >= roll`. Unter der nötigen Fertigkeit **fängt man nichts** (der Plan schrieb „entkommt öfter“; das
+  war falsch), bei Gleichstand 5 %, ab 95 Punkten darüber jeder Wurf. Ein Wurf in einen Schwarm gelingt immer
+  (`SkillFail.PossibleFishingPool`); Schwärme sind nicht Teil des Guides.
+- **Eigene Fertigkeit:** `skill = player->GetSkillValue(SKILL_FISHING)` (`Player.h`: Wert + dauerhafter + zeitweiser Bonus;
+  `Aura::HandleAuraModSkill` legt Rute, Köder und Ausrüstung als Bonus an; `Player::GetSkill`, `Player.cpp` 5596–5608, addiert
+  beide Boni und begrenzt erst die Summe mit `std::max(0, value)`). Der Client zeigt denselben Bonus als `skillModifier` von
+  `GetProfessionInfo`; der Guide nimmt Rang + Bonus (auch einen negativen) und begrenzt die Summe auf 0 oder mehr. Ohne gelernte
+  Angel-Fertigkeit rankt nichts. *Offen:* im Spiel nicht nachgeprüft, ob Forevers Client den Bonus von Rute
+  **und** Köder in diesem Wert meldet.
+- **WoW: Forever:** Die Client-Tabelle `AreaTable` von Forever 1.60.1.71309 hat alle Angelgebiete mit denselben Eltern und Karten.
+  Die Fertigkeitsregel ist Server-Code; aus Client-Tabellen lässt sich nicht ablesen, ob Forever sie ändert (**offen**, im Tooltip
+  „Classic-Werte; WoW: Forever kann abweichen“). Was die Tabellen zeigen: Forever zahlt für die **Gewichtsfische** (17 bis 52 Pfund
+  Wels, Lachs, Rotkiemer, Mondfisch …) ein Vielfaches (z. B. 32 Pfund Wels 32 s statt 3 s 75, 52 Pfund Rotkiemer 52 s), und die
+  „aufgedunsenen“ Fische sind dort grün. Das kommt über `EldoUI/Data/ForeverGold.lua` (Forevers `ItemSparse`) in die Rechnung.
 
-- Würfe pro Stunde: ein Wurf dauert bis zum Platschen (bis rund 20 s) plus Looten. **Offen**, wie viele es sind;
-  `Fishing.lua` misst es je Sitzung (`casts`, `started`) und liefert damit den eigenen Wert. Ohne Messung eine runde
-  Annahme (300 Würfe/h).
-- Fangquote: unter der nötigen Fertigkeit entkommt der Fisch öfter; die genaue Formel steht nicht in classic-db
-  (**offen**). Der Guide zeigt Zonen unter der eigenen Fertigkeit gesondert.
-- Mit 300 Würfen sind es zu Händlerpreisen 0,25 bis 0,7 g/h, weit unter den Mobs (9 bis 12 g/h). Lohnend wird Angeln
-  erst mit Auktionspreisen für Fisch (Steinschuppenaal, Plattenpanzerfisch, Öliger Schwarzmaul) und mit Schwärmen.
+**Saisonfische:** Referenz 13755 (Winterkalmar, Roher Sommerbarsch) hängt an den Bedingungen 322/323, „Ereignis 35 bzw. 36
+aktiv“ (`conditions` Typ 12). Die Ereignisse „Winter Season Fishing“ und „Summer Season Fishing“ (`game_event`: `schedule_type` 1,
+`occurence` 525 600 Minuten = ein Jahr, `length` 256 320 bzw. 269 280) laufen jedes Jahr und decken es zusammen ab (rund ein Tag
+Überlappung). **Regel nur für Angel-Tabellen:** Eine Zeile, deren Bedingung nur „Ereignis aktiv“ ist (Typ 12, ohne Flags) und
+deren Ereignis jährlich von selbst wiederkehrt (`schedule_type` 1, `occurence` 525 600, `linkedTo` 0), zählt mit dem Anteil
+des Jahres `length / occurence` (Winterkalmar 0,488, Sommerbarsch 0,512). Für Kreaturen bleibt es bei 0 (ihre Einträge in
+`Gold.lua` sind byte-gleich, geprüft).
 
-**Empfehlung:** als eigenes, letztes Paket (6), wenn der Nutzer es will (Frage 7): Fang-Tabellen und Fertigkeit je
-Gebiet in `Gold.lua` (`LD.goldFish`, wenige KB), auf der Gold-Seite ein Reiter „Angeln“ mit Zonen nach Wert pro Wurf ×
-eigenen Würfen pro Stunde aus dem Fanglog. Schwärme erst danach (die Pool-Regeln begrenzen, wie viele gleichzeitig da
-sind; das ist schwer ehrlich zu schätzen).
+**Wert pro Fang** je Gebiet: Σ erwartete Stückzahl × Wert, mit denselben Kern-Regeln wie bei Kreaturen (Gruppen, Referenzen,
+Questfische zählen nicht, Event-Zeilen nur nach der Saison-Regel) und denselben Preisen (1.3: Median der Tagestiefs ab 3 Tagen,
+sonst „unsicher“ und höchstens die Hälfte des Fangs; netto nach Auktionshaus-Anteil; nie unter dem Händlerpreis; Graues und
+Gebundenes nur Händlerpreis). Anders als bei Kreaturen steht **jeder Fang einzeln** (keine Schwelle von 0,1 %): Die seltenen
+Gewichtsfische bekommen so Forevers Händlerpreis; Pauschalen gäbe es nur für eine echte Weltbeute-Tabelle (keine Angel-Tabelle hat
+eine).
+
+**Gold pro Stunde Angeln** = Wert pro Fang × Erfolgschance (Kern-Formel mit Eurer Fertigkeit) × Eure Würfe pro Stunde.
+
+- **Würfe pro Stunde:** der Median Eurer Angel-Sitzungen mit mindestens 30 Würfen, ab 2 solchen Sitzungen; vorher die runde
+  **Annahme 300/h**, so beschriftet. Angelzeit ist die Zeit von Wurf zu Wurf; eine Lücke über 2 Minuten ist eine Pause (Film) und
+  zählt nicht, kürzere zählen (das ist das echte Tempo).
+- **Fangquote** aus Euren Sitzungen (Fänge ÷ Würfe) steht nur zur Information daneben; gerechnet wird mit der Kern-Formel.
+- **Gemessen** (Händlerpreise mit Forevers Preisen, ohne Scan, 300 Würfe/h): Bei Fertigkeit 225 bringen die besten Gebiete rund
+  16 Kupfer pro Wurf (Unterstadt und die Oasen des Brachlands, Tabellen 11100–11102: die Gewichtswelse zu Forevers Preisen),
+  also knapp 0,5 g/h; Zonen mit 330 sind bei 225 gesperrt (die Azshara-Küste brächte 49 Kupfer pro Fang). Mit Auktionspreisen für Fisch (Steinschuppenaal, Plattenpanzerfisch, Öliger
+  Schwarzmaul) ändert sich das; das zeigt erst der eigene Scan.
 
 ## 5. Prototyp
 
@@ -706,7 +750,8 @@ Welt-Drops), fehlen dort aber.
 
 Reihenfolge so, dass jedes Paket für sich prüfbar ist und das nächste darauf steht. **Erledigt: Pakete 1 und 2**
 (2026-12-05, Branch `claude/goldguide-data`), **Paket 3** (2026-12-05, Branch `claude/goldguide-page`), **Paket 5**
-(2026-12-06, Branch `claude/goldguide-calibrate`); was anders kam als geplant, steht unter der Tabelle.
+(2026-12-06, Branch `claude/goldguide-calibrate`), **Paket 6** (2026-12-06, Branch `claude/goldguide-fishing`); was anders kam
+als geplant, steht unter der Tabelle.
 
 | # | Inhalt | Dateien | Tests | Annahme (fertig, wenn …) | Größe |
 |---|---|---|---|---|---|
@@ -715,7 +760,7 @@ Reihenfolge so, dass jedes Paket für sich prüfbar ist und das nächste darauf 
 | 3 ✅ | **Seite im Loot Guide:** „Gold farmen“ mit Filtern, Einträgen, Tooltip, Karte, Kreatur-Seite für Gold-Mobs; deutsche Texte | `UI/Pages/Gold.lua`, `Places.lua` (Spawns aus `LD.goldSpawns`), Kreatur-Seite, `EldoUI_Locale_deDE` | Lua-Tests der Lese-Wege (Spawn-Fallback, Namen), `tools/locale/deDE.py check`; umgesetzt: `test_gold_page.lua` zeichnet die Seite im Offline-Spiel (`tools/harness/wow.lua`, ohne echtes Zeichnen: Texte, Zustände, Zeiten) und prüft Texte, Tooltip, Karte, Kreaturenseite, Kampf, Frames und Speicher; kein Screenshot (der Harness zeichnet nicht) | Seite zeigt die Rangliste ohne Scan (Hinweis) und mit Scan; Karte und Kreatur-Seite gehen für alte und neue Mobs; kein Rechnen im Kampf | mittel–groß |
 | 4 | *(Entscheidung 9: nach Paket 3 entscheiden)* **Angebotszahl im Vollscan:** `n`/`q` je Tag im Auktions-Modul, Anzeige der Liquidität | `EldoUI/Modules/Auction.lua` | Tests des Speicherformats (alte Daten bleiben lesbar), Größe der SavedVariables | alte Preisdaten unverändert lesbar | klein–mittel |
 | 5 ✅ | **Eichen und daneben stellen:** Farming-Sitzungen je Zone neben der Schätzung; persönlicher Tempo-Faktor; `lv` in neuen Sitzungen; MobInfo-Hinweis bei abweichenden Drops | `Farming.lua` (ein Feld), `LootGuide/Gold.lua`, `UI/Pages/Gold.lua` | Tests: Faktor erst ab 3 Sitzungen, alte Sitzungen ohne `lv` zählen nicht für den Faktor | Schätzung und Messung stehen nebeneinander; Faktor nachvollziehbar im Tooltip | klein–mittel |
-| 6 | *(Entscheidung 7: ja, als letztes Paket, ohne Schwärme)* **Angeln:** `LD.goldFish` (Fang-Tabellen, Fertigkeit je Gebiet), Reiter „Angeln“ mit Wert pro Wurf × eigenen Würfen/h aus dem Fanglog | `gen/gold.py`, `Gold.lua`, `UI/Pages/Gold.lua`, `Fishing.lua` (nur lesen) | Generator-Fixture; Lua-Tests der Rechnung | Zonen sortiert nach Wert pro Stunde mit eigener Wurfzahl; Hinweis bei fehlender Fertigkeit | klein–mittel |
+| 6 ✅ | *(Entscheidung 7: ja, als letztes Paket, ohne Schwärme)* **Angeln:** `LD.goldFish` (Fang-Tabellen, Fertigkeit je Gebiet), Ansicht „Angeln“ mit Wert pro Fang × Erfolgschance × eigenen Würfen/h aus den gespeicherten Angel-Sitzungen | `gen/gold.py`, `export.py` (`AreaTable`), `Gold.lua`, `UI/Pages/Gold.lua`, `Fishing.lua` (Sitzungen speichern, Bonus), Forever-Overlay | Generator-Fixture; Lua-Tests der Rechnung, der Seite und der Sitzungen | Gebiete sortiert nach Wert pro Stunde mit eigener Wurfzahl; Abschnitte „Unter Eurer Fertigkeit“ und „Nichts Verkaufbares“ | klein–mittel |
 
 
 **Paket 1, umgesetzt** (Commit „Gold farm guide data“):
@@ -990,6 +1035,126 @@ Kampf-Sperre, die Zonennamen. Geändert:
   Tests getötet: Quest-Zeilen ohne Anteil (die erste Fassung der Mutation war gleichwertig zum Code; jetzt mit einer
   Gruppe aus Quest-Zeile und Zeile mit Chance 0), das Verwerfen der alten Faktor-Liste, die Anzeige „begrenzt“ und
   `P_beute` = 1 bei Münz-Kreaturen in alten Daten.
+
+**Paket 6, umgesetzt** (2026-12-06, Branch `claude/goldguide-fishing`): Angeln wie in Abschnitt 4. Abweichungen vom Plan und
+Entscheidungen:
+
+- **Daten (`gen/gold.py`, `LD.goldFish`):** `area = "zone|skill|drops"`: `zone` die `ParentAreaID` (0 für eine Zone), `skill` die
+  Fertigkeit, die der Kern dort nimmt (eigene, sonst die der Zone; leer ohne beide), `drops` je Fang wie bei `goldMobs`
+  (`<item>:<ev>`, `r<ref>:<mal>`, Pauschalen, `c<item>:<chance>`). Geschrieben wird jedes Gebiet der Karten 0 und 1 mit eigener
+  Fang-Tabelle oder eigener Fertigkeit, dessen Wurf eine Tabelle trifft: **129 Gebiete** (anfangs 116; die Korrekturrunde unten). **Entscheidungen:** (a) die
+  Rückfälle (Fertigkeit, Tabelle) rechnet der Generator aus, die Laufzeit liest fertige Werte; dafür braucht er die Eltern, also die
+  **Client-Tabelle `AreaTable`** (Classic Era 1.15.9.70576, sha256 geprüft wie `FactionTemplate`; sie hat Text-Spalten, darum liest
+  `export.py` sie als CSV und behält nur `ID`, `ContinentID`, `ParentAreaID`, `CLIENT_KEEP`). (b) **Instanzen fallen weg** (allein
+  angelt dort niemand für Gold; 8 Gebiete), ebenso eine Fertigkeit ohne jede Tabelle (fängt nichts) und eine Unterzone ohne eigene
+  Tabelle und Fertigkeit (die Zone deckt sie ab). Eine Unterzone mit eigener Tabelle ohne Verkaufbares steht mit leeren `drops`
+  da (Korrekturrunde). (c) Die Items, die **nur** Angeln gibt, stehen in einer eigenen Tabelle
+  **`LD.goldFishItems`** (79 Items) statt in `goldItems`: Der Faktor der Pauschalen rechnet über `goldItems`, und weiße Fische darin
+  hätten die Faktoren **aller Kreaturen** verschoben, auch für ältere Leser. (d) Die Fang-Referenzen (11000–11106) stehen in
+  `goldRefs` wie die der Kreaturen. Ein älterer Leser kennt `goldFish` und `goldFishItems` nicht und liest nur Tabellen, die er
+  kennt; `goldRefs` liest er nur über die Verweise seiner Kreaturen (geprüft: der Stand vor Paket 6, `main` @ `acec4bd`, mit der
+  neuen Datei: `test_gold.lua` 291 und `test_gold_page.lua` 249 grün, beide Prototyp-Vergleiche gleich; dessen
+  `test_lootdata_format.lua` schlägt nur bei der Version und bei seiner strengen Regel „jedes Item in `goldRefs` steht in
+  `goldItems`“ fehl, die der neue Test um `goldFishItems` erweitert). Darum bleibt **`goldFormat` 1**.
+  `LD.version` „con-5“, `attuneVersion` bleibt „con-2-be949c5“.
+- **Größe:** `Gold.lua` 1 013 913 → 1 020 894 Bytes (+7 KB), nach der Korrekturrunde **1 021 597 Bytes**. `generate.py --check` 0 von 17 Dateien, zweiter Lauf byte-gleich;
+  außer `Gold.lua` ändern sich nur `Core.lua` (Version) und die `.toc`. Die Momentaufnahme hat die neue Tabelle
+  `client.AreaTable` (1 212 Zeilen).
+- **Forever-Overlay:** `gold_overlay` liest jetzt auch `goldFishItems`. `EldoUI/Data/ForeverGold.lua` bekommt 41 Einträge:
+  Forevers Händlerpreise der Gewichtsfische und die grünen „aufgedunsenen“ Fische (Abschnitt 4). Anfangs standen die Fänge unter
+  0,1 % je Fang in Pauschalen mit Classic-Preisen, sodass 19 dieser Einträge nie wirkten; seit der Korrekturrunde steht jeder Fang
+  einzeln und jeder Eintrag wirkt (getestet).
+- **Fishing (`Fishing.lua`):** Eine gespeicherte Sitzung ist die Zählung der Angelleiste: Sie beginnt mit dem Angelmodus und
+  läuft über Pausen-Taste und Rutentausch weiter bis `/reload`, `/eui fish reset` oder das Ausschalten des Moduls (wie vor Paket 6).
+  Gespeichert wird je Charakter beim Ausloggen und bei `/reload` (`PLAYER_LOGOUT`), vor `/eui fish reset` und beim Ausschalten
+  (`private.Fishing.sessions`, höchstens 20, die neuesten: `{ t, casts, catches, seconds, zone }`). **Angelzeit** = Zeit von Wurf zu
+  Wurf bis 2 Minuten, dazu die Zeit des letzten Wurfs vor einer Pause bis zu seinem Ende (Kanal-Ende oder Fang); eine längere Lücke
+  zählt nicht, darum schadet eine lange Spanne nicht. `zone` ist die Zone der meisten Würfe (bei Gleichstand der erste Name).
+  *Anfangs endete die Sitzung mit dem Angelmodus; das zerstückelte sie (Korrekturrunde).* Fanglog und Journal sind unverändert; alte gespeicherte Daten ohne `sessions` bleiben lesbar. `FishingSkill()` gibt
+  zusätzlich den Bonus (Rute, Köder) zurück. Loser Rückruf `Fishing:RegisterCallback` wie bei Farming; Fishing hängt nicht vom Loot
+  Guide ab.
+- **Rechnung (`LootGuide/Gold.lua`):** `RankFish`/`RankFishNow` (dieselbe Häppchen-Kette wie die Mobs, nie im Kampf),
+  `ExplainFish` (Zeile und Tooltip zeigen dieselben Zahlen), `FishPace`, `FishSkill`, `FishChance`, `FishCatches`, `HasFish`. Der
+  Wert pro Fang läuft über dieselbe Funktion wie der Wert pro Kill (Preiswahl, „unsicher“, Händler-Untergrenze, Entzaubern).
+  Schlüssel der Fisch-Listen: Preis-Zustand (Markt, Preisstand, Verzauberer), Fertigkeit, Würfe/h. Eine gespeicherte Sitzung meldet
+  „fish“; die Listen gehen nur, wenn sich die Würfe/h ändern („gold“). Eine neue Fertigkeit (Rute an, Anstieg) meldet „gold“.
+- **Seite:** Umschalter **„Gegner | Angeln“** (so heißen „Mobs“ und „Fishing“ im Sprachpaket; zwei Schalter wie die Ansichten der
+  BiS-Seite), je Charakter gespeichert; die Mob-Ansicht bleibt unverändert (getestet: dieselbe Liste vor und nach dem Umschalten).
+  In der Angel-Ansicht verschwinden die Mob-Filter, „Entzauberungswert“ bleibt. Kopf: Preiszeile, rechts die Würfe-Zeile mit
+  Tooltip (Regel, Eure Sitzungen, Fangquote), darunter „Eure Fertigkeit: 150 (mit Rute und Köder +10)“. Zeilen: Gebiet und Zone
+  (`C_Map.GetAreaInfo`), „Fertigkeit 130 · 25 % · 2 s/Fang“, ≈ Gold/h, die drei wertvollsten Fänge, Preisalter und Hinweise;
+  Gruppen „Spitze“/„Gut“/„Weitere“ und ein eigener Abschnitt **„Unter Eurer Fertigkeit“** (Erfolgschance 0, rankt nicht, mit
+  „nötig 205, Ihr habt 150“). Tooltip: die Fänge mit Wert, „= … pro Fang“, die Erfolgschance mit Formel, die Würfe mit Quelle, die
+  Fangquote als Information, „Eure Fänge hier (Fanglog): 7“ (nur die Zahl; eine Zone ohne ihre eigenen Unterzonen) und „Classic-Werte;
+  WoW: Forever kann abweichen“. Ältere Beutedaten ohne `goldFish`: ein Hinweis statt der Liste.
+- **Karten-Knopf** (seit der Korrekturrunde; die erste Fassung sagte, es gebe keinen Weg, das war falsch): Der Loot Guide kennt
+  die Zonen der Welt-Seite mit ihrer `uiMapID` und ihrem Namen aus der Karten-API (`LG:WorldZones`) und öffnet eine Zone mit
+  `LG:OpenWorldMapAt`. **Entscheidung:** Abgleich über den Namen in der Sprache des Clients (`C_Map.GetAreaInfo` der Zone, bei
+  einer Unterzone ihrer Zone, gegen den Namen der Welt-Seite); nur ein genauer Treffer zählt, sonst ist der Knopf aus und sein
+  Tooltip sagt es. Keine neue Client-Tabelle (`UiMapAssignment` ginge auch, ist aber größer und für diese Zonen nicht nötig).
+  Städte und Zonen ohne Lager stehen nicht auf der Welt-Seite und haben darum keinen Knopf.
+- **Gemessen** (Lua 5.1 im Container, maschinenabhängig): alle Gebiete kalt 1,6 ms (`test_gold.lua`), die Angel-Ansicht kalt im
+  Harness 12–20 ms (ein Frame).
+- **Tests:** `test_generate.py` 785 Prüfungen (Fixture: Zone mit Unterzone, Referenz mit Gruppe, Unterzone mit eigener Fertigkeit
+  und der Tabelle der Zone, Gebiet ohne Fertigkeit, Fertigkeit ohne Tabelle, Fertigkeit 0, Instanz, Gebiet nicht in `AreaTable`,
+  wertloses Gebiet, `goldFishItems` ohne Kreatur-Items; `AreaTable` mit Text-Spalten im Export), `test_gold.lua` 364,
+  `test_gold_page.lua` 285, `test_fishing.lua` 93, `test_lootdata_format.lua` 105, Forever-Generator 136.
+- **Mutationen:** 51 gefahren, 50 schlagen fehl, eine war gleichwertig zum Code. Generator (10): kein Rückfall der Fertigkeit
+  bzw. der Tabelle auf die Zone, Fertigkeit 0 als Fertigkeit, Instanzen behalten, Fertigkeit ohne Tabelle geschrieben, Fisch-Items in
+  `goldItems`, keine Chancen beim Angeln, die Zone statt der Eltern geschrieben, keine Warnung für unbekannte Gebiete, `AreaTable`
+  ohne Spaltenauswahl. Rechnung (19): Chance 0 bei Gleichstand, ohne „+ 5“, über 1, Gebiete unter der Fertigkeit ranken, eine
+  Sitzung genügt, 30 Würfe genügen nicht, Mittel statt Median, Fisch-Items im Pauschalen-Faktor, ohne `goldFishItems`, Schlüssel
+  ohne Fertigkeit bzw. ohne Würfe/h, alte Listen bleiben, Fertigkeit ohne Bonus, Zone samt Unterzonen-Fängen, andere Annahme, keine
+  Meldung bei neuer Fertigkeit, `ExplainFish` ohne Fanglog, kein Rückruf am Fishing-Modul, Sitzung ohne Angelzeit zählt. Fishing
+  (11): 2 Minuten Lücke zählen nicht, Pausen zählen, keine Grenze 20, nicht beim Ausloggen gespeichert, letzter Wurf ohne Zeit,
+  Wurf vor einer Pause ohne Zeit, kein Rückruf, nicht beim Ende des Angelmodus gespeichert, Sitzungen ohne Wurf gespeichert, erste
+  statt häufigste Zone, Ausschalten speichert nicht. Seite (11): Ansicht nicht gespeichert, kein Abschnitt unter der Fertigkeit,
+  Würfe-Zeile immer Annahme, Rechnen im Kampf, keine Fertigkeitszeile, keine Fänge im Tooltip, kein Hinweis unter der Fertigkeit,
+  Tooltip ohne Formel, Sitzung malt die Würfe-Zeile nicht neu, Mob-Filter bleiben sichtbar, kein Hinweis bei alten Beutedaten.
+  Drei überlebten zuerst und sind mit Tests getötet (alte Fisch-Listen nach neuen Würfen/h; häufigste Zone in beiden Richtungen,
+  damit die Reihenfolge einer Tabelle nicht hilft; eine Sitzung ohne neue Würfe/h malt den Tooltip der Würfe-Zeile neu). Die
+  gleichwertige (eine Fertigkeit ohne Tabelle trotzdem durchrechnen) zeigte einen überflüssigen Zweig im Generator; er ist entfernt
+  (die leere Tabelle gibt keine Teile und fällt ohnehin weg).
+
+**Korrekturrunde Paket 6** (2026-12-06, nach Prüfung und Gegenprüfung durch die Elternsitzung; Branch
+`claude/goldguide-fishing`). Bestätigt und unverändert: die Kern-Formel, die Auflösung Unterzone → Zone, die `ev`-Werte, gleiche
+Zahlen in Zeile, Tooltip und `ExplainFish`, der Schlüssel, die Häppchen, der alte Leser. Geändert:
+
+- **A. Daten:** (1) Unterzonen mit eigener Tabelle ohne Verkaufbares stehen jetzt da (13 Gebiete, Abschnitt 4); sie ranken nicht
+  und stehen auf der Seite unter „Nichts Verkaufbares“, `FishCatches` zieht sie von der Zone ab. (2) Saisonfische zählen mit
+  dem Anteil ihrer Saison (Abschnitt 4, Klasse `Drops` mit `yearly_share`, nur für Angel-Tabellen; Kreaturen byte-gleich).
+  (3) Jeder Fang einzeln (keine 0,1-%-Schwelle bei Angel-Tabellen): Wert pro Fang vorher → nachher (Händlerpreise mit Forevers
+  Preisen, ohne Scan): Azshara-Küste 1222/1227/3140 36,31 → 48,92 Kupfer (+35 %), Schlingendorntal 33 8,68 → 10,87 (+25 %),
+  Azshara 16 29,79 → 35,22 (+18 %, mit Saisonfisch), Tanaris 440 34,79 → 41,18 (+18 %), Un'Goro 490 und Mondlichtung 493
+  29,79 → 34,42 (+16 %), Unterstadt 1497 13,86 → 16,06 (+16 %), Brennende Steppe 46 28,65 → 30,98 (+8 %), Beutebucht 35
+  unverändert 4,10. Jedes Item von `goldFishItems` wird gelesen, jeder Fisch-Eintrag von `ForeverGold.lua` wirkt, keine
+  Angel-Zeile hat eine Pauschale („Weltbeute“) (`test_lootdata_format.lua`). `Gold.lua` 1 020 894 → 1 021 597 Bytes. (4) Fixture
+  mit negativer Fertigkeit, Saison-Referenz (jährlich, täglich, umgekehrte Bedingung), seltenem Fang und Questfisch-Unterzone.
+- **B. Rechnung:** ohne gelernte Angel-Fertigkeit keine Rangliste (die Seite sagt „Ihr habt Angeln nicht gelernt“); ein negativer
+  Bonus zählt, erst die Summe wird auf 0 begrenzt (`Player.cpp` 5596–5608); die Fertigkeit wird auch bei
+  `PLAYER_EQUIPMENT_CHANGED`, `UNIT_INVENTORY_CHANGED` (player) und beim Zeigen der Angel-Ansicht verglichen (Köder).
+- **C. `Fishing.lua`:** die Sitzung wie die Zählung der Leiste (oben, „Fishing“); `/eui fish reset` speichert vorher
+  (`M:ResetSession`).
+- **D. Seite:** die Würfe-Zeile kurz („Würfe: 300/h angenommen (noch 2 Sitzungen)“, die Regel im Tooltip; ein Test misst die
+  deutschen Kopfzeilen gegen ihre 300 px im Harness); ein Gebiet mit Fertigkeit ≤ 0 oder ohne heißt „jede Fertigkeit“, die Formel
+  „150 + 70 + 5 = 225“, der Gebietswert steht im Tooltip; „Bonus +10: Rute, Köder, Ausrüstung“; mit ausgeschaltetem Modul Angeln
+  „Würfe: 300/h angenommen (Angeln ist aus)“ und im Tooltip, dass dann keine Sitzungen gespeichert werden; Ihr-Form „darunter
+  fangt Ihr nichts“; der Karten-Knopf (oben).
+- **Tests:** `test_generate.py` 790, `test_gold.lua` 375, `test_gold_page.lua` 303, `test_fishing.lua` 106,
+  `test_lootdata_format.lua` 111, Forever-Generator 136.
+- **Mutationen:** 48 gefahren, 47 schlagen fehl, eine ist gleichwertig. Die überlebenden der Gegenprüfung (Zeile pro Wurf statt
+  pro Fang, Gold/h der Zeile bzw. der Rechnung ohne Chance, Preisalter nur aus dem ersten Teil, Reihenfolge unter der Fertigkeit,
+  Tooltip ohne „unsicher“, kein `Tick` beim Fang bzw. beim Kanal-Ende, Bonus unter 0 gekappt, Summe nicht bei 0 gehalten, Bonus
+  immer 0, Gleichstand der Zone, Sekunden abgeschnitten) schlagen jetzt fehl, dazu die neuen Stellen: leere Gebiete übersprungen,
+  „Nichts Verkaufbares“ rankt, Fertigkeit ohne Tabelle geschrieben, keine Saison, Saison voll, tägliche Ereignisse zählen, Flags
+  übergangen, Kreaturen zählen Saisons, Chancen ohne Anteil, Pauschalen beim Angeln, negative Fertigkeit wie keine, keine Warnung
+  für eine geteilte Referenz, ohne Angeln Fertigkeit 0, keine Prüfung bei Ausrüstung bzw. Inventar, jede Einheit, Speichern beim
+  Ende des Angelmodus, Reset ohne Speichern, „jede Fertigkeit“ nur ohne Wert, Formel mit Minus, kein Gebietswert im Tooltip, kein
+  Hinweis bei ausgeschaltetem Modul, Bonus-Text nur über 0, Karte des Gebiets statt seiner Zone, ohne Namensabgleich, Knopf ohne
+  Wirkung, kein Hinweis ohne Angeln, kein Abschnitt bzw. keine Notiz für Questfische, keine Fertigkeitsprüfung beim Zeigen,
+  Fisch-Items wieder in Pauschalen (gegen die geschriebene Datei). Zwei überlebten zuerst (geteilte Referenz, Prüfung beim Zeigen)
+  und haben jetzt Tests. **Gleichwertig:** `single_all` nach dem Angeln nicht zurücksetzen; die Kreaturen sind dann schon
+  geschrieben. Das Zurücksetzen bleibt als Schutz, falls sich die Reihenfolge einmal ändert.
 
 ### 6.2 Offene Fragen an den Nutzer
 

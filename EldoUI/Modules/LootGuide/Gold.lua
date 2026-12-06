@@ -21,9 +21,18 @@
 --                                 one zone's
 --   LG.Gold:DropCheck(npc)        what Mob and Loot Info saw against the data
 --   LG.Gold.LootChance(LD, mob)   the chance a corpse has any loot (P_beute)
+--   LG.Gold:RankFish(opts, fn)    fishing (package 6): the fishing areas by
+--                                 gold per hour (RankFishNow at once)
+--   LG.Gold:ExplainFish(area, opts) the sums behind one fishing area
+--   LG.Gold:FishPace()            your casts per hour (your Fishing sessions,
+--                                 else the assumption FISH_CASTS)
+--   LG.Gold:FishSkill()           your fishing skill, live, with the bonus
+--   LG.Gold:HasFish()             whether the loot data has the fishing areas
+--   LG.Gold.FishChance(skill, need) the core's chance that a cast catches
 -- When the sums are dropped (new prices, data, level, enchanters, a new pace
 -- factor) the bus gets "gold" (LG:Fire), so an open page ranks again; a
--- saved or deleted Farming session also gives "farm" (the measurements).
+-- saved or deleted Farming session also gives "farm" (the measurements), a
+-- saved Fishing session "fish".
 --
 -- opts (all optional): level (the player's), lo and hi (mob level, the mean
 -- of its two; default level - 4 to level + 3), allLevels, where ("world" or
@@ -90,6 +99,11 @@ G.CHECK_CORPSES = 50     -- corpses before drops are compared
 G.CHECK_RATE = 0.05      -- an item is compared from this expected rate per looted corpse on
 G.CHECK_RATIO = 2        -- seen / expected at least this, or at most its inverse
 G.CHECK_TAIL = 0.01      -- and the binomial tail below this
+-- Fishing (package 6, BAUPLAN 4): a catch's worth x the chance a cast
+-- catches x your casts per hour.
+G.FISH_CASTS = 300       -- casts per hour assumed until your sessions say (BAUPLAN 4)
+G.FISH_SESSIONS = 2      -- sessions your own casts per hour need
+G.FISH_MIN_CASTS = 30    -- casts a session needs to count
 
 local OPEN_WORLD = { [0] = true, [1] = true }
 local ARMOR, WEAPON = 4, 2
@@ -105,6 +119,12 @@ end
 
 function G:HasData()
 	return Data() ~= nil
+end
+
+-- Whether the loot data has the fishing areas (con-5).
+function G:HasFish()
+	local LD = Data()
+	return LD ~= nil and type(LD.goldFish) == "table"
 end
 
 -- The sums were dropped: an open page ranks again.
@@ -217,6 +237,9 @@ local function Item(LD, id)
 	local item = itemCache[id]
 	if item ~= nil then return item or nil end
 	local text = LD.goldItems[id]
+	-- The items only fishing gives have a table of their own (con-5), so the
+	-- lump factors (Factors: goldItems only) stay the creatures'.
+	if text == nil and type(LD.goldFishItems) == "table" then text = LD.goldFishItems[id] end
 	local sell, quality, level, kind, bound
 	if type(text) == "string" then sell, quality, level, kind, bound = text:match("^(%d+):(%d+):(%d+):(%a):(%d)$") end
 	if not sell then
@@ -565,8 +588,9 @@ local scratchItems, scratchLumps = {}, {}
 -- both come here, so their numbers are the same. With `parts`, also the
 -- list of every item and lump (most valuable first) and noPrice (single
 -- items without an auction price).
+-- A fishing area is a "mob" too: its drops text is fish.text, no coins.
 local function KillWorth(st, LD, mob, parts)
-	local drops = Parse(LD.goldMobs[mob.npc]:sub(mob.at))
+	local drops = Parse(mob.text or LD.goldMobs[mob.npc]:sub(mob.at))
 	local items = parts and {} or scratchItems
 	local totals = parts and {} or scratchLumps
 	local detail = parts and {} or nil
@@ -850,7 +874,8 @@ function Step()
 		return
 	end
 	local st = State(current.opts)
-	local key = RankKey(st, current.opts)
+	local fish = current.kind == "fish"
+	local key = fish and G.FishKey(st, current.opts) or RankKey(st, current.opts)
 	if current.key ~= key or current.version ~= version or not current.ids then
 		if results[key] then
 			table.remove(queue, 1)
@@ -860,13 +885,20 @@ function Step()
 		end
 		current.key, current.version, current.next, current.list = key, version, 1, {}
 		current.ids = {}
-		for npc in pairs(LD.goldMobs) do current.ids[#current.ids + 1] = npc end
+		for id in pairs(fish and (type(LD.goldFish) == "table" and LD.goldFish or {}) or LD.goldMobs) do
+			current.ids[#current.ids + 1] = id
+		end
 		table.sort(current.ids)
 	end
 	local ids, done = current.ids, 0
 	while current.next <= #ids and done < G.CHUNK do
-		local mob = Header(LD, ids[current.next])
-		if mob and G.Passes(LD, mob, current.opts) then current.list[#current.list + 1] = Entry(st, LD, mob, current.opts) end
+		if fish then
+			local area = G.FishHeader(LD, ids[current.next])
+			if area then current.list[#current.list + 1] = G.FishEntry(st, LD, area, current.opts) end
+		else
+			local mob = Header(LD, ids[current.next])
+			if mob and G.Passes(LD, mob, current.opts) then current.list[#current.list + 1] = Entry(st, LD, mob, current.opts) end
+		end
 		current.next = current.next + 1
 		done = done + 1
 	end
@@ -874,7 +906,7 @@ function Step()
 		Schedule(0)
 		return
 	end
-	local result = Finish(st, current.list, current.opts, key)
+	local result = fish and G.FinishFish(st, current.list, current.opts, key) or Finish(st, current.list, current.opts, key)
 	results[key] = result
 	table.remove(queue, 1)
 	Serve(current.callbacks, result)
@@ -885,13 +917,7 @@ end
 -- frames (fn(nil) when the loot data goes away meanwhile). result = {
 -- entries = { { npc, gph, perKill, kph, group, ... } }, noScan, factors,
 -- cut, enchanting, options }. Returns the result when known.
-function G:Rank(opts, fn)
-	local LD = Data()
-	if not LD then return nil end
-	opts = self:Options(opts)
-	local st = State(opts)
-	lastState = st
-	local key = RankKey(st, opts)
+local function Ask(kind, opts, key, fn)
 	if results[key] then
 		if fn then fn(results[key]) end
 		return results[key]
@@ -902,9 +928,19 @@ function G:Rank(opts, fn)
 			return nil
 		end
 	end
-	queue[#queue + 1] = { opts = opts, key = key, version = version, callbacks = { fn } }
+	queue[#queue + 1] = { kind = kind, opts = opts, key = key, version = version, callbacks = { fn } }
 	Schedule(0)
 	return nil
+end
+G.Ask = Ask
+
+function G:Rank(opts, fn)
+	local LD = Data()
+	if not LD then return nil end
+	opts = self:Options(opts)
+	local st = State(opts)
+	lastState = st
+	return Ask("mobs", opts, RankKey(st, opts), fn)
 end
 
 function G:Status()
@@ -1211,6 +1247,266 @@ function G:DropCheck(npc)
 	return out
 end
 
+---------------------------------------------------------------------------
+-- Fishing (package 6, BAUPLAN 4): what a cast brings in each fishing area
+-- of LD.goldFish, with the core's chance on your skill and your own casts
+-- per hour
+---------------------------------------------------------------------------
+-- area -> { area, zone (0 for a zone), need (the skill the core takes
+-- there; nil: none, the core goes on with 0), text (drops per catch), coins }
+local fishHeaders = {}
+function G.FishHeader(LD, area)
+	local fish = fishHeaders[area]
+	if fish ~= nil then return fish or nil end
+	local text = type(LD.goldFish) == "table" and LD.goldFish[area]
+	local zone, need, drops
+	if type(text) == "string" then zone, need, drops = text:match("^(%d+)|(%-?%d*)|(.*)$") end
+	if not zone then
+		fishHeaders[area] = false
+		return nil
+	end
+	fish = { area = area, zone = tonumber(zone), need = tonumber(need), text = drops, coins = 0 }
+	fishHeaders[area] = fish
+	return fish
+end
+
+-- The chance that a cast catches (mangos-classic src/game/Entities/
+-- GameObject.cpp, GameObject::Use, GAMEOBJECT_TYPE_FISHINGNODE): chance =
+-- skill - need + 5, a roll of 1 to 100, a catch when skill >= need and
+-- chance >= roll; an area without a skill counts as 0. Below the need
+-- nothing is caught, at the need 5 %, from need + 95 on every cast.
+function G.FishChance(skill, need)
+	skill, need = tonumber(skill), tonumber(need) or 0
+	if not skill or skill < need then return 0 end   -- no skill: Fishing not learned
+	return min(1, max(0, skill - need + 5) / 100)
+end
+
+-- Your fishing skill, live: { rank, bonus (pole, lure, gear: the
+-- profession's skill modifier, also below 0), total } or nil without
+-- Fishing. The core rolls with the skill and both of its bonuses and keeps
+-- only the sum at 0 or more (Player::GetSkill, Player.cpp: value + perm +
+-- temp bonus, then std::max(0, value)).
+function G:FishSkill()
+	local fishing = E.Fishing
+	if not (fishing and fishing.FishingSkill) then return nil end
+	local rank, _, bonus = fishing:FishingSkill()
+	if type(rank) ~= "number" then return nil end
+	bonus = tonumber(bonus) or 0
+	return { rank = rank, bonus = bonus, total = max(0, rank + bonus) }
+end
+
+-- Your casts per hour from the Fishing module's saved sessions (this
+-- character's): the median of the sessions with at least FISH_MIN_CASTS
+-- casts, from FISH_SESSIONS of them; else the assumption FISH_CASTS.
+-- { value, own (true: from your sessions), sessions (that count), missing
+-- (sessions still to go), off (the Fishing module is off and saves none),
+-- list (their casts per hour, newest first),
+-- catchRate, catchCasts (catches / casts over every saved session, for
+-- information only) }. Kept until a session is saved.
+local fishPace
+function G:FishPace()
+	local char = E.charKey
+	if fishPace and fishPace.char == char then return fishPace end
+	local out = { char = char, list = {}, sessions = 0 }
+	local fishing = E.Fishing
+	local saved = fishing and fishing.Sessions and fishing:Sessions() or nil
+	out.off = not (fishing and fishing.active) or nil   -- the Fishing module off: it saves no sessions
+	local casts, catches = 0, 0
+	for i = #(type(saved) == "table" and saved or {}), 1, -1 do
+		local r = saved[i]
+		local c, seconds = type(r) == "table" and tonumber(r.casts), type(r) == "table" and tonumber(r.seconds)
+		if c and c > 0 then
+			casts, catches = casts + c, catches + (tonumber(r.catches) or 0)
+			if c >= G.FISH_MIN_CASTS and seconds and seconds > 0 then out.list[#out.list + 1] = c * 3600 / seconds end
+		end
+	end
+	out.sessions = #out.list
+	out.own = out.sessions >= G.FISH_SESSIONS
+	out.missing = max(0, G.FISH_SESSIONS - out.sessions)
+	out.value = out.own and Median(out.list) or G.FISH_CASTS
+	if casts > 0 then out.catchRate, out.catchCasts = catches / casts, casts end
+	fishPace = out
+	return out
+end
+
+-- Fishing options: skill (default your live skill; nil without Fishing:
+-- then nothing ranks), casts (default FishPace), disenchant, and for tests
+-- cut and factors.
+function G:FishOptions(opts)
+	opts = opts or {}
+	local out = {}
+	for k, v in pairs(opts) do out[k] = v end
+	if tonumber(out.skill) then
+		out.skill = tonumber(out.skill)
+	else
+		local skill = self:FishSkill()
+		out.skill = skill and skill.total or nil
+	end
+	out.casts = tonumber(out.casts) or self:FishPace().value
+	return out
+end
+
+function G.FishKey(st, opts)
+	return table.concat({ st.key, "fish", tostring(opts.skill), opts.casts }, "|")
+end
+
+-- A ranked area: area, fish (its record), perCatch, chance, perCast, cph,
+-- gph, unsure, oneItem.
+function G.FishEntry(st, LD, fish, opts)
+	local worth = KillWorth(st, LD, fish)
+	local chance = G.FishChance(opts.skill, fish.need)
+	return { area = fish.area, fish = fish, perCatch = worth.total, chance = chance, perCast = worth.total * chance,
+		cph = opts.casts, gph = worth.total * chance * opts.casts, unsure = worth.unsure,
+		oneItem = worth.top > G.ONE_ITEM or nil }
+end
+
+-- entries: the areas where a cast catches something to sell (chance and
+-- worth above 0), best first, in the groups of the mobs; below: the areas
+-- under your skill (chance 0), the lowest need first; nothing: the areas
+-- whose table has nothing to sell for a player without the quest (quest
+-- fish only), by area. Neither of the last two ranks. Without Fishing
+-- (noSkill) nothing ranks.
+function G.FinishFish(st, list, opts, key)
+	local ranked, below, nothing = {}, {}, {}
+	for _, entry in ipairs(list) do
+		if entry.perCatch <= 0 then
+			nothing[#nothing + 1] = entry
+		elseif entry.chance > 0 then
+			ranked[#ranked + 1] = entry
+		else
+			below[#below + 1] = entry
+		end
+	end
+	table.sort(nothing, function(a, b) return a.area < b.area end)
+	table.sort(ranked, function(a, b)
+		if a.gph ~= b.gph then return a.gph > b.gph end
+		return a.area < b.area
+	end)
+	table.sort(below, function(a, b)
+		local na, nb = a.fish.need or 0, b.fish.need or 0
+		if na ~= nb then return na < nb end
+		if a.perCatch ~= b.perCatch then return a.perCatch > b.perCatch end
+		return a.area < b.area
+	end)
+	local best = ranked[1] and ranked[1].gph or 0
+	for _, entry in ipairs(ranked) do
+		if best > 0 and entry.gph >= best * (1 - G.TOP) then
+			entry.group = "top"
+		elseif best > 0 and entry.gph >= best * (1 - G.GOOD) then
+			entry.group = "good"
+		end
+	end
+	lastState = st
+	return { key = key, kind = "fish", entries = ranked, below = below, nothing = nothing, options = opts,
+		noScan = not st.any, noSkill = opts.skill == nil, skill = opts.skill, casts = opts.casts, cut = st.cut,
+		at = st.now }
+end
+
+function G:RankFishNow(opts)
+	local LD = Data()
+	if not LD then return nil end
+	opts = self:FishOptions(opts)
+	local st = State(opts)
+	lastState = st
+	local key = G.FishKey(st, opts)
+	if results[key] then return results[key] end
+	local list = {}
+	for area in pairs(type(LD.goldFish) == "table" and LD.goldFish or {}) do
+		local fish = G.FishHeader(LD, area)
+		if fish then list[#list + 1] = G.FishEntry(st, LD, fish, opts) end
+	end
+	local result = G.FinishFish(st, list, opts, key)
+	results[key] = result
+	return result
+end
+
+-- The fishing areas, a chunk per frame and never in combat, as Rank.
+function G:RankFish(opts, fn)
+	local LD = Data()
+	if not LD then return nil end
+	opts = self:FishOptions(opts)
+	local st = State(opts)
+	lastState = st
+	return Ask("fish", opts, G.FishKey(st, opts), fn)
+end
+
+-- The name of an area in the client's language (AreaTable through the map
+-- API), or nil.
+function G:AreaName(area)
+	local name = area and C_Map and C_Map.GetAreaInfo and E.PlainCall(C_Map.GetAreaInfo, area)
+	if type(name) ~= "string" or name == "" then return nil end
+	return name
+end
+
+-- Your catches in an area from the catch log (the account's): a subzone's
+-- spot, or a zone without the spots that are fishing areas of their own.
+-- nil when the names are not known.
+local subAreas
+function G:FishCatches(area)
+	local LD = Data()
+	local fish = LD and G.FishHeader(LD, area)
+	if not fish then return nil end
+	local log = E.GetGlobal and E:GetGlobal("FishingLog")
+	local zones = type(log) == "table" and type(log.zones) == "table" and log.zones or {}
+	local function Count(record) return type(record) == "table" and tonumber(record.catches) or 0 end
+	if fish.zone ~= 0 then
+		local zoneName, spot = self:AreaName(fish.zone), self:AreaName(area)
+		if not (zoneName and spot) then return nil end
+		local z = zones[zoneName]
+		return Count(type(z) == "table" and type(z.spots) == "table" and z.spots[spot])
+	end
+	local name = self:AreaName(area)
+	if not name then return nil end
+	local z = zones[name]
+	local total = Count(z)
+	if not subAreas then
+		subAreas = {}
+		for id in pairs(LD.goldFish) do
+			local sub = G.FishHeader(LD, id)
+			if sub and sub.zone ~= 0 then
+				local list = subAreas[sub.zone] or {}
+				subAreas[sub.zone] = list
+				list[#list + 1] = id
+			end
+		end
+	end
+	local spots = type(z) == "table" and type(z.spots) == "table" and z.spots or {}
+	for _, id in ipairs(subAreas[area] or {}) do
+		local spot = self:AreaName(id)
+		if spot and spot ~= name then total = total - Count(spots[spot]) end
+	end
+	return max(0, total)
+end
+
+-- The sums behind one fishing area: the entry, the parts of a catch (most
+-- valuable first), the chance with your skill and the need, the casts per
+-- hour and where they come from, your catches there, the prices' age.
+function G:ExplainFish(area, opts)
+	local LD = Data()
+	local fish = LD and G.FishHeader(LD, area)
+	if not fish then return nil end
+	opts = self:FishOptions(opts)
+	local st = State(opts)
+	lastState = st
+	local parts = {}
+	local worth = KillWorth(st, LD, fish, parts)
+	local entry = G.FishEntry(st, LD, fish, opts)
+	entry.parts, entry.noPrice, entry.share = parts, worth.noPrice, worth.top
+	entry.skill, entry.need = opts.skill, fish.need
+	entry.pace = self:FishPace()
+	entry.noScan, entry.cut, entry.deUnsure = not st.any, st.cut, st.deUnsure
+	local oldest, counted = nil, 0
+	for _, part in ipairs(parts) do
+		if counted >= 3 then break end
+		counted = counted + 1
+		if part.at and (not oldest or part.at < oldest) then oldest = part.at end
+	end
+	entry.priceAt = oldest
+	entry.priceOld = oldest and st.now - oldest > G.OLD or nil
+	entry.catches = self:FishCatches(area)
+	return entry
+end
+
 -- { state = "none" | "prices", market, at, items, partial, deUnsure }:
 -- whether this realm and faction has saved prices, the last full scan, and
 -- whether the current sums left out a disenchant material with only 1-2
@@ -1255,8 +1551,9 @@ end
 -- New data: forget everything, decoded records included.
 function G:Invalidate()
 	version = version + 1
-	lastState, instanceMaps, farmed = nil, nil, nil
+	lastState, instanceMaps, farmed, fishPace, subAreas = nil, nil, nil, nil, nil
 	wipe(zoneNames)
+	wipe(fishHeaders)
 	wipe(states)
 	wipe(results)
 	wipe(headers)
@@ -1306,6 +1603,38 @@ local function OnFarm()
 end
 G.OnFarm = OnFarm
 
+-- A Fishing session saved: "fish" (the page paints its head and notes); the
+-- fishing lists only when your casts per hour changed (part of their key).
+local function OnFish()
+	local before = fishPace and fishPace.value or nil
+	fishPace = nil
+	if not LG.active then return end
+	if LG.Fire then LG:Fire("fish") end
+	if G:FishPace().value ~= before then
+		for key, result in pairs(results) do
+			if result.kind == "fish" then results[key] = nil end
+		end
+		Changed()
+	end
+end
+G.OnFish = OnFish
+
+-- The fishing skill (with pole and lure) is part of each fishing list's
+-- key: a new one tells an open page to rank again.
+local fishSkillSeen
+local function FishSkillMaybeChanged()
+	local skill = G:FishSkill()
+	local total = skill and skill.total or 0
+	if fishSkillSeen == nil then
+		fishSkillSeen = total
+		return
+	end
+	if total == fishSkillSeen then return end
+	fishSkillSeen = total
+	if LG.active then Changed() end
+end
+G.FishSkillMaybeChanged = FishSkillMaybeChanged
+
 -- Mob and Loot Info recorded corpses: "seen" with the creatures (the page
 -- fills their lines again; the sums stay).
 G.seen = {}
@@ -1323,15 +1652,22 @@ end
 function LG:OnDisableGold()
 	local farming = E.Farming
 	if farming and farming.UnregisterCallback then farming:UnregisterCallback(G) end
+	local fishing = E.Fishing
+	if fishing and fishing.UnregisterCallback then fishing:UnregisterCallback(G) end
 	local mobInfo = MobInfo()
 	if mobInfo and mobInfo.UnregisterCallback then mobInfo:UnregisterCallback(G) end
-	farmed = nil
+	farmed, fishPace, fishSkillSeen = nil, nil, nil
 end
 
 function LG:OnEnableGold()
 	-- The Farming bar's sessions (it does not know the Loot Guide).
 	local farming = E.Farming
 	if farming and farming.RegisterCallback then farming:RegisterCallback(G, OnFarm) end
+	-- The Fishing module's sessions (it does not know the Loot Guide either).
+	local fishing = E.Fishing
+	if fishing and fishing.RegisterCallback then fishing:RegisterCallback(G, OnFish) end
+	fishSkillSeen = nil
+	FishSkillMaybeChanged()
 	-- Mob and Loot Info's new corpses (the drop check of their lines).
 	local mobInfo = MobInfo()
 	if mobInfo and mobInfo.RegisterCallback then mobInfo:RegisterCallback(G, OnSeen) end
@@ -1359,7 +1695,17 @@ function LG:OnEnableGold()
 		Changed()
 	end
 	G.SkillsMaybeChanged = SkillsMaybeChanged
-	self:Listen("SKILL_LINES_CHANGED", "gold", SkillsMaybeChanged)
+	self:Listen("SKILL_LINES_CHANGED", "gold", function()
+		SkillsMaybeChanged()
+		FishSkillMaybeChanged()
+	end)
+	-- A pole put on or off, a lure applied or run out: whether the client
+	-- sends SKILL_LINES_CHANGED then is not known offline, so the fishing
+	-- skill is compared here too (one comparison).
+	self:Listen("PLAYER_EQUIPMENT_CHANGED", "goldfish", FishSkillMaybeChanged)
+	self:Listen("UNIT_INVENTORY_CHANGED", "goldfish", function(_, unit)
+		if unit == "player" then FishSkillMaybeChanged() end
+	end)
 	local store = E.Characters
 	if store and store.RegisterCallback then
 		store.RegisterCallback(G, "Updated", function(_, _, section)

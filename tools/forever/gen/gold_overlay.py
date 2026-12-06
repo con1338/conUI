@@ -2,7 +2,7 @@
 guide (EldoUI/Modules/LootGuide/Gold.lua), against the Classic values of
 EldoUI_LootData/Gold.lua (tools/goldguide/BAUPLAN.md 2.2).
 
-items: for every item of Gold.lua's LD.goldItems that Forever's ItemSparse
+items: for every item of Gold.lua's LD.goldItems and LD.goldFishItems that Forever's ItemSparse
 has, its sell price, whether it is bound and its quality ("sell:bound:quality",
 bound 1 when Bonding is 1, bound on pickup, or 4, a quest item;
 OverallQualityID), when any of them differs from Gold.lua. The quality decides
@@ -39,22 +39,32 @@ GOLD = "EldoUI_LootData/Gold.lua"
 _ITEM = re.compile(r'^\[(\d+)\]="(\d+):(\d+):(\d+):([awo]):([01])",?$')
 
 
-def gold_items(text):
-    """{itemID: (sell, bound, quality)} of Gold.lua's LD.goldItems. ValueError when
-    the block is missing or a line is not an item: a changed format must not
-    give an empty overlay."""
-    start = text.find("\nLD.goldItems = {\n")
+def _block(text, name, needed):
+    """{itemID: (sell, bound, quality)} of one item block of Gold.lua."""
+    start = text.find("\nLD.%s = {\n" % name)
     if start < 0:
-        raise ValueError("%s: no LD.goldItems" % GOLD)
+        if needed:
+            raise ValueError("%s: no LD.%s" % (GOLD, name))
+        return {}
     out = {}
     for line in text[start + 1:].split("\n")[1:]:
         if line == "}":
             return out
         match = _ITEM.match(line)
         if not match:
-            raise ValueError("%s: LD.goldItems line %r is not an item" % (GOLD, line[:80]))
+            raise ValueError("%s: LD.%s line %r is not an item" % (GOLD, name, line[:80]))
         out[int(match.group(1))] = (int(match.group(2)), int(match.group(6)), int(match.group(3)))
-    raise ValueError("%s: LD.goldItems is not closed" % GOLD)
+    raise ValueError("%s: LD.%s is not closed" % (GOLD, name))
+
+
+def gold_items(text):
+    """{itemID: (sell, bound, quality)} of Gold.lua's LD.goldItems and
+    LD.goldFishItems (the items only fishing gives, since con-5; an older
+    file has none). ValueError when LD.goldItems is missing or a line is not
+    an item: a changed format must not give an empty overlay."""
+    out = _block(text, "goldItems", True)
+    out.update(_block(text, "goldFishItems", False))
+    return out
 
 
 def overlay(tables, classic):

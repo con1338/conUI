@@ -27,6 +27,18 @@
 -- Farming session ("farm") only paints the head and the lines on screen
 -- again; new corpses in Mob and Loot Info ("seen") fill their lines again. The page only works it out while it is on screen. Nothing new is
 -- saved but the filters.
+--
+-- Fishing (package 6): the switch Mobs | Fishing (kept per character) shows
+-- the fishing areas instead (LG.Gold:RankFish): the head has the prices,
+-- your casts per hour (from your Fishing sessions, else the assumption)
+-- and your skill; a line the area and its zone, the skill it needs, the
+-- chance, gold per catch and per hour, the three most valuable catches and
+-- the notes; the areas under your skill and those with nothing to sell
+-- (quest fish only) in sections of their own; without Fishing learned only
+-- a hint. Hover: the sums (LG.Gold:ExplainFish). Map: the World page's zone
+-- of the same name (a subzone: its zone), off without one. A saved Fishing
+-- session ("fish") paints the casts line again; a new casts per hour comes
+-- as "gold".
 local _, E = ...
 local LG = E.LootGuide
 local Kit = LG.Kit
@@ -65,6 +77,7 @@ local function State()
 	if s.elite ~= true then s.elite = false end
 	if s.disenchant ~= false then s.disenchant = true end
 	if s.pace ~= false then s.pace = true end
+	if s.view ~= "fish" then s.view = "mobs" end
 	return s
 end
 GP.State = State
@@ -740,6 +753,338 @@ end
 GP.Notes = Notes
 
 ---------------------------------------------------------------------------
+-- Fishing (package 6): the fishing areas by gold per hour
+---------------------------------------------------------------------------
+-- LG.Gold's fishing options from the filters (your live skill and casts per
+-- hour are filled in there).
+local function FishOptions()
+	return { disenchant = State().disenchant }
+end
+GP.FishOptions = FishOptions
+
+-- The name of a fishing area and its zone (the map API in the client's
+-- language).
+local function AreaName(area)
+	return Gold():AreaName(area) or (L["Fishing area %d"]):format(area)
+end
+GP.AreaName = AreaName
+
+-- The head's casts line (short: the rule is in its tooltip): from your
+-- sessions, or the assumption and how many sessions it still needs (or that
+-- the Fishing module is off and saves none).
+local function CastsText(pace)
+	if pace.own then return (L["Casts: %d/h from your %d sessions"]):format(math.floor(pace.value + 0.5), pace.sessions) end
+	if pace.off then return (L["Casts: %d/h assumed (Fishing is off)"]):format(pace.value) end
+	return E:Plural(pace.missing, "Casts: %d/h assumed (%d more session)", "Casts: %d/h assumed (%d more sessions)"):format(
+		pace.value, pace.missing)
+end
+GP.CastsText = CastsText
+
+local function CastsTip(pace)
+	local G = Gold()
+	local lines = {
+		(L["Casts per hour come from your Fishing sessions: the median of those with at least %d casts, from %d of them on; until then %d casts per hour as an assumption. Fishing time is the time between two casts; a gap of more than 2 minutes is a pause (a film, a break) and does not count. A session is the fishing bar's count: it is saved per character when you log out or reload and before /eui fish reset."]):format(
+			G.FISH_MIN_CASTS, G.FISH_SESSIONS, G.FISH_CASTS),
+	}
+	if pace.off then
+		lines[#lines + 1] = Hex(Kit.WARN) .. L["The Fishing module is off: it saves no sessions."] .. "|r"
+	end
+	if #pace.list > 0 then
+		local list = {}
+		for i, value in ipairs(pace.list) do list[i] = math.floor(value + 0.5) .. "/h" end
+		lines[#lines + 1] = (L["Your sessions (newest first): %s"]):format(table.concat(list, ", "))
+	else
+		lines[#lines + 1] = L["No session of this character counts yet."]
+	end
+	if pace.catchRate then
+		lines[#lines + 1] = (L["Catch rate of your sessions: %s (information only: the sums use the core's chance)"]):format(Percent(pace.catchRate))
+	end
+	return table.concat(lines, "\n\n")
+end
+GP.CastsTip = CastsTip
+
+-- "Your skill: 150 (with pole and lure +10)".
+local function SkillText()
+	local skill = Gold():FishSkill()
+	if not skill then return L["Your skill: Fishing not learned"] end
+	if skill.bonus ~= 0 then
+		return (L["Your skill: %d (bonus %s: pole, lure, gear)"]):format(skill.total, ("%+d"):format(skill.bonus))
+	end
+	return (L["Your skill: %d"]):format(skill.total)
+end
+GP.SkillText = SkillText
+
+-- An area any skill fishes in: no need in the data (the server counts 0)
+-- or one of 0 or below.
+local function AnySkill(need)
+	return need == nil or need <= 0
+end
+
+-- What a fishing line shows, kept per area while the list stays.
+local fishSummaries = {}
+local fishTip            -- { area, info }: the sums of the fishing tooltip shown last
+
+local function FishSummary(area)
+	local summary = fishSummaries[area]
+	if summary ~= nil then return summary or nil end
+	local info = Gold():ExplainFish(area, FishOptions())
+	if not info then
+		fishSummaries[area] = false
+		return nil
+	end
+	local top = {}
+	for _, part in ipairs(Parts(info)) do
+		if #top >= PARTS_SHOWN then break end
+		top[#top + 1] = { kind = part.kind, id = part.id, quality = part.quality, bound = part.bound }
+	end
+	local missing, could = NoPrice(info)
+	summary = { parts = top, missing = missing, could = could, priceAt = info.priceAt, priceOld = info.priceOld,
+		noScan = info.noScan }
+	fishSummaries[area] = summary
+	return summary
+end
+GP.FishSummary = FishSummary
+
+local function ExplainFish(area)
+	if fishTip and fishTip.area == area then return fishTip.info end
+	local info = Gold():ExplainFish(area, FishOptions())
+	fishTip = { area = area, info = info }
+	return info
+end
+GP.ExplainFish = ExplainFish
+
+-- The texts of a fishing line: name and zone, skill and chance, gold per
+-- catch and per hour; parts and notes need `summary`.
+local function FishTexts(entry, summary)
+	local fish = entry.fish
+	local name = AreaName(entry.area)
+	local zone = fish.zone ~= 0 and AreaName(fish.zone) or nil
+	local title = name .. (zone and ("  " .. E:TextHex("secondary") .. zone .. "|r") or "")
+	local chance = entry.chance > 0 and Percent(entry.chance) or (Hex(Kit.WARN) .. "0 %|r")
+	local kill = AnySkill(fish.need) and (L["any skill · %s · %s/catch"]):format(chance, Money(entry.perCatch))
+		or (L["skill %s · %s · %s/catch"]):format(tostring(fish.need), chance, Money(entry.perCatch))
+	local sells = entry.perCatch > 0
+	local texts = { name = name, zone = zone, title = title, kill = kill,
+		gph = (entry.chance > 0 and sells) and (L["≈ %s/h"]):format(PerHour(entry.gph)) or "" }
+	local bits, notes = {}, {}
+	if not sells then
+		notes[#notes + 1] = Hex(Kit.WARN) .. L["quest fish only"] .. "|r"
+	elseif entry.chance <= 0 then
+		notes[#notes + 1] = Hex(Kit.WARN) .. (L["needs %s, you have %d"]):format(tostring(fish.need), entry.skill or 0) .. "|r"
+	end
+	if summary then
+		for _, part in ipairs(summary.parts) do bits[#bits + 1] = PartName(part) end
+		if summary.priceAt then
+			local age = (L["prices: %s"]):format(AgeText(summary.priceAt))
+			notes[#notes + 1] = summary.priceOld and (Hex(Kit.DIM) .. age .. "|r") or age
+		elseif not summary.noScan then
+			notes[#notes + 1] = L["vendor prices"]
+		end
+		if not summary.noScan and summary.missing > 0 then
+			notes[#notes + 1] = (L["no auction price: %d of %d"]):format(summary.missing, summary.could)
+		end
+		if (entry.unsure or 0) > 0 then notes[#notes + 1] = Hex(Kit.WARN) .. L["unsure"] .. "|r" end
+		if entry.oneItem then notes[#notes + 1] = Hex(Kit.WARN) .. L["hangs on one item"] .. "|r" end
+	end
+	texts.parts = table.concat(bits, E:TextHex("secondary") .. "  ·  |r")
+	texts.notes = table.concat(notes, "  ·  ")
+	return texts
+end
+GP.FishTexts = FishTexts
+
+-- The fishing tooltip: { { left, right, color } }.
+local function FishTipLines(area)
+	local info = ExplainFish(area)
+	if not info then return {} end
+	local G = Gold()
+	local lines = {}
+	local function Add(left, right, color) lines[#lines + 1] = { left = left, right = right, color = color } end
+	Add((L["%s – how it is worked out"]):format(AreaName(area)), nil, "title")
+	local shown, restSum, restCount = 0, 0, 0
+	for _, part in ipairs(Parts(info)) do
+		if shown < TIP_PARTS then
+			shown = shown + 1
+			local how
+			if part.kind == "item" then
+				how = ("%s × %s"):format(Decimal(part.ev, 4), Money(part.value))
+			elseif part.deParts > 0 and part.deParts == part.bands then
+				how = (L["%s copies"]):format(Decimal(part.ev, 4))
+			else
+				how = (L["vendor %s × %s"]):format(Money(part.copper), Decimal(part.factor))
+			end
+			Add(("%s  %s  %s(%s)|r"):format(PartName(part, 12), how, E:TextHex("secondary"), SourceText(part, info.cut)),
+				Money(part.total))
+		else
+			restSum, restCount = restSum + part.total, restCount + 1
+		end
+	end
+	if restCount > 0 then Add(E:Plural(restCount, "%d more part", "%d more parts"):format(restCount), Money(restSum), "dim") end
+	Add((L["= %s per catch"]):format(Money(info.perCatch)))
+	if info.perCatch <= 0 then
+		Add(L["Nothing to sell here for a player without the quest: only quest fish, or nothing at all."], nil, "warn")
+	end
+	Add(" ")
+	local need = info.need or 0
+	if info.chance > 0 and need < 0 then
+		Add((L["Chance %s: skill %d + %d + 5 = %d against a roll of 1 to 100"]):format(Percent(info.chance), info.skill,
+			-need, info.skill - need + 5))
+	elseif info.chance > 0 then
+		Add((L["Chance %s: skill %d - %d + 5 = %d against a roll of 1 to 100"]):format(Percent(info.chance), info.skill,
+			need, info.skill - need + 5))
+	else
+		Add((L["Chance 0: your skill %d is below %d; below it nothing is caught."]):format(info.skill or 0, need), nil, "warn")
+	end
+	if not info.need then
+		Add(L["No skill in the loot data for this area: the server counts 0."], nil, "dim")
+	elseif info.need <= 0 then
+		Add((L["This area needs skill %d: any skill catches here."]):format(info.need), nil, "dim")
+	end
+	local pace = info.pace
+	if pace.own then
+		Add((L["Casts per hour: %d (the median of your %d sessions)"]):format(math.floor(pace.value + 0.5), pace.sessions))
+	else
+		Add((L["Casts per hour: %d, an assumption (%d of %d sessions with at least %d casts)"]):format(pace.value,
+			pace.sessions, G.FISH_SESSIONS, G.FISH_MIN_CASTS), nil, "warn")
+	end
+	if pace.catchRate then
+		Add((L["Catch rate of your sessions: %s (information only: the sums use the core's chance)"]):format(Percent(pace.catchRate)), nil, "dim")
+	end
+	if info.chance > 0 then
+		Add((L["≈ %s per hour: per catch × chance × casts per hour"]):format(PerHour(info.gph)))
+	end
+	local missing, could = NoPrice(info)
+	if not info.noScan and missing > 0 then
+		Add((L["No auction price: %d of %d items (vendor price)"]):format(missing, could), nil, "warn")
+	end
+	if (info.unsure or 0) > 0 then
+		Add(E:Plural(info.unsure, "Unsure: %d item has only 1-2 days of prices; it counts at most half of a catch.",
+			"Unsure: %d items have only 1-2 days of prices; each counts at most half of a catch."):format(info.unsure), nil, "warn")
+	end
+	if info.oneItem then
+		Add((L["Hangs on one item: %d %% of the worth"]):format(math.floor((info.share or 0) * 100 + 0.5)), nil, "warn")
+	end
+	if info.deUnsure then Add(G:SourceText("deDays"), nil, "warn") end
+	if info.noScan then Add(L["No auction scan yet: vendor prices."], nil, "warn") end
+	if info.catches then
+		Add(" ")
+		Add((L["Your catches here (catch log): %d"]):format(info.catches))
+	end
+	Add(L["Classic values; WoW: Forever may differ."], nil, "dim")
+	return lines
+end
+GP.FishTipLines = FishTipLines
+
+local function ShowLines(owner, lines)
+	GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
+	local r, g, b = unpack(Kit.SECONDARY)
+	for _, line in ipairs(lines) do
+		if line.color == "title" then
+			E.UIKit.TipTitle(GameTooltip, line.left)
+		elseif line.right then
+			GameTooltip:AddDoubleLine(line.left, line.right, 1, 1, 1, 1, 1, 1)
+		elseif line.color == "dim" then
+			GameTooltip:AddLine(line.left, r, g, b, true)
+		elseif line.color == "warn" then
+			local wr, wg, wb = unpack(Kit.WARN)
+			GameTooltip:AddLine(line.left, wr, wg, wb, true)
+		else
+			GameTooltip:AddLine(line.left, 1, 1, 1, true)
+		end
+	end
+	GameTooltip:Show()
+end
+
+local function ShowFishTip(row)
+	if not row.area or InCombatLockdown() then return end
+	ShowLines(row, FishTipLines(row.area))
+end
+
+local function CreateFishEntry(child)
+	local row = CreateFrame("Button", nil, child)
+	row.hover = row:CreateTexture(nil, "HIGHLIGHT")
+	row.hover:SetAllPoints()
+	row.hover:SetColorTexture(1, 1, 1, E.tokens.hover.row)
+	row.map = Kit.Button(row, L["Map"], 46, 18)
+	row.map:SetPoint("TOPRIGHT", -2, -2)
+	row.gph = Kit.Text(row, 13, "RIGHT")
+	row.gph:SetPoint("TOPRIGHT", row.map, "TOPLEFT", -8, -2)
+	row.kill = Kit.Text(row, 11, "RIGHT", "secondary")
+	row.kill:SetPoint("RIGHT", row.gph, "LEFT", -10, 0)
+	row.title = Kit.Text(row, 12, "LEFT")
+	row.title:SetPoint("TOPLEFT", 4, -4)
+	row.title:SetPoint("RIGHT", row.kill, "LEFT", -8, 0)
+	row.title:SetWordWrap(false)
+	row.notes = Kit.Text(row, 10, "RIGHT", "secondary")
+	row.notes:SetPoint("TOPRIGHT", row.map, "BOTTOMRIGHT", 0, -5)
+	row.notes:SetWordWrap(false)
+	row.parts = Kit.Text(row, 11, "LEFT", "secondary")
+	row.parts:SetPoint("TOPLEFT", row.title, "BOTTOMLEFT", 0, -5)
+	row.parts:SetPoint("RIGHT", row.notes, "LEFT", -8, 0)
+	row.parts:SetWordWrap(false)
+	row:SetScript("OnEnter", ShowFishTip)
+	row:SetScript("OnLeave", function() GameTooltip:Hide() end)
+	return row
+end
+
+-- The zone of a fishing area on the world map (a subzone: its zone): the
+-- World page's zone (LG:WorldZones, uiMapIDs from the map API) whose name is
+-- the area's own in the client's language; nil without one that matches
+-- (cities and zones without creature camps are not on the World page).
+local fishMaps = {}
+local function FishMap(area)
+	local known = fishMaps[area]
+	if known ~= nil then return known or nil end
+	local _, _, LD = LG:DataStatus()
+	local fish = LD and Gold().FishHeader(LD, area)
+	local zone = fish and (fish.zone ~= 0 and fish.zone or area)
+	local name = zone and Gold():AreaName(zone)
+	local found
+	if name and LG.WorldZones then
+		for _, z in ipairs(LG:WorldZones().list or {}) do
+			if z.name == name then
+				found = z.id
+				break
+			end
+		end
+	end
+	fishMaps[area] = found or false
+	return found
+end
+GP.FishMap = FishMap
+
+local function FillFishMap(row)
+	local uiMapID = FishMap(row.area)
+	if uiMapID then
+		row.map:SetScript("OnClick", function() LG:OpenWorldMapAt(uiMapID) end)
+		Kit.Tooltip(row.map, L["Map"], L["Shows the zone on the world map (for a subzone, its zone)."])
+	else
+		row.map:SetScript("OnClick", nil)
+		Kit.Tooltip(row.map, L["Map"], L["The Loot Guide knows no map for this zone."])
+	end
+	row.map:SetEnabled(uiMapID ~= nil)
+	row.mapID = uiMapID
+end
+
+local function PaintFish(row, summary)
+	local texts = FishTexts(row.entry, summary)
+	row.texts = texts
+	row.title:SetText(texts.title)
+	row.kill:SetText(texts.kill)
+	row.gph:SetText(texts.gph)
+	row.parts:SetText(texts.parts)
+	row.notes:SetText(texts.notes)
+end
+
+local function PlaceFish(flow, entry, skill)
+	local row = flow:Take("goldFish", CreateFishEntry)
+	row.top = flow.y
+	flow:Place(row, ENTRY_HEIGHT, 0, 2)
+	row.area, row.entry, row.pending, row.texts = entry.area, entry, true, nil
+	entry.skill = skill
+	return row
+end
+
+---------------------------------------------------------------------------
 -- Filter menus
 ---------------------------------------------------------------------------
 local function LevelMenu(owner, page)
@@ -766,7 +1111,9 @@ end
 local function Forget()
 	wipe(summaries)
 	wipe(buttons)
-	tipInfo = nil
+	wipe(fishSummaries)
+	wipe(fishMaps)
+	tipInfo, fishTip = nil, nil
 end
 GP.Forget = Forget
 
@@ -781,9 +1128,16 @@ local function Create(parent)
 	header:SetPoint("TOPRIGHT")
 	header:SetHeight(42)
 	page.header = header
+	-- Mobs | Fishing (kept per character)
+	page.mobsView = P.Toggle(header, L["Mobs"], function() page:SetView("mobs") end, L["Mobs"],
+		L["Creatures by gold per hour: drops at your prices, camps and respawns."])
+	page.mobsView:SetPoint("TOPLEFT", 0, 0)
+	page.fishView = P.Toggle(header, L["Fishing"], function() page:SetView("fish") end, L["Fishing"],
+		L["Fishing areas by gold per hour: what a catch brings at your prices, the chance with your skill and your casts per hour. Without fish schools."])
+	page.fishView:SetPoint("LEFT", page.mobsView, "RIGHT", 4, 0)
 	page.level = P.Toggle(header, "", function(self) LevelMenu(self, page) end, L["Level"],
 		L["Creatures from 4 levels below yours to 3 above, or every level."])
-	page.level:SetPoint("TOPLEFT", 0, 0)
+	page.level:SetPoint("LEFT", page.fishView, "RIGHT", 12, 0)
 	page.where = P.Toggle(header, "", function(self) WhereMenu(self, page) end, L["Where"],
 		L["Camps in the open world, or inside dungeons and raids."])
 	page.where:SetPoint("LEFT", page.level, "RIGHT", 6, 0)
@@ -802,7 +1156,7 @@ local function Create(parent)
 	page.pace.text:SetAllPoints()
 	page.pace.text:SetWordWrap(false)
 	page.prices = Kit.Text(header, 11, "LEFT", "secondary")
-	page.prices:SetPoint("TOPLEFT", page.level, "BOTTOMLEFT", 0, -6)
+	page.prices:SetPoint("TOPLEFT", page.mobsView, "BOTTOMLEFT", 0, -6)
 	page.prices:SetPoint("RIGHT", page.pace, "LEFT", -12, 0)
 	page.prices:SetWordWrap(false)
 	-- Virtual: a line is built when the layout reaches it, and filled (its
@@ -827,8 +1181,18 @@ local function Create(parent)
 	function page:FillVisible(top)
 		if InCombatLockdown() then return end
 		for _, widget in ipairs(self.flow.used) do
-			if widget.flowKind == "goldEntry" and widget.pending and widget.entry and self:InView(widget, top) then
-				FillFull(widget, self.recomputing)
+			if widget.pending and widget.entry and self:InView(widget, top) then
+				if widget.flowKind == "goldEntry" then
+					FillFull(widget, self.recomputing)
+				elseif widget.flowKind == "goldFish" then
+					if self.recomputing then
+						PaintFish(widget, fishSummaries[widget.area] or nil)
+					else
+						widget.pending = false
+						PaintFish(widget, FishSummary(widget.area))
+						FillFishMap(widget)
+					end
+				end
 			end
 		end
 	end
@@ -836,6 +1200,13 @@ local function Create(parent)
 	function page:SetFilter(key, value)
 		State()[key] = value
 		self.restShown = REST_FIRST
+		self:Compute("filter")
+	end
+
+	function page:SetView(view)
+		if State().view == view then return end
+		State().view = view
+		self.result = nil
 		self:Compute("filter")
 	end
 
@@ -848,6 +1219,15 @@ local function Create(parent)
 	function page:DrawHeader()
 		local s = State()
 		local level = PlayerLevel()
+		local fish = s.view == "fish"
+		self.mobsView:SetOn(not fish)
+		self.fishView:SetOn(fish)
+		self.level:SetShown(not fish)
+		self.where:SetShown(not fish)
+		self.elite:SetShown(not fish)
+		self.paceToggle:SetShown(not fish)
+		self.disenchant:ClearAllPoints()
+		self.disenchant:SetPoint("LEFT", fish and self.fishView or self.elite, "RIGHT", fish and 12 or 6, 0)
 		self.level:SetLabel(s.scope == "all" and L["All levels"] or (L["Level %d-%d"]):format(level - LEVEL_BELOW, level + LEVEL_ABOVE), true)
 		self.level:SetOn(s.scope == "all")
 		self.where:SetLabel(s.where == "instance" and L["Instances"] or L["Open world"], true)
@@ -872,6 +1252,14 @@ local function Create(parent)
 	function page:DrawPace()
 		local G = Gold()
 		local s = State()
+		if s.view == "fish" then
+			local has = G and G:HasData()
+			local pace = has and G:FishPace()
+			self.pace.text:SetText(pace and CastsText(pace) or "")
+			self.paceLineTip = pace and CastsTip(pace) or nil
+			Kit.Tooltip(self.pace, L["Casts per hour"], self.paceLineTip)
+			return
+		end
 		self.paceToggle:SetOn(s.pace)
 		local has = G and G:HasData()
 		local tip = L["Multiplies the model's pace (kills per hour while a mob is always there) by the factor from your Farming sessions. The respawn limit stays."]
@@ -897,6 +1285,13 @@ local function Create(parent)
 		self:Repaint()
 	end
 
+	-- A saved Fishing session: the casts line again (a new casts per hour
+	-- comes as "gold").
+	function page:RepaintFish()
+		fishTip = nil
+		if State().view == "fish" then self:DrawPace() end
+	end
+
 	-- The lines on screen paint again from their summaries; a filled line off
 	-- screen is filled again when it comes into view. npcs: only theirs, and
 	-- their summaries are worked out again (new corpses in Mob and Loot Info).
@@ -913,6 +1308,12 @@ local function Create(parent)
 					widget.pending = true
 				else
 					PaintEntry(widget, summaries[widget.npc] or nil)
+				end
+			elseif widget.flowKind == "goldFish" and widget.entry and not widget.pending and not npcs then
+				if not self:InView(widget) then
+					widget.pending = true
+				else
+					PaintFish(widget, fishSummaries[widget.area] or nil)
 				end
 			end
 		end
@@ -945,7 +1346,19 @@ local function Create(parent)
 		self.token = token
 		local done = false
 		local old = self.result
-		G:Rank(Options(), function(result)
+		local fish = State().view == "fish"
+		if fish and not G:HasFish() then
+			self.result, self.computing, self.recomputing = nil, false, false
+			Forget()
+			self:Draw()
+			return
+		end
+		-- The fishing skill as the head shows it now (a lure may have run out
+		-- without a skill event): a change tells the bus, the list below uses it.
+		if fish then G.FishSkillMaybeChanged() end
+		local ask = fish and function(fn) return G:RankFish(FishOptions(), fn) end
+			or function(fn) return G:Rank(Options(), fn) end
+		ask(function(result)
 			if self.token ~= token then return end
 			done = true
 			local same = result == self.result
@@ -999,7 +1412,14 @@ local function Create(parent)
 			LG:UpdatePageEmpty("gold")
 			return
 		end
+		local fish = State().view == "fish"
 		for _, note in ipairs(Notes()) do P.FlowText(flow, Hex(note[2]) .. note[1] .. "|r", 12, nil, 0, 6) end
+		if fish then P.FlowText(flow, SkillText(), 12, "secondary", 0, 6) end
+		if fish and not G:HasFish() then
+			P.FlowText(flow, Hex(Kit.WARN) .. L["Fishing needs EldoUI_LootData con-5 or newer (the fishing areas). Update it and reload."] .. "|r", 12)
+			flow:Finish()
+			return
+		end
 		if self.combat then
 			P.FlowText(flow, L["Nothing is worked out in combat; the list follows after the fight."], 12, "secondary")
 			flow:Finish()
@@ -1013,6 +1433,10 @@ local function Create(parent)
 			return
 		end
 		local result = self.result
+		if fish then
+			self:DrawFish(result, keepScroll)
+			return
+		end
 		local entries = result and result.entries or {}
 		if #entries == 0 then
 			flow:Finish()
@@ -1060,6 +1484,54 @@ local function Create(parent)
 		LG:UpdatePageEmpty("gold")
 	end
 
+	-- The fishing list: the groups, every other area, then the areas under
+	-- your skill (they do not rank).
+	function page:DrawFish(result, keepScroll)
+		local G = Gold()
+		local flow = self.flow
+		if result and result.noSkill then
+			P.FlowText(flow, Hex(Kit.WARN) .. L["You have not learned Fishing: no area ranks."] .. "|r", 12)
+			flow:Finish()
+			LG:UpdatePageEmpty("gold")
+			return
+		end
+		local entries = result and result.entries or {}
+		local below = result and result.below or {}
+		local nothing = result and result.nothing or {}
+		local skill = result and result.skill or 0
+		local groups = { top = {}, good = {}, rest = {} }
+		for _, entry in ipairs(entries) do
+			local list = groups[entry.group or "rest"]
+			list[#list + 1] = entry
+		end
+		self.groups = groups
+		local function Group(list, caption, note)
+			if #list == 0 then return end
+			flow:Defer(30, function() P.FlowCaption(flow, caption, note) end)
+			for _, entry in ipairs(list) do
+				flow:Defer(ENTRY_HEIGHT + 2, function()
+					self.drawn[#self.drawn + 1] = PlaceFish(flow, entry, skill)
+				end)
+			end
+		end
+		if #entries == 0 then
+			P.FlowText(flow, L["No fishing area where your skill catches anything."], 12, "secondary")
+		end
+		Group(groups.top, G:SourceText("top"), (L["up to %d %% below the best · %d"]):format(G.TOP * 100, #groups.top))
+		Group(groups.good, G:SourceText("good"), (L["up to %d %% below the best · %d"]):format(G.GOOD * 100, #groups.good))
+		Group(groups.rest, L["Other spots"], tostring(#groups.rest))
+		Group(below, L["Below your skill"], (L["no catch below the skill an area needs · %d"]):format(#below))
+		Group(nothing, L["Nothing to sell"], (L["you catch only quest fish here · %d"]):format(#nothing))
+		flow:Defer(60, function()
+			flow:Space(8)
+			P.FlowText(flow, L["Fishing areas of the open world from the loot data, without fish schools. Groups instead of places: hover over a line for the sums."], 11, "dim")
+			P.FlowText(flow, L["Classic values; WoW: Forever may differ."], 11, "dim")
+		end)
+		flow:Finish(keepScroll)
+		self:FillVisible()
+		LG:UpdatePageEmpty("gold")
+	end
+
 	-- New item data: the lines on screen paint again (names, icons) from
 	-- their summaries; nothing is worked out again.
 	function page:RepaintItems()
@@ -1081,6 +1553,7 @@ local function Refresh(page, changed)
 		page:Compute("refresh")
 	else
 		if changed.farm then page:RepaintFarm() end
+		if changed.fish then page:RepaintFish() end
 		if changed.items or changed.itemnames then page:RepaintItems() end
 		if changed.seen then
 			local npcs = Gold().seen
@@ -1104,7 +1577,8 @@ local function Empty(page)
 				{ L["Show data status"], function() LG:PrintDataStatus() end, L["Prints where the loot data comes from (same as /lg data)."] },
 			}
 	end
-	if page and page.result and not page.computing and not page.combat and #page.result.entries == 0 then
+	if page and page.result and page.result.kind ~= "fish" and not page.computing and not page.combat
+		and #page.result.entries == 0 then
 		local s = State()
 		local list = {}
 		if s.scope ~= "all" then

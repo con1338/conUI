@@ -62,8 +62,8 @@ Check(LG:LoadData() and LG:HasData(), "EldoUI_LootData is loaded")
 World.RunTimers(3)
 local LD = rawget(_G, "EldoUI_LootData")
 Is(LD and LD.format, 2, "LD.format")
-Is(LD and LD.version, "con-4", "LD.version")
--- con-3 adds Gold.lua, con-4 its chances: the attunement data and so the guild sync's key stay those of con-2.
+Is(LD and LD.version, "con-5", "LD.version")
+-- con-3 adds Gold.lua, con-4 its chances, con-5 its fishing areas: the attunement data and so the guild sync's key stay those of con-2.
 Is(LD and LD.attuneVersion, "con-2-" .. tostring(LD and LD.commit):sub(1, 7), "LD.attuneVersion")
 
 ---------------------------------------------------------------------------
@@ -256,7 +256,7 @@ local function Drops(text)
 		elseif ref then
 			if not LD.goldRefs[tonumber(ref)] then badRef = ref end
 		elseif itemID then
-			if not LD.goldItems[tonumber(itemID)] then badItem = itemID end
+			if not (LD.goldItems[tonumber(itemID)] or LD.goldFishItems[tonumber(itemID)]) then badItem = itemID end
 		elseif not lump then
 			badRecord = part
 		end
@@ -269,7 +269,57 @@ end
 for _, text in pairs(LD.goldRefs) do Drops(text) end
 Is(badRecord, nil, "every goldMobs record and drop has the documented form")
 Is(badRef, nil, "every reference a drop names is in goldRefs")
-Is(badItem, nil, "every item a drop names is in goldItems")
+Is(badItem, nil, "every item a drop names is in goldItems or goldFishItems")
+-- con-5: the fishing areas: "zone|skill|drops", every drop known; goldFishItems only items no creature gives
+local fishCount, badFish = 0, nil
+for area, text in pairs(LD.goldFish or {}) do
+	fishCount = fishCount + 1
+	local zone, drops = text:match("^(%d+)|%-?%d*|(.*)$")
+	if not zone or zone == tostring(area) then badFish = area else Drops(drops) end
+end
+Check(fishCount > 100 and badFish == nil, "goldFish: " .. fishCount .. " areas of the documented form")
+Is(badRecord, nil, "goldFish: every drop has the documented form")
+Is(badRef, nil, "goldFish: every reference is in goldRefs")
+Is(badItem, nil, "goldFish: every item is in goldItems or goldFishItems")
+local fishBoth
+for item in pairs(LD.goldFishItems or {}) do if LD.goldItems[item] then fishBoth = item end end
+Is(fishBoth, nil, "goldFishItems: only items goldItems lacks (the creatures' lump factors stay)")
+-- Tanaris (440): skill 205, its own table; Booty Bay (35): Stranglethorn's skill 130, a table of its own;
+-- Zul'Gurub (19), a subzone of Stranglethorn: skill 330, Stranglethorn's table
+Is(LD.goldFish[440], "0|205|r11009:1,r13755:.1,c13756:.1935", "goldFish[440] Tanaris: with the seasonal fish")
+Is(LD.goldRefs[13755], "13755:.4877,13756:.5123", "goldRefs[13755]: Winter Squid and Summer Bass by the share of their seasons")
+Is(LD.goldFish[297], "33|205|r13755:.1", "goldFish[297] Jaguero Isle: only the seasonal fish, its own table")
+Is(LD.goldFish[300], "8|130|", "goldFish[300] Misty Reed Strand: a table of quest fish only, written empty")
+-- Fishing writes every item singly (no lumps: a rare trophy fish keeps WoW: Forever's sell price), so every item
+-- of goldFishItems is read and every fish of ForeverGold.lua counts
+local fishRead, fishLump = {}, nil
+local function FishWalk(text, busy)
+	for part in text:gmatch("[^,]+") do
+		local ref = part:match("^r(%d+):")
+		local itemID = part:match("^(%d+):")
+		if part:match("^q") then fishLump = part end
+		if itemID then fishRead[tonumber(itemID)] = true end
+		if ref and not busy[ref] then
+			busy[ref] = true
+			FishWalk(LD.goldRefs[tonumber(ref)] or "", busy)
+		end
+	end
+end
+for _, text in pairs(LD.goldFish) do FishWalk(text:match("^%d+|%-?%d*|(.*)$"), {}) end
+Is(fishLump, nil, "no lump in the fishing areas or their references (no world drop table there)")
+local unread, foreverUnread, foreverFish = nil, nil, 0
+for item in pairs(LD.goldFishItems) do if not fishRead[item] then unread = item end end
+for item in pairs(E.ForeverGold.items or {}) do
+	if LD.goldFishItems[item] then
+		foreverFish = foreverFish + 1
+		if not fishRead[item] then foreverUnread = item end
+	end
+end
+Is(unread, nil, "every item of goldFishItems is read by a fishing area")
+Check(foreverFish > 30 and foreverUnread == nil, "every fish of ForeverGold.lua is read (" .. foreverFish .. ")")
+Is(LD.goldFish[35], "33|130|r11007:1", "goldFish[35] Booty Bay")
+Is(LD.goldFish[19], "33|330|r11006:1", "goldFish[19] Zul'Gurub: the zone's table, its own skill")
+Is(LD.goldFish[2717], nil, "goldFish: no dungeon (Molten Core)")
 local badName, badSpawn
 for npc in pairs(LD.goldNames) do if not LD.goldMobs[npc] or mobs[npc] then badName = npc end end
 for npc in pairs(LD.goldSpawns) do if not LD.goldMobs[npc] or LD.spawns[npc] then badSpawn = npc end end
@@ -305,7 +355,7 @@ LG:ForgetData()
 LD.format = 2
 Check(LG:LoadData() and LG:HasData(), "format 2: loaded again")
 Is((LG:DataStatus()), "loaded", "format 2: status loaded")
-Is(LG:DataStatusText(true), "EldoUI_LootData con-4", "the footer names the version")
+Is(LG:DataStatusText(true), "EldoUI_LootData con-5", "the footer names the version")
 
 local errors = {}
 for _, entry in ipairs(World.errors) do errors[#errors + 1] = ("[%s] %s"):format(entry.phase, entry.message:match("^[^\n]*")) end

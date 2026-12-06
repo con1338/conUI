@@ -1352,6 +1352,28 @@ for label, text, want in [
     got = client_error(text, "2.0" if "build" in label else "1.0")
     ok("export: a client table with %s is an error (%s)" % (label, got), got and want in got)
 check("export: the good table passes", client_error(GOOD_CSV), None)
+# A table with text columns (AreaTable): read as CSV, only the CLIENT_KEEP columns go on
+AREA_CSV = 'ID,Name,Parent\n5,"Booty Bay, the port",33\n33,Stranglethorn,0\n'
+export.CLIENT_HEADERS["A"] = "ID,Name,Parent"
+export.CLIENT_KEEP["A"] = ["ID", "Parent"]
+export.CLIENT_SHA256[("A", "1.0")] = export.client_sha256(AREA_CSV)
+apath = os.path.join(etmp, "client.A.tsv.gz")
+check("export: a table with text: its kept columns", export.export_client("A", "1.0", AREA_CSV, apath),
+      {"columns": ["ID", "Parent"], "key": ["ID"], "rows": 2})
+with gzip.open(apath, "rt", encoding="utf-8") as fh:
+    check("export: a table with text: rows by ID, the text gone", fh.read(), "ID\tParent\n5\t33\n33\t0\n")
+os.remove(apath)
+for label, text, want in [
+        ("a kept column that is no number", 'ID,Name,Parent\n5,x,y\n', "whole numbers"),
+        ("a row with a column too few", 'ID,Name,Parent\n5,x\n', "not 3 columns"),
+        ("another header", 'ID,Name,Zone\n5,x,1\n', "header")]:
+    try:
+        export.check_client("A", "1.0", text)
+        got = None
+    except export.ExportError as exc:
+        got = str(exc)
+    ok("export: a table with text and %s is an error (%s)" % (label, got), got and want in got)
+del export.CLIENT_KEEP["A"]
 with open(os.path.join(etmp, "T.csv"), "w", encoding="utf-8", newline="") as fh:
     fh.write("\ufeff" + GOOD_CSV)
 check("export: --client-csv reads the folder (without a BOM)", export.client_csv("T", "1.0", etmp), GOOD_CSV)
@@ -3697,7 +3719,38 @@ GOLD_ITEMS = [
     gitem(27, cls=12, quality=1, sell=0, bonding=4),                 # a quest item
     gitem(28, sell=3), gitem(29, sell=2),
     gitem(30, cls=4, quality=2, level=30, sell=0, bonding=1),        # bound green armor without a sell price
-] + [gitem(i, sell=i) for i in range(40, 54)]
+] + [gitem(i, sell=i) for i in range(40, 54)] + [gitem(i, sell=i) for i in range(60, 67)]
+# Fishing (goldFish): areas of AreaTable (ID, ContinentID, ParentAreaID), their tables and skills
+GOLD_AREAS = [
+    {"ID": 100, "ContinentID": 0, "ParentAreaID": 0},     # a zone with a table and a skill
+    {"ID": 101, "ContinentID": 0, "ParentAreaID": 100},   # its subzone with a table of its own, the zone's skill
+    {"ID": 102, "ContinentID": 0, "ParentAreaID": 100},   # its subzone with a skill of its own, the zone's table
+    {"ID": 103, "ContinentID": 0, "ParentAreaID": 100},   # neither: the zone covers it
+    {"ID": 110, "ContinentID": 1, "ParentAreaID": 0},     # a table, no skill anywhere: the core takes 0
+    {"ID": 120, "ContinentID": 0, "ParentAreaID": 0},     # a skill without any table: catches nothing
+    {"ID": 130, "ContinentID": 36, "ParentAreaID": 0},    # a dungeon
+    {"ID": 150, "ContinentID": 0, "ParentAreaID": 0},     # a zone with a skill of 200
+    {"ID": 151, "ContinentID": 0, "ParentAreaID": 150},   # skill 0 counts as none: the zone's 200
+    {"ID": 160, "ContinentID": 0, "ParentAreaID": 0},     # a table with nothing worth anything: written, empty
+    {"ID": 170, "ContinentID": 0, "ParentAreaID": 0},     # a negative skill; a rare fish; a seasonal reference
+    {"ID": 171, "ContinentID": 0, "ParentAreaID": 170},   # its subzone: a table of only a quest fish (written, empty)
+]
+GOLD_FISH_LOOT = [
+    lrow(100, 0, "100", ref=700),
+    lrow(101, 62, "50"), lrow(101, 63, "-100"), lrow(101, 64, "20", condition=9),
+    lrow(110, 65, "50", maxcount=2),
+    lrow(130, 62, "100"), lrow(140, 62, "100"), lrow(150, 62, "100"), lrow(160, 18, "100"),
+    lrow(170, 66, "0.05"),                               # 0.05 % per catch: single all the same (fishing)
+    lrow(170, 0, "10", ref=710),                         # the seasonal reference
+    lrow(170, 62, "100", condition=15),                  # "not during the event": a normal row (loot.Conditions)
+    lrow(171, 63, "-100"),                               # a quest fish only
+]
+GOLD_FISH_REFS = [lrow(700, 60, "30", 1), lrow(700, 61, "0", 1), lrow(700, 10, "10"),
+                  lrow(710, 60, "100", condition=12),    # a yearly event, half the year: 0.5
+                  lrow(710, 61, "100", condition=14)]    # a daily event: not yearly, nothing
+GOLD_FISH_SKILLS = [{"entry": 100, "skill": 150}, {"entry": 102, "skill": 300}, {"entry": 120, "skill": 50},
+                    {"entry": 130, "skill": 1}, {"entry": 150, "skill": 200}, {"entry": 151, "skill": 0},
+                    {"entry": 170, "skill": -70}]
 GOLD_FACTIONS = [
     faction(1, fid=1, group=3),                          # Alliance player (human)
     faction(2, fid=2, group=5),                          # Horde player (orc)
@@ -3727,8 +3780,12 @@ gold_snap = os.path.join(gtmp, "snap")
 os.makedirs(gold_snap)
 write_table(gold_snap, "world.creature_template", GT_COLUMNS, GOLD_MOBS)
 write_table(gold_snap, "world.creature_loot_template", LOOT_ROWS, GOLD_LOOT)
-write_table(gold_snap, "world.reference_loot_template", LOOT_ROWS, GOLD_REFS)
-write_table(gold_snap, "world.conditions", COND_COLUMNS, [cond(9, 12, 8)])
+write_table(gold_snap, "world.reference_loot_template", LOOT_ROWS, GOLD_REFS + GOLD_FISH_REFS)
+write_table(gold_snap, "world.fishing_loot_template", LOOT_ROWS, GOLD_FISH_LOOT)
+write_table(gold_snap, "world.skill_fishing_base_level", ["entry", "skill"], GOLD_FISH_SKILLS)
+write_table(gold_snap, "client.AreaTable", ["ID", "ContinentID", "ParentAreaID"], GOLD_AREAS)
+write_table(gold_snap, "world.conditions", COND_COLUMNS,
+            [cond(9, 12, 8), cond(12, 12, 40), cond(14, 12, 27), cond(15, 12, 40, flags=1)])
 write_table(gold_snap, "world.item_template", GI_COLUMNS, GOLD_ITEMS)
 write_table(gold_snap, "client.FactionTemplate", FT_COLUMNS, GOLD_FACTIONS)
 write_table(gold_snap, "world.creature", GS_COLUMNS, GOLD_SPAWNS)
@@ -3755,7 +3812,8 @@ write_table(gold_snap, "world.pool_pool", ["pool_id", "mother_pool", "chance"],
             [{"pool_id": 3, "mother_pool": 4, "chance": 25}, {"pool_id": 5, "mother_pool": 4, "chance": 0}])
 write_table(gold_snap, "world.game_event", ["entry", "schedule_type", "occurence", "length", "holiday", "linkedTo"],
             [{"entry": 2, "schedule_type": 1, "occurence": 525600, "length": 27360, "holiday": 141},
-             {"entry": 27, "schedule_type": 1, "occurence": 1440, "length": 720}])
+             {"entry": 27, "schedule_type": 1, "occurence": 1440, "length": 720},
+             {"entry": 40, "schedule_type": 1, "occurence": 525600, "length": 262800}])
 write_table(gold_snap, "world.game_event_creature", ["guid", "event"],
             [{"guid": g, "event": 2} for g in range(160, 164)] + [{"guid": g, "event": 27} for g in range(170, 174)]
             + [{"guid": g, "event": -27} for g in range(180, 184)] + [{"guid": g, "event": -2} for g in range(190, 194)])
@@ -3815,6 +3873,8 @@ check("gold: the rest of the file", gold_lines[gold_lines.index(gold_gen.HEADS["
     '[500]="20:.25,r501:1",',
     '[501]="28:.5",',
     '[510]="45:.25",',
+    '[700]="10:.1,60:.3,61:.7",',
+    '[710]="60:.5",',
     # the world drop table: lumps only, five items of a group at 0.2 each
     '[60001]="q0o0:.2:1.8,q2A45:.2:60,q2w45:.2:80,q3a40:.2:200,q4a39:.2:1000",',
     "}",
@@ -3842,6 +3902,19 @@ check("gold: the rest of the file", gold_lines[gold_lines.index(gold_gen.HEADS["
     # 28 the reference twice; 30 1 - 0.9 x 0.6 x 0.6 (the quest rows of groups 1 and 2 take 60 % of their rolls);
     # 31 coins from 0 to 9
     gold_gen.HEADS["goldLoot"], "LD.goldLoot = {", "[25]=.3,", "[26]=.5,", "[28]=.4375,", "[30]=.676,", "[31]=.9,", "}",
+    # fishing: the zone (its skill, a reference with a group); the subzone's own table (no quest row, no event row) with
+    # the zone's skill; the subzone with its own skill and the zone's table; a table without a skill; 1 to 2 copies at
+    # 50 % (ev .75, chance .5); skill 0 counts as none; a table with nothing worth anything and one of a quest fish
+    # only are written empty (the core takes them, the zone does not stand for them); a negative skill; a fish at
+    # 0.05 % single; the seasonal reference at 10 % with its half-year row (not the daily one); a row with a reversed
+    # event condition counts in full, as for creatures.
+    # Not written: 103 (the zone covers it), 120 (a skill, no table), 130 (a dungeon), 140 (not in AreaTable)
+    gold_gen.HEADS["goldFish"], "LD.goldFish = {", '[100]="0|150|r700:1",', '[101]="100|150|62:.5",',
+    '[102]="100|300|r700:1",', '[110]="0||65:.75,c65:.5",', '[150]="0|200|62:1",', '[151]="150|200|62:1",',
+    '[160]="0||",', '[170]="0|-70|62:1,66:.0005,r710:.1",', '[171]="170|-70|",', "}",
+    # the items only fishing gives (10 is a creature's too: it stays in goldItems alone)
+    gold_gen.HEADS["goldFishItems"], "LD.goldFishItems = {", '[60]="60:1:30:o:0",', '[61]="61:1:30:o:0",',
+    '[62]="62:1:30:o:0",', '[65]="65:1:30:o:0",', '[66]="66:1:30:o:0",', "}",
     ""])
 check("gold: no coins 1 in max + 1 from 0, never with a minimum; a range of 32700 or more in steps of 256",
       [gold_gen.coins_miss(*v) for v in ((0, 9), (5, 9), (9, 9), (0, 0), (0, 70000))],
@@ -3861,19 +3934,37 @@ check("gold: disenchant fields: lump keys by quality, kind, binding and band; on
       ["q2a30", "q2w45", "q2A45", "q3a40", "q4a39", "q0o0", "q1o0", "q2a30"])
 check("gold: numbers", [gold_gen.number(v) for v in (1, 0.2, 0.00012345, 1234.5678, 15.5, 2e-6)],
       ["1", ".2", ".0001234", "1235", "15.5", "2e-6"])
-check("gold: warnings: none", gold_gen.warnings(gsnap_obj, GOLD_DATA.get, gold_override), [])
+check("gold: warnings: a fishing area AreaTable lacks", gold_gen.warnings(gsnap_obj, GOLD_DATA.get, gold_override),
+      ["gold: fishing area 140 is not in client.AreaTable; it is left out"])
+check("gold: fishing: vendor copper per catch of the zone (its reference)",
+      round(gg.fish_drops.value("fishing", 100, gg.sell), 6), round(.1 * 25 + .3 * 60 + .7 * 61, 6))
+check("gold: yearly events: the share of the year, only for a plain active-event condition of a yearly event",
+      [gg.fish_drops.yearly(c) for c in (12, 13, 14, 15, 9)], [0.5, 0.0, 0.0, 0.0, 0.0])
+check("gold: creatures never count an event row (their Drops have no yearly share)", gg.drops.yearly, None)
 write(gold_override, '{"notOnForever": {"15": {"why": "test"}, "99": {"why": "gone"}}}\n')
 gold_gen._CACHE.clear()
 check("gold: warnings: an override item no creature drops",
       gold_gen.warnings(gsnap_obj, GOLD_DATA.get, gold_override),
-      ["overrides/gold.json: notOnForever: item 99 drops nowhere any more; the entry is no longer needed"])
+      ["overrides/gold.json: notOnForever: item 99 drops nowhere any more; the entry is no longer needed",
+       "gold: fishing area 140 is not in client.AreaTable; it is left out"])
 write(gold_override, '{"notOnForever": {"15": {"why": "test"}}}\n')
+# From here area 140 is a dungeon of AreaTable (left out the same way, without a warning: main stays at exit 0)
+write_table(gold_snap, "client.AreaTable", ["ID", "ContinentID", "ParentAreaID"],
+            GOLD_AREAS + [{"ID": 140, "ContinentID": 36, "ParentAreaID": 0}])
+gsnap_obj = common.Snapshot(gold_snap)
+gold_gen._CACHE.clear()
+check("gold: warnings: none", gold_gen.warnings(gsnap_obj, GOLD_DATA.get, gold_override), [])
+check("gold: area 140 in a dungeon: the same file", gold_gen.generate(gsnap_obj, GOLD_DATA.get, gold_override)["Gold.lua"],
+      gfile)
 gold_gen._CACHE.clear()
 check("gold: the order in GENERATORS: after creatures and spawns, before locale and core",
       [G.GENERATORS.index(m) < G.GENERATORS.index(gold_gen) for m in (creatures_gen, spawns_gen)]
       + [G.GENERATORS.index(gold_gen) < G.GENERATORS.index(m) for m in (locale_gen, core)], [True] * 4)
 ok("gold: reads the client table FactionTemplate (export.py fetches it)",
    "client.FactionTemplate" in gold_gen.TABLES and "FactionTemplate" in export.CLIENT_TABLES)
+ok("gold: reads the client table AreaTable (export.py fetches it, keeping ID, ContinentID and ParentAreaID)",
+   "client.AreaTable" in gold_gen.TABLES and "AreaTable" in export.CLIENT_TABLES
+   and export.CLIENT_KEEP["AreaTable"] == ["ID", "ContinentID", "ParentAreaID"])
 ok("gold: every snapshot table it reads is exported",
    all(t in export.WORLD_TABLES for t in gold_gen.TABLES if "." not in t))
 
@@ -3895,6 +3986,23 @@ gold_gen._CACHE.clear()
 result, out_text = quiet(G.main, ["--db", gold_snap, "--data", gold_data, "--only", "gold"])
 check("main: gold without client.FactionTemplate is exit 2",
       (result, "no table client.FactionTemplate" in out_text), (2, True))
+# A reference that creatures and fishing both roll and that their rules read differently (a yearly event row):
+# goldRefs keeps the creatures' text, with a warning
+write_table(gold_snap, "client.FactionTemplate", FT_COLUMNS, GOLD_FACTIONS)
+write_table(gold_snap, "world.reference_loot_template", LOOT_ROWS,
+            GOLD_REFS + GOLD_FISH_REFS + [lrow(501, 47, "10", condition=12)])
+write_table(gold_snap, "world.fishing_loot_template", LOOT_ROWS, GOLD_FISH_LOOT + [lrow(172, 0, "100", ref=501)])
+write_table(gold_snap, "client.AreaTable", ["ID", "ContinentID", "ParentAreaID"],
+            GOLD_AREAS + [{"ID": 140, "ContinentID": 36, "ParentAreaID": 0},
+                          {"ID": 172, "ContinentID": 0, "ParentAreaID": 0}])
+gsnap_obj = common.Snapshot(gold_snap)
+gold_gen._CACHE.clear()
+shared = gold_gen.generate(gsnap_obj, GOLD_DATA.get, gold_override)["Gold.lua"]
+check("gold: a reference both read differently: the creatures' text stays", '[501]="28:.5",' in shared.split("\n"), True)
+check("gold: ... the fishing area rolls it", '[172]="0||r501:1",' in shared.split("\n"), True)
+check("gold: ... with a warning", gold_gen.warnings(gsnap_obj, GOLD_DATA.get, gold_override),
+      ["gold: reference 501 is rolled by creatures and fishing and differs by their rules; goldRefs keeps the "
+       "creatures'"])
 gold_gen.OVERRIDES = REPO_GOLD_OVERRIDES
 gold_gen._CACHE.clear()
 shutil.rmtree(gtmp)

@@ -8,7 +8,8 @@ folder.
 [CMaNGOS classic-db](https://github.com/cmangos/classic-db) (GPL-3.0). The
 pet abilities of tameable beasts (`LD.tameSpells`) come from the client
 table CreatureSpellData, and how each side sees a creature in `Gold.lua`
-(`LD.goldMobs`) from the client table FactionTemplate, both of World of
+(`LD.goldMobs`) from the client table FactionTemplate and the zone of a
+fishing area (`LD.goldFish`) from the client table AreaTable, all of World of
 Warcraft Classic Era (Blizzard's data, build 1.15.9.70576, read from
 wago.tools), not from classic-db. Only values derived from them are in this
 folder, not the tables. The rest of
@@ -16,7 +17,7 @@ conUI is Apache-2.0 and does not include this data; a release zip that
 ships both folders side by side is an aggregate (GPLv3 section 5).
 
 - Source: cmangos/classic-db, commit `be949c535ef82983399367c4db31bbe9b49bbfdc` (2026-12-04),
-  data version `con-3`
+  data version `con-5`
 - Generator: `tools/lootdata/generate.py` in the conUI repository
   (<https://github.com/con1338/conUI>). The corresponding source of this
   data is the folder `tools/lootdata/` together with `tools/forever/wago.py`
@@ -26,7 +27,7 @@ ships both folders side by side is an aggregate (GPLv3 section 5).
   Regenerate in two steps, from a clean classic-db checkout at the commit
   above (tool: MariaDB 10.11, built and checked with 10.11.14 from Ubuntu
   24.04; `tools/lootdata/README.md` has the details). The first step needs
-  the network to wago.tools for CreatureSpellData and FactionTemplate, or
+  the network to wago.tools for CreatureSpellData, FactionTemplate and AreaTable, or
   the tables as CSV files with `LOOTDATA_CLIENT_CSV=<folder>`:
 
   ```sh
@@ -44,8 +45,10 @@ ships both folders side by side is an aggregate (GPLv3 section 5).
   EldoUI's files named), and Engineering devices no longer count as
   farming spots. `con-3` adds `Gold.lua` at the same commit and changes no
   other file but `Core.lua` (the count), `Locale/deDE.lua` (the names of
-  its new creatures) and the `.toc`; `attuneVersion` stays `con-2-be949c5`,
-  the attunement data is the same.
+  its new creatures) and the `.toc`; `con-4` adds the chances of each drop
+  and of any loot to `Gold.lua`, `con-5` the fishing areas (`LD.goldFish`),
+  both changing no other file but `Core.lua` and the `.toc`;
+  `attuneVersion` stays `con-2-be949c5`, the attunement data is the same.
 - Values are Classic-era emulator values. **WoW: Forever may differ.**
 - Blizzard owns World of Warcraft and its names; classic-db's own copyright
   note (`COPYRIGHT.md` in that repository) applies to the game content.
@@ -69,7 +72,7 @@ ships both folders side by side is an aggregate (GPLv3 section 5).
 | `Attunements.lua` | attunements and keys: goals, every quest each needs in stage order, class quest chains |
 | `Services.lua` | city services: trainers, weapon masters, bankers, auctioneers, flight masters, innkeepers, repair vendors and stable masters with their spawns (Map Notes) |
 | `Routes.lua` | dungeon packs (grouped spawns, patrol paths, bosses) and one suggested route per dungeon |
-| `Gold.lua` | the gold farm guide (`LD.goldFormat = 1`): for 2 843 creatures one side or the other can attack (no rares, bosses of rank 3, creatures with NPC flags, critters or guards; nothing that only lives during an event), coins, the largest camp (copies expected there, respawn, walk), how Horde and Alliance see them and every drop as expected copies per kill, world drops lumped by quality, armor or weapon, binding and disenchant band; sell price, quality, item level, kind and binding of 5 155 items; names and spawns of the 896 creatures `Creatures.lua` lacks. 966 KB. The guide (`EldoUI/Modules/LootGuide/Gold.lua`) prices them with your own auction scans only |
+| `Gold.lua` | the gold farm guide (`LD.goldFormat = 1`): for 2 843 creatures one side or the other can attack (no rares, bosses of rank 3, creatures with NPC flags, critters or guards; nothing that only lives during an event), coins, the largest camp (copies expected there, respawn, walk), how Horde and Alliance see them and every drop as expected copies per kill, world drops lumped by quality, armor or weapon, binding and disenchant band; sell price, quality, item level, kind and binding of 5 155 items; names and spawns of the 896 creatures `Creatures.lua` lacks; the chance of each drop and of any loot (since `con-4`); what one catch brings in each of 129 fishing areas of the open world, with the fishing skill the area needs, and the 79 items only fishing gives (since `con-5`). 1 022 KB. The guide (`EldoUI/Modules/LootGuide/Gold.lua`) prices them with your own auction scans only |
 | `Locale/deDE.lua` | German item, creature (also those of `Gold.lua`), object and quest names and quest objective texts (loaded only on a German client) |
 
 Languages: English (the data) and German (`Locale/deDE.lua`: item,
