@@ -146,6 +146,9 @@ check_tests() {
 	[ "${PIPESTATUS[0]}" -eq 0 ] || bad+=("$name")
 	name="Loot Guide: the item page's line about the sources it does not list is true"; step "$name"
 	lua5.1 tools/lootguide/test_more_sources.lua || bad+=("$name")
+	name="Loot Guide: the Gold farming page (scan or not, groups, filters, tooltip, Map, creature page, combat)"; step "$name"
+	lua5.1 tools/lootguide/test_gold_page.lua | tail -n 2
+	[ "${PIPESTATUS[0]}" -eq 0 ] || bad+=("$name")
 	name="Trade Board and Group Board: German chat words, English lines unchanged"; step "$name"
 	lua5.1 tools/chat/test_board_words.lua || bad+=("$name")
 	name="Party Quests: the panel steps aside in combat, a minimap button shows or hides it"; step "$name"

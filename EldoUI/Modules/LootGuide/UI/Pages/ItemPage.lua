@@ -80,7 +80,12 @@ end
 ---------------------------------------------------------------------------
 -- Shared: back link
 ---------------------------------------------------------------------------
-local function BackTarget()
+-- page: the detail page, when it came from the Gold farming page
+-- ({ gold = options }): Back goes there.
+local function BackTarget(page)
+	if page and type(page.arg) == "table" and page.arg.gold and LG:IsPageOn("gold") then
+		return "gold", nil, L["Back to Gold farming"]
+	end
 	local search = LG:GetPage("search")
 	local query = search and search.frame and search.frame.query
 	if query and query ~= "" then return "search", query, L["Back to search"] end
@@ -89,7 +94,7 @@ end
 
 local function Back(parent)
 	return P.Back(parent, L["Back"], function()
-		local key, arg = BackTarget()
+		local key, arg = BackTarget(parent)
 		LG:Open(key, arg)
 	end)
 end
@@ -383,10 +388,49 @@ local function MobLoot(npc)
 	return rows
 end
 
-local function DrawMob(page, npc)
+-- From the Gold farming page ({ npc, gold = options }: the list's options,
+-- so the sums are the line's): what a kill is worth,
+-- part by part (values per kill, not chances), under the drops the loot
+-- data knows. A creature only Gold.lua has (no LD.mobs record) takes its
+-- name, levels and rank from LG.Gold:Mob; LG:Mob stays as it is.
+local function GoldPart(flow, part, cut)
+	local money = E:FormatMoney(part.total) or ""
+	if part.kind == "item" then
+		local source = LG.Gold:SourceText(part.source) or ""
+		if (part.source == "usual" or part.source == "unsure") and (cut or 0) > 0 then
+			source = source .. (", -%d %%"):format(math.floor(cut * 100 + 0.5))
+		end
+		local itemID = part.id
+		P.FlowItem(flow, { itemID = itemID, tag = money, onClick = function() LG:Open("item", itemID) end,
+			sub = (L["%s per kill × %s"]):format(E:LocalDecimals((("%.4f"):format(part.ev):gsub("0+$", ""):gsub("%.$", ""))),
+				E:FormatMoney(part.value) or "") .. "  ·  " .. source })
+	end
+end
+
+local function DrawGold(flow, npc, opts)
+	local G = LG.Gold
+	local info = G and G:HasData() and not InCombatLockdown() and G:Explain(npc, type(opts) == "table" and opts or nil)
+	if not info then return end
+	P.FlowCaption(flow, L["Gold per kill"], L["values, not chances"])
+	if (info.coins or 0) > 0 then
+		P.FlowLine(flow, L["Coins"] .. "  " .. E:TextHex("secondary") .. (E:FormatMoney(info.coins) or "") .. "|r")
+	end
+	local lumps = 0
+	for _, part in ipairs(info.parts or {}) do
+		if part.kind == "item" then GoldPart(flow, part, info.cut) else lumps = lumps + part.total end
+	end
+	if lumps > 0 then
+		P.FlowLine(flow, L["Small drops and world drops together"] .. "  " .. E:TextHex("secondary") .. (E:FormatMoney(lumps) or "") .. "|r")
+	end
+	P.FlowText(flow, (L["= %s per kill"]):format(E:FormatMoney(info.perKill) or ""), 12, nil, 0, 6)
+	P.FlowText(flow, L["The Gold farming page shows the sums in a line's tooltip, with kills per hour."], 11, "dim")
+end
+
+local function DrawMob(page, npc, gold)
 	local flow = page.flow
 	flow:Begin()
 	local mob = LG:Mob(npc)
+	if not mob and gold and LG.Gold then mob = LG.Gold:Mob(npc) end
 	local name = mob and mob.name or L["NPC %s"]:format(npc)
 	P.FlowText(flow, name, 16, nil, 0, 2)
 	local bits = {}
@@ -401,6 +445,11 @@ local function DrawMob(page, npc)
 	if zone then bits[#bits + 1] = zone end
 	P.FlowLine(flow, E:TextHex("secondary") .. table.concat(bits, "  ·  ") .. "|r", nil, P.MapButton("npc", npc, name))
 	local rows = MobLoot(npc)
+	if gold then DrawGold(flow, npc, gold) end
+	if gold and #rows == 0 then
+		flow:Finish()
+		return
+	end
 	P.FlowCaption(flow, L["Drops"], tostring(#rows))
 	if #rows == 0 then P.FlowText(flow, L["No drops known for this creature."], 12, "secondary") end
 	for _, row in ipairs(rows) do
@@ -438,14 +487,14 @@ end
 
 local function DrawDetail(page)
 	local arg = page.arg or {}
-	local _, _, backLabel = BackTarget()
+	local _, _, backLabel = BackTarget(page)
 	page.back:SetLabel(backLabel)
 	page.quest:SetShown(arg.quest ~= nil)
 	page.flow:SetShown(arg.quest == nil)
 	if arg.quest then
 		page.quest:SetQuest(arg.quest)
 	elseif arg.npc then
-		DrawMob(page, arg.npc)
+		DrawMob(page, arg.npc, arg.gold)
 	end
 end
 

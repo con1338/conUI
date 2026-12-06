@@ -26,7 +26,7 @@ local L = E.L
 
 -- luacheck: globals SLASH_ELDOUILOOTGUIDE1 SLASH_ELDOUILOOTGUIDE2
 
-local PAGE_KEYS = { "foryou", "journal", "world", "bis", "wishlist", "catalogue", "database" }
+local PAGE_KEYS = { "foryou", "journal", "world", "gold", "bis", "wishlist", "catalogue", "database" }
 
 local M = E:NewModule("LootGuide", {
 	title = "Loot Guide",
@@ -46,7 +46,7 @@ local M = E:NewModule("LootGuide", {
 	defaults = {
 		style = "EldoUI",
 		startPage = "foryou",  -- a page key, or "last"
-		pages = { foryou = true, journal = true, world = true, bis = true, wishlist = true, catalogue = true, database = true },
+		pages = { foryou = true, journal = true, world = true, gold = true, bis = true, wishlist = true, catalogue = true, database = true },
 		autoOpen = true,       -- inside a dungeon the window opens on it
 		density = "comfortable",
 		scale = 1,

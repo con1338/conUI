@@ -401,9 +401,17 @@ skills.best = 300
 events.SKILL_LINES_CHANGED()
 Check(G:RankNow({}) ~= kept, "a profession change drops the sums (disenchanting)")
 kept = G:RankNow({})
+events.SKILL_LINES_CHANGED()
+Check(G:RankNow({}) == kept, "a profession event that changes no enchanter keeps the sums")
 characterUpdated(nil, "Twink - Realm", "professions")
-Check(G:RankNow({}) ~= kept, "the Characters store saving professions drops the sums")
+Check(G:RankNow({}) == kept, "the Characters store saving the same professions keeps the sums")
+skills.best = nil
+characterUpdated(nil, "Twink - Realm", "professions")
+Check(G:RankNow({}) ~= kept, "the Characters store saving professions without the enchanter drops the sums")
+skills.best = 300
 kept = G:RankNow({})
+G:Explain(1, { disenchant = false, allLevels = true })
+Check(G:RankNow({}) == kept, "the sums of one mob with other options keep the kept lists")
 characterUpdated(nil, "Twink - Realm", "bags")
 Check(G:RankNow({}) == kept, "... other saved parts do not")
 kept = G:RankNow({})

@@ -365,6 +365,7 @@ Modules\LootGuide\UI\Pages\Search.lua
 Modules\LootGuide\UI\Pages\ItemPage.lua
 Modules\LootGuide\UI\Pages\BiS.lua
 Modules\LootGuide\UI\Pages\World.lua
+Modules\LootGuide\UI\Pages\Gold.lua
 Modules\LootGuide\UI\Pages\Database.lua
 Modules\LootGuide\UI\Pages\Crafting.lua
 Modules\LootGuide\UI\Pages\Reputation.lua

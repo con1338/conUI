@@ -516,12 +516,15 @@ end
 ---------------------------------------------------------------------------
 -- Spawns and waypoints
 ---------------------------------------------------------------------------
--- { { map, x, y, z, count }, ... } largest camp first.
+-- { { map, x, y, z, count }, ... } largest camp first. A creature only the
+-- gold farm guide knows (Gold.lua) has its camps in LD.goldSpawns, in the
+-- same form; LD.spawns is read first, so no other creature changes.
 function LG:SpawnPoints(kind, id)
 	local LD = Data()
 	id = tonumber(id)
 	if not (LD and id) then return {} end
 	local packed = kind == "object" and LD.objectSpawns and LD.objectSpawns[id] or (kind ~= "object" and LD.spawns and LD.spawns[id])
+	if type(packed) ~= "string" and kind ~= "object" and type(LD.goldSpawns) == "table" then packed = LD.goldSpawns[id] end
 	if type(packed) ~= "string" then return {} end
 	local mapText, rest = packed:match("^(%d+)|(.*)$")
 	local map = tonumber(mapText)
@@ -854,10 +857,20 @@ end
 
 -- Camp cycling: each call pins the next camp; after the last one
 -- the pin is cleared. Returns the camp index (0 = cleared), camps.
-function LG:CycleCamps(kind, id, title)
+-- first (optional): the camp to start with, the others follow in order (the
+-- gold farm guide starts with the camp its sums use). A cycle with a first
+-- camp counts its own steps: another page's Map button for the same
+-- creature starts at its own beginning.
+function LG:CycleCamps(kind, id, title, first)
 	local camps = self:SpawnPoints(kind, id)
 	if #camps == 0 then return 0, 0 end
-	local key = kind .. id
+	first = tonumber(first)
+	if first and first > 1 and first <= #camps then
+		local order = {}
+		for i = 0, #camps - 1 do order[#order + 1] = camps[(first - 1 + i) % #camps + 1] end
+		camps = order
+	end
+	local key = kind .. id .. (first and ("@" .. first) or "")
 	-- Another creature's camps, or a mark that is gone (replaced, reached,
 	-- cleared): start this creature at its first camp.
 	local own = LG.ownWaypoint

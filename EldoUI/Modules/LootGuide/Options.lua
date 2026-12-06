@@ -19,7 +19,8 @@ local REPO_URL = "https://github.com/con1338/conUI"
 local ISSUES_URL = "https://github.com/con1338/conUI/issues"
 
 local PAGE_TITLES = {
-	foryou = Key("For You"), journal = Key("Journal"), world = Key("Open World"), bis = Key("Best in Slot"),
+	foryou = Key("For You"), journal = Key("Journal"), world = Key("Open World"), gold = Key("Gold farming"),
+	bis = Key("Best in Slot"),
 	wishlist = Key("Wishlist"), catalogue = Key("Catalog"), database = Key("Database"),
 }
 
