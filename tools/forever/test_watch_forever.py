@@ -410,6 +410,32 @@ for kind, sources in refs.DATA.items():
         ok("data file exists: " + pattern, refs._expand(ROOT, pattern)
            and all(os.path.exists(os.path.join(ROOT, rel)) for rel in refs._expand(ROOT, pattern)))
 ok("real data build", F.known_floor(refs.data_builds(ROOT)) >= 71139)
+ok("real data: a recipe spell of Forever.lua is ours", "EldoUI/Data/Forever.lua" in real["spells"].get("1270633", []))
+ok("real data: a reagent of a recipe is no spell of Forever.lua",
+   "EldoUI/Data/Forever.lua" not in real["spells"].get("10284", []))
+
+# SpellReagents: rows matched by SpellID, ours when Forever.lua has the recipe.
+crafts = tempfile.mkdtemp()
+os.makedirs(os.path.join(crafts, "EldoUI", "Data"))
+with open(os.path.join(crafts, "EldoUI", "Data", "Forever.lua"), "w", encoding="utf-8") as fh:
+    fh.write('E.foreverData = {\n\tcrafts = {\n\t\t[500] = {acquire="recipe",reagents={[600]=2,[700]=1},'
+             'result=800},\n\t},\n\ttaxiNodes = {\n\t\t[2] = {map=0},\n\t},\n}\n')
+reagents = wago.Client(opener=Opener({
+    "/db2/SpellReagents/csv?build=1.60.1.200": (200, b"ID,SpellID,Reagent_0,Reagent_1,ReagentCount_0\n"
+                                                     b"9,500,600,700,2\n10,501,1,0,1\n"),
+    "/db2/SpellReagents/csv?build=1.60.1.300": (200, b"ID,SpellID,Reagent_0,Reagent_1,ReagentCount_0\n"
+                                                     b"9,500,600,900,1\n10,501,1,0,2\n"),
+    "/db2/SpellName/csv?build=1.60.1.200": (200, b"ID,Name_lang\n500,Stew\n501,Other\n"),
+    "/db2/SpellName/csv?build=1.60.1.300": (200, b"ID,Name_lang\n500,Stew\n501,Other\n"),
+}))
+try:
+    found, _problems = F.compare_tables(reagents, "1.60.1.200", "1.60.1.300", {"spellreagents"},
+                                        refs.data_ids(crafts), None)
+finally:
+    shutil.rmtree(crafts)
+check("reagents: changed by SpellID", sorted(found[0]["changed"]), ["500", "501"])
+check("reagents: only the recipe in Forever.lua is ours", list(found[0]["ours"]), ["500"])
+check("reagents: named by the spell", found[0]["labels"].get("500"), "Stew")
 
 # ----------------------------------------------------------------------
 # Which builds

@@ -56,6 +56,9 @@ DATA = {
         ("EldoUI_LootData/Recipes.lua", "keys"),
         ("EldoUI/Data/Training/*.lua", r"\bid\s*=\s*(\d+)"),
         ("EldoUI/Data/CastFXSpells.lua", r"(?<![\w.])(\d{2,7})(?![\w.])"),
+        # the recipe spells of crafts[spellID] (their rows start with acquire=;
+        # the reagents' item IDs inside a row are not spells)
+        ("EldoUI/Data/Forever.lua", r"^\t\t\[(\d+)\]\s*=\s*\{acquire="),
     ],
     "taxiNodes": [
         ("EldoUI/Data/Forever.lua", "keys:taxiNodes"),

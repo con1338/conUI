@@ -76,6 +76,8 @@ TABLES = [
     {"name": "SpellName", "kind": "spells", "label": "Name_lang", "why": "Zaubernamen"},
     {"name": "Spell", "kind": "spells", "label": "SpellName:Name_lang",
      "why": "Zaubertexte (die Kampfsimulation liest Ränge und Werte daraus)"},
+    {"name": "SpellReagents", "key": "SpellID", "kind": "spells", "label": "SpellName:Name_lang",
+     "why": "Zutaten der Rezepte (Data/Forever.lua, crafts)"},
     {"name": "GlobalStrings", "key": "BaseTag", "kind": "globals", "label": "BaseTag", "why": "Texte des Spiels"},
 ]
 WATCHED = {t["name"].lower(): t for t in TABLES}

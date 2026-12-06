@@ -49,8 +49,9 @@ ships both folders side by side is an aggregate (GPLv3 section 5).
   and of any loot to `Gold.lua`, `con-5` the fishing areas (`LD.goldFish`),
   both changing no other file but `Core.lua` and the `.toc`; `con-6` comes
   from classic-db 0be6987, whose two new updates (quest scripts, a creature
-  text) change no record, only the first line of each file, `LD.commit`
-  and `LD.build`; `attuneVersion` stays `con-2-be949c5`, the attunement
+  text) change no record, so no file changes but the first line of each
+  file, `Core.lua` (`LD.version`, `LD.commit`, `LD.build`) and the `.toc`;
+  `attuneVersion` stays `con-2-be949c5`, the attunement
   data is the same.
 - Values are Classic-era emulator values. **WoW: Forever may differ.**
 - Blizzard owns World of Warcraft and its names; classic-db's own copyright

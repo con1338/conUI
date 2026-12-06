@@ -43,7 +43,7 @@ Versionswächter.
 
 1. **Clienttabellen**: die Tabellen, aus denen conUIs Daten stammen (`TABLES` in `watch_forever.py`): ItemSparse,
    Item, ItemSet, ItemLimitCategory, QuestV2, QuestLine, QuestLineXQuest, Faction, FactionTemplate, Map,
-   DungeonEncounter, AreaTable, UiMap, WorldMapOverlay, TaxiNodes, SpellName, Spell, GlobalStrings. Zeilen werden
+   DungeonEncounter, AreaTable, UiMap, WorldMapOverlay, TaxiNodes, SpellName, Spell, SpellReagents, GlobalStrings. Zeilen werden
    über die ID verglichen (GlobalStrings über den Namen), Spalten über ihren Namen. Andere geänderte Tabellen stehen
    nur mit Namen im Issue.
 2. **Unsere Daten**: Welche geänderten Zeilen in conUIs Datendateien vorkommen, liest `refs.py` aus den Dateien
@@ -112,6 +112,15 @@ Generator: `QualityModifier` und `MaxCount` liest keiner, `Faction.ReputationFla
 Clan) ebenso wenig, und die Klassen eines Items (`AllowableClass`, bei 21563 jetzt alle) führt `ItemOverlay.lua`
 nicht (schon bei 1.60.1.71139 wichen 203 Items darin von den Loot-Daten ab).
 
+Von Hand nachgezogen, weil `EldoUI/Data/Forever.lua` keinen Generator im Repo hat (siehe „Grenzen“): `SpellReagents`
+1.60.1.71309 ändert die Zutaten zweier Kochrezepte in `crafts`, 1270633 Skywall Souffle (Ergebnis 263509: 6889 × 1 und
+2678 × 1 statt 6889 × 2 und 10284 × 1) und 1270635 Pincer Bites (263512: 2675 × 1 und 2678 × 1 statt 2675 × 1 und 10284 × 1); beide
+nennen als Quelle jetzt 1.60.1.71309. Sonst ändert 71309 an den 806 Rezepten nichts (`SpellEffect`,
+`SkillLineAbility`, `SpellTotems`, `SpellCastingRequirements`, `SpellName`, `SpellLevels`, die Items ihrer Ergebnisse
+und Zutaten), ebenso wenig an den Items und Flugpunkten von `Forever.lua`. Damit so etwas künftig gemeldet wird, liest
+der Wächter `SpellReagents` (Zeilen über `SpellID`) und zählt die Rezept-Zauber aus `crafts` zu unseren Daten (`refs.py`,
+`spells`).
+
 ### Bekannte Eigenheiten
 
 Zwei Listen kommen nicht aus den Tabellen. Sie stehen im Generator, mit Grund:
@@ -174,6 +183,8 @@ noch in keiner Datei stehen. Scheitert ein Generator an dem Build oder warnt er,
 - 🔵 lässt sich nur zum Teil beheben: Neun Dateien schreibt `generate.py` neu (siehe „Daten neu erzeugen“).
   `EldoUI/Data/Forever.lua` (aus Spielermeldungen) und die übrigen Dateien, deren Kopf einen anderen Generator
   nennt, haben noch keinen eigenen: Deren Generatoren gehören zu EldoUI und sind nicht veröffentlicht.
+  Meldet der Wächter Zeilen daraus (bei `Forever.lua` etwa Rezepte über `SpellReagents`), werden sie von Hand
+  nachgezogen, mit dem Build als Quelle; so bei 1.60.1.71309 zwei Kochrezepte (siehe „Stand“).
 - Die Loot-Daten (`EldoUI_LootData`) haben seit Stufe 3 einen eigenen Generator, `tools/lootdata/generate.py`
   ([`tools/lootdata/README.md`](../lootdata/README.md)). Sie sind Classic-Werte aus cmangos/classic-db; ein
   Forever-Build ändert sie nicht. Was Forever an einem Item ändert, steht in `EldoUI/Data/ItemOverlay.lua`
