@@ -2,8 +2,9 @@
 -- tools/goldguide/BAUPLAN.md).
 --
 -- Head: the filters (level: yours -4 to +3 or all levels; open world or
--- instances; elites; the disenchant value), kept per character in LG:UI(),
--- and where the prices come from ("Prices: full scan 2 days ago (Horde)").
+-- instances; elites; the disenchant value; your pace), kept per character in
+-- LG:UI(), where the prices come from ("Prices: full scan 2 days ago
+-- (Horde)") and the pace ("Pace: × 0.82 from your 4 sessions", package 5).
 -- Without a scan a hint says the values are vendor prices; without an
 -- enchanter on this realm and faction a line says the disenchant value
 -- changes nothing; with a disenchant material of only 1-2 days of prices
@@ -15,14 +16,17 @@
 -- page), level (colored to yours), gold per kill, about gold per hour
 -- (whole gold), the three most valuable parts (items with icon and name
 -- from the game, lumps as "green world drops", coins), the age of the
--- prices and the notes (no auction price for 3 of 8, unsure, one item).
+-- prices and the notes (your sessions in the zone, drops that differ from
+-- what Mob and Loot Info saw, no auction price for 3 of 8, unsure, one item).
 -- Hover: the sums (the tooltip). Click: the creature page. Map: the camp
 -- the sums use first, then the others, as on the World page.
 --
 -- The ranking runs through LG.Gold:Rank: a chunk per frame, never in
 -- combat; on open, on a filter change and when LG.Gold drops its sums (new
--- prices, data, level; the "gold" message). The page only works it out
--- while it is on screen. Nothing new is saved but the filters.
+-- prices, data, level, a new pace factor; the "gold" message). A saved
+-- Farming session ("farm") only paints the head and the lines on screen
+-- again. The page only works it out while it is on screen. Nothing new is
+-- saved but the filters.
 local _, E = ...
 local LG = E.LootGuide
 local Kit = LG.Kit
@@ -60,6 +64,7 @@ local function State()
 	if s.where ~= "instance" then s.where = "world" end
 	if s.elite ~= true then s.elite = false end
 	if s.disenchant ~= false then s.disenchant = true end
+	if s.pace ~= false then s.pace = true end
 	return s
 end
 GP.State = State
@@ -74,7 +79,7 @@ local function Options()
 	local s = State()
 	local level = PlayerLevel()
 	return { level = level, lo = level - LEVEL_BELOW, hi = level + LEVEL_ABOVE, allLevels = s.scope == "all",
-		where = s.where, elite = s.elite, disenchant = s.disenchant }
+		where = s.where, elite = s.elite, disenchant = s.disenchant, pace = s.pace }
 end
 GP.Options = Options
 
@@ -256,7 +261,7 @@ local function Summary(npc)
 	end
 	local missing, could = NoPrice(info)
 	summary = { parts = top, missing = missing, could = could, priceAt = info.priceAt, priceOld = info.priceOld,
-		noScan = info.noScan, perKill = info.perKill }
+		noScan = info.noScan, perKill = info.perKill, dropsOff = info.drops and info.drops.off or nil }
 	summaries[npc] = summary
 	return summary
 end
@@ -274,25 +279,11 @@ GP.Explain = Explain
 ---------------------------------------------------------------------------
 -- Zone and camps
 ---------------------------------------------------------------------------
-local zones = {}
-
 -- The zone of the camp the sums use: the client's map API for the open
--- world (as on the World page), the instance's name inside one.
+-- world (as on the World page and as the Farming bar names its sessions),
+-- the instance's name inside one (LG.Gold:Zone).
 local function ZoneName(mob)
-	local known = zones[mob.npc]
-	if known ~= nil then return known or nil end
-	local name
-	if mob.map == 0 or mob.map == 1 then
-		local uiMapID = LG:MapPosition({ map = mob.map, x = mob.x, y = mob.y })
-		name = uiMapID and LG:MapName(uiMapID)
-		-- The map API may fail for a moment: asked again on the next draw.
-		if not name then return nil end
-	else
-		local key = LG:InstanceForMap(mob.map)
-		name = key and LG:InstanceName(key)
-	end
-	zones[mob.npc] = name or false
-	return name
+	return Gold():Zone(mob)
 end
 GP.ZoneName = ZoneName
 
@@ -368,6 +359,90 @@ local function SourceText(part, cut)
 	return text
 end
 
+---------------------------------------------------------------------------
+-- Your own farming: the pace, your sessions, Mob and Loot Info
+---------------------------------------------------------------------------
+local function Percent(rate)
+	local value = (rate or 0) * 100
+	if value > 0 and value < 1 then return Decimal(value, 1) .. " %" end
+	return ("%d %%"):format(math.floor(value + 0.5))
+end
+
+-- The head's pace line: the factor from your sessions, or the model (how
+-- many sessions it still needs, or the switch is off).
+local function PaceText()
+	local G = Gold()
+	if not State().pace then return L["Pace: model (your pace is off)"] end
+	local pace = G:Farmed().pace
+	if pace.applies then return (L["Pace: × %s from your %d sessions"]):format(Decimal(pace.value), pace.sessions) end
+	return (L["Pace: model (%d of %d sessions with kills to go)"]):format(G.PACE_SESSIONS - pace.sessions, G.PACE_SESSIONS)
+end
+
+-- How the pace is worked out and which sessions count (the pace line's
+-- tooltip).
+local function PaceTip()
+	local G = Gold()
+	local pace = G:Farmed().pace
+	local lines = {
+		L["Kills per hour come from a model: fight, rest, looting and walking. Your Farming sessions set your own pace: for each, how long the model takes for the corpses you looted, divided by how long you took. The factor is the median of your last 10 such sessions, from 0.3 to 2; it counts from 3 sessions on and multiplies the pace, not the respawn limit."],
+		L["A session counts when it is this character's, saved with your level (new sessions), with at least 10 corpses looted and at most 20 % of them from creatures the guide does not know. Only corpses with loot open a loot window: one of a creature without coins counts as 1 / its chance of loot. Walks between camps and to a vendor count too: that is your real pace."],
+	}
+	if pace.sessions > 0 then
+		local list = {}
+		for i, factor in ipairs(pace.list) do list[i] = "× " .. Decimal(factor) end
+		lines[#lines + 1] = (L["Your sessions (newest first): %s"]):format(table.concat(list, ", "))
+	else
+		lines[#lines + 1] = L["No session of this character counts yet."]
+	end
+	if not State().pace then lines[#lines + 1] = L["The switch \"Your pace\" is off: the list uses the model."] end
+	return table.concat(lines, "\n\n")
+end
+
+-- Your sessions in the camp's zone (Explain's farmed): { text, color }.
+local function FarmLines(info)
+	local z = info and info.farmed
+	if not z then return {} end
+	local text = E:Plural(z.sessions, "%d session: %s/h", "%d sessions: %s/h"):format(z.sessions, PerHour(z.gph))
+	if z.kph then text = text .. ", " .. (L["%d corpses looted/h"]):format(math.floor(z.kph + 0.5)) end
+	return {
+		{ text = (L["Your sessions in %s"]):format(info.zone) },
+		{ text = text },
+		{ text = L["The Farming bar's numbers: looted gold and its own item value (its price source, before the house cut), not the sums above."], color = "dim" },
+	}
+end
+
+-- What Mob and Loot Info saw (Explain's drops): { text, color }; the same
+-- lines on the creature page.
+local function ObservedLines(info)
+	local d = info and info.drops
+	if not d then return {} end
+	local G = Gold()
+	local out = {}
+	local function Add(text, color) out[#out + 1] = { text = text, color = color } end
+	local head = (L["Corpses looted: %d"]):format(d.corpses)
+	if d.coins and d.coins.expected > 0 then
+		head = head .. ", " .. (L["Ø coins %s (expected %s)"]):format(Money(math.floor(d.coins.seen + 0.5)),
+			Money(math.floor(d.coins.expected + 0.5)))
+	end
+	Add(head)
+	if d.coins and d.coins.off then
+		Add((L["Coins: Ø %s instead of %s"]):format(Money(math.floor(d.coins.seen + 0.5)), Money(math.floor(d.coins.expected + 0.5))), "warn")
+	end
+	for _, item in ipairs(d.items) do
+		if item.off then Add((L["%s: %s instead of %s"]):format(ItemText(item.id, 12), Percent(item.seen), Percent(item.expected)), "warn") end
+	end
+	if d.corpses < G.CHECK_CORPSES then
+		Add((L["Drops are compared with the data from %d corpses on."]):format(G.CHECK_CORPSES), "dim")
+	elseif not d.off then
+		Add(L["No drop differs clearly from the data."], "dim")
+	end
+	if d.lootChance < 1 then
+		Add((L["Only corpses with loot are counted: this creature has loot in about %s of kills, so the data's rates are divided by that."]):format(Percent(d.lootChance)), "dim")
+	end
+	return out
+end
+GP.ObservedLines = ObservedLines
+
 -- { { left, right, color } } for a mob; color: "title", "dim", "warn", nil.
 -- At most TIP_PARTS parts one by one; the rest (a mob has up to 137 parts,
 -- most under a copper a kill) as one line with their sum.
@@ -408,6 +483,12 @@ local function TipLines(npc)
 	Add((L["= %s per kill"]):format(Money(info.perKill)), nil)
 	Add(" ")
 	Add((L["Kills/h ≈ %d"]):format(math.floor(info.kph + 0.5)))
+	local pace = info.pace
+	if pace and pace.on and pace.applies then
+		Add((L["Pace × %s (median of %d sessions)"]):format(Decimal(pace.factor), pace.sessions), nil, "dim")
+	elseif pace and pace.on then
+		Add(PaceText(), nil, "dim")
+	end
 	local model = info.model or {}
 	local fight = (L["Fight %s (level %s against %d)"]):format(Duration(info.fight), LevelRange(mob.minLevel, mob.maxLevel),
 		PlayerLevel())
@@ -441,6 +522,17 @@ local function TipLines(npc)
 	end
 	if info.deUnsure then Add(G:SourceText("deDays"), nil, "warn") end
 	if info.noScan then Add(L["No auction scan yet: vendor prices."], nil, "warn") end
+	local farmLines = FarmLines(info)
+	if #farmLines > 0 then
+		Add(" ")
+		for _, line in ipairs(farmLines) do Add(line.text, nil, line.color) end
+	end
+	local observed = ObservedLines(info)
+	if #observed > 0 then
+		Add(" ")
+		Add(L["Your observation (Mob and Loot Info)"])
+		for _, line in ipairs(observed) do Add(line.text, nil, line.color) end
+	end
 	Add(L["Classic values; WoW: Forever may differ."], nil, "dim")
 	return lines
 end
@@ -526,6 +618,9 @@ local function EntryTexts(entry, summary)
 	local bits, notes = {}, {}
 	if summary then
 		for _, part in ipairs(summary.parts) do bits[#bits + 1] = PartName(part) end
+		local farmed = zone and Gold():ZoneFarmed(zone)
+		if farmed then notes[#notes + 1] = (L["measured here %s/h"]):format(PerHour(farmed.gph)) end
+		if summary.dropsOff then notes[#notes + 1] = Hex(Kit.WARN) .. L["drops differ"] .. "|r" end
 		if summary.priceAt then
 			local age = (L["prices: %s"]):format(AgeText(summary.priceAt))
 			notes[#notes + 1] = summary.priceOld and (Hex(Kit.DIM) .. age .. "|r") or age
@@ -683,9 +778,18 @@ local function Create(parent)
 	page.elite:SetPoint("LEFT", page.where, "RIGHT", 6, 0)
 	page.disenchant = P.Toggle(header, L["Disenchant value"], function() page:SetFilter("disenchant", not State().disenchant) end)
 	page.disenchant:SetPoint("LEFT", page.elite, "RIGHT", 6, 0)
+	page.paceToggle = P.Toggle(header, L["Your pace"], function() page:SetFilter("pace", not State().pace) end)
+	page.paceToggle:SetPoint("LEFT", page.disenchant, "RIGHT", 6, 0)
+	-- The pace line (a button for its tooltip), right of the prices.
+	page.pace = CreateFrame("Button", nil, header)
+	page.pace:SetPoint("TOPRIGHT", 0, -24)
+	page.pace:SetSize(300, 14)
+	page.pace.text = Kit.Text(page.pace, 11, "RIGHT", "secondary")
+	page.pace.text:SetAllPoints()
+	page.pace.text:SetWordWrap(false)
 	page.prices = Kit.Text(header, 11, "LEFT", "secondary")
 	page.prices:SetPoint("TOPLEFT", page.level, "BOTTOMLEFT", 0, -6)
-	page.prices:SetPoint("RIGHT")
+	page.prices:SetPoint("RIGHT", page.pace, "LEFT", -12, 0)
 	page.prices:SetWordWrap(false)
 	-- Virtual: a line is built when the layout reaches it, and filled (its
 	-- summary, zone and Map button) only once it is on screen.
@@ -747,6 +851,40 @@ local function Create(parent)
 		local text = scan and (PriceText(scan) or L["Prices: vendor prices only"]) or ""
 		if self.recomputing then text = text .. "  ·  " .. Hex(Kit.WARN) .. L["working it out again …"] .. "|r" end
 		self.prices:SetText(text)
+		self:DrawPace()
+	end
+
+	-- The pace switch and line (also after a saved Farming session).
+	function page:DrawPace()
+		local G = Gold()
+		local s = State()
+		self.paceToggle:SetOn(s.pace)
+		local has = G and G:HasData()
+		local tip = L["Multiplies the model's pace (kills per hour while a mob is always there) by the factor from your Farming sessions. The respawn limit stays."]
+		if has then
+			local pace = G:Farmed().pace
+			if not pace.applies then
+				tip = tip .. "\n\n" .. Hex(Kit.WARN) .. (L["It counts from %d sessions with kills; %d so far, so the list uses the model."]):format(G.PACE_SESSIONS, pace.sessions) .. "|r"
+			end
+		end
+		self.paceTip = tip
+		Kit.Tooltip(self.paceToggle, L["Your pace"], tip)
+		self.pace.text:SetText(has and PaceText() or "")
+		self.paceLineTip = has and PaceTip() or nil
+		Kit.Tooltip(self.pace, L["Pace"], self.paceLineTip)
+	end
+
+	-- A saved or deleted Farming session: the pace line and the notes of the
+	-- lines on screen (sessions in their zone) again; nothing is ranked here
+	-- (a new pace factor comes as "gold").
+	function page:RepaintFarm()
+		tipInfo = nil
+		self:DrawPace()
+		for _, widget in ipairs(self.flow.used) do
+			if widget.flowKind == "goldEntry" and widget.entry and not widget.pending and self:InView(widget) then
+				PaintEntry(widget, summaries[widget.npc] or nil)
+			end
+		end
 	end
 
 	-- Rank for the filters (now when known, else a chunk per frame).
@@ -913,8 +1051,9 @@ end
 local function Refresh(page, changed)
 	if changed.gold or changed.data or changed.player or changed.settings then
 		page:Compute("refresh")
-	elseif changed.items or changed.itemnames then
-		page:RepaintItems()
+	else
+		if changed.farm then page:RepaintFarm() end
+		if changed.items or changed.itemnames then page:RepaintItems() end
 	end
 end
 

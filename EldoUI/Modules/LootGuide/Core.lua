@@ -213,7 +213,8 @@ end
 ---------------------------------------------------------------------------
 -- Message bus: LG:Fire("wishlist") ... one redraw a moment later.
 -- Messages: items, wishlist, sets, spec, gear, list, bags, quests, player,
--- settings, data, pages, rank.
+-- settings, data, pages, rank, gold (the gold farm guide's sums were dropped),
+-- farm (a Farming bar session was saved or deleted).
 ---------------------------------------------------------------------------
 local listeners = {}   -- key -> fn(changed) where changed = { [message] = true }
 local pending = {}
@@ -771,6 +772,7 @@ function M:OnDisable()
 	if self.OnDisableWindow then self:OnDisableWindow() end
 	if self.OnDisableTooltip then self:OnDisableTooltip() end
 	if self.OnDisableMaps then self:OnDisableMaps() end
+	if self.OnDisableGold then self:OnDisableGold() end
 	local card = self.CheckCard and self:CheckCard()
 	if card then card:Hide() end
 end
