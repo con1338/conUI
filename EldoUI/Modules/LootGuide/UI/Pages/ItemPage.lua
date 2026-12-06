@@ -80,7 +80,12 @@ end
 ---------------------------------------------------------------------------
 -- Shared: back link
 ---------------------------------------------------------------------------
-local function BackTarget()
+-- page: the detail page, when it came from the Gold farming page
+-- ({ gold = options }): Back goes there.
+local function BackTarget(page)
+	if page and type(page.arg) == "table" and page.arg.gold and LG:IsPageOn("gold") then
+		return "gold", nil, L["Back to Gold farming"]
+	end
 	local search = LG:GetPage("search")
 	local query = search and search.frame and search.frame.query
 	if query and query ~= "" then return "search", query, L["Back to search"] end
@@ -89,7 +94,7 @@ end
 
 local function Back(parent)
 	return P.Back(parent, L["Back"], function()
-		local key, arg = BackTarget()
+		local key, arg = BackTarget(parent)
 		LG:Open(key, arg)
 	end)
 end
@@ -383,7 +388,8 @@ local function MobLoot(npc)
 	return rows
 end
 
--- From the Gold farming page ({ npc, gold = true }): what a kill is worth,
+-- From the Gold farming page ({ npc, gold = options }: the list's options,
+-- so the sums are the line's): what a kill is worth,
 -- part by part (values per kill, not chances), under the drops the loot
 -- data knows. A creature only Gold.lua has (no LD.mobs record) takes its
 -- name, levels and rank from LG.Gold:Mob; LG:Mob stays as it is.
@@ -401,9 +407,9 @@ local function GoldPart(flow, part, cut)
 	end
 end
 
-local function DrawGold(flow, npc)
+local function DrawGold(flow, npc, opts)
 	local G = LG.Gold
-	local info = G and G:HasData() and not InCombatLockdown() and G:Explain(npc)
+	local info = G and G:HasData() and not InCombatLockdown() and G:Explain(npc, type(opts) == "table" and opts or nil)
 	if not info then return end
 	P.FlowCaption(flow, L["Gold per kill"], L["values, not chances"])
 	if (info.coins or 0) > 0 then
@@ -439,7 +445,7 @@ local function DrawMob(page, npc, gold)
 	if zone then bits[#bits + 1] = zone end
 	P.FlowLine(flow, E:TextHex("secondary") .. table.concat(bits, "  ·  ") .. "|r", nil, P.MapButton("npc", npc, name))
 	local rows = MobLoot(npc)
-	if gold then DrawGold(flow, npc) end
+	if gold then DrawGold(flow, npc, gold) end
 	if gold and #rows == 0 then
 		flow:Finish()
 		return
@@ -481,7 +487,7 @@ end
 
 local function DrawDetail(page)
 	local arg = page.arg or {}
-	local _, _, backLabel = BackTarget()
+	local _, _, backLabel = BackTarget(page)
 	page.back:SetLabel(backLabel)
 	page.quest:SetShown(arg.quest ~= nil)
 	page.flow:SetShown(arg.quest == nil)

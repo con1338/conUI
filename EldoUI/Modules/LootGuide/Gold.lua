@@ -93,7 +93,10 @@ end
 
 local headers, refFlats, instanceMaps = {}, {}, nil
 local results = {}           -- rank key -> result
-local state                  -- the price state of the current sums
+local states = {}            -- key -> price state (Key): one per market, options and enchanters
+local lastState              -- the state of the last sums (ScanState's deUnsure)
+local MAX_STATES = 4         -- more states than this (a market or option switch) start over
+local skillSeen              -- the enchanters (SkillKey) the sums last saw
 local version = 0            -- raised when prices, enchanters or data change
 
 -- npc -> { npc, minLevel, maxLevel, level, rank, coins, map, x, y, spawns,
@@ -301,6 +304,22 @@ end
 ---------------------------------------------------------------------------
 -- The price state: item values, lump factors, disenchanting
 ---------------------------------------------------------------------------
+-- What of the enchanters the sums depend on: whether there is one (and
+-- one on hand); the skill itself only while a Forever band asks for one
+-- (today every band needs 0, so a skill-up changes nothing).
+local bandsChecked, bandsNeedSkill
+local function SkillKey(skills)
+	local bands = E.ForeverGold and E.ForeverGold.disenchant
+	if bandsChecked ~= bands then
+		bandsChecked, bandsNeedSkill = bands, false
+		for _, band in ipairs(type(bands) == "table" and bands or {}) do
+			if (tonumber(band[5]) or 0) > 0 then bandsNeedSkill = true end
+		end
+	end
+	if bandsNeedSkill then return tostring(skills.best) .. "," .. tostring(skills.mine) end
+	return (skills.best and "b" or "-") .. (skills.mine and "m" or "-")
+end
+
 local function Key(opts, skills)
 	local prices = Prices()
 	local market = prices.market and prices.market() or "?"
@@ -309,7 +328,7 @@ local function Key(opts, skills)
 		for q = 0, 5 do factors = factors .. tostring(opts.factors[q] or "-") .. "," end
 	end
 	return table.concat({ tostring(market), version, tostring(opts.cut or ""), factors,
-		tostring(opts.disenchant ~= false), tostring(skills.best), tostring(skills.mine) }, "|")
+		tostring(opts.disenchant ~= false), SkillKey(skills) }, "|")
 end
 
 local function Skills(opts)
@@ -463,14 +482,25 @@ local function LumpWorth(st, LD, key)
 	return worth
 end
 
+-- The price state for some options. States of other options stay (a
+-- creature page's sums with other options than the list's do not drop the
+-- list); the rank keys hold the state's key, so lists never mix.
 local function State(opts)
 	local skills = Skills(opts)
+	if opts.disenchant ~= false then skillSeen = SkillKey(skills) end
 	local key = Key(opts, skills)
-	if not (state and state.key == key) then
-		state = NewState(opts, skills, key)
-		wipe(results)   -- lists of another state are never asked for again
+	local st = states[key]
+	if not st then
+		local count = 0
+		for _ in pairs(states) do count = count + 1 end
+		if count >= MAX_STATES then
+			wipe(states)
+			wipe(results)
+		end
+		st = NewState(opts, skills, key)
+		states[key] = st
 	end
-	return state
+	return st
 end
 
 -- Add the lumps of a drops table and of the tables it rolls into `totals`
@@ -678,6 +708,7 @@ local function Finish(st, list, opts, key)
 			entry.group = "good"
 		end
 	end
+	lastState = st
 	return { key = key, entries = list, options = opts, noScan = not st.any, factors = Factors(st, Data()),
 		cut = st.cut, enchanting = st.skills.best, at = st.now }
 end
@@ -690,6 +721,7 @@ function G:RankNow(opts)
 	if not LD then return nil end
 	opts = self:Options(opts)
 	local st = State(opts)
+	lastState = st
 	local key = RankKey(st, opts)
 	if results[key] then return results[key] end
 	local list = {}
@@ -780,7 +812,9 @@ function G:Rank(opts, fn)
 	local LD = Data()
 	if not LD then return nil end
 	opts = self:Options(opts)
-	local key = RankKey(State(opts), opts)
+	local st = State(opts)
+	lastState = st
+	local key = RankKey(st, opts)
 	if results[key] then
 		if fn then fn(results[key]) end
 		return results[key]
@@ -811,6 +845,7 @@ function G:Explain(npc, opts)
 	if not mob then return nil end
 	opts = self:Options(opts)
 	local st = State(opts)
+	lastState = st
 	local parts = {}
 	local worth = KillWorth(st, LD, mob, parts)
 	local entry = Entry(st, LD, mob, opts)
@@ -846,7 +881,7 @@ function G:ScanState()
 	local scan = prices.lastScan and prices.lastScan()
 	return { state = any and "prices" or "none", market = prices.market and prices.market() or nil,
 		at = type(scan) == "table" and scan.at or nil, items = type(scan) == "table" and scan.items or nil,
-		partial = type(scan) == "table" and scan.partial or nil, deUnsure = state and state.deUnsure or nil }
+		partial = type(scan) == "table" and scan.partial or nil, deUnsure = lastState and lastState.deUnsure or nil }
 end
 
 local SOURCES = {
@@ -880,7 +915,8 @@ end
 -- New data: forget everything, decoded records included.
 function G:Invalidate()
 	version = version + 1
-	state, instanceMaps = nil, nil
+	lastState, instanceMaps = nil, nil
+	wipe(states)
 	wipe(results)
 	wipe(headers)
 	wipe(refFlats)
@@ -891,7 +927,8 @@ end
 -- Prices, enchanters: the sums go, the decoded records stay.
 local function PricesChanged()
 	version = version + 1
-	state = nil
+	lastState = nil
+	wipe(states)
 	wipe(results)
 	Changed()
 end
@@ -917,15 +954,27 @@ function LG:OnEnableGold()
 		wipe(results)
 		Changed()
 	end)
-	-- A new profession rank changes what disenchanting counts. The skills are
-	-- part of each sum's key, so a list made before they change is not reused;
-	-- the Characters module saves them a moment after the game reports them,
-	-- and its "Updated" (professions) drops the sums once more.
-	self:Listen("SKILL_LINES_CHANGED", "gold", function() PricesChanged() end)
+	-- A profession change can change what disenchanting counts. The
+	-- enchanters (SkillKey) are part of each sum's key, so a list made before
+	-- is never reused; the lists are dropped and the page told only when they
+	-- really changed (an enchanter came or went; the skill only while a band
+	-- asks for one). The game's event and the Characters module's "Updated"
+	-- (it saves a twink's professions a moment later) both end here, so one
+	-- change is one new list.
+	local function SkillsMaybeChanged()
+		if skillSeen == nil or SkillKey(G:EnchantingSkills()) == skillSeen then return end
+		skillSeen = nil
+		lastState = nil
+		wipe(states)
+		wipe(results)
+		Changed()
+	end
+	G.SkillsMaybeChanged = SkillsMaybeChanged
+	self:Listen("SKILL_LINES_CHANGED", "gold", SkillsMaybeChanged)
 	local store = E.Characters
 	if store and store.RegisterCallback then
 		store.RegisterCallback(G, "Updated", function(_, _, section)
-			if section == "professions" or section == "login" or section == "skip" then PricesChanged() end
+			if section == "professions" or section == "login" or section == "skip" then SkillsMaybeChanged() end
 		end)
 	end
 	self:On("gold", function(changed)

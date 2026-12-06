@@ -180,27 +180,12 @@ local function ItemText(id, iconSize)
 end
 
 ---------------------------------------------------------------------------
--- One mob's sums (LG.Gold:Explain), kept while the list stays
+-- One mob's sums (LG.Gold:Explain)
 ---------------------------------------------------------------------------
-local explained = {}
-
-local function Explain(npc)
-	local info = explained[npc]
-	if info == nil then
-		info = Gold():Explain(npc, Options()) or false
-		explained[npc] = info
-	end
-	return info or nil
-end
-GP.Explain = Explain
-
-local function ForgetExplained()
-	wipe(explained)
-end
-
 -- The parts of a kill for the list and the tooltip: items one by one,
 -- lumps of one quality and binding together (the data splits them by kind
--- and disenchant band), coins as a part of its own. Most valuable first.
+-- and disenchant band; deParts counts the bands worked out as disenchanted),
+-- coins as a part of its own. Most valuable first.
 local function Parts(info)
 	local out, lumps = {}, {}
 	for _, part in ipairs(info.parts or {}) do
@@ -211,12 +196,13 @@ local function Parts(info)
 			local lump = lumps[key]
 			if not lump then
 				lump = { kind = "lump", quality = part.quality, bound = part.bound, ev = 0, copper = 0, total = 0,
-					factor = part.factor, factorItems = part.factorItems, fixed = part.fixed }
+					factor = part.factor, factorItems = part.factorItems, fixed = part.fixed, bands = 0, deParts = 0 }
 				lumps[key] = lump
 				out[#out + 1] = lump
 			end
 			lump.ev, lump.copper, lump.total = lump.ev + part.ev, lump.copper + part.copper, lump.total + part.total
-			if part.disenchant then lump.disenchant = true end
+			lump.bands = lump.bands + 1
+			if part.disenchant then lump.deParts = lump.deParts + 1 end
 		end
 	end
 	if (info.coins or 0) > 0 then out[#out + 1] = { kind = "coins", total = info.coins } end
@@ -235,7 +221,8 @@ local function PartName(part, iconSize)
 	return Kit.Hex(r, g, b) .. LumpName(part.quality, part.bound) .. "|r"
 end
 
--- How many single items lack an auction price, of those that could have one.
+-- How many single items lack an auction price, of those that could have one
+-- (not grey, not bound, known to Gold.lua).
 local function NoPrice(info)
 	local could = 0
 	for _, part in ipairs(info.parts or {}) do
@@ -245,6 +232,44 @@ local function NoPrice(info)
 	end
 	return info.noPrice or 0, could
 end
+GP.NoPrice = NoPrice
+
+-- What a line shows of a mob's sums, kept per mob while the list stays: the
+-- PARTS_SHOWN most valuable parts (kind, item or quality), the prices'
+-- age and the counts for the notes. Small on purpose: the full parts (up to
+-- 137 per mob) are worked out again for the one tooltip shown.
+local summaries = {}
+local tipInfo            -- { npc, info }: the sums of the tooltip shown last
+
+local function Summary(npc)
+	local summary = summaries[npc]
+	if summary ~= nil then return summary or nil end
+	local info = Gold():Explain(npc, Options())
+	if not info then
+		summaries[npc] = false
+		return nil
+	end
+	local top = {}
+	for _, part in ipairs(Parts(info)) do
+		if #top >= PARTS_SHOWN then break end
+		top[#top + 1] = { kind = part.kind, id = part.id, quality = part.quality, bound = part.bound }
+	end
+	local missing, could = NoPrice(info)
+	summary = { parts = top, missing = missing, could = could, priceAt = info.priceAt, priceOld = info.priceOld,
+		noScan = info.noScan, perKill = info.perKill }
+	summaries[npc] = summary
+	return summary
+end
+GP.Summary = Summary
+
+-- The full sums of one mob, for its tooltip (one kept).
+local function Explain(npc)
+	if tipInfo and tipInfo.npc == npc then return tipInfo.info end
+	local info = Gold():Explain(npc, Options())
+	tipInfo = { npc = npc, info = info }
+	return info
+end
+GP.Explain = Explain
 
 ---------------------------------------------------------------------------
 -- Zone and camps
@@ -316,16 +341,21 @@ GP.MapButton = MapButton
 local function SourceText(part, cut)
 	local G = Gold()
 	if part.kind == "lump" then
-		if part.disenchant then return L["with the disenchant value"] end
-		if part.quality == 0 or part.bound then return G:SourceText("lump") end
-		if part.fixed then return (L["factor %s"]):format(Decimal(part.factor)) end
-		if (part.factorItems or 0) >= G.FACTOR_ITEMS then
-			return E:Plural(part.factorItems, "factor from %d item of your scan", "factor from %d items of your scan"):format(part.factorItems)
+		if part.deParts > 0 and part.deParts == part.bands then return L["with the disenchant value"] end
+		local text
+		if part.quality == 0 or part.bound then
+			text = G:SourceText("lump")
+		elseif part.fixed then
+			text = (L["factor %s"]):format(Decimal(part.factor))
+		elseif (part.factorItems or 0) >= G.FACTOR_ITEMS then
+			text = E:Plural(part.factorItems, "factor from %d item of your scan", "factor from %d items of your scan"):format(part.factorItems)
+		elseif (part.factorItems or 0) > 0 then
+			text = E:Plural(part.factorItems, "factor 1: only %d item in your scan", "factor 1: only %d items in your scan"):format(part.factorItems)
+		else
+			text = G:SourceText("lump")
 		end
-		if (part.factorItems or 0) > 0 then
-			return E:Plural(part.factorItems, "factor 1: only %d item in your scan", "factor 1: only %d items in your scan"):format(part.factorItems)
-		end
-		return G:SourceText("lump")
+		if part.deParts > 0 then text = text .. ", " .. L["partly with the disenchant value"] end
+		return text
 	end
 	local text = G:SourceText(part.source) or ""
 	if part.source == "usual" or part.source == "unsure" then
@@ -339,6 +369,8 @@ local function SourceText(part, cut)
 end
 
 -- { { left, right, color } } for a mob; color: "title", "dim", "warn", nil.
+-- At most TIP_PARTS parts one by one; the rest (a mob has up to 137 parts,
+-- most under a copper a kill) as one line with their sum.
 local function TipLines(npc)
 	local info = Explain(npc)
 	if not info then return {} end
@@ -350,15 +382,15 @@ local function TipLines(npc)
 	local function Add(left, right, color) lines[#lines + 1] = { left = left, right = right, color = color } end
 	Add((L["%s – how it is worked out"]):format(name), nil, "title")
 	Add(L["Coins"], Money(info.coins))
-	local parts, shown, restSum, restCount = Parts(info), 0, 0, 0
-	for _, part in ipairs(parts) do
+	local shown, restSum, restCount = 0, 0, 0
+	for _, part in ipairs(Parts(info)) do
 		if part.kind ~= "coins" then
 			if shown < TIP_PARTS then
 				shown = shown + 1
 				local how
 				if part.kind == "item" then
 					how = ("%s × %s"):format(Decimal(part.ev, 4), Money(part.value))
-				elseif part.disenchant then
+				elseif part.deParts > 0 and part.deParts == part.bands then
 					how = (L["%s copies"]):format(Decimal(part.ev, 4))
 				else
 					how = (L["vendor %s × %s"]):format(Money(part.copper), Decimal(part.factor))
@@ -441,10 +473,13 @@ end
 ---------------------------------------------------------------------------
 -- Entries
 ---------------------------------------------------------------------------
+-- The creature page with the list's options, so it shows the same sums.
 local function OpenCreature(npc)
-	LG:Open("detail", { npc = npc, gold = true })
+	LG:Open("detail", { npc = npc, gold = Options() })
 end
 GP.OpenCreature = OpenCreature
+
+local buttons = {}       -- npc -> the Map button (camps read once per list)
 
 local function CreateEntry(child)
 	local row = CreateFrame("Button", nil, child)
@@ -475,57 +510,77 @@ local function CreateEntry(child)
 	return row
 end
 
--- The texts of an entry: title, kill, gph, parts, notes (also for the tests).
-local function EntryTexts(entry)
-	local info = Explain(entry.npc)
+-- The texts of an entry (also for the tests): name, level, gold per kill
+-- and per hour from the ranking; zone, parts and notes need `summary`
+-- (nil: not worked out yet, those stay empty).
+local function EntryTexts(entry, summary)
 	local mob = entry.mob
 	local gm = Gold():Mob(entry.npc)
 	local name = gm and gm.name or (L["NPC %s"]):format(entry.npc)
-	local zone = ZoneName(mob)
+	local zone = summary and ZoneName(mob)
 	local level = Kit.Hex(Kit.LevelColor(math.floor(mob.level + 0.5))) .. LevelRange(mob.minLevel, mob.maxLevel) .. "|r"
 	local title = name .. "  " .. (zone and (E:TextHex("secondary") .. zone .. "|r  ") or "") .. level
 	if mob.rank == 1 then title = title .. "  " .. Hex(Kit.WARN) .. E:Translate(P.RANK[1]) .. "|r" end
 	local texts = { name = name, zone = zone, title = title,
 		kill = (L["%s/kill"]):format(Money(entry.perKill)), gph = (L["≈ %s/h"]):format(PerHour(entry.gph)) }
-	local bits = {}
-	if info then
-		for _, part in ipairs(Parts(info)) do
-			if #bits >= PARTS_SHOWN then break end
-			bits[#bits + 1] = PartName(part)
-		end
-	end
-	texts.parts = table.concat(bits, E:TextHex("secondary") .. "  ·  |r")
-	local notes = {}
-	if info then
-		if info.priceAt then
-			local age = (L["prices: %s"]):format(AgeText(info.priceAt))
-			notes[#notes + 1] = info.priceOld and (Hex(Kit.DIM) .. age .. "|r") or age
-		elseif not info.noScan then
+	local bits, notes = {}, {}
+	if summary then
+		for _, part in ipairs(summary.parts) do bits[#bits + 1] = PartName(part) end
+		if summary.priceAt then
+			local age = (L["prices: %s"]):format(AgeText(summary.priceAt))
+			notes[#notes + 1] = summary.priceOld and (Hex(Kit.DIM) .. age .. "|r") or age
+		elseif not summary.noScan then
 			notes[#notes + 1] = L["vendor prices"]
 		end
-		local missing, could = NoPrice(info)
-		if not info.noScan and missing > 0 then
-			notes[#notes + 1] = (L["no auction price: %d of %d"]):format(missing, could)
+		if not summary.noScan and summary.missing > 0 then
+			notes[#notes + 1] = (L["no auction price: %d of %d"]):format(summary.missing, summary.could)
 		end
 		if (entry.unsure or 0) > 0 then notes[#notes + 1] = Hex(Kit.WARN) .. L["unsure"] .. "|r" end
 		if entry.oneItem then notes[#notes + 1] = Hex(Kit.WARN) .. L["hangs on one item"] .. "|r" end
 	end
+	texts.parts = table.concat(bits, E:TextHex("secondary") .. "  ·  |r")
 	texts.notes = table.concat(notes, "  ·  ")
 	return texts
 end
 GP.EntryTexts = EntryTexts
 
-local function FillEntry(row, entry)
-	row.npc = entry.npc
-	row.entry = entry
-	local texts = EntryTexts(entry)
+local function PaintEntry(row, summary)
+	local texts = EntryTexts(row.entry, summary)
 	row.texts = texts
 	row.title:SetText(texts.title)
 	row.kill:SetText(texts.kill)
 	row.gph:SetText(texts.gph)
 	row.parts:SetText(texts.parts)
 	row.notes:SetText(texts.notes)
-	local button = MapButton(entry.mob, texts.name)
+end
+
+-- A line as it is built: the layout reaches every line above the view
+-- too, so nothing is painted here; FillVisible paints the lines on screen.
+local function FillEntry(row, entry)
+	row.npc = entry.npc
+	row.entry = entry
+	row.pending = true
+	row.texts = nil
+	row.map:SetScript("OnClick", nil)
+	row.map:SetEnabled(false)
+end
+
+-- A line on screen: its texts, summary, zone and Map button. While a new
+-- list is worked out only the ranking's numbers (the summary would hold
+-- the new sums); it stays pending until the new list is drawn.
+local function FillFull(row, recomputing)
+	local entry = row.entry
+	if recomputing then
+		PaintEntry(row, summaries[entry.npc] or nil)
+		return
+	end
+	row.pending = false
+	PaintEntry(row, Summary(entry.npc))
+	local button = buttons[entry.npc]
+	if not button then
+		button = MapButton(entry.mob, row.texts.name)
+		buttons[entry.npc] = button
+	end
 	row.map:SetScript("OnClick", button[2])
 	row.map:SetEnabled(not button[5])
 	Kit.Tooltip(row.map, button[3], button[4])
@@ -534,6 +589,7 @@ end
 
 local function PlaceEntry(flow, entry)
 	local row = flow:Take("goldEntry", CreateEntry)
+	row.top = flow.y
 	flow:Place(row, ENTRY_HEIGHT, 0, 2)
 	FillEntry(row, entry)
 	return row
@@ -544,11 +600,13 @@ end
 ---------------------------------------------------------------------------
 local FACTIONS = { Horde = Key("Horde"), Alliance = Key("Alliance"), Neutral = Key("Neutral") }
 
--- "Prices: full scan 2 days ago (Horde)", or nil without any price.
+-- "Prices: full scan 2 days ago (Horde)", or nil without any price. The
+-- faction is the market's (its auction house), else the player's.
 local function PriceText(scan)
 	if scan.state ~= "prices" then return nil end
 	local faction = type(scan.market) == "string" and scan.market:match(" %- (%a+)$")
-	faction = faction and FACTIONS[faction] and E:Translate(FACTIONS[faction]) or E:Translate(FACTIONS.Horde)
+	if not FACTIONS[faction or ""] then faction = E.PlainCall(UnitFactionGroup, "player") end
+	faction = E:Translate(FACTIONS[faction or ""] or FACTIONS.Horde)
 	if not scan.at then return (L["Prices: from your searches, no full scan yet (%s)"]):format(faction) end
 	if scan.partial then return (L["Prices: full scan %s, not read to the end (%s)"]):format(AgeText(scan.at), faction) end
 	return (L["Prices: full scan %s (%s)"]):format(AgeText(scan.at), faction)
@@ -556,17 +614,15 @@ end
 GP.PriceText = PriceText
 
 -- The lines above the list: { text, color }.
-local function Notes(result)
+local function Notes()
 	local G = Gold()
-	local s = State()
 	local scan = G:ScanState()
 	local notes = {}
 	if scan.state ~= "prices" then notes[#notes + 1] = { G:SourceText("noScan"), Kit.WARN } end
-	if s.disenchant then
-		local skills = G:EnchantingSkills()
-		if not skills.best then
+	if State().disenchant then
+		if not G:EnchantingSkills().best then
 			notes[#notes + 1] = { L["No character of yours on this realm and faction knows Enchanting: the disenchant value changes nothing."], Kit.SECONDARY }
-		elseif scan.deUnsure or (result and result.deUnsure) then
+		elseif scan.deUnsure then
 			notes[#notes + 1] = { G:SourceText("deDays"), Kit.WARN }
 		end
 	end
@@ -596,6 +652,17 @@ end
 ---------------------------------------------------------------------------
 -- Page
 ---------------------------------------------------------------------------
+-- What the page worked out for one list: summaries, Map buttons, the
+-- tooltip's sums. Dropped with the list and when the page hides.
+local function Forget()
+	wipe(summaries)
+	wipe(buttons)
+	tipInfo = nil
+end
+GP.Forget = Forget
+
+local VIEW_MARGIN = 100   -- pixels above and below the view that count as on screen
+
 local function Create(parent)
 	local page = CreateFrame("Frame", nil, parent)
 	page:SetAllPoints()
@@ -620,15 +687,43 @@ local function Create(parent)
 	page.prices:SetPoint("TOPLEFT", page.level, "BOTTOMLEFT", 0, -6)
 	page.prices:SetPoint("RIGHT")
 	page.prices:SetWordWrap(false)
-	-- Virtual: an entry is built when it scrolls into view.
+	-- Virtual: a line is built when the layout reaches it, and filled (its
+	-- summary, zone and Map button) only once it is on screen.
 	page.flow = P.Flow(page, { virtual = true })
 	page.flow:SetPoint("TOPLEFT", header, "BOTTOMLEFT", 0, -2)
 	page.flow:SetPoint("BOTTOMRIGHT")
+	local fill = page.flow.Fill
+	function page.flow.Fill(flow, top)
+		fill(flow, top)
+		page:FillVisible(top)
+	end
+
+	function page:InView(row, top)
+		local flow = self.flow
+		top = top or flow.bar:GetValue() or 0
+		local height = flow.scroll:GetHeight() or 0
+		return row.top ~= nil and row.top + ENTRY_HEIGHT >= top - VIEW_MARGIN and row.top <= top + height + VIEW_MARGIN
+	end
+
+	-- The lines on screen get painted and their summary.
+	function page:FillVisible(top)
+		if InCombatLockdown() then return end
+		for _, widget in ipairs(self.flow.used) do
+			if widget.flowKind == "goldEntry" and widget.pending and widget.entry and self:InView(widget, top) then
+				FillFull(widget, self.recomputing)
+			end
+		end
+	end
 
 	function page:SetFilter(key, value)
 		State()[key] = value
 		self.restShown = REST_FIRST
-		self:Compute()
+		self:Compute("filter")
+	end
+
+	function page:ShowMore()
+		self.restShown = self.restShown + REST_MORE
+		self:Draw(true)
 	end
 
 	-- The head: filter labels, the disenchant switch's words, the prices.
@@ -649,15 +744,24 @@ local function Create(parent)
 		self.disenchantTip = tip
 		Kit.Tooltip(self.disenchant, L["Disenchant value"], tip)
 		local scan = G and G:HasData() and G:ScanState()
-		self.prices:SetText(scan and (PriceText(scan) or L["Prices: vendor prices only"]) or "")
+		local text = scan and (PriceText(scan) or L["Prices: vendor prices only"]) or ""
+		if self.recomputing then text = text .. "  ·  " .. Hex(Kit.WARN) .. L["working it out again …"] .. "|r" end
+		self.prices:SetText(text)
 	end
 
 	-- Rank for the filters (now when known, else a chunk per frame).
-	function page:Compute(keepScroll)
+	--   "filter"   a filter changed: the new list from the top
+	--   "show"     the tab or Back: the same list keeps Show more and the
+	--              scroll position; another list starts at the top
+	--   "refresh"  new prices, data, level: the old list stays (with a note
+	--              in the head) until the new one is there, then the same
+	--              scroll position
+	function page:Compute(mode)
 		local G = Gold()
 		self.combat = false
 		if not (G and G:HasData()) then
-			self.result, self.computing = nil, false
+			self.result, self.computing, self.recomputing = nil, false, false
+			Forget()
 			self:Draw()
 			return
 		end
@@ -670,16 +774,27 @@ local function Create(parent)
 		local token = {}
 		self.token = token
 		local done = false
+		local old = self.result
 		G:Rank(Options(), function(result)
 			if self.token ~= token then return end
 			done = true
-			self.result, self.computing = result, false
-			ForgetExplained()
-			self:Draw(keepScroll)
+			local same = result == self.result
+			self.result, self.computing, self.recomputing = result, false, false
+			if not same then
+				Forget()
+				if mode == "show" then self.restShown = REST_FIRST end
+			end
+			self:Draw(mode == "refresh" or (mode == "show" and same))
 		end)
 		if done then return end
-		self.result, self.computing = nil, true
-		ForgetExplained()
+		if mode == "refresh" and old and #old.entries > 0 and not self.computing then
+			self.recomputing = true
+			self:DrawHeader()
+			return
+		end
+		if mode == "show" then self.restShown = REST_FIRST end
+		self.result, self.computing, self.recomputing = nil, true, false
+		Forget()
 		self:Draw()
 		self:Progress(token)
 	end
@@ -714,7 +829,7 @@ local function Create(parent)
 			LG:UpdatePageEmpty("gold")
 			return
 		end
-		for _, note in ipairs(Notes(self.result)) do P.FlowText(flow, Hex(note[2]) .. note[1] .. "|r", 12, nil, 0, 6) end
+		for _, note in ipairs(Notes()) do P.FlowText(flow, Hex(note[2]) .. note[1] .. "|r", 12, nil, 0, 6) end
 		if self.combat then
 			P.FlowText(flow, L["Nothing is worked out in combat; the list follows after the fight."], 12, "secondary")
 			flow:Finish()
@@ -754,15 +869,14 @@ local function Create(parent)
 		Group(groups.good, G:SourceText("good"), (L["up to %d %% below the best · %d"]):format(G.GOOD * 100, #groups.good))
 		local rest = {}
 		for i = 1, math.min(#groups.rest, self.restShown) do rest[i] = groups.rest[i] end
+		self.restCount = #rest
 		Group(rest, L["Other spots"], #groups.rest > #rest and (L["%d of %d"]):format(#rest, #groups.rest) or tostring(#rest))
 		if #groups.rest > #rest then
 			local more = math.min(REST_MORE, #groups.rest - #rest)
 			flow:Defer(24, function()
 				P.FlowLine(flow, E:TextHex("secondary") .. E:Plural(#groups.rest - #rest, "%d more spot further down", "%d more spots further down"):format(#groups.rest - #rest) .. "|r",
-					nil, { L["Show more"], function()
-						self.restShown = self.restShown + REST_MORE
-						self:Draw(true)
-					end, L["Show more"], E:Plural(more, "Shows %d more spot.", "Shows %d more spots."):format(more) })
+					nil, { L["Show more"], function() self:ShowMore() end, L["Show more"],
+						E:Plural(more, "Shows %d more spot.", "Shows %d more spots."):format(more) })
 			end)
 		end
 		flow:Defer(60, function()
@@ -771,26 +885,34 @@ local function Create(parent)
 			P.FlowText(flow, L["Classic values; WoW: Forever may differ."], 11, "dim")
 		end)
 		flow:Finish(keepScroll)
+		-- Finish may have moved the view up (a shorter list).
+		self:FillVisible()
 		LG:UpdatePageEmpty("gold")
 	end
 
-	-- New item data: the entries on screen paint again (names, icons).
+	-- New item data: the lines on screen paint again (names, icons) from
+	-- their summaries; nothing is worked out again.
 	function page:RepaintItems()
 		for _, widget in ipairs(self.flow.used) do
-			if widget.flowKind == "goldEntry" and widget.entry then FillEntry(widget, widget.entry) end
+			if widget.flowKind == "goldEntry" and widget.entry and not widget.pending and self:InView(widget) then
+				PaintEntry(widget, summaries[widget.npc] or nil)
+			end
 		end
 	end
 	return page
 end
 
 local function Show(page)
-	page.restShown = REST_FIRST
-	page:Compute()
+	page:Compute("show")
+end
+
+local function Hide()
+	Forget()
 end
 
 local function Refresh(page, changed)
 	if changed.gold or changed.data or changed.player or changed.settings then
-		page:Compute(true)
+		page:Compute("refresh")
 	elseif changed.items or changed.itemnames then
 		page:RepaintItems()
 	end
@@ -812,12 +934,12 @@ local function Empty(page)
 	end
 	if page and page.result and not page.computing and not page.combat and #page.result.entries == 0 then
 		local s = State()
-		local buttons = {}
+		local list = {}
 		if s.scope ~= "all" then
-			buttons[#buttons + 1] = { L["All levels"], function() page:SetFilter("scope", "all") end, L["Shows creatures of every level."] }
+			list[#list + 1] = { L["All levels"], function() page:SetFilter("scope", "all") end, L["Shows creatures of every level."] }
 		end
 		return L["No farming spot for these filters"],
-			L["No creature here has a camp of at least 4 expected copies. Try all levels, the other place or elites."], LG.ICON, buttons
+			L["No creature here has a camp of at least 4 expected copies. Try all levels, the other place or elites."], LG.ICON, list
 	end
 end
 
@@ -825,7 +947,7 @@ end
 LG:Listen("PLAYER_REGEN_ENABLED", "gold-page", function()
 	local def = LG:GetPage("gold")
 	local page = def and def.frame
-	if page and page.combat and page:IsVisible() then page:Compute(true) end
+	if page and page.combat and page:IsVisible() then page:Compute("refresh") end
 end)
 
 LG:RegisterPage("gold", {
@@ -836,6 +958,7 @@ LG:RegisterPage("gold", {
 	usage = Key("open Gold farming"),
 	create = Create,
 	show = Show,
+	hide = Hide,
 	refresh = Refresh,
 	empty = Empty,
 })

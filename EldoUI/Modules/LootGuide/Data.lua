@@ -1488,6 +1488,11 @@ local queue, queued, inFlight, waiting = {}, {}, {}, {}
 local inFlightCount = 0
 local sentTimes = {}   -- when the requests of the last second went out (a sliding window)
 local pumpQueued = false
+-- Items the server said it does not have, or never answered for: not asked
+-- again for a while. Each answer fires "items" and pages paint again, which
+-- would ask for the same item again, without end.
+local failedAt = {}
+local RETRY_FAILED = 300
 
 local function IsCached(itemID)
 	if C_Item.IsItemDataCachedByID then
@@ -1553,7 +1558,10 @@ function Pump()
 	end
 	-- Requests the server never answers free their slot after 10 s.
 	for itemID, sent in pairs(inFlight) do
-		if now - sent > 10 then Done(itemID) end
+		if now - sent > 10 then
+			failedAt[itemID] = now
+			Done(itemID)
+		end
 	end
 	if (#queue > 0 or inFlightCount > 0) and not pumpQueued then
 		pumpQueued = true
@@ -1565,6 +1573,8 @@ function LG:RequestItem(itemID, fn, wanted)
 	itemID = tonumber(itemID)
 	if Secret(itemID) or not itemID then return false end
 	if IsCached(itemID) then return true end
+	local failed = failedAt[itemID]
+	if failed and GetTime() - failed < RETRY_FAILED then return false end
 	if fn then
 		waiting[itemID] = waiting[itemID] or {}
 		table.insert(waiting[itemID], fn)
@@ -1606,8 +1616,13 @@ end
 local function OnItemData(_, itemID, success)
 	itemID = tonumber(itemID)
 	if Secret(itemID) or not itemID then return end
+	-- Data that comes after all (a late answer) may be asked for again.
+	if success ~= false then failedAt[itemID] = nil end
 	if inFlight[itemID] or waiting[itemID] then
-		if success == false then waiting[itemID] = nil end
+		if success == false then
+			waiting[itemID] = nil
+			failedAt[itemID] = GetTime()
+		end
 		Done(itemID)
 	end
 end

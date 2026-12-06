@@ -858,7 +858,9 @@ end
 -- Camp cycling: each call pins the next camp; after the last one
 -- the pin is cleared. Returns the camp index (0 = cleared), camps.
 -- first (optional): the camp to start with, the others follow in order (the
--- gold farm guide starts with the camp its sums use).
+-- gold farm guide starts with the camp its sums use). A cycle with a first
+-- camp counts its own steps: another page's Map button for the same
+-- creature starts at its own beginning.
 function LG:CycleCamps(kind, id, title, first)
 	local camps = self:SpawnPoints(kind, id)
 	if #camps == 0 then return 0, 0 end
@@ -868,7 +870,7 @@ function LG:CycleCamps(kind, id, title, first)
 		for i = 0, #camps - 1 do order[#order + 1] = camps[(first - 1 + i) % #camps + 1] end
 		camps = order
 	end
-	local key = kind .. id
+	local key = kind .. id .. (first and ("@" .. first) or "")
 	-- Another creature's camps, or a mark that is gone (replaced, reached,
 	-- cleared): start this creature at its first camp.
 	local own = LG.ownWaypoint

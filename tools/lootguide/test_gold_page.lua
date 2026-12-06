@@ -259,25 +259,38 @@ local t769 = row769 and row769.texts or {}
 Is(Plain(t769.title), "Todesstoßtarantel  Sümpfe des Elends  40-41", "769: name, zone from the map API, level")
 Is(Plain(t769.kill), "10s 27c/Kill", "769: gold per kill")
 Is(Plain(t769.gph), "≈ 13g/h", "769: about gold per hour, whole gold")
-Check(Plain(t769.parts):find("graue Welt%-Drops") ~= nil, "769: a lump in the most valuable parts reads \"graue Welt-Drops\"")
+Check(Plain(t769.parts):find("graue Weltbeute") ~= nil, "769: a lump in the most valuable parts reads \"graue Weltbeute\"")
 Is(Plain(t769.notes), "", "769: no notes without a scan")
+local _, separators = Plain(t769.parts):gsub("  ·  ", "")
+Is(separators + 1, 3, "769: the three most valuable parts")
+Is(Plain(t769.title):find("Elite", 1, true), nil, "769: no elite mark on a normal mob")
 Check(not Find("ohne Auktionspreis"), "no \"no auction price\" note without a scan")
 
 ---------------------------------------------------------------------------
 -- 3. The tooltip of 769: the sums
 ---------------------------------------------------------------------------
 local tip = TipText(769)
-Is(tip[1], "Todesstoßtarantel – so ist gerechnet", "tooltip: the title")
+Is(tip[1], "Todesstoßtarantel – die Rechnung", "tooltip: the title")
 Is(tip[2], "Münzen  =>  0c", "tooltip: coins 0")
 Check(Find("× ", tip) and Find("(grau: Händlerpreis)", tip), "tooltip: items with amount × value and their source")
-Check(Find("graue Welt-Drops  Händler ", tip) and Find("(Händlerpreis)", tip), "tooltip: the lumps with vendor × factor")
+Check(Find("graue Weltbeute  Händler ", tip) and Find("(Händlerpreis)", tip), "tooltip: the lumps with vendor × factor")
 Is(Find("pro Kill", tip), "= 10s 27c pro Kill", "tooltip: the sum per kill")
 Is(Find("Kills/h", tip), "Kills/h ≈ 122", "tooltip: kills per hour")
-Is(Find("Kampf", tip), "Kampf 18 s (Stufe 40-41 gegen 42), Rast 25 %, Looten 5 s, Weg 17 Yards", "tooltip: fight, rest, loot, walk")
+Is(Find("Kampf", tip), "Kampf 18 s (Stufe 40-41 gegen 42), Rast 25 %, Plündern 5 s, Weg 17 Meter", "tooltip: fight, rest, loot, walk")
 Is(Find("Lager:", tip), "Lager: 20 erwartete Exemplare, Respawn 6 Min. 15 s → höchstens 192/h", "tooltip: camp of 20, respawn 375 s")
 Is(Find("Grenze", tip), "Grenze: Euer Tempo (es ist immer ein Mob da)", "tooltip: which limit holds")
 Is(Find("pro Stunde", tip), "≈ 13g pro Stunde", "tooltip: about gold per hour")
 Is(tip[#tip], "Classic-Werte; WoW: Forever kann abweichen.", "tooltip: the Classic note last")
+Is(Find("Ohne Auktionspreis", tip), nil, "tooltip: no \"no auction price\" line without a scan")
+do
+	local lines, doubles = 0, 0
+	local addLine, addDouble = GameTooltip.AddLine, GameTooltip.AddDoubleLine
+	GameTooltip.AddLine = function(...) lines = lines + 1 return addLine(...) end
+	GameTooltip.AddDoubleLine = function(...) doubles = doubles + 1 return addDouble(...) end
+	row769:GetScript("OnEnter")(row769)
+	GameTooltip.AddLine, GameTooltip.AddDoubleLine = addLine, addDouble
+	Check(doubles >= 8 and lines >= 5, ("hovering a line shows the sums (%d pairs, %d lines)"):format(doubles, lines))
+end
 
 ---------------------------------------------------------------------------
 -- 4. Item names from the game: asked for, painted when they come
@@ -287,6 +300,8 @@ local id769 = { 4337, 5637, 12205, 10285, 4585, 1074 }
 local loadStart = os.clock()
 for _, id in ipairs(requested) do itemNames[id] = "Gegenstand " .. id end
 for _, id in ipairs(id769) do itemNames[id] = "Gegenstand " .. id end
+-- The game says each has come (the loader frees them).
+for _, id in ipairs(requested) do World.Fire("GET_ITEM_INFO_RECEIVED", id, true) end
 local before = #page.flow.used
 Refresh({ items = true })
 local loadTime = os.clock() - loadStart
@@ -315,8 +330,16 @@ t769 = row769.texts
 Check(Plain(t769.notes):find("Preise: vor 2 Tagen") ~= nil, "769: the age of the prices")
 Check(Plain(t769.notes):find("ohne Auktionspreis: %d+ von %d+") ~= nil, "769: no auction price for some of its items")
 Check(Plain(t769.notes):find("unsicher") ~= nil, "769: unsure (Shadow Silk has 2 days)")
+Check(Find("Unsicher: 1 Gegenstand hat erst 1-2 Tage Preise", tip) ~= nil, "tooltip: the unsure line")
 lastScan = nil
 Is(GP.PriceText(G:ScanState()), "Preise: aus Euren Suchen, noch kein Vollscan (Horde)", "prices from searches only")
+do
+	local side = UnitFactionGroup
+	UnitFactionGroup = function(unit) if unit == "player" then return "Alliance", "Alliance" end end
+	Is(GP.PriceText({ state = "prices", market = "?", at = NOW }), "Preise: Vollscan heute (Allianz)",
+		"a market without a readable faction names the player's")
+	UnitFactionGroup = side
+end
 lastScan = { at = NOW - 2 * 86400, items = 1234 }
 
 ---------------------------------------------------------------------------
@@ -450,7 +473,7 @@ if row769 then
 	LG.Open = function(_, key, arg) opened = { key, arg } end
 	row769:GetScript("OnClick")(row769)
 	LG.Open = open
-	Check(opened and opened[1] == "detail" and opened[2].npc == 769 and opened[2].gold == true, "a click on a line opens the creature page")
+	Check(opened and opened[1] == "detail" and opened[2].npc == 769 and type(opened[2].gold) == "table" and opened[2].gold.lo == 38, "a click on a line opens the creature page")
 end
 
 ---------------------------------------------------------------------------
@@ -534,7 +557,7 @@ LD.goldFormat = 0
 G:Invalidate()
 Show()
 title = def.empty(page)
-Is(title, "Loot-Daten zu alt", "Gold.lua in another format: loot data too old")
+Is(title, "Beutedaten zu alt", "Gold.lua in another format: loot data too old")
 Is(page.drawn and #page.drawn or 0, 0, "and no list")
 LD.goldFormat = 1
 G:Invalidate()
@@ -542,9 +565,269 @@ local hasData = LG.HasData
 LG.HasData = function() return false end
 title = def.empty(page)
 LG.HasData = hasData
-Is(title, "Gold farmen braucht die Loot-Daten", "without the loot data: the usual hint")
+Is(title, "„Gold farmen“ braucht die Beutedaten", "without the loot data: the usual hint")
 Show()
 Check(def.empty(page) == nil and #page.result.entries > 0, "back to a list")
+
+---------------------------------------------------------------------------
+-- 15. The creature page uses the list's options (a twink with Enchanting,
+--     the disenchant value off) and keeps the list
+---------------------------------------------------------------------------
+skills = { best = 300 }          -- an enchanting twink, none on hand
+deResults = { { 10940, 1, 2 } }    -- a material at 30 s, 5 days of prices
+prices[10940] = Price(3000, 5)
+G.PricesChanged()
+World.RunTimers(1)
+page.flow.scroll.GetHeight = function() return 100000 end
+page:SetFilter("disenchant", false)
+World.RunTimers(60)
+local e2592 = EntryOf(2592)
+Check(e2592 ~= nil, "Rumbling Exile (2592) is in the list at 42")
+local kept = page.result
+Check(G:Explain(2592, { level = 42 }).perKill > e2592.perKill + 1, "2592 is worth more with the disenchant value on (the review's case)")
+Check(G:Rank(GP.Options()) == kept, "the sums of another option keep the list")
+local openedArg
+do
+	local open = LG.Open
+	LG.Open = function(_, key, arg) if key == "detail" then openedArg = arg end end
+	GP.OpenCreature(2592)
+	LG.Open = open
+end
+Check(type(openedArg) == "table" and type(openedArg.gold) == "table" and openedArg.gold.disenchant == false,
+	"the creature page gets the list's options")
+Detail(openedArg)
+Is(Find("= ", texts), ("= %s pro Kill"):format(Plain(E:FormatMoney(e2592.perKill))), "2592: the creature page's sum is the line's")
+Is(Plain(GP.EntryTexts(e2592).kill), Plain(E:FormatMoney(e2592.perKill)) .. "/Kill", "2592: the line's gold per kill")
+local again = G:Rank(GP.Options())
+Check(again ~= nil and again == kept, "after the creature page the list is still kept (not worked out again)")
+saved.disenchant = nil
+skills, deResults, prices[10940] = {}, nil, nil
+G.PricesChanged()
+World.RunTimers(1)
+
+---------------------------------------------------------------------------
+-- 16. Back from the creature page: the Gold page, Show more and the place
+--     in the list kept
+---------------------------------------------------------------------------
+LG:Open("gold")
+World.RunTimers(60)
+local live = LG:GetPage("gold").frame
+live.flow.scroll.GetHeight = function() return 600 end
+saved.scope = "all"
+live:SetFilter("scope", "all")
+World.RunTimers(60)
+local function MoreButton(flowPage)
+	for _, widget in ipairs(flowPage.flow.used) do
+		if widget.flowKind == "line" and widget.button and widget.button:IsShown() and widget.button:GetScript("OnClick") then return widget.button end
+	end
+end
+local function ScrollTo(flowPage, value)
+	flowPage.flow.bar:SetValue(value)
+	flowPage.flow.bar:GetScript("OnValueChanged")(flowPage.flow.bar, value)
+end
+-- The Show more line is at the end: scroll there, then click it.
+ScrollTo(live, 999999)
+local _, maxScroll = live.flow.bar:GetMinMaxValues()
+ScrollTo(live, maxScroll)
+local more = MoreButton(live)
+Check(more ~= nil, "a Show more button under the first 40")
+local restBefore = live.restCount
+if more then more:GetScript("OnClick")(more) end
+Is(live.restCount, restBefore + 100, "Show more adds 100 lines")
+Is(live.restShown, 140, "and remembers it")
+ScrollTo(live, 1500)
+Is(live.flow.bar:GetValue(), 1500, "scrolled to 1500")
+local clicked
+for _, row in ipairs(live.drawn) do
+	if live:InView(row) and not clicked then clicked = row end
+end
+Check(clicked ~= nil, "a line on screen")
+clicked:GetScript("OnClick")(clicked)
+World.RunTimers(3)
+Is(LG:CurrentPage(), "detail", "a click opens the creature page")
+local detailPage = LG:GetPage("detail").frame
+Is(Plain(detailPage.back.text:GetText()), "Zurück zu „Gold farmen“", "Back names the Gold page")
+detailPage.back:GetScript("OnClick")(detailPage.back)
+World.RunTimers(3)
+Is(LG:CurrentPage(), "gold", "Back goes to the Gold page")
+Is(live.restShown, 140, "Show more is kept")
+Is(live.restCount, 140, "the same lines are shown")
+Is(live.flow.bar:GetValue(), 1500, "the scroll position is kept")
+
+---------------------------------------------------------------------------
+-- 17. Worked out again in the background: the list stays, then the same
+--     place; a profession event that changes no enchanter changes nothing
+---------------------------------------------------------------------------
+local before17 = live.result
+prices[4306] = Price(900, 5)
+G.PricesChanged()
+World.RunTimers(1)         -- the bus: the page asks for the new list
+Check(live.recomputing == true, "new prices: the page works the list out again in the background")
+Check(live.result == before17 and #live.drawn > 0, "the old list stays meanwhile")
+Check(Plain(live.prices:GetText()):find("wird neu berechnet", 1, true) ~= nil, "the head says it is working")
+Is(live.flow.bar:GetValue(), 1500, "the view stays where it was while working")
+World.RunTimers(60)
+Check(not live.recomputing and live.result ~= before17, "the new list is there")
+Is(live.flow.bar:GetValue(), 1500, "the view is where it was after the new list")
+Is(Plain(live.prices:GetText()):find("wird neu berechnet", 1, true), nil, "the working note goes")
+skills = { best = 300, mine = 300 }
+saved.disenchant = true
+live:Compute("refresh")
+World.RunTimers(60)
+local withEnchanter = live.result
+World.Fire("SKILL_LINES_CHANGED")
+World.RunTimers(10)
+Check(live.result == withEnchanter and not live.recomputing and G:Rank(GP.Options()) == withEnchanter,
+	"a profession event with the same enchanters keeps the list")
+skills = {}
+World.Fire("SKILL_LINES_CHANGED")
+World.RunTimers(60)
+Check(live.result ~= withEnchanter, "the enchanter gone: the list is worked out again")
+
+---------------------------------------------------------------------------
+-- 18. An item the game never sends: asked once, painted at most once more
+---------------------------------------------------------------------------
+ScrollTo(live, 0)
+local LOST = 4585        -- Dripping Spider Mandible, 769's most valuable part
+-- Every other item is there, so the only answer is the one for LOST.
+for id in pairs(LD.goldItems) do itemNames[id] = itemNames[id] or ("Gegenstand " .. id) end
+itemNames[LOST] = nil
+local sent, repaints = 0, 0
+local requestLoad = C_Item.RequestLoadItemDataByID
+C_Item.RequestLoadItemDataByID = function(id) if id == LOST then sent = sent + 1 end end
+local repaint = live.RepaintItems
+live.RepaintItems = function(...) repaints = repaints + 1 return repaint(...) end
+saved.scope = nil
+live:SetFilter("scope", "level")
+World.RunTimers(30)
+Check(not live.computing, "the list is there")
+repaints = 0
+Check(sent == 1, "the lost item is asked for (" .. sent .. ")")
+World.Fire("ITEM_DATA_LOAD_RESULT", LOST, false)
+World.RunTimers(60)
+Is(sent, 1, "after the game said no it is not asked for again")
+Check(repaints <= 1, "and the lines are painted at most once more (" .. repaints .. ")")
+live.RepaintItems = repaint
+C_Item.RequestLoadItemDataByID = requestLoad
+itemNames[LOST] = "Gegenstand " .. LOST
+
+---------------------------------------------------------------------------
+-- 19. More of the review's points
+---------------------------------------------------------------------------
+-- How many items could have an auction price: not grey, not bound, known.
+local missingN, couldN = GP.NoPrice({ noPrice = 1, parts = { { kind = "item", source = "vendor" },
+	{ kind = "item", source = "usual" }, { kind = "item", source = "grey" }, { kind = "item", source = "bound" },
+	{ kind = "item", source = "none" }, { kind = "lump" } } })
+Is(missingN .. " of " .. couldN, "1 of 2", "\"no auction price: 1 of 2\" counts only items that could have one")
+-- Objects never read LD.goldSpawns.
+Is(#LG:SpawnPoints("object", 40), 0, "an object with the id of a gold creature has no camps from LD.goldSpawns")
+-- The sums' camp is a map camp only within 100 yards.
+Is(GP.CampIndex({ map = 0, x = 0, y = 0 }, { { map = 0, x = 150, y = 0 } }), nil, "a map camp 150 yards away is not the sums' camp")
+Is(GP.CampIndex({ map = 0, x = 0, y = 0 }, { { map = 1, x = 0, y = 0 }, { map = 0, x = 60, y = 0 } }), 2, "one 60 yards away on the same map is")
+-- Elites carry their mark; instances their zone.
+local eliteEntry, instEntry
+for _, entry in ipairs(G:RankNow({ level = 42, allLevels = true, elite = true }).entries) do
+	if entry.mob.rank == 1 and not eliteEntry then eliteEntry = entry end
+end
+Check(eliteEntry and Plain(GP.EntryTexts(eliteEntry).title):find("Elite", 1, true), "an elite line carries the mark")
+for _, entry in ipairs(G:RankNow({ level = 42, allLevels = true, where = "instance", elite = true }).entries) do
+	if not instEntry then instEntry = entry end
+end
+local instName = instEntry and LG:InstanceName(LG:InstanceForMap(instEntry.mob.map))
+Check(instName and GP.ZoneName(instEntry.mob) == instName, "a camp in an instance is named after it (" .. tostring(instName) .. ")")
+-- A line and its tooltip say when one item makes the kill.
+local oneEntry
+for _, entry in ipairs(G:RankNow({ level = 42, allLevels = true }).entries) do
+	if entry.oneItem and not oneEntry then oneEntry = entry end
+end
+Check(oneEntry ~= nil, "a mob whose kill hangs on one item")
+if oneEntry then
+	GP.Forget()
+	Check(Plain(GP.EntryTexts(oneEntry, GP.Summary(oneEntry.npc)).notes):find("hängt an einem Gegenstand", 1, true), "its line says so")
+	Check(Find("Hängt an einem Gegenstand:", TipText(oneEntry.npc)), "its tooltip says so")
+end
+-- Old prices are dimmed.
+prices[4337] = { usual = 2000, last = 2000, days = 5, at = NOW - 20 * 86400 }
+G.PricesChanged()
+GP.Forget()
+local old769 = GP.Summary(769)
+Check(old769 and old769.priceOld, "a price of 20 days is old")
+local dim = LG.Kit.Hex(unpack(LG.Kit.DIM))
+Check(GP.EntryTexts(G:RankNow({ level = 42 }).entries[1], old769).notes:find(dim .. "Preise:", 1, true) ~= nil, "and its age is dimmed")
+prices[4337] = Price(2000, 5)
+G.PricesChanged()
+-- Lumps with some bands disenchanted say "partly".
+-- The material's price lies between the vendor prices of 2592's green
+-- bands per copy, so some bands count disenchanted and some not.
+skills = { best = 300, mine = 300 }
+local sells = {}
+for _, part in ipairs(G:Explain(2592, { level = 42 }).parts) do
+	if part.kind == "lump" and part.quality == 2 and not part.bound and part.band > 0 and part.ev > 0 then
+		sells[#sells + 1] = part.copper / part.ev
+	end
+end
+table.sort(sells)
+deResults = { { 10940, 1, 1 } }
+prices[10940] = Price(math.floor((sells[1] + sells[#sells]) / 2 / 0.95), 5)
+G.PricesChanged()
+GP.Forget()
+local partly = Find("teils mit Entzauberungswert", TipText(2592)) and 2592
+Check(partly ~= nil, "a lump with some bands disenchanted reads \"teils mit Entzauberungswert\"")
+skills, deResults, prices[10940] = {}, nil, nil
+G.PricesChanged()
+GP.Forget()
+-- The Map step of the Gold page and of the creature page are their own.
+if later then
+	local pinned2 = {}
+	local setWaypoint2, markAlive = LG.SetWaypoint, LG.MarkAlive
+	-- A pin that stays (as in the game until it is reached or cleared).
+	LG.SetWaypoint = function(_, point, title)
+		pinned2[#pinned2 + 1] = { point = point, title = title }
+		LG.ownWaypoint = {}
+		return true
+	end
+	LG.MarkAlive = function() return true end
+	LG:ClearWaypoint()
+	GP.MapButton(later.mob, "X")[2]()
+	P.MapButton("npc", later.npc, "X")[2]()
+	LG.SetWaypoint, LG.MarkAlive = setWaypoint2, markAlive
+	LG.ownWaypoint = nil
+	local camp1 = LG:PointFor(LG:SpawnPoints("npc", later.npc)[1])
+	Check(pinned2[2] and pinned2[2].title:find("(1/", 1, true) and pinned2[2].point.x == camp1.x,
+		"after the Gold page's Map the creature page's Map starts at its first camp (" .. tostring(pinned2[2] and pinned2[2].title) .. ")")
+end
+-- A ranking asked for before a filter change never draws.
+do
+	local drawnAll = false
+	local draw = live.Draw
+	live.Draw = function(self, ...)
+		if self.result and self.result.options.allLevels then drawnAll = true end
+		return draw(self, ...)
+	end
+	G:Invalidate()
+	saved.scope = "all"
+	live:Compute("filter")
+	saved.scope = nil
+	live:SetFilter("scope", "level")
+	World.RunTimers(60)
+	live.Draw = draw
+	Check(not drawnAll and live.result and not live.result.options.allLevels, "the list of the old filter is never drawn")
+end
+-- The empty state comes when the list is worked out after the page opened.
+level = 70
+World.Fire("PLAYER_LEVEL_UP", level)
+G:Invalidate()
+World.RunTimers(1)
+LG:Close()
+LG:Open("gold")
+Check(live.computing, "level 70 from cold: worked out after the page opened")
+World.RunTimers(60)
+Check(LG:WindowFrame().empty:IsShown(), "then the empty state shows")
+level = 42
+World.Fire("PLAYER_LEVEL_UP", level)
+World.RunTimers(60)
+LG:Close()
+World.RunTimers(3)
 
 ---------------------------------------------------------------------------
 -- 14. Time (machine-dependent; printed, failing only far off)
@@ -604,6 +887,86 @@ print(("time: rank level 42 %.0f ms, all levels %.0f ms (cold, decoding included
 	.. "page open at 42 %.0f ms, draw %.1f ms, item names %.1f ms; all levels in %d frames")
 	:format(rank42 * 1000, rankAll * 1000, warm42 * 1000, warmAll * 1000, drawTime * 1000, redraw * 1000, loadTime * 1000, steps))
 Check(rank42 < 0.5 and rankAll < 1 and redraw < 0.25, "ranking and drawing take well under a second")
+
+---------------------------------------------------------------------------
+-- 15b. Frames and memory with every level shown and Show more to the end
+--      (a 600 px view; machine-dependent: printed, failing only far off)
+---------------------------------------------------------------------------
+do
+	for id in pairs(LD.goldItems) do itemNames[id] = itemNames[id] or ("Gegenstand " .. id) end
+	local function Ms(fn)
+		collectgarbage("collect")
+		local started = os.clock()
+		fn()
+		return (os.clock() - started) * 1000
+	end
+	local function Best3(fn) return math.min(Ms(fn), Ms(fn), Ms(fn)) end
+	LG:Open("gold")
+	World.RunTimers(30)
+	local view = def.frame
+	view.flow.scroll.GetHeight = function() return 600 end
+	saved.scope = "all"
+	G:Invalidate()
+	local openFrames = { Ms(function() view:SetFilter("scope", "all") end) }
+	for _ = 1, 40 do openFrames[#openFrames + 1] = Ms(function() World.RunTimers(1) end) end
+	local openMax = math.max(unpack(openFrames))
+	local function Scroll(value)
+		view.flow.bar:SetValue(value)
+		view.flow.bar:GetScript("OnValueChanged")(view.flow.bar, value)
+	end
+	Scroll(999999)
+	local _, bottom = view.flow.bar:GetMinMaxValues()
+	Scroll(bottom)
+	local moreTime = Ms(function() view:ShowMore() end)
+	view.restShown = 100000
+	local expand = Ms(function() view:Draw(true) end)
+	collectgarbage("collect")
+	local memBefore = collectgarbage("count")
+	local steps, value = {}, 0
+	_, bottom = view.flow.bar:GetMinMaxValues()
+	while value <= bottom do
+		steps[#steps + 1] = Ms(function() Scroll(value) end)
+		value = value + 600
+	end
+	Scroll(bottom)
+	table.sort(steps)
+	local filled = 0
+	for _, row in ipairs(view.drawn) do if not row.pending then filled = filled + 1 end end
+	Is(#view.drawn, #view.result.entries, "every line of all levels laid out")
+	Check(filled >= #view.drawn * 0.9, ("scrolling through fills the lines on screen (%d of %d)"):format(filled, #view.drawn))
+	collectgarbage("collect")
+	local kept = collectgarbage("count")
+	GP.Forget()
+	collectgarbage("collect")
+	local caches = (kept - collectgarbage("count")) / 1024
+	Scroll(bottom)
+	-- New item names paint the lines on screen only.
+	view:Draw(false)
+	view:RepaintItems()
+	local paintedOff = 0
+	for _, row in ipairs(view.drawn) do
+		if row.texts and not view:InView(row) then paintedOff = paintedOff + 1 end
+	end
+	Is(paintedOff, 0, "lines off screen are not painted")
+	Scroll(bottom)
+	local repaintTime = Best3(function() view:RepaintItems() end)
+	local refreshTime = Best3(function() def.refresh(view, { settings = true }) end)
+	local redrawTime = Best3(function() view:Draw(true) end)
+	print(("frames, all %d lines: open (largest frame) %.0f ms, Show more %.0f ms, all shown %.0f ms, scroll steps median %.0f ms "
+		.. "(largest %.0f), repaint for item names %.1f ms, refresh from the kept list %.0f ms, redraw %.0f ms; "
+		.. "the page's own caches after scrolling through everything %.2f MB (heap growth while scrolling %.1f MB)")
+		:format(#view.drawn, openMax, moreTime, expand, steps[math.ceil(#steps / 2)], steps[#steps], repaintTime, refreshTime,
+			redrawTime, caches, (kept - memBefore) / 1024))
+	Check(caches < 5, "the page's caches stay under 5 MB")
+	Check(openMax < 100 and moreTime < 100 and repaintTime < 100 and refreshTime < 100 and redrawTime < 100
+		and steps[math.ceil(#steps / 2)] < 50, "no frame of the page near a tenth of a second")
+	saved.scope = nil
+	LG:Close()
+	World.RunTimers(3)
+end
+
+Is(#World.errors, 0, "no Lua errors in the offline game")
+for i = 1, math.min(#World.errors, 5) do print("  error: " .. World.errors[i].message) end
 
 print(("gold page: %d passed, %d failed"):format(passed, failed))
 os.exit(failed == 0 and 0 or 1)
