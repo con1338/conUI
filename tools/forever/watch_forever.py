@@ -21,7 +21,7 @@ own interface code. This watcher reads every build from wago.tools:
 
 --issues needs GITHUB_TOKEN and GITHUB_REPOSITORY. Each build gets one issue
 (label LABEL), ever. Builds up to the newest one conUI's data names
-("Client tables of WoW: Forever 1.60.1.71139") count as known.
+("Client tables of WoW: Forever 1.60.1.71309") count as known.
 """
 import argparse
 import collections

@@ -18,7 +18,7 @@ data, so they keep the Classic sell prices; only single items get Forever's.
 disenchant: the bands of ItemDisenchantLoot, { class, quality, lowest item
 level, highest item level, skill needed }, by class, quality and level. The
 guide counts disenchanting only for an item inside a band, and only for a
-character with at least that Enchanting skill. In 1.60.1.71139 every band
+character with at least that Enchanting skill. In 1.60.1.71139 and 1.60.1.71309 every band
 asks skill 0, the same as Classic Era 1.15.9.70576 and as the CMaNGOS
 classic core (Spell::CheckCast checks only that the item has disenchant
 loot): any Enchanting skill will do. Should Forever set a skill here, the

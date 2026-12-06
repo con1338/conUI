@@ -1,5 +1,5 @@
 -- EldoUI Talent Planner: numeric WoW: Forever calculator links.
--- WoW: Forever build 1.60.1.71139.
+-- WoW: Forever build 1.60.1.71309.
 local _, E = ...
 local C = E.Talents.Calc
 local L = E.L

@@ -3,7 +3,7 @@
 -- the "only one of these" group it shares with others, in the same slot
 -- (two rings) or in different ones (ItemSparse.LimitCategory, ItemLimitCategory).
 -- Each group allows one; in the game C_Item.GetItemUniquenessByID answers first.
--- Client tables: ItemSparse and ItemLimitCategory of WoW: Forever 1.60.1.71139.
+-- Client tables: ItemSparse and ItemLimitCategory of WoW: Forever 1.60.1.71309.
 local _, E = ...
 
 E.ItemLimitGroups = {
@@ -27,4 +27,6 @@ E.ItemLimitGroups = {
 	[20071] = 716, [20072] = 716, [21115] = 716, [21116] = 716, [21117] = 716, [21118] = 716, [21119] = 716, [21120] = 716,
 	-- group 718: 2 items
 	[18706] = 718, [19024] = 718,
+	-- group 722: 2 items
+	[19325] = 722, [21563] = 722,
 }

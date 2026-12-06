@@ -3,7 +3,7 @@
 
   python3 tools/forever/generate.py                          # every file, from the build the files name
   python3 tools/forever/generate.py --build latest           # from the newest build wago.tools has
-  python3 tools/forever/generate.py --build 1.60.1.71139 --only factions,pvp
+  python3 tools/forever/generate.py --build 1.60.1.71309 --only factions,pvp
   python3 tools/forever/generate.py --check                  # compare only; exit 1 on a difference
   python3 tools/forever/generate.py --cache /tmp/wago        # keep the downloaded tables
 
@@ -108,7 +108,7 @@ def differences(root, files):
 
 def main(argv=None, root=ROOT, client=None):
     parser = argparse.ArgumentParser(description="Rebuild conUI's data from WoW: Forever's client tables.")
-    parser.add_argument("--build", help='a wowf build such as 1.60.1.71139, or "latest"')
+    parser.add_argument("--build", help='a wowf build such as 1.60.1.71309, or "latest"')
     parser.add_argument("--only", help="comma-separated generators: %s" % ", ".join(m.NAME for m in GENERATORS))
     parser.add_argument("--check", action="store_true", help="write nothing; exit 1 when a file would change")
     parser.add_argument("--cache", help="folder for downloads, reused by the next run")

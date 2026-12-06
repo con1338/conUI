@@ -419,6 +419,7 @@ function Reader.Read()
 	Talents(sheet, report, mods)
 	Auras(report, mods)
 	if form == "moonkin" then
+		-- Arcane and Nature damage +10% (spell 24905 effect 4, client tables 1.60.1.71309).
 		mods.dmg = mods.dmg or {}
 		Add(mods.dmg, "school:arcane", 0.1)
 		Add(mods.dmg, "school:nature", 0.1)

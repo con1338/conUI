@@ -292,13 +292,15 @@ D.TALENTS = {
 		["Blood Frenzy"] = { special = "sealFate", per = 50 },
 		["Vengeance"] = { crit = { "spell:starfire", 0.2 }, crit2 = { "spell:moonfire", 0.2 }, crit3 = { "spell:wrath", 0.2 } },
 		["Starlight Wrath"] = { cast = { "spell:wrath", 0.1 }, cast2 = { "spell:starfire", 0.1 } },
+		-- Client tables 1.60.1.71309: spell 408248 effect 5, per rank from TraitDefinitionEffectPoints.
 		["Eclipse"] = { critChance = { "spell:wrath", { 7, 13, 20 } } },
 	},
 }
 
--- The Wrath cast-time talent keeps its spell ID when the client renames it.
+-- Talents the sim also finds by spell ID. Starlight Wrath (16814) was
+-- Improved Wrath in the client tables up to 1.60.1.71139.
 D.TALENT_CLIENT_KEYS = {
-	DRUID = { [16814] = "Starlight Wrath", ["Improved Wrath"] = "Starlight Wrath" },
+	DRUID = { [16814] = "Starlight Wrath" },
 }
 
 -- Buffs on you that change damage the character sheet does not show (by
