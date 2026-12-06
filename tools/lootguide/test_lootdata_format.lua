@@ -274,7 +274,7 @@ Is(badItem, nil, "every item a drop names is in goldItems or goldFishItems")
 local fishCount, badFish = 0, nil
 for area, text in pairs(LD.goldFish or {}) do
 	fishCount = fishCount + 1
-	local zone, drops = text:match("^(%d+)|%-?%d*|(.+)$")
+	local zone, drops = text:match("^(%d+)|%-?%d*|(.*)$")
 	if not zone or zone == tostring(area) then badFish = area else Drops(drops) end
 end
 Check(fishCount > 100 and badFish == nil, "goldFish: " .. fishCount .. " areas of the documented form")
@@ -286,7 +286,37 @@ for item in pairs(LD.goldFishItems or {}) do if LD.goldItems[item] then fishBoth
 Is(fishBoth, nil, "goldFishItems: only items goldItems lacks (the creatures' lump factors stay)")
 -- Tanaris (440): skill 205, its own table; Booty Bay (35): Stranglethorn's skill 130, a table of its own;
 -- Zul'Gurub (19), a subzone of Stranglethorn: skill 330, Stranglethorn's table
-Is(LD.goldFish[440], "0|205|r11009:1", "goldFish[440] Tanaris")
+Is(LD.goldFish[440], "0|205|r11009:1,r13755:.1,c13756:.1935", "goldFish[440] Tanaris: with the seasonal fish")
+Is(LD.goldRefs[13755], "13755:.4877,13756:.5123", "goldRefs[13755]: Winter Squid and Summer Bass by the share of their seasons")
+Is(LD.goldFish[297], "33|205|r13755:.1", "goldFish[297] Jaguero Isle: only the seasonal fish, its own table")
+Is(LD.goldFish[300], "8|130|", "goldFish[300] Misty Reed Strand: a table of quest fish only, written empty")
+-- Fishing writes every item singly (no lumps: a rare trophy fish keeps WoW: Forever's sell price), so every item
+-- of goldFishItems is read and every fish of ForeverGold.lua counts
+local fishRead, fishLump = {}, nil
+local function FishWalk(text, busy)
+	for part in text:gmatch("[^,]+") do
+		local ref = part:match("^r(%d+):")
+		local itemID = part:match("^(%d+):")
+		if part:match("^q") then fishLump = part end
+		if itemID then fishRead[tonumber(itemID)] = true end
+		if ref and not busy[ref] then
+			busy[ref] = true
+			FishWalk(LD.goldRefs[tonumber(ref)] or "", busy)
+		end
+	end
+end
+for _, text in pairs(LD.goldFish) do FishWalk(text:match("^%d+|%-?%d*|(.*)$"), {}) end
+Is(fishLump, nil, "no lump in the fishing areas or their references (no world drop table there)")
+local unread, foreverUnread, foreverFish = nil, nil, 0
+for item in pairs(LD.goldFishItems) do if not fishRead[item] then unread = item end end
+for item in pairs(E.ForeverGold.items or {}) do
+	if LD.goldFishItems[item] then
+		foreverFish = foreverFish + 1
+		if not fishRead[item] then foreverUnread = item end
+	end
+end
+Is(unread, nil, "every item of goldFishItems is read by a fishing area")
+Check(foreverFish > 30 and foreverUnread == nil, "every fish of ForeverGold.lua is read (" .. foreverFish .. ")")
 Is(LD.goldFish[35], "33|130|r11007:1", "goldFish[35] Booty Bay")
 Is(LD.goldFish[19], "33|330|r11006:1", "goldFish[19] Zul'Gurub: the zone's table, its own skill")
 Is(LD.goldFish[2717], nil, "goldFish: no dungeon (Molten Core)")

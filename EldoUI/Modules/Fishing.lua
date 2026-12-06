@@ -20,8 +20,10 @@
 -- (Farming counts the loot itself).
 --
 -- Fishing sessions (for the Loot Guide's gold farm guide, BAUPLAN package
--- 6): a session runs while fishing mode is on and is saved per character
--- when fishing mode ends and on logout (private.Fishing.sessions, the
+-- 6): the session is the bar's (it starts with fishing mode and runs on
+-- across pauses and pole swaps until /reload, /eui fish reset or the module
+-- off) and is saved per character on logout and /reload, before /eui fish
+-- reset and when the module goes off (private.Fishing.sessions, the
 -- MAX_SESSIONS newest): { t, casts, catches, seconds, zone }. seconds is
 -- the fishing time: the gaps between two casts (and from the last cast to
 -- its end) count up to PAUSE; a longer gap is a pause (a film, a break) and
@@ -367,10 +369,7 @@ function M:SetMode(on)
 		return
 	end
 	self.fishingMode = on
-	if not on then
-		self.bobber = false
-		self:SaveSession()
-	end
+	if not on then self.bobber = false end
 	self:ApplyCVars(on)
 	self:UpdateBindings()
 	if on then
@@ -594,15 +593,17 @@ function M:OnLootOpened(isFromItem, ready)
 end
 
 -- The fishing skill from the profession list: rank, maxRank and the bonus
--- on top (GetProfessionInfo's skill modifier: pole and lure; the server
--- adds the same bonus field, Player::GetSkillValue, when it rolls a catch).
+-- on top (GetProfessionInfo's skill modifier: pole, lure, gear; it can be
+-- below 0). The server adds the same bonus field when it rolls a catch and
+-- keeps only the sum at 0 or more (Player::GetSkill); that is the reader's.
 function M:FishingSkill()
 	if not (GetProfessions and GetProfessionInfo) then return nil end
 	local fishing = select(4, Try(GetProfessions))
 	if not fishing then return nil end
 	local _, _, rank, maxRank, _, _, _, modifier = Try(GetProfessionInfo, fishing)
 	modifier = tonumber(Clean(modifier))
-	return tonumber(Clean(rank)), tonumber(Clean(maxRank)), modifier and modifier >= 0 and modifier < math.huge and modifier or 0
+	return tonumber(Clean(rank)), tonumber(Clean(maxRank)),
+		modifier and modifier > -math.huge and modifier < math.huge and modifier or 0
 end
 
 ---------------------------------------------------------------------------
@@ -640,6 +641,13 @@ function M:Sessions()
 	if type(store) ~= "table" then return nil end
 	if type(store.sessions) ~= "table" then store.sessions = {} end
 	return store.sessions
+end
+
+-- /eui fish reset: the running session is saved, a new one starts while
+-- fishing mode is on.
+function M:ResetSession()
+	self:SaveSession()
+	self.session = self.fishingMode and self:NewSession() or nil
 end
 
 -- Saves the running session (with at least one cast) and ends it.
@@ -1321,7 +1329,7 @@ E:AddCommand("fish", "[mode | log | reset]  fishing mode and the catch log", fun
 	if arg == "mode" then
 		M:Toggle()
 	elseif arg == "reset" then
-		M.session = M.fishingMode and M:NewSession() or nil
+		M:ResetSession()
 		M:RefreshBar()
 		E:Print(L["Fishing session count cleared."])
 	elseif arg == "log" then

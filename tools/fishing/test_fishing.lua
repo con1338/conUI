@@ -188,7 +188,11 @@ end
 local FISH = "|cffffffff|Hitem:6303::::::::20:::::|h[Raw Slitherskin Mackerel]|h|r"
 
 local failures, passed = 0, 0
-local function Check(ok, message)
+local Check
+local function Is(got, want, message)
+	Check(got == want, ("%s (got %s, want %s)"):format(message, tostring(got), tostring(want)))
+end
+function Check(ok, message)
 	if ok then
 		passed = passed + 1
 	else
@@ -521,17 +525,13 @@ do
 	Fire("LOOT_CLOSED")
 	Check(Catches(M) == 7, "LOOT_READY more than 5 s after the cast doesn't count: " .. Catches(M))
 
-	-- Outside fishing mode nothing counts: the session was saved and ended.
+	-- Outside fishing mode nothing counts.
 	FishingOff(M)
-	local saved = M:Sessions()
-	Check(#saved == 1 and saved[1].catches == 7, "fishing mode off saves the session with its 7 catches")
-	local logged = E:GetGlobal("FishingLog").zones["Elwynn Forest"].catches
 	world.loot = { fishing = true, links = { FISH } }
 	Fire("LOOT_READY", true)
 	world.loot = nil
 	Fire("LOOT_CLOSED")
-	Check(Catches(M) == 0 and M.session == nil and #M:Sessions() == 1, "outside fishing mode nothing counts: " .. Catches(M))
-	Check(E:GetGlobal("FishingLog").zones["Elwynn Forest"].catches == logged, "nor in the catch log")
+	Check(Catches(M) == 7, "outside fishing mode nothing counts: " .. Catches(M))
 end
 
 ---------------------------------------------------------------------------
@@ -562,63 +562,118 @@ do
 	local E, M, private = Start()
 	local heard = {}
 	M:RegisterCallback("test", function(record) heard[#heard + 1] = record end)
+	local function Last() local list = M:Sessions() return list[#list] end
 	FishingOn(M)
 	Fish(10, 20)                    -- 10 casts, 20 s apart
 	world.now = world.now + 600     -- a film: 10 minutes without a cast
 	Fish(10, 20)
-	FishingOff(M)
+	Fire("PLAYER_LOGOUT")
 	local list = M:Sessions()
 	local r = list[1]
-	Check(#list == 1 and r.casts == 20 and r.catches == 20, "the session: 20 casts, 20 catches")
+	Check(#list == 1 and r and r.casts == 20 and r.catches == 20, "logout saves the session: 20 casts, 20 catches")
 	-- each run: 9 gaps of 20 s plus the last cast to its catch (9 s); the pause in between does not count
-	Check(r.seconds == 2 * (9 * 20 + 9), "fishing time without the pause over 2 minutes: " .. tostring(r.seconds))
-	Check(r.zone == "Elwynn Forest" and type(r.t) == "number", "the session's zone and time")
+	Check(r and r.seconds == 2 * (9 * 20 + 9), "fishing time without the pause over 2 minutes: " .. tostring(r and r.seconds))
+	Check(r and r.zone == "Elwynn Forest" and type(r.t) == "number", "the session's zone and time")
 	Check(#heard == 1 and heard[1] == r, "the listener hears the saved session")
-	Check(M.session == nil, "the session ends with fishing mode")
-	-- A pause of exactly 2 minutes still counts (his real pace); a minute more does not.
+	Check(M.session == nil, "the session ends with the logout")
+
+	-- The pause key and a pole swap keep the bar's count and the session; nothing is saved then.
+	NewWorld()
+	E, M, private = Start()
 	FishingOn(M)
+	Fish(5, 20)
+	FishingOff(M)                   -- the toggle key: fishing mode off (the pause key does the same with a pole)
+	Check(Catches(M) == 5 and #M:Sessions() == 0, "fishing mode off: the count stays, nothing saved")
+	FishingOn(M)
+	Fish(2, 20)
+	Check(Catches(M) == 7, "on again: the count goes on from 5: " .. Catches(M))
+	-- With the pole trigger: the pole off and on again
+	M.db.trigger = "pole"
+	local pole = true
+	GetInventoryItemID = function(_, slot) return slot == 16 and pole and 6256 or nil end
+	C_Item.GetItemInfoInstant = function(id) if id == 6256 then return id, nil, nil, nil, nil, 2, 20 end end
+	Fire("PLAYER_EQUIPMENT_CHANGED")
+	Check(M.fishingMode, "the pole on: fishing mode")
+	Fish(1, 20)
+	pole = false
+	Fire("PLAYER_EQUIPMENT_CHANGED")
+	Check(not M.fishingMode and Catches(M) == 8 and #M:Sessions() == 0, "the pole off: the count stays, nothing saved")
+	pole = true
+	Fire("PLAYER_EQUIPMENT_CHANGED")
+	Fish(1, 20)
+	Check(Catches(M) == 9, "the pole on again: the count goes on: " .. Catches(M))
+	-- /eui fish reset saves first, then starts again
+	M:ResetSession()
+	Check(#M:Sessions() == 1 and M:Sessions()[1].casts == 9 and Catches(M) == 0 and M.session ~= nil,
+		"reset saves the running session (9 casts) and starts a new one")
+	GetInventoryItemID = function() return nil end
+	M.db.trigger = "toggle"
+	Fire("PLAYER_EQUIPMENT_CHANGED")
+	M:ResetSession()
+	FishingOn(M)
+
+	-- A pause of exactly 2 minutes still counts (his real pace); a second more does not.
 	Fish(2, 120)
-	FishingOff(M)
-	Check(M:Sessions()[2].seconds == 120 + 9, "a gap of 120 s counts: " .. tostring(M:Sessions()[2].seconds))
-	FishingOn(M)
+	M:ResetSession()
+	Check(Last().seconds == 120 + 9, "a gap of 120 s counts: " .. tostring(Last().seconds))
 	Fish(2, 121)
-	FishingOff(M)
-	Check(M:Sessions()[3].seconds == 9 + 9, "a gap of 121 s does not: " .. tostring(M:Sessions()[3].seconds))
+	M:ResetSession()
+	Check(Last().seconds == 9 + 9, "a gap of 121 s does not: " .. tostring(Last().seconds))
+	-- A cast the fish escaped from: its time up to the end of the channel
+	local count = #M:Sessions()
+	Cast()
+	world.now = world.now + 14
+	StopChannel()
+	world.now = world.now + 300
+	M:ResetSession()
+	Check(#M:Sessions() == count + 1 and Last().catches == 0 and Last().seconds == 14,
+		"a cast without a catch counts to the end of its channel: " .. tostring(Last().seconds))
+	-- A catch a while after the channel ended: its time up to the loot
+	Cast()
+	world.now = world.now + 4
+	StopChannel()
+	world.now = world.now + 4
+	Catch()
+	M:ResetSession()
+	Check(Last().catches == 1 and Last().seconds == 8, "a catch after the channel: up to the loot: " .. tostring(Last().seconds))
+	-- Fishing time is rounded, not cut
+	Cast()
+	world.now = world.now + 8.6
+	StopChannel()
+	Catch()
+	M:ResetSession()
+	Check(Last().seconds == 9, "8.6 s round to 9: " .. tostring(Last().seconds))
 	-- Without a cast nothing is saved.
-	FishingOn(M)
-	FishingOff(M)
-	Check(#M:Sessions() == 3 and #heard == 3, "fishing mode without a cast saves nothing")
-	-- On logout (and /reload) the running session is saved.
-	FishingOn(M)
-	Fish(3, 20)
-	Fire("PLAYER_LOGOUT")
-	Check(#M:Sessions() == 4 and M:Sessions()[4].casts == 3 and M.session == nil, "logout saves the running session")
+	count = #M:Sessions()
+	M:ResetSession()
+	Check(#M:Sessions() == count, "reset without a cast saves nothing")
 	-- At most 20, the newest kept.
 	for i = 1, 25 do
-		FishingOn(M)
 		Fish(i % 3 + 1, 20)
-		FishingOff(M)
+		M:ResetSession()
 	end
 	list = M:Sessions()
 	Check(#list == M.MAX_SESSIONS and M.MAX_SESSIONS == 20, "at most 20 sessions: " .. #list)
 	Check(list[20].casts == 25 % 3 + 1 and list[1].casts == 6 % 3 + 1, "the 20 newest are kept, oldest first")
-	-- The zone with most casts (both ways round, so the order of a table cannot pass it).
+	-- The zone with most casts (both ways round, so the order of a table cannot pass it), and a tie: the first name
 	local zoneText = GetRealZoneText
 	local function Westfall() return "Westfall" end
-	FishingOn(M)
+	local function Zone(first, second)
+		Fish(first, 20)
+		GetRealZoneText = Westfall
+		Fish(second, 20)
+		GetRealZoneText = zoneText
+		M:ResetSession()
+		return Last().zone
+	end
+	Is(Zone(2, 3), "Westfall", "the zone of most casts: Westfall")
+	Is(Zone(3, 1), "Elwynn Forest", "the zone of most casts: Elwynn Forest")
+	Is(Zone(2, 2), "Elwynn Forest", "a tie: the first name (Elwynn Forest before Westfall)")
+	GetRealZoneText = Westfall
 	Fish(2, 20)
-	GetRealZoneText = Westfall
-	Fish(3, 20)
 	GetRealZoneText = zoneText
-	FishingOff(M)
-	Check(M:Sessions()[20].zone == "Westfall", "the zone of most casts: Westfall")
-	FishingOn(M)
-	Fish(3, 20)
-	GetRealZoneText = Westfall
-	Fish(1, 20)
-	GetRealZoneText = zoneText
-	FishingOff(M)
-	Check(M:Sessions()[20].zone == "Elwynn Forest", "the zone of most casts: Elwynn Forest")
+	Is(Zone(0, 2), "Westfall", "(Westfall alone)")
+	Is(Zone(2, 2), "Elwynn Forest", "a tie the other way round: the first name too")
 	-- The catch log keeps its form: zones, spots and items, no session fields.
 	local zone = E:GetGlobal("FishingLog").zones["Elwynn Forest"]
 	Check(zone and zone.spots["Crystal Lake"] and zone.spots["Crystal Lake"].items[6303] and zone.sessions == nil
@@ -626,30 +681,46 @@ do
 	-- An older character store without sessions: read, and a list starts.
 	private.Fishing = { zones = { ["Duskwood"] = { catches = 4, spots = {} } } }
 	Check(#M:Sessions() == 0 and private.Fishing.zones.Duskwood.catches == 4, "an old store: no sessions, its catches kept")
-	FishingOn(M)
 	Fish(1, 20)
-	FishingOff(M)
+	M:ResetSession()
 	Check(#private.Fishing.sessions == 1 and private.Fishing.zones.Duskwood.catches == 4, "an old store takes new sessions")
 	-- A listener that fails does not stop the save; Unregister stops it.
+	local heardBefore = #heard
 	M:RegisterCallback("bad", function() error("boom") end)
 	local errors = 0
 	geterrorhandler = function() return function() errors = errors + 1 end end
-	FishingOn(M)
 	Fish(1, 20)
-	FishingOff(M)
+	M:ResetSession()
 	Check(errors == 1 and #private.Fishing.sessions == 2, "a failing listener: the error is reported, the session saved")
 	M:UnregisterCallback("bad")
 	M:UnregisterCallback("test")
-	local before = #heard
-	FishingOn(M)
 	Fish(1, 20)
-	FishingOff(M)
-	Check(#heard == before and errors == 1, "unregistered listeners hear nothing")
+	M:ResetSession()
+	Check(#heard == heardBefore and errors == 1, "unregistered listeners hear nothing")
 	-- The module off saves too.
-	FishingOn(M)
 	Fish(2, 20)
 	M:OnDisable()
 	Check(#private.Fishing.sessions == 4 and M.session == nil, "the module off saves the running session")
+end
+
+-- The skill and its bonus (GetProfessionInfo's 8th value), also below 0
+do
+	NewWorld()
+	local _, M = Start()
+	local modifier
+	GetProfessions = function() return nil, nil, nil, 4 end
+	GetProfessionInfo = function(index)
+		if index == 4 then return "Angeln", nil, 120, 150, 0, 0, 356, modifier end
+	end
+	modifier = 25
+	local rank, cap, bonus = M:FishingSkill()
+	Check(rank == 120 and cap == 150 and bonus == 25, "the skill, its cap and the bonus (pole, lure, gear)")
+	modifier = -5
+	Is(select(3, M:FishingSkill()), -5, "a bonus below 0 stays (the reader keeps the sum at 0 or more)")
+	modifier = nil
+	Is(select(3, M:FishingSkill()), 0, "no bonus: 0")
+	GetProfessions, GetProfessionInfo = nil, nil
+	Is(M:FishingSkill(), nil, "no profession list: nothing")
 end
 
 Check(DEFAULT_DB and DEFAULT_DB.interact == true, "the option is on by default")

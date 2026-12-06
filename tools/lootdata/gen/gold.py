@@ -122,16 +122,21 @@ skill_fishing_base_level has for the area, else for the zone (0 when neither
 has one: the core logs an error and goes on with 0; an entry of 0 counts as
 none); Loot::CreateLoot (Loot/LootMgr.cpp, LOOT_FISHING) fills the loot from
 the area's fishing_loot_template, else from the zone's; there is no step
-beyond the zone. Written: every area on map 0 or 1 (AreaTable ContinentID)
-that has a fishing table or a skill of its own and whose cast takes a table
-that gives something. zone: ParentAreaID (0 for a zone); skill: the skill
-the core takes there, empty without one; drops: as in goldMobs, the expected
-copies per catch (the same rules: groups, references, quest drops and event
-rows count nothing, world drop tables as lumps) and c<item> where the chance
-of at least one copy differs. The chance a cast catches anything at all is
-the core's formula on your skill and is worked out by the addon. Dungeons
-and raids are left out (nobody fishes there for gold), and so is a skill
-without any table (its cast catches nothing). goldFishItems: the items of
+beyond the zone, and the area's table counts whenever it exists, also one
+with nothing to sell (Loot::FillLoot returns false only without a
+template). Written: every area on map 0 or 1 (AreaTable ContinentID) that
+has a fishing table or a skill of its own and whose cast takes a table,
+also with empty drops (quest fish only). zone: ParentAreaID (0 for a zone);
+skill: the skill the core takes there, empty without one; drops: as in
+goldMobs, the expected copies per catch and c<item> where the chance of at
+least one copy differs, by the creatures' rules with two differences: every
+item single (no SINGLE threshold, so a rare trophy fish keeps WoW: Forever's
+sell price; world drop tables would still be lumps), and a row of a yearly
+event counts with its share of the year (yearly_share: the seasonal fish).
+The chance a cast catches anything at all is the core's formula on your
+skill and is worked out by the addon. Dungeons and raids are left out
+(nobody fishes there for gold), and so is a skill without any table (its
+cast catches nothing). goldFishItems: the items of
 goldFish that no creature gives (goldItems' format); goldItems stays the
 creatures' alone, so the lump factors of the creatures do not change.
 
@@ -257,13 +262,23 @@ class Drops:
     """The expected amount per kill of the loot tables, unflattened:
     table(kind, entry) -> ({item: ev}, {ref: times}) of its own rows."""
 
-    def __init__(self, snap, skip=()):
+    def __init__(self, snap, skip=(), yearly=None):
+        self.yearly = yearly      # condition id -> share of the year, or None (fishing only)
         self.tables = {"creature": loot._rows_by_entry(snap, "creature_loot_template"),
                        "reference": loot._rows_by_entry(snap, "reference_loot_template"),
                        "fishing": loot._rows_by_entry(snap, "fishing_loot_template")}
         self.conditions = loot.Conditions(snap)
         self.skip = set(skip)
         self._cache = {}
+
+    def row_share(self, row):
+        """How much of the time a row can give: 1, 0 for a row that needs a
+        game event or holiday (loot.Conditions.is_event), or with `yearly` the
+        share of the year its event runs (yearly_share)."""
+        condition = int_(row, "condition_id")
+        if not self.conditions.is_event(condition):
+            return 1.0
+        return self.yearly(condition) if self.yearly else 0.0
 
     def table(self, kind, entry):
         key = (kind, entry)
@@ -289,9 +304,7 @@ class Drops:
                     continue  # a quest drop: only on the quest, not for sale
                 if chance == 0 and group:
                     chance = share
-                if self.conditions.is_event(int_(row, "condition_id")):
-                    continue  # only while a game event or holiday is on
-                p = chance / 100
+                p = chance / 100 * self.row_share(row)   # an event row: 0 (fishing: its share of the year)
                 if p <= 0:
                     continue
                 low = int_(row, "mincountOrRef")
@@ -346,12 +359,12 @@ class Chances:
                 chance = abs(float(row["ChanceOrQuestChance"]))
                 if chance == 0 and group:
                     chance = share
-                out.append((min(1.0, chance / 100), row))
+                out.append((min(1.0, chance / 100) * self.drops.row_share(row), row))
             yield group, out
 
     def _visible(self, row):
         """Does a hit of the row show anything (a reference: maybe)?"""
-        if float(row["ChanceOrQuestChance"]) < 0 or self.drops.conditions.is_event(int_(row, "condition_id")):
+        if float(row["ChanceOrQuestChance"]) < 0 or self.drops.row_share(row) <= 0:
             return False
         low = int_(row, "mincountOrRef")
         return low < 0 or int_(row, "item") not in self.drops.skip
@@ -412,6 +425,33 @@ class Chances:
                 total *= max(0.0, 1 - hit)
         self._empty[key] = total
         return total
+
+
+YEAR = 525600                 # minutes
+
+
+def yearly_share(snap, conditions):
+    """condition id -> the share of the year its event runs, for fishing:
+    a condition that is only CONDITION_ACTIVE_GAME_EVENT (type 12, no flags)
+    of an event that comes back every year on its own (game_event
+    schedule_type 1, occurence 525600 minutes, linkedTo 0) counts with
+    length / occurence; anything else 0. The seasonal fish (reference
+    13755: Winter Squid with event 35, Raw Summer Bass with event 36) are
+    caught in their season, which together cover the year."""
+    events = {int_(r, "entry"): r for r in snap.rows("game_event")}
+
+    def share(entry):
+        row = conditions.rows.get(entry)
+        if row is None or int_(row, "type") != 12 or int_(row, "flags"):
+            return 0.0
+        event = events.get(int_(row, "value1"))
+        if event is None or int_(event, "schedule_type") != 1 or int_(event, "linkedTo"):
+            return 0.0
+        every, length = int_(event, "occurence"), int_(event, "length")
+        if every != YEAR or length <= 0:
+            return 0.0
+        return min(1.0, length / every)
+    return share
 
 
 def coins_miss(low, high):
@@ -646,6 +686,7 @@ class Gold:
         self.factions = Factions(snap)
         self.drops = Drops(snap, self.skip)
         self.chances = Chances(self.drops)
+        self.single_all = False
         self.loot_chance = {}
         self.templates = {int_(r, "Entry"): r for r in snap.rows("creature_template")}
         self.guids, _maps = creatures.spawn_guids(snap)   # LD.spawns' rule, for goldSpawns
@@ -654,7 +695,8 @@ class Gold:
         self.mobs, self.refs, self.used, self.ref_cache = {}, {}, set(), {}
         self.unknown_factions = set()
         self._build()
-        self.fish, self.fish_used, self.unknown_areas = {}, set(), set()
+        self.fish, self.fish_used, self.unknown_areas, self.ref_conflicts = {}, set(), set(), set()
+        self.fish_drops = Drops(snap, self.skip, yearly_share(snap, self.drops.conditions))
         self._build_fish()
         self.known_mobs = set(luaread.assignment(data("Creatures.lua"), "mobs"))
         self.known_spawns = set(luaread.assignment(data("Spawns.lua"), "spawns"))
@@ -682,7 +724,7 @@ class Gold:
                 continue
             ev = items[item]
             used.add(item)
-            if lump_all or ev < SINGLE:
+            if lump_all or (ev < SINGLE and not self.single_all):
                 key = lump_key(row)
                 had = lumps.get(key, (0.0, 0.0))
                 lumps[key] = (had[0] + ev, had[1] + ev * int_(row, "SellPrice"))
@@ -718,6 +760,9 @@ class Gold:
                 continue
             seen.add(ref)
             text, used, inner = self.ref_cache[ref]
+            if self.refs.get(ref, text) != text:
+                self.ref_conflicts.add(ref)   # fishing's rules would write it otherwise: the creatures' text stays
+                continue
             self.refs[ref] = text
             into |= used
             todo.extend(inner)
@@ -770,7 +815,21 @@ class Gold:
         self.written_refs(roots, self.used)
 
     def _build_fish(self):
-        """goldFish (the module docstring)."""
+        """goldFish (the module docstring), by fishing's rules: each item
+        single (no SINGLE threshold: rare trophy fish keep WoW: Forever's
+        sell price), and an event row of a yearly event with its share of
+        the year (yearly_share). The references go through a cache of their
+        own; the creatures' state comes back afterwards."""
+        creature = (self.drops, self.chances, self.ref_cache)
+        self.drops, self.chances, self.ref_cache, self.single_all = (
+            self.fish_drops, Chances(self.fish_drops), {}, True)
+        try:
+            self._fish_areas()
+        finally:
+            self.drops, self.chances, self.ref_cache = creature
+            self.single_all = False
+
+    def _fish_areas(self):
         areas = {int_(r, "ID"): (int_(r, "ContinentID"), int_(r, "ParentAreaID"))
                  for r in self.snap.rows("client.AreaTable")}
         tables = self.drops.tables["fishing"]
@@ -784,14 +843,16 @@ class Gold:
             if continent not in OPEN_WORLD:
                 continue
             zone = parent or area
-            # A skill without any table catches nothing: its table is empty and it gives no parts below.
-            table = area if area in tables else zone
+            # The core takes the area's table whenever it has one, also one
+            # without anything to sell (quest fish only): such an area is
+            # written with empty drops, so the zone does not stand for it.
+            table = area if area in tables else zone if zone in tables else None
+            if table is None:
+                continue   # a skill without any table: the cast catches nothing
             skill = skills.get(area) or skills.get(zone) or None
             items, refs = self.drops.table("fishing", table)
             inner = set()
             parts = self.entries(items, refs, False, used, inner)
-            if not parts:
-                continue
             roots |= inner
             parts += self.chance_entries("fishing", table, parts)
             self.fish[area] = "%d|%s|%s" % (parent, "" if skill is None else skill, ",".join(parts))
@@ -915,4 +976,7 @@ def warnings(snap, data, overrides_path=None):
         out.append("gold: faction template %d is not in client.FactionTemplate; its creatures are left out" % template)
     for area in sorted(g.unknown_areas):
         out.append("gold: fishing area %d is not in client.AreaTable; it is left out" % area)
+    for ref in sorted(g.ref_conflicts):
+        out.append("gold: reference %d is rolled by creatures and fishing and differs by their rules; goldRefs keeps "
+                   "the creatures'" % ref)
     return out

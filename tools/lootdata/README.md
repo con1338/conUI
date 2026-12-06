@@ -905,7 +905,8 @@ Die Daten des Gold-Farm-Guides ([`tools/goldguide/BAUPLAN.md`](../goldguide/BAUP
 keinen bestehenden Datensatz ändert: `LD.format` bleibt 2, `Gold.lua` trägt `LD.goldFormat = 1`. Bei `be949c5`:
 2 843 Kreaturen, 337 Referenztabellen, 5 155 Items, 896 neue Namen und Spawns, **966 KB** (Ziel ≤ 1 MB); seit
 „con-4“ (Paket 5 des Gold-Bauplans) dazu 2 926 Chancen (`c<item>`) und 843 Einträge in `LD.goldLoot`: **1 014 KB**; seit
-„con-5“ (Paket 6, Angeln) 116 Angelgebiete (`LD.goldFish`) und 78 Items nur aus dem Angeln (`LD.goldFishItems`): **1 021 KB**.
+„con-5“ (Paket 6, Angeln) 129 Angelgebiete (`LD.goldFish`) und 79 Items nur aus dem Angeln (`LD.goldFishItems`): **1 022 KB**
+(1 021 597 Bytes).
 
 ```lua
 LD.goldFormat = 1
@@ -996,10 +997,17 @@ Art und Bindung (1 bei `bonding` 1 oder 4). Forevers eigene Händlerpreise, Bind
 unter dem Schwimmer und dessen Zone (`ParentAreaID` der Client-Tabelle `AreaTable`, Classic Era, sonst das Gebiet selbst);
 die Fertigkeit ist die des Gebiets aus `skill_fishing_base_level`, sonst die der Zone (ein Eintrag 0 zählt wie keiner; ohne
 beide rechnet der Kern mit 0, `skill` bleibt leer); die Fang-Tabelle ist die des Gebiets aus `fishing_loot_template`, sonst
-die der Zone, kein weiterer Rückfall. `zone` ist die `ParentAreaID` (0 für eine Zone); `drops` die erwarteten Stückzahlen je
-Fang mit denselben Regeln wie bei Kreaturen (Gruppen, Referenzen, Questfische und Event-Zeilen zählen nicht, Weltbeute als
-Pauschale, `c<item>` wo die Chance auf mindestens eins abweicht). Geschrieben wird jedes Gebiet auf Karte 0 oder 1
-(`ContinentID`) mit eigener Tabelle oder eigener Fertigkeit, dessen Wurf eine Tabelle mit Wert trifft; Instanzen fallen weg,
+die der Zone, kein weiterer Rückfall (der Kern nimmt die Tabelle des Gebiets, sobald es eine gibt, auch eine ohne Verkaufbares:
+`Loot::FillLoot` gibt nur ohne Template `false` zurück). `zone` ist die `ParentAreaID` (0 für eine Zone); `drops` die erwarteten
+Stückzahlen je Fang mit den Regeln der Kreaturen (Gruppen, Referenzen, Questfische zählen nicht, `c<item>` wo die Chance auf
+mindestens eins abweicht), mit zwei Unterschieden: **jedes Item einzeln** (keine Schwelle `SINGLE`; Pauschalen nur für eine
+echte Weltbeute-Tabelle, die keine Angel-Tabelle nennt), und eine Zeile, deren Bedingung nur „Ereignis aktiv“ ist (`conditions`
+Typ 12, ohne Flags) und deren Ereignis jährlich von selbst wiederkehrt (`game_event` `schedule_type` 1, `occurence` 525 600,
+`linkedTo` 0), zählt mit dem Anteil des Jahres `length / occurence` (`yearly_share`; die Saisonfische der Referenz 13755:
+Winterkalmar 0,488, Sommerbarsch 0,512). Die Angel-Referenzen laufen über einen eigenen Zwischenspeicher; nennen Kreaturen und
+Angeln dieselbe Referenz mit verschiedenem Ergebnis, behält `goldRefs` die der Kreaturen und es gibt eine `WARNING` (bei
+`be949c5` keine). Geschrieben wird jedes Gebiet auf Karte 0 oder 1 (`ContinentID`) mit eigener Tabelle oder eigener Fertigkeit,
+dessen Wurf eine Tabelle trifft, auch mit leeren `drops` (13 Stellen mit nur Saison- oder Questfischen); Instanzen fallen weg,
 ebenso eine Fertigkeit ohne jede Tabelle (der Wurf fängt nichts). Ein Gebiet, das `AreaTable` nicht kennt, ist eine `WARNING`.
 Die Erfolgschance (`skill - need + 5` von 100, unter `need` nichts) rechnet das Addon mit der eigenen Fertigkeit.
 **`LD.goldFishItems`:** die Items von `goldFish`, die keine Kreatur gibt, in der Form von `goldItems`. Eine eigene Tabelle, damit
@@ -1019,7 +1027,9 @@ Spawngruppen, Pools, Event-Spawns, die Hälfte-Regel der offenen Welt, den Weg i
 (Pauschalen-Schlüssel) und seit „con-4“ die Chancen (ein Exemplar, 1 bis 2 Exemplare, ein Item in zwei Gruppen, eine
 Referenz zweimal gewürfelt, Quest-Zeilen in Gruppe 0 und in einer Gruppe) und `goldLoot` (sichere Gruppe, Münzen ab 0),
 seit „con-5“ das Angeln (Zone mit Unterzone, Referenz mit Gruppe, Unterzone mit eigener Fertigkeit und der Tabelle der Zone,
-Gebiet ohne Fertigkeit, Fertigkeit ohne Tabelle, Fertigkeit 0, Instanz, Gebiet ohne `AreaTable`-Eintrag, `goldFishItems`) und
+Gebiet ohne Fertigkeit, Fertigkeit ohne Tabelle, Fertigkeit 0, negative Fertigkeit, Instanz, Gebiet ohne `AreaTable`-Eintrag,
+wertlose Tabelle und Questfisch-Unterzone mit leeren `drops`, seltener Fang einzeln, Saison-Referenz mit jährlichem, täglichem
+und umgekehrtem Ereignis, `goldFishItems`) und
 den Export einer Client-Tabelle mit Text-Spalten ab; `tools/lootguide/test_lootdata_format.lua` liest die
 echte Datei zurück, `tools/lootguide/test_gold.lua` rechnet mit ihr.
 

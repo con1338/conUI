@@ -855,7 +855,7 @@ E.Fishing = {
 local fishLog = { zones = {} }
 E.GetGlobal = function(_, name) if name == "FishingLog" then return fishLog end end
 local AREA = { [1000] = "Seezone", [1001] = "Bucht", [1002] = "Tiefsee", [1003] = "Weiher", [1004] = "Hafen",
-	[1005] = "Riff" }
+	[1005] = "Riff", [1006] = "Ufer", [1007] = "Teich", [1008] = "Klippe" }
 C_Map = { GetAreaInfo = function(id) return AREA[id] end }
 
 local function FishFixture()
@@ -867,12 +867,15 @@ local function FishFixture()
 		[1003] = "0||70:1",                    -- no skill in the data: the core takes 0
 		[1004] = "1000|100|73:.5,74:1,r200:1", -- an item with 2 days of prices, a bound one, a reference
 		[1005] = "0|100|q1o0:1:40",            -- a lump
+		[1006] = "1000|100|",                  -- a subzone with quest fish only: nothing to sell
+		[1007] = "0|100|75:1,76:1,70:.01",     -- the most valuable catch priced lately, the second long ago
+		[1008] = "0|200|72:1",                 -- under your skill too, needs less than 1002
 	}
 	LD.goldRefs[200] = "70:.5"
 	LD.goldItems[70] = "20:1:30:o:0"
 	LD.goldItems[71] = "5:0:30:o:0"
 	LD.goldItems[74] = "50:1:30:o:1"
-	LD.goldFishItems = { [72] = "30:1:30:o:0", [73] = "10:1:30:o:0" }
+	LD.goldFishItems = { [72] = "30:1:30:o:0", [73] = "10:1:30:o:0", [75] = "5:1:30:o:0", [76] = "5:1:30:o:0" }
 	-- 20 green items only fishing gives, all far above their vendor price: never in the creatures' factor
 	for id = 80, 99 do LD.goldFishItems[id] = "100:2:30:a:0" end
 	wipe(fishSessions)
@@ -909,7 +912,10 @@ Near(Fish(fr, 1003).chance, 1, "no skill in the data at skill 150: every cast")
 Near(Fish(fr, 1005).perCatch, 40, "a lump at vendor value")
 local below, isBelow = Fish(fr, 1002)
 Check(isBelow and below.chance == 0, "an area above your skill does not rank: it stands below")
-Is(#fr.entries + #fr.below, 6, "every area is in one of the two lists")
+Is(#fr.entries + #fr.below + #fr.nothing, 9, "every area is in one of the three lists")
+Check(fr.below[1].area == 1008 and fr.below[2].area == 1002, "under your skill: the lowest need first")
+Check(#fr.nothing == 1 and fr.nothing[1].area == 1006 and fr.nothing[1].perCatch == 0,
+	"an area with nothing to sell (quest fish only) does not rank: a list of its own")
 Is(fr.entries[1].area, 1004, "the best area first (65 x 0.55 against 20 x 1)")
 Check(fr.noScan and fr.kind == "fish", "the result says there is no scan, and that it is fishing")
 -- With a scan: the net median, the vendor floor, grey and bound at the vendor, unsure capped
@@ -921,6 +927,15 @@ prices[74] = Price(9999, 5)
 G.PricesChanged()
 fr = G:RankFishNow(FISH)
 Near(Fish(fr, 1000).perCatch, 95 + 2.5, "with a scan: the usual price less the cut; grey at the vendor")
+-- The prices' age: the oldest of the three most valuable catches, not just the first
+prices[75] = Price(10000, 5)
+prices[76] = Price(5000, 5)
+prices[76].at = clock - 20 * 86400
+G.PricesChanged()
+local age = G:ExplainFish(1007, FISH)
+Check(age.priceAt == clock - 20 * 86400 and age.priceOld, "the prices' age: the oldest of the three most valuable catches")
+prices[75], prices[76] = nil, nil
+G.PricesChanged()
 Near(Fish(fr, 1001).perCatch, 30, "never below the vendor price")
 local fe = G:ExplainFish(1004, FISH)
 Near(Part(fe, 74).value, 50, "bound on pickup: the vendor price")
@@ -941,9 +956,16 @@ Is(factors[2].items, 0, "goldFishItems never count for a creature's lump factor"
 local live = G:FishSkill()
 Check(live and live.rank == 140 and live.bonus == 10 and live.total == 150, "your skill: 140 + 10")
 Is(G:FishOptions().skill, 150, "the options take your live skill with the bonus")
+fishSkill = { 140, 300, -10 }
+Is(G:FishSkill().total, 130, "a bonus below 0 lowers the skill")
+fishSkill = { 140, 300, -150 }
+Is(G:FishSkill().total, 0, "the sum never below 0 (Player::GetSkill)")
 fishSkill = { nil }
 Is(G:FishSkill(), nil, "no Fishing: no skill")
-Is(G:FishOptions().skill, 0, "... and the sums use 0")
+Is(G:FishOptions().skill, nil, "... and none in the sums")
+local unlearned = G:RankFishNow({ casts = 300 })
+Check(unlearned.noSkill and #unlearned.entries == 0, "without Fishing nothing ranks (not even a negative need)")
+Is(G.FishChance(nil, -70), 0, "no skill: no chance")
 fishSkill = { 140, 300, 10 }
 -- Casts per hour: an assumption until 2 sessions with 30 casts
 local pace = G:FishPace()
@@ -1003,6 +1025,20 @@ Is(fired.gold, 1, "a new fishing skill: the page ranks again")
 wipe(fired)
 events.SKILL_LINES_CHANGED()
 Is(fired.gold, nil, "the same skill: nothing")
+-- A pole or a lure (equipment, inventory): the skill is compared there too
+wipe(fired)
+fishSkill = { 141, 300, 35 }
+events.PLAYER_EQUIPMENT_CHANGED()
+Is(fired.gold, 1, "a pole put on: the page ranks again")
+wipe(fired)
+fishSkill = { 141, 300, 10 }
+events.UNIT_INVENTORY_CHANGED("UNIT_INVENTORY_CHANGED", "target")
+Is(fired.gold, nil, "another unit's inventory: nothing")
+events.UNIT_INVENTORY_CHANGED("UNIT_INVENTORY_CHANGED", "player")
+Is(fired.gold, 1, "a lure run out (your inventory): the page ranks again")
+wipe(fired)
+events.UNIT_INVENTORY_CHANGED("UNIT_INVENTORY_CHANGED", "player")
+Is(fired.gold, nil, "the same skill: nothing")
 -- Chunks and combat
 G:Invalidate()
 local got
@@ -1012,13 +1048,13 @@ Run(5)
 Is(got, nil, "in combat nothing is worked out")
 combat = false
 Run(5)
-Check(got and got.kind == "fish" and #got.entries == 5, "after combat: the fishing list")
+Check(got and got.kind == "fish" and #got.entries == 6, "after combat: the fishing list")
 Is(G:RankFish(FISH), got, "asked again: the kept list at once")
 -- Your catches in the catch log: a subzone's spot; a zone without its fishing subzones
-fishLog.zones = { Seezone = { catches = 12, spots = { Bucht = { catches = 5 }, Hafen = { catches = 3 },
-	Seezone = { catches = 4 } } } }
+fishLog.zones = { Seezone = { catches = 14, spots = { Bucht = { catches = 5 }, Hafen = { catches = 3 },
+	Ufer = { catches = 2 }, Seezone = { catches = 4 } } } }
 Is(G:FishCatches(1001), 5, "catches in a subzone: its spot")
-Is(G:FishCatches(1000), 4, "catches in a zone: without the subzones that are areas of their own")
+Is(G:FishCatches(1000), 4, "catches in a zone: without the subzones that are areas of their own (quest fish only too)")
 Is(G:FishCatches(1002), 0, "no catches there: 0")
 AREA[1003] = nil
 Is(G:FishCatches(1003), nil, "an area without a name: unknown")

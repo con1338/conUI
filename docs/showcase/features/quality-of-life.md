@@ -78,7 +78,7 @@ One search box (`/eui go`, or a key you choose) for game panels, conUI settings,
 
 ## Fishing
 
-Turn on fishing mode and the key you choose casts Fishing, then loots the bobber while it is out. Each press performs one action. A small bar has Cast, Lure (your best lure) and Swap (pole or weapons back). An optional louder splash makes the bite easy to hear, and the game's sound settings come back afterwards. The Catch log keeps readable catches by zone and spot and Fishing skill-ups, including when you fish through the game's own controls with fishing mode paused. Fishing mode tracks catches per hour for its own session and saves your last 20 sessions per character (pauses over 2 minutes left out), which the Loot Guide's Gold farming uses for your casts per hour. `/eui fish`.
+Turn on fishing mode and the key you choose casts Fishing, then loots the bobber while it is out. Each press performs one action. A small bar has Cast, Lure (your best lure) and Swap (pole or weapons back). An optional louder splash makes the bite easy to hear, and the game's sound settings come back afterwards. The Catch log keeps readable catches by zone and spot and Fishing skill-ups, including when you fish through the game's own controls with fishing mode paused. Fishing mode tracks catches per hour for its own session and saves your last 20 sessions per character when you log out, reload or reset the count (pauses over 2 minutes left out), which the Loot Guide's Gold farming uses for your casts per hour. `/eui fish`.
 
 ## Hardcore
 

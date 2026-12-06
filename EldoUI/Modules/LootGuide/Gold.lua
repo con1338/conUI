@@ -1276,28 +1276,31 @@ end
 -- chance >= roll; an area without a skill counts as 0. Below the need
 -- nothing is caught, at the need 5 %, from need + 95 on every cast.
 function G.FishChance(skill, need)
-	skill, need = tonumber(skill) or 0, tonumber(need) or 0
-	if skill < need then return 0 end
+	skill, need = tonumber(skill), tonumber(need) or 0
+	if not skill or skill < need then return 0 end   -- no skill: Fishing not learned
 	return min(1, max(0, skill - need + 5) / 100)
 end
 
--- Your fishing skill, live: { rank, bonus (pole, lure: the profession's
--- skill modifier), total } or nil without Fishing. The core rolls with the
--- skill and both of its bonuses (Player::GetSkillValue).
+-- Your fishing skill, live: { rank, bonus (pole, lure, gear: the
+-- profession's skill modifier, also below 0), total } or nil without
+-- Fishing. The core rolls with the skill and both of its bonuses and keeps
+-- only the sum at 0 or more (Player::GetSkill, Player.cpp: value + perm +
+-- temp bonus, then std::max(0, value)).
 function G:FishSkill()
 	local fishing = E.Fishing
 	if not (fishing and fishing.FishingSkill) then return nil end
 	local rank, _, bonus = fishing:FishingSkill()
 	if type(rank) ~= "number" then return nil end
 	bonus = tonumber(bonus) or 0
-	return { rank = rank, bonus = bonus, total = rank + bonus }
+	return { rank = rank, bonus = bonus, total = max(0, rank + bonus) }
 end
 
 -- Your casts per hour from the Fishing module's saved sessions (this
 -- character's): the median of the sessions with at least FISH_MIN_CASTS
 -- casts, from FISH_SESSIONS of them; else the assumption FISH_CASTS.
 -- { value, own (true: from your sessions), sessions (that count), missing
--- (sessions still to go), list (their casts per hour, newest first),
+-- (sessions still to go), off (the Fishing module is off and saves none),
+-- list (their casts per hour, newest first),
 -- catchRate, catchCasts (catches / casts over every saved session, for
 -- information only) }. Kept until a session is saved.
 local fishPace
@@ -1307,6 +1310,7 @@ function G:FishPace()
 	local out = { char = char, list = {}, sessions = 0 }
 	local fishing = E.Fishing
 	local saved = fishing and fishing.Sessions and fishing:Sessions() or nil
+	out.off = not (fishing and fishing.active) or nil   -- the Fishing module off: it saves no sessions
 	local casts, catches = 0, 0
 	for i = #(type(saved) == "table" and saved or {}), 1, -1 do
 		local r = saved[i]
@@ -1325,8 +1329,9 @@ function G:FishPace()
 	return out
 end
 
--- Fishing options: skill (default your live skill, 0 without Fishing),
--- casts (default FishPace), disenchant, and for tests cut and factors.
+-- Fishing options: skill (default your live skill; nil without Fishing:
+-- then nothing ranks), casts (default FishPace), disenchant, and for tests
+-- cut and factors.
 function G:FishOptions(opts)
 	opts = opts or {}
 	local out = {}
@@ -1335,14 +1340,14 @@ function G:FishOptions(opts)
 		out.skill = tonumber(out.skill)
 	else
 		local skill = self:FishSkill()
-		out.skill = skill and skill.total or 0
+		out.skill = skill and skill.total or nil
 	end
 	out.casts = tonumber(out.casts) or self:FishPace().value
 	return out
 end
 
 function G.FishKey(st, opts)
-	return table.concat({ st.key, "fish", opts.skill, opts.casts }, "|")
+	return table.concat({ st.key, "fish", tostring(opts.skill), opts.casts }, "|")
 end
 
 -- A ranked area: area, fish (its record), perCatch, chance, perCast, cph,
@@ -1355,14 +1360,24 @@ function G.FishEntry(st, LD, fish, opts)
 		oneItem = worth.top > G.ONE_ITEM or nil }
 end
 
--- entries: the areas a cast catches in (chance above 0), best first, in the
--- groups of the mobs; below: the areas under your skill (chance 0), the
--- lowest need first. They do not rank.
+-- entries: the areas where a cast catches something to sell (chance and
+-- worth above 0), best first, in the groups of the mobs; below: the areas
+-- under your skill (chance 0), the lowest need first; nothing: the areas
+-- whose table has nothing to sell for a player without the quest (quest
+-- fish only), by area. Neither of the last two ranks. Without Fishing
+-- (noSkill) nothing ranks.
 function G.FinishFish(st, list, opts, key)
-	local ranked, below = {}, {}
+	local ranked, below, nothing = {}, {}, {}
 	for _, entry in ipairs(list) do
-		if entry.chance > 0 then ranked[#ranked + 1] = entry else below[#below + 1] = entry end
+		if entry.perCatch <= 0 then
+			nothing[#nothing + 1] = entry
+		elseif entry.chance > 0 then
+			ranked[#ranked + 1] = entry
+		else
+			below[#below + 1] = entry
+		end
 	end
+	table.sort(nothing, function(a, b) return a.area < b.area end)
 	table.sort(ranked, function(a, b)
 		if a.gph ~= b.gph then return a.gph > b.gph end
 		return a.area < b.area
@@ -1382,8 +1397,9 @@ function G.FinishFish(st, list, opts, key)
 		end
 	end
 	lastState = st
-	return { key = key, kind = "fish", entries = ranked, below = below, options = opts, noScan = not st.any,
-		skill = opts.skill, casts = opts.casts, cut = st.cut, at = st.now }
+	return { key = key, kind = "fish", entries = ranked, below = below, nothing = nothing, options = opts,
+		noScan = not st.any, noSkill = opts.skill == nil, skill = opts.skill, casts = opts.casts, cut = st.cut,
+		at = st.now }
 end
 
 function G:RankFishNow(opts)
@@ -1682,6 +1698,13 @@ function LG:OnEnableGold()
 	self:Listen("SKILL_LINES_CHANGED", "gold", function()
 		SkillsMaybeChanged()
 		FishSkillMaybeChanged()
+	end)
+	-- A pole put on or off, a lure applied or run out: whether the client
+	-- sends SKILL_LINES_CHANGED then is not known offline, so the fishing
+	-- skill is compared here too (one comparison).
+	self:Listen("PLAYER_EQUIPMENT_CHANGED", "goldfish", FishSkillMaybeChanged)
+	self:Listen("UNIT_INVENTORY_CHANGED", "goldfish", function(_, unit)
+		if unit == "player" then FishSkillMaybeChanged() end
 	end)
 	local store = E.Characters
 	if store and store.RegisterCallback then

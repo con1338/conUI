@@ -1298,7 +1298,8 @@ end
 --     sessions, combat, older loot data, frames; the mob view unchanged
 ---------------------------------------------------------------------------
 do
-	local AREAS = { [33] = "Schlingendorntal", [35] = "Beutebucht", [440] = "Tanaris", [1377] = "Silithus" }
+	local AREAS = { [1] = "Dun Morogh", [8] = "Testzone 1400", [33] = "Schlingendorntal", [35] = "Beutebucht",
+		[300] = "Nebelschilfstrand", [440] = "Tanaris", [1377] = "Silithus" }
 	C_Map.GetAreaInfo = function(id) return AREAS[id] end
 	local fishing = E.Fishing
 	local fishingSkill = fishing.FishingSkill
@@ -1326,9 +1327,24 @@ do
 		"the fishing list: areas you can fish and areas under your skill (" .. (result and #result.entries or 0) .. ", "
 		.. (result and #result.below or 0) .. ")")
 	Is(result and result.skill, 150, "the sums use your skill with the bonus")
-	-- The head
-	Is(Plain(page.pace.text:GetText()), "Würfe: Annahme 300/h (noch 2 Sitzungen mit mindestens 30 Würfen)", "the casts line: the assumption")
-	Check(Find("Eure Fertigkeit: 150 (mit Rute und Köder +10)"), "the skill line")
+	-- The head: the Fishing module off saves no sessions; on, the assumption and what it still needs
+	local paceWidth = page.pace:GetWidth()
+	local function Fits(what)
+		local width = page.pace.text:GetStringWidth()
+		Check(width <= paceWidth, ("%s fits its %d px (%d px in the harness)"):format(what, paceWidth, width))
+	end
+	Is(Plain(page.pace.text:GetText()), "Würfe: 300/h angenommen (Angeln ist aus)", "the casts line with the Fishing module off")
+	Fits("the casts line, Fishing off")
+	Check(Plain(page.paceLineTip or ""):find("Das Modul Angeln ist aus: Es speichert keine Sitzungen.", 1, true) ~= nil,
+		"its tooltip says no sessions are saved")
+	fishing.active = true
+	G:Invalidate()
+	Show()
+	Is(Plain(page.pace.text:GetText()), "Würfe: 300/h angenommen (noch 2 Sitzungen)", "the casts line: the assumption, short")
+	Fits("the casts line, the assumption")
+	Check(Plain(page.paceLineTip or ""):find("mindestens 30 Würfen", 1, true) ~= nil, "the rest of the rule in its tooltip")
+	Check(Find("Eure Fertigkeit: 150 (Bonus +10: Rute, Köder, Ausrüstung)"), "the skill line with its bonus")
+	result = page.result
 	Check(Plain(page.prices:GetText()):find("^Preise") ~= nil, "the price line as for the mobs")
 	Check(Captions():find("Unter Eurer Fertigkeit", 1, true) ~= nil, "a section for the areas under your skill: " .. Captions())
 	Check(Find("Angelgebiete der offenen Welt aus den Beutedaten, ohne Fischschwärme."), "the note at the end")
@@ -1338,13 +1354,38 @@ do
 	end
 	local booty = Row(35)
 	Check(booty and booty.texts, "Booty Bay is drawn and painted")
+	local bootyInfo = G:ExplainFish(35, GP.FishOptions())
 	if booty and booty.texts then
 		Is(Plain(booty.texts.title), "Beutebucht  Schlingendorntal", "a line: the area and its zone")
-		Check(Plain(booty.texts.kill):find("^Fertigkeit 130 · 25 %% · ") ~= nil, "a line: the skill it needs, the chance, per catch: "
-			.. Plain(booty.texts.kill))
-		Check(Plain(booty.texts.gph):find("^≈ ") ~= nil, "a line: gold per hour")
+		Is(Plain(booty.texts.kill), "Fertigkeit 130 · 25 % · " .. Plain(E:FormatMoney(bootyInfo.perCatch)) .. "/Fang",
+			"a line: the skill it needs, the chance, the worth per catch (Explain's)")
+		Is(Plain(booty.texts.gph), "≈ " .. Plain(GP.PerHour(bootyInfo.gph)) .. "/h", "a line: gold per hour (Explain's)")
+		Near(bootyInfo.gph, bootyInfo.perCatch * 0.25 * 300, "gold per hour = per catch x chance x casts")
 		Check(Plain(booty.texts.parts) ~= "", "a line: the most valuable catches")
+		Check(booty.mapID == nil, "Map: Stranglethorn is no World page zone here, so no map")
 	end
+	-- A negative need: any skill, with the plus in the formula
+	local dun = Row(1)
+	Check(dun and dun.texts and Plain(dun.texts.kill):find("^jede Fertigkeit · 100 %% · ") ~= nil,
+		"a negative need: \"jede Fertigkeit\": " .. Plain(dun and dun.texts and dun.texts.kill))
+	local dunTip = {}
+	for _, line in ipairs(GP.FishTipLines(1)) do dunTip[#dunTip + 1] = Plain(line.left) end
+	Check(Find("Erfolgschance 100 %: Fertigkeit 150 + 70 + 5 = 225 gegen einen Wurf von 1 bis 100", dunTip), "the formula with a plus")
+	Check(Find("Dieses Gebiet braucht Fertigkeit -70: Hier fängt jede Fertigkeit.", dunTip), "the area's own value in the tooltip")
+	-- Quest fish only: a section of its own; the Map button of a subzone shows its zone
+	Check(Captions():find("Nichts Verkaufbares", 1, true) ~= nil, "a section for the areas with nothing to sell")
+	local misty = Row(300)
+	Check(misty and misty.texts and Plain(misty.texts.notes):find("nur Questfische", 1, true) ~= nil and misty.texts.gph == "",
+		"quest fish only: the note, no gold per hour")
+	-- (The World page's zones in this offline game are the stand-in map's "Testzone 1400" and "1401"; here the
+	-- Swamp of Sorrows, 8, has that name.)
+	Check(misty and misty.mapID == 1400, "Map: a subzone shows its zone (8, a World page zone by its name)")
+	local opened
+	local openMap = LG.OpenWorldMapAt
+	LG.OpenWorldMapAt = function(_, id) opened = id end
+	if misty then misty.map:GetScript("OnClick")(misty.map) end
+	LG.OpenWorldMapAt = openMap
+	Is(opened, 1400, "Map opens the world map on the zone")
 	local tanaris = Row(440)
 	Check(tanaris and tanaris.texts and Plain(tanaris.texts.notes):find("nötig 205, Ihr habt 150", 1, true) ~= nil
 		and tanaris.texts.gph == "", "an area under your skill: the note, no gold per hour")
@@ -1363,7 +1404,18 @@ do
 	Check(Find("Classic-Werte; WoW: Forever kann abweichen.", tip), "the tooltip: Classic values")
 	local below = {}
 	for _, line in ipairs(GP.FishTipLines(440)) do below[#below + 1] = Plain(line.left) end
-	Check(Find("Erfolgschance 0: Eure Fertigkeit 150 liegt unter 205; darunter fängt man nichts.", below), "the tooltip under your skill")
+	Check(Find("Erfolgschance 0: Eure Fertigkeit 150 liegt unter 205; darunter fangt Ihr nichts.", below), "the tooltip under your skill")
+	-- An unsure price in the fishing tooltip (Raw Spotted Yellowtail, Booty Bay's main catch, with 2 days)
+	prices[4603] = Price(5000, 2, 5000)
+	G.PricesChanged()
+	GP.Forget()
+	local unsure = {}
+	for _, line in ipairs(GP.FishTipLines(35)) do unsure[#unsure + 1] = Plain(line.left) end
+	Check(Find("Unsicher: 1 Gegenstand hat erst 1-2 Tage Preise; er zählt höchstens die Hälfte eines Fangs.", unsure),
+		"the tooltip: unsure prices")
+	prices[4603] = nil
+	G.PricesChanged()
+	GP.Forget()
 	-- Sessions: your own casts per hour from 2 sessions with 30 casts
 	for _, s in ipairs({ { 60, 1200, 40 }, { 30, 600, 20 } }) do
 		fishing.session = fishing:NewSession()
@@ -1373,6 +1425,7 @@ do
 	World.RunTimers(1)
 	Refresh({ fish = true, gold = true })
 	Is(Plain(page.pace.text:GetText()), "Würfe: 180/h aus Euren 2 Sitzungen", "the casts line from your sessions")
+	Fits("the casts line from your sessions")
 	Is(page.result and page.result.casts, 180, "the list uses your casts per hour")
 	Check(Plain(page.paceLineTip or ""):find("Fangquote Eurer Sitzungen: 67 %", 1, true) ~= nil, "the casts tooltip: the catch rate as information")
 	-- A session that leaves the casts per hour as they are ("fish" only): the casts line and its tooltip again
@@ -1399,6 +1452,24 @@ do
 	print(("fishing view: %d areas, %d under your skill, opened cold in %.1f ms"):format(#page.result.entries,
 		#page.result.below, fishTime * 1000))
 	Check(fishTime < 0.05, "the fishing view opens within 50 ms")
+	-- A lure put on without a skill event: showing the fishing view compares the skill and tells the bus
+	local fire, said = LG.Fire, false
+	LG.Fire = function(self, message, ...)
+		if message == "gold" then said = true end
+		return fire(self, message, ...)
+	end
+	fishing.FishingSkill = function() return 140, 225, 35 end
+	def.show(page)
+	LG.Fire = fire
+	World.RunTimers(30)
+	Check(said and page.result.skill == 175, "showing the fishing view compares the skill (a lure without a skill event)")
+	-- Without Fishing learned: nothing ranks, the head says so
+	fishing.FishingSkill = function() return nil end
+	G:Invalidate()
+	Show()
+	Check(Find("Eure Fertigkeit: Angeln nicht gelernt") and Find("Ihr habt Angeln nicht gelernt: Kein Gebiet rankt.")
+		and page.result.noSkill and #page.drawn == 0, "without Fishing: the hint, no list")
+	fishing.FishingSkill = function() return 140, 225, 10 end
 	-- Older loot data without the fishing areas
 	local goldFish = LD.goldFish
 	LD.goldFish = nil
@@ -1414,6 +1485,7 @@ do
 	Check(page.result and page.result.kind == nil and #page.result.entries == mobsBefore, "the mob view is as before")
 	G.RankFish = realRankFish
 	fishing.FishingSkill = fishingSkill
+	fishing.active = false
 	wipe(sessions)
 	log.zones.Schlingendorntal = nil
 end
