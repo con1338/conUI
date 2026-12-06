@@ -64,7 +64,7 @@ C_Map = setmetatable({
 		if continent == 0 and math.abs(vector.x + 10598) < 1 and math.abs(vector.y + 3581) < 1 then
 			return SWAMP, { x = 0.5, y = 0.5 }
 		end
-		return continent == 0 and 1400 or 1401, { x = 0.25, y = 0.75 }
+		return continent == 0 and 1400 or 1401, { x = (vector.x % 10000) / 10000, y = (vector.y % 10000) / 10000 }
 	end,
 	GetMapInfo = function(id)
 		if id == SWAMP then return { name = "Sümpfe des Elends" } end
@@ -561,13 +561,21 @@ local function Best(fn)
 end
 local rank42 = Best(function() G:RankNow({ level = 42 }) end)
 local rankAll = Best(function() G:RankNow({ level = 42, allLevels = true }) end)
-local warmAll
-do
-	G:RankNow({ level = 42 })
-	local started = os.clock()
-	G:RankNow({ level = 42, allLevels = true })
-	warmAll = os.clock() - started
+-- With the records decoded (as after the first list of a session), new
+-- prices: the sums again.
+local function Warm(opts)
+	local bestTime = math.huge
+	for _ = 1, 3 do
+		G.PricesChanged()
+		local started = os.clock()
+		G:RankNow(opts)
+		bestTime = math.min(bestTime, os.clock() - started)
+	end
+	return bestTime
 end
+G:RankNow({ level = 42, allLevels = true })
+local warm42 = Warm({ level = 42 })
+local warmAll = Warm({ level = 42, allLevels = true })
 G:Invalidate()
 World.RunTimers(1)
 saved.scope = nil
@@ -575,25 +583,27 @@ Show()
 local drawStart = os.clock()
 page:Draw()
 local redraw = os.clock() - drawStart
-local frames = 0
-do
-	local chunks, after = 0, C_Timer.After
-	saved.scope = "all"
-	G:Invalidate()
-	C_Timer.After = function(delay, fn, ...)
-		return after(delay, function(...) chunks = chunks + 1 return fn(...) end, ...)
-	end
-	page:Compute()
-	World.RunTimers(60)
-	C_Timer.After = after
-	frames = chunks
-	saved.scope = nil
+-- All levels from cold: the page asks and returns; LG.Gold ranks a chunk
+-- per frame (one timer step), never more than CHUNK mobs.
+saved.scope = "all"
+G:Invalidate()
+page:Compute()
+local _, doneNow = G:Status()
+Check(page.computing and doneNow == 0, "opening all levels ranks nothing in the same frame")
+local most, steps = 0, 0
+while G:Status() == "working" and steps < 100 do
+	local _, before = G:Status()
+	World.RunTimers(1)
+	local state, after = G:Status()
+	if state == "working" then most = math.max(most, after - before) end
+	steps = steps + 1
 end
-print(("time: rank level 42 %.0f ms, all levels %.0f ms (cold, decoding included; %.0f ms after level 42), "
-	.. "page open at 42 %.0f ms, draw %.1f ms, item names %.1f ms; all levels in %d timer steps")
-	:format(rank42 * 1000, rankAll * 1000, warmAll * 1000, drawTime * 1000, redraw * 1000, loadTime * 1000, frames))
+saved.scope = nil
+Check(most > 0 and most <= G.CHUNK, ("at most %d mobs per frame (%d)"):format(G.CHUNK, most))
+print(("time: rank level 42 %.0f ms, all levels %.0f ms (cold, decoding included); with decoded records %.0f and %.0f ms; "
+	.. "page open at 42 %.0f ms, draw %.1f ms, item names %.1f ms; all levels in %d frames")
+	:format(rank42 * 1000, rankAll * 1000, warm42 * 1000, warmAll * 1000, drawTime * 1000, redraw * 1000, loadTime * 1000, steps))
 Check(rank42 < 0.5 and rankAll < 1 and redraw < 0.25, "ranking and drawing take well under a second")
-Check(frames >= math.ceil(2843 / G.CHUNK), "all levels are ranked in chunks of at most " .. G.CHUNK .. " mobs")
 
 print(("gold page: %d passed, %d failed"):format(passed, failed))
 os.exit(failed == 0 and 0 or 1)
