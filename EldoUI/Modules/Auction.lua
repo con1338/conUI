@@ -1,5 +1,5 @@
--- EldoUI Auction House: Shopping List, Quick Sell and Cancel Undercut tabs added to the
--- game's auction window, in the EldoUI look, plus a price database built
+-- EldoUI Auction House: Shopping List, Quick Sell, Cancel Undercut and Sniper tabs added
+-- to the game's auction window, in the EldoUI look, plus a price database built
 -- from the player's searches (EldoUI's tabs and the game's own Buy tab) and
 -- full scans, crafting costs and
 -- disenchant values in the tooltip.
@@ -9,21 +9,29 @@
 -- Blizzard UI:
 --   skin     EldoUI look for Blizzard's own screens (reload to undo)
 --   move     mover and scale for the window
---   improve  EldoUI's Shopping List / Quick Sell / Cancel Undercut tabs and the tab the
---            window opens on
+--   improve  EldoUI's Shopping List / Quick Sell / Cancel Undercut / Sniper tabs and the
+--            tab the window opens on
 -- Saved prices and the tooltip lines don't change Blizzard's window, so they
 -- follow this module's own switches.
 --
 -- Rules this module keeps (the auction house is protected on Forever):
---   * Every Post, Buy and Cancel comes from one click of the player, one
---     action per click. Nothing is queued to act later, nothing buys or bids
---     on its own. Buying always happens in Blizzard's own buy screen.
---   * The auction house is only asked for data when the player presses
---     Search / Scan / Full scan / Refresh or clicks an item to sell, and
---     every request waits for the game's throttle
---     (AUCTION_HOUSE_THROTTLED_SYSTEM_READY). A full scan is one
---     C_AuctionHouse.ReplicateItems() call, which Blizzard allows once every
---     15 minutes.
+--   * Every Post, Buy and Cancel comes from one click or key press of the
+--     player, one action per press. Nothing is queued to act later, nothing
+--     buys, bids, confirms or posts on its own. Buying happens in Blizzard's
+--     own buy screen, except on the Sniper tab: there a click on Buy, or the
+--     key "Buy the next sniper hit", does one purchase step (a commodity
+--     takes two presses: ask for the price, then confirm it), and a click
+--     on Post posts one bought item.
+--   * The auction house is asked for data when the player presses
+--     Search / Scan / Full scan / Refresh or clicks an item to sell. The one
+--     exception is the Sniper: after the player's Start click it searches
+--     its watched items by itself, one at a time and no faster than its
+--     interval, only while the auction window stays open (it stops when the
+--     window closes or the player clicks Stop). Every request waits for the
+--     game's throttle (AUCTION_HOUSE_THROTTLED_SYSTEM_READY), and the
+--     Sniper waits while a search of the player's own is under way. A full
+--     scan is one C_AuctionHouse.ReplicateItems() call, which Blizzard
+--     allows once every 15 minutes.
 --   * Blizzard's window is never reparented or given new fields; EldoUI's
 --     panel lies on top of it while one of its tabs is open. Only then are
 --     the few Blizzard screens it replaces put away (NATIVE_SCREENS: the
@@ -44,7 +52,7 @@ local Deals = {}
 
 local M = E:NewModule("Auction", {
 	title = "Auction House",
-	desc = "Shopping lists, quick selling with price checks, canceling, full scans, crafting costs and a price database for the auction house.",
+	desc = "Shopping lists, quick selling with price checks, canceling, a sniper for watched items, full scans, crafting costs and a price database for the auction house.",
 	category = "Items & Economy",
 	conflicts = { "Auctionator", "aux-addon" },
 	frames = { "EldoUI_AuctionPanel", "EldoUI_AuctionTabRail" },
@@ -64,6 +72,13 @@ local M = E:NewModule("Auction", {
 		dealClass = "any",
 		dealUsable = false,
 		watchAlert = "chat",
+		-- Sniper tab
+		snipeInterval = 5,          -- seconds between two sniper searches (at least 2)
+		snipePercent = 80,          -- the limit a new sniper target starts with: percent of the usual price
+		snipeSessionGold = 100,     -- gold the sniper may spend until you reset it or reload
+		snipeSound = true,
+		snipeFlash = true,
+		snipeRelist = "lowest",     -- offer to post bought items: lowest (just under the cheapest listing), usual, off
 		underprice = 40,
 		rememberPrice = true,       -- use your last posted price when nobody else sells the item
 		defaultTab = "none",        -- open on this EldoUI tab, stored as: none, Shopping, Selling, Cancelling (spelling: ok)
@@ -90,6 +105,9 @@ local M = E:NewModule("Auction", {
 local floor, max, min = math.floor, math.max, math.min
 local AH = C_AuctionHouse
 local auctionVisit = 0
+-- Changes each time the auction window opens or closes (the Sniper's runs
+-- belong to one visit).
+function M.Visit() return auctionVisit end
 local RECENT_MAX = 30
 local HISTORY_DAYS, WEEK_DAYS = 14, 7
 local MIN_USUAL_DAYS = 3
@@ -101,10 +119,11 @@ end)()
 -- Duration index (what the API takes) -> hours, for the labels.
 local DURATION_HOURS = IS_FOREVER and { 2, 8, 24 } or { 12, 24, 48 }
 
-local TABS = { "Shopping", "Selling", "Cancelling" }
+local TABS = { "Shopping", "Selling", "Cancelling", "Sniper" }
 -- Names that say what each tab adds next to Blizzard's Buy, Sell and
 -- Auctions tabs; the keys stay the stored ones.
-local TAB_TITLES = E:TranslateValues({ Shopping = E.Key("Shopping List"), Selling = E.Key("Quick Sell"), Cancelling = E.Key("Cancel Undercut") })
+local TAB_TITLES = E:TranslateValues({ Shopping = E.Key("Shopping List"), Selling = E.Key("Quick Sell"), Cancelling = E.Key("Cancel Undercut"),
+	Sniper = E.Key("Sniper") })
 
 ---------------------------------------------------------------------------
 -- Small helpers
@@ -252,6 +271,8 @@ end
 --   lists              = { { name = "...", terms = { "..." } } }
 --   recent             = { "term", ... }   newest first, at most 30
 --   favourites        = { [itemID] = true }
+--   watch[key]        = the watch list: a target price in copper, or a
+--                       table with the Sniper's settings (Deals.Rule)
 --   chars[charKey]     = { counts = { [itemID] = listed }, updated = time }
 --   recipes[itemID]    = crafting costs (below)
 --   fullScan, fullScanInfo[realm] = the last full scan and when it ran
@@ -1418,6 +1439,7 @@ local function CollectCommodity(itemID)
 				price = info.unitPrice,
 				quantity = info.quantity or 0,
 				own = (info.numOwnerItems or 0) > 0 or info.containsOwnerItem or false,
+				auctionID = info.auctionID,
 			}
 		end
 	end
@@ -1467,6 +1489,8 @@ local function CollectItems(itemKey)
 				quantity = info.quantity or 1,
 				own = info.containsOwnerItem or false,
 				itemLevel = level,
+				auctionID = info.auctionID,
+				link = info.itemLink,
 			}
 		end
 	end
@@ -1502,12 +1526,18 @@ function M:SearchItem(itemKey, commodity, done)
 	end)
 end
 
+-- A search of the player's own is on its way or waits for the throttle:
+-- the Sniper lets it go first.
+local function SearchBusy()
+	return itemSearch ~= nil or waiter ~= nil
+end
+
 ---------------------------------------------------------------------------
 -- Panel on top of Blizzard's auction window
 ---------------------------------------------------------------------------
-local Shopping, Selling, Cancelling = {}, {}, {}
+local Shopping, Selling, Cancelling, Sniper = {}, {}, {}, {}
 Shopping.deals = Deals
-local pages = { Shopping = Shopping, Selling = Selling, Cancelling = Cancelling }
+local pages = { Shopping = Shopping, Selling = Selling, Cancelling = Cancelling, Sniper = Sniper }
 M.pages = pages
 local HEADER, FOOTER, PAD = 28, 26, 8
 -- The dark rail behind the window's bottom tabs reaches this far past them.
@@ -2040,7 +2070,7 @@ E.Tour:Register("auction:tabs", {
 		return E.Tour:Spot("auction:tabs", {
 			force = force, target = FirstTab,
 			title = L["EldoUI's auction tabs"],
-			text = L["Shopping List, Quick Sell and Cancel Undercut are EldoUI's tabs, next to the game's Buy, Sell and Auctions. Every search, post, purchase and cancel is one click of yours."],
+			text = L["Shopping List, Quick Sell, Cancel Undercut and Sniper are EldoUI's tabs, next to the game's Buy, Sell and Auctions. Every post, purchase and cancel is one click or key press of yours."],
 		})
 	end,
 	replay = function(def)
@@ -2125,12 +2155,6 @@ do
 	function Deals:WatchTargets()
 		local targets = Store().watch
 		if ReadableTable(targets) then return targets end
-	end
-
-	function Deals:Target(key)
-		local targets = self:WatchTargets()
-		local target = targets and targets[key]
-		return Whole(target, 1) and target or nil
 	end
 
 	function Deals:NewResults()
@@ -2762,15 +2786,17 @@ do
 		local search = market and self.search and self.search.market == market and self.search
 		local scan = market and self.scan and self.scan.market == market and self.scan
 		if search and scan and scan.order > search.order then search, scan = scan, search end
-		for key, target in pairs(self:WatchTargets() or {}) do
-			if self.Whole(target, 1) then
+		for key in pairs(self:WatchTargets() or {}) do
+			local rule = self.Rule(key)
+			if rule then
+				local target = self:Target(key)
 				local itemID = self.Whole(key, 1) and key
 				local species = not IsSecret(key) and type(key) == "string" and tonumber(key:match("^p(%d+)$"))
 				if not itemID and self.Whole(species, 1) then itemID = 82800 end
 				if itemID then
 					local recent = search and search.rows[key] or scan and scan.rows[key]
 					local row = {
-						key = key, itemID = itemID, target = target, price = recent and recent.price,
+						key = key, itemID = itemID, target = target, rule = rule, price = recent and recent.price,
 						itemKey = recent and recent.itemKey or (species and { itemID = itemID, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = species }),
 						link = recent and recent.link, name = recent and recent.name,
 						icon = recent and recent.icon, quality = recent and recent.quality,
@@ -2824,7 +2850,10 @@ do
 		if not editor:IsVisible() or not self:Live() or editor.targets ~= self:WatchTargets() then return end
 		local price = editor.amount:GetValue()
 		if not self.Whole(price, 1) then return end
-		editor.targets[editor.key] = price
+		-- A fixed price; the Sniper's other settings for the item stay.
+		local rule = self.Rule(editor.key) or {}
+		rule.fixed, rule.percent = price, nil
+		self:SetRule(editor.key, rule)
 		editor:Hide()
 		self.view:Select("watch")
 	end
@@ -2834,6 +2863,7 @@ do
 		local targets = self:WatchTargets()
 		if not targets then return end
 		targets[row.key] = nil
+		Sniper.hits[row.key] = nil
 		self:Refresh()
 	end
 
@@ -2954,7 +2984,10 @@ do
 		self.add = add
 		self.watchList = CreateListView(watchPage, {
 			header = true,
-			columns = { ItemColumn(), PriceColumn("target", E.Key("Target price")), PriceColumn("price", "Last seen"),
+			columns = { ItemColumn(),
+				{ key = "target", title = E.Key("Target price"), width = 118, justify = "RIGHT",
+					text = function(row) return Deals.LimitText(row.rule, row.target) end, sort = function(row) return row.target or 0 end },
+				PriceColumn("price", "Last seen"),
 				{ width = 122, text = WatchHit }, { width = 30 } },
 			setupRow = function(row)
 				row.remove = Glyph(row, "x", 16)
@@ -3855,6 +3888,15 @@ function Selling:UpdateDetails()
 	self.maxButton:SetEnabled(entry ~= nil)
 end
 
+-- Your last price and the posting history (Quick Sell and the Sniper).
+local function RememberPost(market, key, price, quantity)
+	if not market or market ~= RealmKey() then return end
+	PostedDB(market)[key] = price
+	local history = PostHistory(market)
+	table.insert(history, 1, { i = key, p = price, q = quantity, t = time() })
+	while #history > POST_HISTORY_MAX do table.remove(history) end
+end
+
 -- One post per click.
 function Selling:Post()
 	local entry, location = sell.entry, sell.location
@@ -3887,12 +3929,7 @@ function Selling:Post()
 		E:Debug("Auction post:", result)
 		return
 	end
-	if market and market == RealmKey() then
-		PostedDB(market)[sell.dbKey] = price
-		local history = PostHistory(market)
-		table.insert(history, 1, { i = sell.dbKey, p = price, q = quantity, t = time() })
-		while #history > POST_HISTORY_MAX do table.remove(history) end
-	end
+	RememberPost(market, sell.dbKey, price, quantity)
 	self.post:Disable()
 	self:ClearItem()
 	M:SetStatus(L["Posted %d x %s at %s each."]:format(quantity, entry.name, Money(price)))
@@ -4344,6 +4381,1135 @@ function Cancelling:OnShow()
 end
 
 ---------------------------------------------------------------------------
+-- Sniper: watched items with a price limit, searched one after another
+-- while the player runs it, the listings under the limit as hits to buy,
+-- and bought items offered to post again.
+--   * Searching by itself is all the Sniper adds to the rules at the top:
+--     only after the player's Start click, only while the auction window
+--     of that visit is open (it stops when the window closes), one search
+--     at a time, at most one every snipeInterval seconds, only when the
+--     game's throttle is ready and no search of the player's own waits.
+--   * Every purchase step is Sniper:Step and every post Sniper:Post, run
+--     only from a click or the key binding, one action per press. No timer
+--     or event buys, confirms or posts. A timer or event only cancels.
+--   * A commodity is two presses: the first asks the auction house for a
+--     price (StartCommoditiesPurchase); the second confirms it
+--     (ConfirmCommoditiesPurchase), and only when the price the auction
+--     house sent (COMMODITY_PRICE_UPDATED) is not above what the search
+--     showed, the limit and the budgets. Otherwise the purchase is
+--     canceled at once. An item is one press: PlaceBid with its buyout,
+--     which never costs more than the search showed.
+--   * Nothing is bought above the item's limit, its most units, its most
+--     gold or the session's gold (Budget, checked at every step).
+---------------------------------------------------------------------------
+do -- the Sniper's own locals end with its page
+	-- Sniper core: begin
+	local SNIPE_MIN_INTERVAL = 2      -- seconds; the game allows 100 searches a minute
+	local SNIPE_TIMEOUT = 10          -- seconds a price quote may take to answer
+	local SNIPE_BUY_WAIT = 30         -- seconds a purchase may take to answer
+	local SNIPE_QUOTE_WAIT = 60       -- seconds a checked price waits for its confirming press
+	local SNIPE_PET = 82800           -- the item ID of every caged battle pet
+
+	-- store.watch[key]: a number is a target price in copper (the watch
+	-- list's own form); a table { p = copper, pct = percent of the usual
+	-- price, qty = most units to buy, spend = most copper to spend, snipe =
+	-- true } adds the Sniper's settings. Exactly one of p and pct is set.
+	function Deals.Rule(key)
+		local targets = key ~= nil and Deals:WatchTargets()
+		local value = targets and targets[key]
+		if Deals.Whole(value, 1) then return { fixed = value } end
+		if not Deals.ReadableTable(value) then return end
+		local percent = value.pct
+		local rule = {
+			fixed = Deals.Whole(value.p, 1) and value.p or nil,
+			percent = Deals.Whole(percent, 1) and percent <= 100 and percent or nil,
+			maxQty = Deals.Whole(value.qty, 1) and value.qty or nil,
+			maxSpend = Deals.Whole(value.spend, 1) and value.spend or nil,
+			snipe = value.snipe == true,
+		}
+		if rule.percent then rule.fixed = nil end
+		if not rule.fixed and not rule.percent then return end
+		return rule
+	end
+
+	-- The price limit in copper: the fixed price, or the percentage of the
+	-- usual price (nil while the item has no usual price yet).
+	function Deals:Target(key)
+		local rule = Deals.Rule(key)
+		if not rule then return end
+		if rule.fixed then return rule.fixed end
+		local usual = self:Usual(key)
+		if not IsPrice(usual) then return end
+		local limit = floor(usual * rule.percent / 100)
+		if limit >= 1 then return limit end
+	end
+
+	-- Saves a rule (as Deals.Rule returns it); nil removes the item. A plain
+	-- target price stays the watch list's number.
+	function Deals:SetRule(key, rule)
+		local targets = self:WatchTargets()
+		if not targets or key == nil then return end
+		if not rule or not (rule.fixed or rule.percent) then
+			targets[key] = nil
+		elseif rule.fixed and not rule.percent and not rule.maxQty and not rule.maxSpend and not rule.snipe then
+			targets[key] = rule.fixed
+		else
+			targets[key] = {
+				p = not rule.percent and rule.fixed or nil, pct = rule.percent,
+				qty = rule.maxQty, spend = rule.maxSpend, snipe = rule.snipe or nil,
+			}
+		end
+	end
+
+	-- "1g 20s", or "80 % (1g 20s)" for a percentage of the usual price.
+	function Deals.LimitText(rule, limit)
+		if not rule then return "" end
+		if rule.percent then
+			local text = L["%d %% of usual"]:format(rule.percent)
+			if limit then return ("%s (%s)"):format(text, Money(limit)) end
+			return text
+		end
+		return limit and Money(limit) or ""
+	end
+
+	Sniper.hits = {}      -- [key] = the item's last search: what a press would buy
+	Sniper.bought = {}    -- [key] = { qty, spend } since login or Reset limits
+	Sniper.spent = 0      -- copper spent since login or Reset limits
+	Sniper.offers = {}    -- bought items to post again, oldest first
+	Sniper.cursor = 0
+
+	function Sniper.Interval()
+		local seconds = M.db.snipeInterval
+		if type(seconds) ~= "number" or seconds ~= seconds then seconds = 5 end
+		return max(SNIPE_MIN_INTERVAL, seconds)
+	end
+
+	function Sniper.SessionLimit()
+		local gold = M.db.snipeSessionGold
+		if not Deals.Whole(gold, 1) then gold = 100 end
+		return gold * 10000
+	end
+
+	-- What may still be bought of one item: units (nil = no unit limit) and
+	-- copper (its own gold limit, the session's and the gold you carry).
+	function Sniper:Budget(key, rule)
+		local bought = self.bought[key] or { qty = 0, spend = 0 }
+		local copper = self.SessionLimit() - self.spent
+		if rule.maxSpend then copper = min(copper, rule.maxSpend - bought.spend) end
+		local money = E.PlainCall(GetMoney)
+		if type(money) == "number" then copper = min(copper, money) end
+		local units = rule.maxQty and max(0, rule.maxQty - bought.qty) or nil
+		return units, max(0, copper)
+	end
+
+	-- A watch list key as a search: the item (or caged pet), its item key and
+	-- whether it is a commodity (nil while the game doesn't know yet).
+	function Sniper.Target(key)
+		local itemID = Deals.Whole(key, 1) and key or nil
+		local species = not itemID and type(key) == "string" and tonumber(key:match("^p(%d+)$")) or nil
+		if not itemID and not Deals.Whole(species, 1) then return end
+		local target = { key = key, itemID = itemID or SNIPE_PET, species = species }
+		target.itemKey = { itemID = target.itemID, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = species or 0 }
+		if species then
+			target.commodity = false
+		else
+			local info = E.PlainCall(AH.GetItemKeyInfo, target.itemKey)
+			local commodity = Deals.ReadableTable(info) and E.Plain(info.isCommodity)
+			if type(commodity) == "boolean" then
+				target.commodity = commodity
+			else
+				local stack = select(8, E.PlainCallEach(C_Item.GetItemInfo, target.itemID))
+				if Deals.Whole(stack, 1) then target.commodity = stack > 1 end
+			end
+		end
+		return target
+	end
+
+	-- The watched items with Snipe on, in a fixed order.
+	function Sniper:Targets()
+		local list = {}
+		for key in pairs(Deals:WatchTargets() or {}) do
+			local rule = Deals.Rule(key)
+			if rule and rule.snipe then list[#list + 1] = key end
+		end
+		table.sort(list, function(a, b) return tostring(a) < tostring(b) end)
+		return list
+	end
+
+	-- The next item to search, round the list; items without a limit yet (no
+	-- usual price) or whose kind the game doesn't know yet wait their turn.
+	function Sniper:NextTarget()
+		local keys = self:Targets()
+		for _ = 1, #keys do
+			self.cursor = self.cursor % #keys + 1
+			local target = self.Target(keys[self.cursor])
+			if target and target.commodity ~= nil and Deals:Target(target.key) then return target end
+		end
+	end
+
+	-- What one press would buy from a search's rows (sorted by price, as
+	-- M:SearchItem returns them), within the limit and the budgets. Rows of
+	-- your own never count. Commodities: the cheapest units, row by row, the
+	-- way the auction house sells them; quantity, total and the highest unit
+	-- price taken. Items: the one auction with the lowest unit price whose
+	-- buyout fits. hit.available counts what lies under the limit (units, or
+	-- auctions); hit.blocked: something lies under it, but a limit or your
+	-- gold stops the purchase. Nil when nothing lies under the limit.
+	function Sniper.Evaluate(target, list, limit, units, copper)
+		local hit = {
+			key = target.key, itemID = target.itemID, itemKey = target.itemKey, commodity = target.commodity,
+			limit = limit, rows = list, available = 0, quantity = 0, total = 0,
+			name = target.name, icon = target.icon, quality = target.quality,
+		}
+		for _, row in ipairs(list or {}) do
+			local quantity = row.quantity
+			if not row.own and IsPrice(row.price) and Deals.Whole(quantity, 1) then
+				if target.commodity then
+					if row.price <= limit then
+						hit.available = hit.available + quantity
+						local take = quantity
+						if units then take = min(take, units - hit.quantity) end
+						take = min(take, floor((copper - hit.total) / row.price))
+						if take > 0 then
+							hit.quantity, hit.total, hit.unit = hit.quantity + take, hit.total + take * row.price, row.price
+						end
+					end
+				elseif row.price / quantity <= limit and Deals.Whole(row.auctionID, 1) then
+					hit.available = hit.available + 1
+					local unit = row.price / quantity
+					if (not units or quantity <= units) and row.price <= copper and (not hit.unit or unit < hit.unit) then
+						hit.quantity, hit.total, hit.unit, hit.auctionID, hit.link = quantity, row.price, unit, row.auctionID, row.link
+					end
+				end
+			end
+		end
+		if hit.available == 0 then return end
+		hit.blocked = hit.quantity == 0
+		return hit
+	end
+
+	-- The auction window of the run's visit is still open.
+	function Sniper:Open()
+		local frame = AuctionHouseFrame
+		return self.visit == M.Visit() and frame ~= nil and E.PlainCall(frame.IsShown, frame) == true
+	end
+
+	-- The Sniper's buttons and key work: the window is open with EldoUI's tabs.
+	function Sniper:Usable()
+		local frame = AuctionHouseFrame
+		return M.active and frame ~= nil and E.PlainCall(frame.IsShown, frame) == true and Allowed("improve") and Additions()
+			and not E:StandsBack(M, "tabs")
+	end
+
+	-- Start (a click): searches begin with the next tick.
+	function Sniper:Start()
+		if self.running or not self:Usable() then return end
+		if #self:Targets() == 0 then
+			M:SetStatus(L["Add an item and tick Snipe first."])
+			return
+		end
+		self.running, self.visit, self.nextAt, self.searching = true, M.Visit(), 0, nil
+		if self.ticker then self.ticker:Cancel() end
+		self.ticker = C_Timer.NewTicker(0.5, function() Sniper:Tick() end)
+		M:SetStatus(L["Sniper started."])
+		self:Tick()
+		self:Refresh()
+	end
+
+	-- Stop (a click, the window closing, the module going off). An open
+	-- price quote is canceled.
+	function Sniper:Stop(text)
+		if self.ticker then self.ticker:Cancel(); self.ticker = nil end
+		local was = self.running
+		self.running, self.searching = false, nil
+		self:DropPurchase()
+		if was and text then M:SetStatus(text) end
+		self:Refresh()
+	end
+
+	function Sniper:Tick()
+		if not self.running then return end
+		if not self:Open() then return self:Stop(L["Sniper stopped: the auction house closed."]) end
+		if self.purchase or self.searching or SearchBusy() or not AHReady() then return end
+		if GetTime() < (self.nextAt or 0) then return end
+		local target = self:NextTarget()
+		if not target then return end
+		self.nextAt = GetTime() + self.Interval()
+		self.searching = target
+		self.searches = (self.searches or 0) + 1
+		M:SearchItem(target.itemKey, target.commodity, function(list) Sniper:OnResults(target, list) end)
+		self:Refresh()
+	end
+
+	function Sniper:OnResults(target, list)
+		if self.searching == target then self.searching = nil end
+		if not self.running or not self:Open() or not list then return self:Refresh() end
+		local key = target.key
+		-- A hit with a purchase on its way keeps the rows it was priced from.
+		if self.purchase and self.purchase.key == key then return end
+		local rule = Deals.Rule(key)
+		local limit = rule and rule.snipe and Deals:Target(key)
+		local old = self.hits[key]
+		if not limit then
+			self.hits[key] = nil
+			return self:Refresh()
+		end
+		local hit = self.Evaluate(target, list, limit, self:Budget(key, rule))
+		if hit then
+			hit.seen = GetTime()
+			Deals:Describe(hit)
+		end
+		self.hits[key] = hit
+		self:Notify(hit, old)
+		self:Refresh()
+	end
+
+	-- Sound, flash and the watch list's alert, for a hit that is new or
+	-- better than the one before.
+	function Sniper:Notify(hit, old)
+		if not hit or hit.blocked then return end
+		if old and not old.blocked and old.unit <= hit.unit and old.quantity >= hit.quantity then return end
+		if M.db.snipeSound ~= false and type(PlaySound) == "function" and SOUNDKIT then
+			Call(PlaySound, SOUNDKIT.RAID_WARNING or SOUNDKIT.READY_CHECK, "Master")
+		end
+		if M.db.snipeFlash ~= false then
+			if type(FlashClientIcon) == "function" then Call(FlashClientIcon) end
+			self:Flash()
+		end
+		local mode = E.Plain(M.db.watchAlert)
+		if mode ~= "chat" and mode ~= "toast" then return end
+		local text
+		if hit.commodity then
+			text = L["Sniper: %d × %s at up to %s each."]:format(hit.quantity, Deals:Name(hit), Money(hit.unit))
+		else
+			text = L["Sniper: %s for %s."]:format(Deals:Name(hit), Money(hit.total))
+		end
+		if mode == "toast" then
+			M:PushAlert({ title = L["Sniper"], text = text, icon = hit.icon, options = { page = "module:Auction", key = "watchAlert" } })
+		else
+			M:Print(text)
+		end
+	end
+
+	-- The hits, best first: buyable before blocked, then the lowest price
+	-- against the limit.
+	function Sniper:HitList()
+		local list = {}
+		for _, hit in pairs(self.hits) do list[#list + 1] = hit end
+		table.sort(list, function(a, b)
+			if a.blocked ~= b.blocked then return not a.blocked end
+			local ra, rb = (a.unit or a.limit) / a.limit, (b.unit or b.limit) / b.limit
+			if ra ~= rb then return ra < rb end
+			return tostring(a.key) < tostring(b.key)
+		end)
+		return list
+	end
+
+	function Sniper:NextHit()
+		for _, hit in ipairs(self:HitList()) do
+			if not hit.blocked then return hit end
+		end
+	end
+
+	-- Ends an open purchase; a price quote not yet confirmed is canceled.
+	function Sniper:DropPurchase()
+		local purchase = self.purchase
+		if not purchase then return end
+		self.purchase = nil
+		if purchase.commodity and purchase.state ~= "buying" then Call(AH.CancelCommoditiesPurchase) end
+	end
+
+	-- A purchase step that waits too long for its answer ends (canceling
+	-- needs no press of the player). A purchase sent without an answer may
+	-- still have gone through: its price counts as spent, so the limits hold.
+	function Sniper:Expire(purchase, seconds, text)
+		local state = purchase.state
+		C_Timer.After(seconds, function()
+			if Sniper.purchase ~= purchase or purchase.state ~= state then return end
+			Sniper:DropPurchase()
+			if state == "buying" then
+				Sniper:Count(purchase)
+				text = L["The purchase got no answer. Its price counts as spent so your limits hold."]
+			end
+			M:SetStatus(text)
+			Sniper:Refresh()
+		end)
+	end
+
+	-- Adds a purchase to the item's and the session's spending.
+	function Sniper:Count(purchase)
+		local entry = self.bought[purchase.key] or { qty = 0, spend = 0 }
+		self.bought[purchase.key] = entry
+		entry.qty, entry.spend = entry.qty + purchase.quantity, entry.spend + purchase.total
+		self.spent = self.spent + purchase.total
+	end
+
+	-- One press: the next purchase step. chosen: the hit of a row's Buy button.
+	function Sniper:Step(chosen)
+		if not self:Usable() then return end
+		local purchase = self.purchase
+		if purchase then
+			if chosen and chosen.key ~= purchase.key then
+				M:SetStatus(L["Finish or cancel the open purchase first."])
+			elseif purchase.state == "confirm" then
+				self:Confirm()
+			elseif purchase.state == "quote" then
+				M:SetStatus(L["Waiting for the auction house's price..."])
+			else
+				M:SetStatus(L["Waiting for the purchase..."])
+			end
+			return
+		end
+		local hit = chosen or self:NextHit()
+		if not hit then
+			M:SetStatus(L["No sniper hit to buy."])
+			return
+		end
+		self:Buy(hit)
+	end
+
+	-- The first step: the hit again with today's limit and budgets, then a
+	-- price quote (commodity) or the purchase (item).
+	function Sniper:Buy(hit)
+		local rule = Deals.Rule(hit.key)
+		local limit = rule and Deals:Target(hit.key)
+		if not limit then
+			self.hits[hit.key] = nil
+			M:SetStatus(L["This item has no price limit now."])
+			return self:Refresh()
+		end
+		local fresh = self.Evaluate(hit, hit.rows, limit, self:Budget(hit.key, rule))
+		if fresh then fresh.seen = hit.seen end
+		self.hits[hit.key] = fresh
+		if not fresh or fresh.blocked then
+			M:SetStatus(fresh and L["A limit stops this purchase (the item's, the session's or your gold)."]
+				or L["Nothing is under the limit any more."])
+			return self:Refresh()
+		end
+		if not AHReady() then
+			M:SetStatus(L["The auction house is busy. Press again in a moment."])
+			return
+		end
+		local name = Deals:Name(fresh)
+		local purchase = { key = fresh.key, hit = fresh, itemID = fresh.itemID, quantity = fresh.quantity, limit = limit,
+			commodity = fresh.commodity, expected = fresh.total, started = GetTime() }
+		if fresh.commodity then
+			if not Call(AH.StartCommoditiesPurchase, fresh.itemID, fresh.quantity, math.ceil(fresh.total / fresh.quantity)) then
+				M:SetStatus(L["The purchase could not start."])
+				return
+			end
+			purchase.state = "quote"
+			self.purchase = purchase
+			M:SetStatus(L["Asking the auction house for the price of %d × %s..."]:format(fresh.quantity, name))
+			self:Expire(purchase, SNIPE_TIMEOUT, L["The auction house sent no price. Nothing was bought."])
+		else
+			if not Call(AH.PlaceBid, fresh.auctionID, fresh.total) then
+				M:SetStatus(L["The purchase could not start."])
+				return
+			end
+			purchase.state, purchase.auctionID, purchase.total = "buying", fresh.auctionID, fresh.total
+			self.purchase = purchase
+			M:SetStatus(L["Buying %s for %s..."]:format(name, Money(fresh.total)))
+			self:Expire(purchase, SNIPE_BUY_WAIT)
+		end
+		self:Refresh()
+	end
+
+	-- COMMODITY_PRICE_UPDATED: the auction house's price for the open quote.
+	-- Above the search's total, the limit or a budget: canceled at once.
+	function Sniper:OnPriceUpdated(unit, total)
+		local purchase = self.purchase
+		if not purchase or purchase.state ~= "quote" then return end
+		unit, total = E.Plain(unit), E.Plain(total)
+		local rule = Deals.Rule(purchase.key)
+		local units, copper
+		if rule then units, copper = self:Budget(purchase.key, rule) end
+		local why
+		if not IsPrice(unit) or not IsPrice(total) then
+			why = L["The auction house sent no price. Nothing was bought."]
+		elseif total > purchase.expected or unit > purchase.limit then
+			why = L["The price went up to %s (%s each). Purchase canceled."]:format(Money(total), Money(unit))
+		elseif not rule or total > copper or (units and purchase.quantity > units) then
+			why = L["A limit stops this purchase (the item's, the session's or your gold)."]
+		end
+		if why then
+			self:DropPurchase()
+			self.hits[purchase.key] = nil
+			M:SetStatus(why)
+			return self:Refresh()
+		end
+		purchase.state, purchase.total, purchase.unit = "confirm", total, unit
+		M:SetStatus(L["Price checked: %d × %s for %s. Press again to buy."]:format(purchase.quantity, Deals:Name(purchase.hit), Money(total)))
+		if M.db.snipeFlash ~= false then self:Flash() end
+		self:Expire(purchase, SNIPE_QUOTE_WAIT, L["The price offer ran out. Nothing was bought."])
+		self:Refresh()
+	end
+
+	-- The second step of a commodity: confirms the checked price.
+	function Sniper:Confirm()
+		local purchase = self.purchase
+		if not purchase or purchase.state ~= "confirm" then return end
+		local left = E.PlainCall(AH.GetQuoteDurationRemaining)
+		if type(left) == "number" and left <= 0 then
+			self:DropPurchase()
+			M:SetStatus(L["The price offer ran out. Nothing was bought."])
+			return self:Refresh()
+		end
+		local rule = Deals.Rule(purchase.key)
+		local units, copper
+		if rule then units, copper = self:Budget(purchase.key, rule) end
+		if not rule or purchase.total > copper or (units and purchase.quantity > units) then
+			self:DropPurchase()
+			M:SetStatus(L["A limit stops this purchase (the item's, the session's or your gold)."])
+			return self:Refresh()
+		end
+		if not Call(AH.ConfirmCommoditiesPurchase, purchase.itemID, purchase.quantity) then
+			self:DropPurchase()
+			M:SetStatus(L["The purchase could not start."])
+			return self:Refresh()
+		end
+		purchase.state, purchase.started = "buying", GetTime()
+		M:SetStatus(L["Buying %d × %s for %s..."]:format(purchase.quantity, Deals:Name(purchase.hit), Money(purchase.total)))
+		self:Expire(purchase, SNIPE_BUY_WAIT)
+		self:Refresh()
+	end
+
+	-- COMMODITY_PRICE_UNAVAILABLE, COMMODITY_PURCHASE_FAILED, AUCTION_HOUSE_SHOW_ERROR.
+	function Sniper:OnPurchaseFailed(commodity)
+		local purchase = self.purchase
+		if not purchase or purchase.commodity ~= commodity then return end
+		if not commodity and purchase.state ~= "buying" then return end
+		self:DropPurchase()
+		self.hits[purchase.key] = nil
+		M:SetStatus(L["The purchase failed. Nothing was bought."])
+		self:Refresh()
+	end
+
+	-- COMMODITY_PURCHASE_SUCCEEDED (commodity) or AUCTION_HOUSE_PURCHASE_COMPLETED (auctionID).
+	function Sniper:OnPurchased(commodity, auctionID)
+		local purchase = self.purchase
+		if not purchase or purchase.state ~= "buying" or purchase.commodity ~= commodity then return end
+		if not commodity and purchase.auctionID ~= auctionID then return end
+		self.purchase = nil
+		self:Count(purchase)
+		self.hits[purchase.key] = nil
+		self.nextAt = 0
+		M:SetStatus(L["Bought %d × %s for %s."]:format(purchase.quantity, Deals:Name(purchase.hit), Money(purchase.total)))
+		self:Offer(purchase)
+		self:Refresh()
+	end
+
+	-- Reset limits (a click): the session's spending starts again.
+	function Sniper:ResetLimits()
+		wipe(self.bought)
+		self.spent = 0
+		for key, hit in pairs(self.hits) do
+			if hit.blocked then self.hits[key] = nil end
+		end
+		self:Refresh()
+	end
+
+	---------------------------------------------------------------------------
+	-- Posting again: an offer after each purchase, with Quick Sell's price
+	-- rules, shown only while it pays after the house's cut and the deposit.
+	---------------------------------------------------------------------------
+	-- The unit price to post at: just under the cheapest listing left after
+	-- the purchase ("lowest", Quick Sell's undercut), or the usual price
+	-- ("usual"); each falls back to the other.
+	function Sniper.RelistPrice(purchase, mode)
+		local hit = purchase.hit
+		local left = purchase.commodity and purchase.quantity or 0
+		local lowest
+		for _, row in ipairs(hit.rows or {}) do
+			if not row.own and IsPrice(row.price) and Deals.Whole(row.quantity, 1) then
+				if purchase.commodity then
+					local rest = row.quantity - left
+					left = max(0, left - row.quantity)
+					if rest > 0 and (not lowest or row.price < lowest) then lowest = row.price end
+				elseif row.auctionID ~= purchase.auctionID then
+					local unit = row.price / row.quantity
+					if not lowest or unit < lowest then lowest = unit end
+				end
+			end
+		end
+		local usual = Deals:Usual(purchase.key)
+		if not IsPrice(usual) then usual = nil end
+		local under = lowest and Undercut(floor(lowest), purchase.itemID)
+		if mode == "usual" then return usual or under end
+		return under or usual
+	end
+
+	-- The share of a sale the house keeps; an unknown house counts as neutral
+	-- (the larger cut), so an offer is never too hopeful.
+	function Sniper.Cut()
+		return M.HouseCut() or 0.15
+	end
+
+	-- Gain of posting `quantity` units at `price` each, of an offer that cost
+	-- `cost` for `bought` units: what the sale brings after the cut, less the
+	-- deposit and the share of the cost.
+	function Sniper.Profit(price, quantity, cost, bought, deposit, cut)
+		return floor(price * quantity * (1 - cut)) - deposit - floor(cost * quantity / bought + 0.5)
+	end
+
+	function Sniper:Offer(purchase)
+		local mode = M.db.snipeRelist
+		if mode ~= "lowest" and mode ~= "usual" then return end
+		local price = self.RelistPrice(purchase, mode)
+		if not IsPrice(price) then return end
+		local hit = purchase.hit
+		self.offers[#self.offers + 1] = {
+			key = purchase.key, itemID = purchase.itemID, commodity = purchase.commodity, link = hit.link,
+			quantity = purchase.quantity, cost = purchase.total, price = price,
+			name = hit.name, icon = hit.icon, quality = hit.quality, market = RealmKey(),
+		}
+	end
+
+	-- A bag slot with the bought item: the same link for an item, any stack
+	-- for a commodity.
+	function Sniper.FindInBags(offer)
+		for bag = 0, NUM_BAG_SLOTS or 4 do
+			for slot = 1, E.PlainCall(C_Container.GetContainerNumSlots, bag) or 0 do
+				local info = E.PlainCall(C_Container.GetContainerItemInfo, bag, slot)
+				if Deals.ReadableTable(info) and info.itemID == offer.itemID and not info.isLocked
+					and (offer.commodity or not offer.link or info.hyperlink == offer.link) then
+					return ItemLocationFor(bag, slot)
+				end
+			end
+		end
+	end
+
+	-- What posting the first offer would do now: location, units, deposit and
+	-- profit (location nil while the item isn't in your bags yet).
+	function Sniper:OfferState(offer)
+		local location = self.FindInBags(offer)
+		if not location then return end
+		local quantity = offer.quantity
+		if offer.commodity then quantity = min(quantity, Get(AH.GetAvailablePostCount, location) or 0) end
+		if quantity < 1 then return end
+		local duration = M.db.duration or 2
+		local deposit
+		if offer.commodity then
+			deposit = Get(AH.CalculateCommodityDeposit, offer.itemID, duration, quantity)
+		else
+			deposit = Get(AH.CalculateItemDeposit, location, duration, quantity)
+		end
+		if type(deposit) ~= "number" then return end
+		return { location = location, quantity = quantity, deposit = deposit, duration = duration, unit = offer.price,
+			profit = self.Profit(offer.price, quantity, offer.cost, offer.quantity, deposit, self.Cut()) }
+	end
+
+	-- Offers that would not pay go away (said once); the first one left is shown.
+	function Sniper:CheckOffers()
+		local index = 1
+		while self.offers[index] do
+			local offer = self.offers[index]
+			local state = self:OfferState(offer)
+			if state and state.profit <= 0 then
+				table.remove(self.offers, index)
+				M:Print(L["%s: no profit after the house's cut and the deposit, so no offer to post it."]:format(offer.name or L["Item %s"]:format(offer.itemID)))
+			else
+				offer.state = state
+				index = index + 1
+			end
+		end
+	end
+
+	-- One click: posts the first offer.
+	function Sniper:Post()
+		local offer = self.offers[1]
+		if not offer or not self:Usable() then return end
+		local state = self:OfferState(offer)
+		if not state then
+			M:SetStatus(L["The bought item isn't in your bags yet."])
+			return
+		end
+		if state.profit <= 0 then
+			table.remove(self.offers, 1)
+			M:SetStatus(L["No profit after the house's cut and the deposit. Not posted."])
+			return self:Refresh()
+		end
+		if not AHReady() then
+			M:SetStatus(L["The auction house is busy. Click Post again in a moment."])
+			return
+		end
+		local ok, result
+		if offer.commodity then
+			ok, result = pcall(AH.PostCommodity, state.location, state.duration, state.quantity, state.unit)
+			local frame = AuctionHouseFrame and AuctionHouseFrame.CommoditiesSellFrame
+			if ok and result and frame and frame.CachePendingPost then
+				Call(frame.CachePendingPost, frame, state.location, state.duration, state.quantity, state.unit)
+			end
+		else
+			local buyout = state.unit * state.quantity
+			ok, result = pcall(AH.PostItem, state.location, state.duration, state.quantity, nil, buyout)
+			local frame = AuctionHouseFrame and AuctionHouseFrame.ItemSellFrame
+			if ok and result and frame and frame.CachePendingPost then
+				Call(frame.CachePendingPost, frame, state.location, state.duration, state.quantity, nil, buyout)
+			end
+		end
+		if not ok then
+			M:SetStatus(L["Posting failed."])
+			E:Debug("Auction sniper post:", result)
+			return
+		end
+		table.remove(self.offers, 1)
+		RememberPost(offer.market, offer.key, state.unit, state.quantity)
+		M:SetStatus(L["Posted %d x %s at %s each."]:format(state.quantity, offer.name or L["Item %s"]:format(offer.itemID), Money(state.unit)))
+		self:Refresh()
+	end
+
+	function Sniper:SkipOffer()
+		table.remove(self.offers, 1)
+		self:Refresh()
+	end
+
+	-- The auction window closed: the run stops, hits and an open quote go.
+	function Sniper:OnClosed()
+		self:Stop(L["Sniper stopped: the auction house closed."])
+		wipe(self.hits)
+	end
+	-- Sniper core: end
+
+	---------------------------------------------------------------------------
+	-- Sniper page: Start/Stop and the session's spending, the watched items
+	-- (the watch list, with the Sniper's settings), the hits with a Buy button
+	-- each, the large "Buy next hit" button (also a key in Key Bindings) and
+	-- the offer to post a bought item again.
+	---------------------------------------------------------------------------
+	local function KeyHint()
+		local key = E.PlainCall(GetBindingKey, "ELDOUI_AUCTION_SNIPE")
+		if type(key) ~= "string" or key == "" then return "" end
+		local text = E.PlainCall(GetBindingText, key) or key
+		return (" (%s)"):format(text)
+	end
+
+	function Sniper:Live()
+		return self.frame and self.frame:IsVisible() and self:Usable()
+	end
+
+	-- Pulses the Buy button for a few seconds.
+	function Sniper:Flash()
+		local glow = self.glow
+		if not glow or not self.frame or not self.frame:IsVisible() then return end
+		glow.pulse:Stop()
+		glow.pulse:Play()
+		glow.until_ = GetTime() + 3
+		C_Timer.After(3.05, function()
+			if glow.until_ and GetTime() >= glow.until_ then glow.pulse:Stop(); glow:SetAlpha(0) end
+		end)
+	end
+
+	function Sniper:TargetRows()
+		local rows = {}
+		for key in pairs(Deals:WatchTargets() or {}) do
+			local rule = Deals.Rule(key)
+			local target = rule and self.Target(key)
+			if target then
+				local hit = self.hits[key]
+				local row = {
+					key = key, itemID = target.itemID, itemKey = target.itemKey, rule = rule, limit = Deals:Target(key),
+					bought = self.bought[key], hit = hit, price = hit and hit.unit,
+				}
+				Deals:Describe(row)
+				rows[#rows + 1] = row
+			end
+		end
+		return rows
+	end
+
+	-- "200 / 5g": the item's most units and most gold.
+	local function MaxText(rule)
+		local parts = {}
+		if rule.maxQty then parts[#parts + 1] = Abbreviate(rule.maxQty) end
+		if rule.maxSpend then parts[#parts + 1] = Money(rule.maxSpend) end
+		if #parts == 0 then return L["No limit"] end
+		return table.concat(parts, " / ")
+	end
+
+	function Sniper:Refresh()
+		if not self.frame then return end
+		self.start:SetText(self.running and L["Stop sniper"] or L["Start sniper"])
+		Kit.SetButtonKind(self.start, self.running and "danger" or "primary")
+		local spent = L["Spent %s of %s"]:format(Money(self.spent), Money(self.SessionLimit()))
+		self.session:SetText(spent)
+		local state
+		if self.running and self.searching then
+			local row = { itemID = self.searching.itemID, itemKey = self.searching.itemKey }
+			Deals:Describe(row)
+			state = L["Searching %s..."]:format(Deals:Name(row))
+		elseif self.running then
+			state = L["Running: a search every %d s."]:format(self.Interval())
+		else
+			state = L["Stopped."]
+		end
+		self.state:SetText(state)
+		if not self.frame:IsVisible() then return end
+		self.targets:SetItems(self:TargetRows())
+		self.hitList:SetItems(self:HitList())
+		-- The big button: what the next press does.
+		local purchase, label, enabled = self.purchase, nil, false
+		if purchase and purchase.state == "confirm" then
+			label, enabled = L["Confirm: %d × %s for %s"]:format(purchase.quantity, Deals:Name(purchase.hit), Money(purchase.total)), true
+		elseif purchase then
+			label = purchase.state == "quote" and L["Checking the price..."] or L["Buying..."]
+		else
+			local hit = self:NextHit()
+			if hit and hit.commodity then
+				label, enabled = L["Buy %d × %s for %s"]:format(hit.quantity, Deals:Name(hit), Money(hit.total)), true
+			elseif hit then
+				label, enabled = L["Buy %s for %s"]:format(Deals:Name(hit), Money(hit.total)), true
+			else
+				label = L["No hit to buy"]
+			end
+		end
+		self.buy:SetText(label .. KeyHint())
+		self.buy:SetEnabled(enabled and self:Usable() or false)
+		self.cancel:SetShown(purchase ~= nil and purchase.state ~= "buying")
+		-- The offer to post again.
+		self:CheckOffers()
+		local offer = self.offers[1]
+		local offerState = offer and offer.state
+		if offer then
+			local name = offer.name or L["Item %s"]:format(offer.itemID)
+			if offerState then
+				self.offerText:SetText(L["Post %d × %s at %s each: about %s profit after the cut and the deposit."]:format(
+					offerState.quantity, name, Money(offerState.unit), Money(offerState.profit)))
+			else
+				self.offerText:SetText(L["Post %s again at %s each once it is in your bags."]:format(name, Money(offer.price)))
+			end
+		end
+		self.offerBar:SetShown(offer ~= nil)
+		self.post:SetEnabled(offerState ~= nil and self:Usable())
+		if offer then self.post:SetText(L["Post for %s"]:format(Money(offerState and offerState.unit or offer.price))) end
+	end
+
+	function Sniper:ToggleSnipe(row)
+		if not self:Usable() then return end
+		local rule = Deals.Rule(row.key)
+		if not rule then return end
+		rule.snipe = not rule.snipe
+		Deals:SetRule(row.key, rule)
+		if not rule.snipe then self.hits[row.key] = nil end
+		self:Refresh()
+	end
+
+	function Sniper:Remove(row)
+		if not self:Usable() then return end
+		Deals:SetRule(row.key, nil)
+		self.hits[row.key] = nil
+		self:Refresh()
+	end
+
+	-- The editor: the limit (a fixed price or a percentage of the usual
+	-- price), the most units and gold for the item and Snipe on or off.
+	function Sniper:Edit(row)
+		if not self:Live() then return end
+		local editor = self.editor
+		local rule = Deals.Rule(row.key) or { percent = M.db.snipePercent or 80, snipe = true }
+		editor.key, editor.targets = row.key, Deals:WatchTargets()
+		if not editor.targets then return end
+		Deals:Describe(row)
+		editor.title:SetText(L["Sniper limit for %s"]:format(Deals:Name(row)))
+		editor.mode = rule.percent and "percent" or "fixed"
+		editor.amount:SetValue(rule.fixed or Deals:Target(row.key) or 0)
+		editor.percent:SetText(tostring(rule.percent or M.db.snipePercent or 80))
+		editor.maxQty:SetText(rule.maxQty and tostring(rule.maxQty) or "")
+		if rule.maxSpend then editor.maxSpend:SetValue(rule.maxSpend) else editor.maxSpend:Clear() end
+		editor.snipe:SetChecked(rule.snipe)
+		local usual = Deals:Usual(row.key)
+		editor.usual:SetText(usual and L["Usual price: %s"]:format(Money(usual)) or L["No usual price yet: search or scan on 3 days first."])
+		self:EditorMode()
+		editor:Show()
+	end
+
+	function Sniper:EditorMode()
+		local editor = self.editor
+		local percent = editor.mode == "percent"
+		Kit.SetButtonSelected(editor.fixedButton, not percent)
+		Kit.SetButtonSelected(editor.percentButton, percent)
+		editor.amount:SetShown(not percent)
+		editor.percent:SetShown(percent)
+		editor.percentLabel:SetShown(percent)
+	end
+
+	function Sniper:SaveEdit()
+		local editor = self.editor
+		if not editor:IsVisible() or not self:Live() or editor.targets ~= Deals:WatchTargets() then return end
+		local rule = { snipe = editor.snipe:GetChecked() and true or false }
+		if editor.mode == "percent" then
+			local percent = tonumber(editor.percent:GetText())
+			if not Deals.Whole(percent, 1) or percent > 100 then
+				M:SetStatus(L["Enter a percentage from 1 to 100."])
+				return
+			end
+			rule.percent = percent
+		else
+			local price = editor.amount:GetValue()
+			if not Deals.Whole(price, 1) then
+				M:SetStatus(L["Enter a price limit."])
+				return
+			end
+			rule.fixed = price
+		end
+		local qty = tonumber(editor.maxQty:GetText())
+		rule.maxQty = Deals.Whole(qty, 1) and qty or nil
+		local spend = editor.maxSpend:GetValue()
+		rule.maxSpend = Deals.Whole(spend, 1) and spend or nil
+		Deals:SetRule(editor.key, rule)
+		self.hits[editor.key] = nil
+		editor:Hide()
+		self:Refresh()
+	end
+
+	-- An item dropped on "Drop an item to snipe" (or the button clicked with
+	-- an item on the cursor).
+	function Sniper:AddCursor()
+		if not self:Live() then return end
+		local kind, id, link = E.PlainCallEach(GetCursorInfo)
+		if kind ~= "item" or not Deals.Whole(id, 1) then
+			M:SetStatus(L["Pick up an item from your bags and drop it here."])
+			return
+		end
+		link = type(link) == "string" and link or nil
+		local key = DBKeyFromLink(link, id)
+		if id == SNIPE_PET and key == id then return end
+		ClearCursor()
+		self:Edit({ key = key, itemID = id, link = link })
+	end
+
+	local function CreateSniperEditor(frame)
+		local editor = CreateFrame("Frame", nil, frame)
+		editor:SetSize(380, 214)
+		editor:SetPoint("TOPRIGHT", 0, -32)
+		editor:SetFrameLevel(frame:GetFrameLevel() + 12)
+		editor:EnableMouse(true)
+		E:SetPanelTemplate(editor)
+		editor.title = Text(editor, 13, "LEFT", true)
+		editor.title:SetPoint("TOPLEFT", 10, -8)
+		editor.title:SetPoint("TOPRIGHT", -10, -8)
+		editor.fixedButton = Button(editor, L["Fixed price"], 120)
+		editor.fixedButton:SetPoint("TOPLEFT", 10, -30)
+		editor.fixedButton:SetScript("OnClick", function() editor.mode = "fixed"; Sniper:EditorMode() end)
+		editor.percentButton = Button(editor, L["% of usual price"], 150)
+		editor.percentButton:SetPoint("LEFT", editor.fixedButton, "RIGHT", 4, 0)
+		editor.percentButton:SetScript("OnClick", function() editor.mode = "percent"; Sniper:EditorMode() end)
+		editor.amount = Deals.MoneyInput(editor, function() end)
+		editor.amount:SetPoint("TOPLEFT", 10, -60)
+		editor.percent = Input(editor, 60, true)
+		editor.percent:SetMaxLetters(3)
+		editor.percent:SetPoint("TOPLEFT", 10, -60)
+		editor.percentLabel = Text(editor, 12, "LEFT")
+		editor.percentLabel:SetPoint("LEFT", editor.percent, "RIGHT", 6, 0)
+		editor.percentLabel:SetText(L["% of the usual price"])
+		editor.usual = Grey(Text(editor, 12, "LEFT"))
+		editor.usual:SetPoint("TOPLEFT", 10, -86)
+		editor.usual:SetPoint("TOPRIGHT", -10, -86)
+		local qtyLabel = Text(editor, 12, "LEFT")
+		qtyLabel:SetPoint("TOPLEFT", 10, -110)
+		qtyLabel:SetText(L["Most units"])
+		editor.maxQty = Input(editor, 70, true)
+		editor.maxQty:SetMaxLetters(6)
+		editor.maxQty:SetPoint("TOPLEFT", 10, -126)
+		local spendLabel = Text(editor, 12, "LEFT")
+		spendLabel:SetPoint("TOPLEFT", 100, -110)
+		spendLabel:SetText(L["Most gold for this item"])
+		editor.maxSpend = Deals.MoneyInput(editor, function() end)
+		editor.maxSpend:SetPoint("TOPLEFT", 100, -126)
+		Tooltip(editor.maxQty, L["Most units"], L["Leave empty for no limit. Counts what the Sniper bought since you logged in or reset the limits."])
+		editor.snipe = Kit.Check(editor, L["Snipe this item"])
+		editor.snipe:SetPoint("TOPLEFT", 8, -154)
+		local save = Button(editor, L["Save"], 110, false, "primary")
+		save:SetPoint("BOTTOMLEFT", 10, 8)
+		save:SetScript("OnClick", function() Sniper:SaveEdit() end)
+		local cancel = Button(editor, L["Cancel"], 110)
+		cancel:SetPoint("LEFT", save, "RIGHT", 6, 0)
+		cancel:SetScript("OnClick", function() editor:Hide() end)
+		local boxes = { editor.percent, editor.maxQty }
+		for _, box in ipairs(editor.amount.boxes) do boxes[#boxes + 1] = box end
+		for _, box in ipairs(editor.maxSpend.boxes) do boxes[#boxes + 1] = box end
+		for _, box in ipairs(boxes) do
+			box:SetScript("OnEnterPressed", function() Sniper:SaveEdit() end)
+			box:SetScript("OnEscapePressed", function() editor:Hide() end)
+		end
+		editor:SetScript("OnHide", function()
+			for _, box in ipairs(boxes) do box:ClearFocus() end
+			editor.key, editor.targets = nil, nil
+		end)
+		editor:Hide()
+		return editor
+	end
+
+	function Sniper:Create(frame)
+		self.frame = frame
+		local start = Button(frame, L["Start sniper"], 130, false, "primary")
+		start:SetPoint("TOPLEFT", 0, -2)
+		start:SetScript("OnClick", function(_, mouse)
+			if E:IsOptionsLinkClick(start, mouse) then return end
+			if Sniper.running then Sniper:Stop(L["Sniper stopped."]) else Sniper:Start() end
+		end)
+		Tooltip(start, L["Start sniper"], L["Searches your items with Snipe on, one after another, while the auction house stays open. It never buys by itself: each purchase step is a click or a key press of yours."])
+		E:BindOptionsLink(start, { page = "module:Auction" })
+		self.start = start
+		local add = Button(frame, L["Drop an item to snipe"], 200)
+		add:SetPoint("LEFT", start, "RIGHT", 4, 0)
+		add:SetScript("OnClick", function() Sniper:AddCursor() end)
+		add:SetScript("OnReceiveDrag", function() Sniper:AddCursor() end)
+		self.state = Grey(Text(frame, 12, "LEFT"))
+		self.state:SetPoint("LEFT", add, "RIGHT", 10, 0)
+		local reset = Button(frame, L["Reset limits"], 110)
+		reset:SetPoint("TOPRIGHT", 0, -2)
+		reset:SetScript("OnClick", function() Sniper:ResetLimits() end)
+		Tooltip(reset, L["Reset limits"], L["Starts the session's spending and each item's most units and gold from zero. A reload does the same."])
+		self.session = Text(frame, 12, "RIGHT")
+		self.session:SetPoint("RIGHT", reset, "LEFT", -8, 0)
+
+		self.targets = CreateListView(frame, {
+			header = true,
+			columns = {
+				{ key = "name", title = "Name", flex = true, icon = function(row) return row.icon end,
+					text = function(row) return Deals:Name(row), QualityColor(row.quality) end,
+					sort = function(row) return Deals:Name(row):lower() end },
+				{ title = "Limit", width = 150, justify = "RIGHT", text = function(row) return Deals.LimitText(row.rule, row.limit) end,
+					sort = function(row) return row.limit or 0 end },
+				{ title = "Most", width = 110, justify = "RIGHT", text = function(row) return MaxText(row.rule) end },
+				{ title = "Bought", width = 110, justify = "RIGHT",
+					text = function(row) return row.bought and ("%s · %s"):format(Abbreviate(row.bought.qty), Money(row.bought.spend)) or "" end,
+					sort = function(row) return row.bought and row.bought.spend or 0 end },
+				{ title = "Snipe", width = 60, justify = "CENTER",
+					text = function(row)
+						if row.rule.snipe then return E:GameText(YES, L["Yes"]), E:TokenColor("good") end
+						return L["Off"], E:TokenColor("secondary")
+					end,
+					sort = function(row) return row.rule.snipe and 0 or 1 end },
+				{ width = 30 },
+			},
+			setupRow = function(row)
+				row.remove = Glyph(row, "x", 16)
+				row.remove.tip = L["Remove from watch list"]
+				row.remove:SetPoint("RIGHT", -6, 0)
+				row.remove:SetScript("OnClick", function() if row.item then Sniper:Remove(row.item) end end)
+			end,
+			onClick = function(entry, mouse)
+				if mouse == "RightButton" then Sniper:ToggleSnipe(entry) else Sniper:Edit(entry) end
+			end,
+			onEnter = function(entry, row)
+				GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
+				if entry.itemKey then SetItemKeyTooltip(GameTooltip, entry.itemKey) end
+				E:TooltipHint(GameTooltip, { L["Click"], L["Edit the limit"] }, { L["Right-click"], L["Snipe on or off"] })
+				GameTooltip:Show()
+			end,
+			empty = L["Drop an item here, or set a target price on the Shopping List's watch list."],
+		})
+		self.targets:SetPoint("TOPLEFT", 0, -30)
+		self.targets:SetPoint("TOPRIGHT", 0, -30)
+		self.targets:SetHeight(170)
+		self.targets.sortIndex = 1
+
+		local hitsTitle = Text(frame, 13, "LEFT", true)
+		hitsTitle:SetPoint("TOPLEFT", 0, -208)
+		hitsTitle:SetText(L["Hits"])
+		self.hitList = CreateListView(frame, {
+			header = true,
+			columns = {
+				{ key = "name", title = "Name", flex = true, icon = function(row) return row.icon end,
+					text = function(row) return Deals:Name(row), QualityColor(row.quality) end },
+				{ title = "Unit price", width = 118, justify = "RIGHT", text = function(row) return row.unit and Money(row.unit) or "" end },
+				{ title = "Limit", width = 118, justify = "RIGHT", text = function(row) return Money(row.limit) end },
+				{ title = "Quantity", width = 70, justify = "RIGHT", text = function(row)
+					if row.blocked then return L["Limit"], E:TokenColor("bad") end
+					return Abbreviate(row.quantity)
+				end },
+				{ title = "Total", width = 118, justify = "RIGHT", text = function(row) return row.blocked and "" or Money(row.total) end },
+				{ title = "", width = 80 },
+			},
+			setupRow = function(row)
+				row.buy = Button(row, L["Buy"], 70, false, "primary")
+				row.buy:SetScript("OnClick", function() if row.item then Sniper:Step(row.item) end end)
+			end,
+			layoutRow = function(row, columns)
+				local c = columns[#columns]
+				row.buy:ClearAllPoints()
+				row.buy:SetPoint("LEFT", row, "LEFT", c.x + 4, 0)
+				row.buy:SetHeight(max(16, M.db.rowHeight - 4))
+			end,
+			updateRow = function(row, hit)
+				row.buy:SetEnabled(not hit.blocked and (not Sniper.purchase or Sniper.purchase.key == hit.key))
+			end,
+			onEnter = function(hit, row)
+				GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
+				if hit.link then Call(GameTooltip.SetHyperlink, GameTooltip, hit.link) else SetItemKeyTooltip(GameTooltip, hit.itemKey) end
+				GameTooltip:AddLine(L["%d under your limit"]:format(hit.available), E:TokenColor("secondary"))
+				GameTooltip:Show()
+			end,
+			empty = L["No hits. Start the sniper to search your items."],
+		})
+		self.hitList:SetPoint("TOPLEFT", 0, -226)
+		self.hitList:SetPoint("BOTTOMRIGHT", 0, 74)
+
+		local buy = Button(frame, L["No hit to buy"], 420, true, "primary")
+		buy:SetPoint("BOTTOMLEFT", 0, 2)
+		buy:SetScript("OnClick", function() Sniper:Step() end)
+		Tooltip(buy, L["Buy the next sniper hit"], L["One press, one step: an item is bought at once; a commodity is first priced by the auction house, then the next press confirms it. You can also set a key under Key Bindings > AddOns."])
+		local glow = buy:CreateTexture(nil, "OVERLAY")
+		glow:SetAllPoints()
+		AccentTexture(glow, 0.35)
+		glow:SetAlpha(0)
+		glow.pulse = glow:CreateAnimationGroup()
+		glow.pulse:SetLooping("BOUNCE")
+		local fade = glow.pulse:CreateAnimation("Alpha")
+		fade:SetFromAlpha(0)
+		fade:SetToAlpha(1)
+		fade:SetDuration(0.35)
+		self.buy, self.glow = buy, glow
+		local cancel = Button(frame, L["Cancel"], 100)
+		cancel:SetPoint("LEFT", buy, "RIGHT", 6, 0)
+		cancel:SetScript("OnClick", function()
+			Sniper:DropPurchase()
+			M:SetStatus(L["Purchase canceled."])
+			Sniper:Refresh()
+		end)
+		cancel:Hide()
+		self.cancel = cancel
+
+		local offerBar = CreateFrame("Frame", nil, frame)
+		offerBar:SetPoint("BOTTOMLEFT", 0, 40)
+		offerBar:SetPoint("BOTTOMRIGHT", 0, 40)
+		offerBar:SetHeight(26)
+		self.offerBar = offerBar
+		local skip = Button(offerBar, L["Skip"], 70)
+		skip:SetPoint("RIGHT")
+		skip:SetScript("OnClick", function() Sniper:SkipOffer() end)
+		local post = Button(offerBar, L["Post"], 150, false, "primary")
+		post:SetPoint("RIGHT", skip, "LEFT", -4, 0)
+		post:SetScript("OnClick", function() Sniper:Post() end)
+		Tooltip(post, L["Post again"], L["Posts the bought item once, at Quick Sell's price rules and duration. Shown only while it pays after the house's cut and the deposit."])
+		self.post = post
+		self.offerText = Text(offerBar, 12, "LEFT")
+		self.offerText:SetPoint("LEFT")
+		self.offerText:SetPoint("RIGHT", post, "LEFT", -8, 0)
+		offerBar:Hide()
+
+		self.editor = CreateSniperEditor(frame)
+		frame:HookScript("OnHide", function() Sniper.editor:Hide() end)
+	end
+
+	function Sniper:OnShow()
+		self:Refresh()
+	end
+
+	-- The key "Buy the next sniper hit" (Key Bindings > AddOns > EldoUI).
+	function M:SnipeBinding()
+		if not self.active then return end
+		if not Sniper:Usable() then
+			E:Print(L["Open the auction house to buy sniper hits."])
+			return
+		end
+		Sniper:Step()
+	end
+end
+
+---------------------------------------------------------------------------
 -- Events
 ---------------------------------------------------------------------------
 local function SameAuctionVisit(visit, frame)
@@ -4389,6 +5555,7 @@ function M:OnAuctionHouseClosed()
 	if neutralKey then ScheduleNeutralPack(neutralKey) end
 	ClearWaiter()
 	itemSearch = nil
+	Sniper:OnClosed()
 	if Shopping.searchButton then Shopping.searchButton:Enable() end
 	if Cancelling.scanButton then Cancelling.scanButton:Enable() end
 	local ahf = AuctionHouseFrame
@@ -4475,6 +5642,13 @@ local AH_EVENTS = {
 		end
 	end,
 	OWNED_AUCTIONS_UPDATED = function() Cancelling:Update() end,
+	-- The Sniper's purchases: the answers to its own steps only.
+	COMMODITY_PRICE_UPDATED = function(unit, total) Sniper:OnPriceUpdated(unit, total) end,
+	COMMODITY_PRICE_UNAVAILABLE = function() Sniper:OnPurchaseFailed(true) end,
+	COMMODITY_PURCHASE_FAILED = function() Sniper:OnPurchaseFailed(true) end,
+	COMMODITY_PURCHASE_SUCCEEDED = function() Sniper:OnPurchased(true) end,
+	AUCTION_HOUSE_PURCHASE_COMPLETED = function(auctionID) Sniper:OnPurchased(false, auctionID) end,
+	AUCTION_HOUSE_SHOW_ERROR = function() Sniper:OnPurchaseFailed(false) end,
 	ITEM_KEY_ITEM_INFO_RECEIVED = RefreshNames,
 	AUCTION_HOUSE_POST_WARNING = function()
 		M:SetStatus(L["The game asks you to confirm this post."])
@@ -4485,6 +5659,7 @@ local AH_EVENTS = {
 	PLAYER_MONEY = function() M:UpdateMoney() end,
 	BAG_UPDATE_DELAYED = function()
 		if M.current == "Selling" then Selling:RebuildGrid() end
+		if M.current == "Sniper" then Sniper:Refresh() end
 	end,
 }
 
@@ -4706,6 +5881,7 @@ function M:OnDisable()
 	Deals.nativeItemSearch = nil
 	Shopping:ReleaseVisit()
 	itemSearch = nil
+	Sniper:Stop()
 	if Shopping.searchButton then Shopping.searchButton:Enable() end
 	self:RestoreBlizzard()
 end
@@ -4726,6 +5902,7 @@ function M:OnProfileChanged()
 		Selling:LayoutGrid()
 		Selling:UpdateDetails()
 	end
+	Sniper:Refresh()
 	if self.current then self:UpdateMoney() end
 	self:ApplyBlizzard()
 	self:UpdateShown()
@@ -4753,7 +5930,7 @@ function Deals.Classes()
 end
 
 M.options = {
-	{ type = "description", label = "Adds Shopping List, Quick Sell and Cancel Undercut tabs to the auction house. Every post, purchase, cancel and search is one click of yours." },
+	{ type = "description", label = "Adds Shopping List, Quick Sell, Cancel Undercut and Sniper tabs to the auction house. Every post, purchase and cancel is one click or key press of yours, and so is every search, except the Sniper's while you have it running." },
 	{ type = "execute", label = "Open Blizzard UI switches", desc = "Choose here whether EldoUI skins, moves or extends Blizzard's auction window (element \"Auction house\").",
 		func = function() E:ToggleConfig("blizzard") end },
 	{ type = "header", label = "Selling" },
@@ -4769,7 +5946,7 @@ M.options = {
 	{ type = "range", key = "underprice", label = "Low price warning", unit = "%", min = 0, max = 99, step = 1, zeroText = "Off",
 		desc = "Warns in Quick Sell and the game's Sell tab when your unit price is this far below the usual price." },
 	{ type = "select", key = "defaultTab", label = "Open the auction house on", desc = "Which tab is shown when you talk to an auctioneer.",
-		values = { none = "Blizzard's Buy tab", Shopping = "EldoUI Shopping List", Selling = "EldoUI Quick Sell", Cancelling = "EldoUI Cancel Undercut" } },
+		values = { none = "Blizzard's Buy tab", Shopping = "EldoUI Shopping List", Selling = "EldoUI Quick Sell", Cancelling = "EldoUI Cancel Undercut", Sniper = "EldoUI Sniper" } },
 	{ type = "header", label = "Deals and watch list" },
 	{ type = "range", key = "dealPercent", label = "Minimum percentage saved", unit = "%", min = 0, max = 99, step = 1,
 		desc = "How far below the usual price an item must be for Deals to show it." },
@@ -4782,7 +5959,20 @@ M.options = {
 	{ type = "toggle", key = "dealUsable", label = "Only deals I can use",
 		desc = "Show a deal only when the game says you can use the item." },
 	{ type = "select", key = "watchAlert", label = "Auction watch alerts", values = { chat = "Chat", toast = "Toast", off = "Off" },
-		desc = "How to notify you when a search or scan you started finds a watched item at your target price or lower." },
+		desc = "How to notify you when a search or scan you started, or the Sniper, finds a watched item at your target price or lower." },
+	{ type = "header", label = "Sniper" },
+	{ type = "description", label = "The Sniper tab searches the items you tick Snipe for while you have it running and the auction house is open, and lists what lies under each item's price limit. It never buys or posts by itself: each purchase step and each post is one click or key press of yours (Key Bindings > AddOns > Buy the next sniper hit)." },
+	{ type = "range", key = "snipeInterval", label = "Sniper search interval", unit = "s", min = 2, max = 60, step = 1,
+		desc = "Seconds between two sniper searches. Each search also waits for the game's auction house throttle." },
+	{ type = "range", key = "snipePercent", label = "Starting limit", unit = "%", min = 1, max = 100, step = 1,
+		desc = "The price limit a new sniper item starts with, as a percentage of its usual price. You can change each item's limit to a fixed price." },
+	{ type = "range", key = "snipeSessionGold", label = "Sniper gold per session", min = 1, max = 10000, step = 1,
+		desc = "The most gold the Sniper spends in all until you click Reset limits or reload." },
+	{ type = "toggle", key = "snipeSound", label = "Sniper sound", desc = "Plays a sound when the Sniper finds a new hit." },
+	{ type = "toggle", key = "snipeFlash", label = "Sniper flash", desc = "Flashes the game's taskbar icon and the Buy button when the Sniper finds a new hit or the price of a purchase is checked." },
+	{ type = "select", key = "snipeRelist", label = "Offer to post bought items",
+		values = { lowest = "Just under the cheapest listing", usual = "At the usual price", off = "Off" },
+		desc = "After a purchase, the Sniper offers to post the item again with Quick Sell's undercut and duration, only while it pays after the house's cut and the deposit." },
 	{ type = "header", label = "Tooltip" },
 	{ type = "toggle", key = "tooltip", label = "Auction price line",
 		disabled = function()

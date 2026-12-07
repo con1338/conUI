@@ -827,6 +827,7 @@ E:RegisterLocale("deDE", function() return {
 	["Buttons hidden in this layout"] = "In diesem Layout ausgeblendete Aktionstasten",
 	["Buttons out of sight are %s. %s or %s switches it."] = "Aktionstasten außer Sicht sind %s. %s oder %s schaltet das um.",
 	["Buttons out of sight are now %s. Their keys work either way."] = "Aktionstasten außer Sicht sind jetzt %s. Ihre Tasten funktionieren so oder so.",
+	["Buy the next sniper hit (auction house)"] = "Nächsten Sniper-Treffer kaufen (Auktionshaus)",
 	["By %s."] = "Von %s.",
 	["CC"] = "CC",
 	["CC2"] = "CC2",

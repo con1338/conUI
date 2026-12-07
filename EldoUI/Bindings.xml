@@ -35,6 +35,9 @@
 	<Binding name="ELDOUI_ADVENTURE_NEXT" category="ADDONS">
 		EldoUI:RunBinding("ADVENTURE_NEXT")
 	</Binding>
+	<Binding name="ELDOUI_AUCTION_SNIPE" category="ADDONS">
+		EldoUI:RunBinding("AUCTION_SNIPE")
+	</Binding>
 	<Binding name="ELDOUI_MOVEMODE" category="ADDONS">
 		EldoUI:RunBinding("MOVEMODE")
 	</Binding>
