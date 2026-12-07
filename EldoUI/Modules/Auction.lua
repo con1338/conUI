@@ -81,9 +81,15 @@ local M = E:NewModule("Auction", {
 		snipeFlash = true,
 		snipeLock = 0.5,            -- seconds before the key may buy a new or changed hit (0 = off)
 		snipeRelist = "lowest",     -- offer to post bought items: lowest (just under the cheapest listing), usual, off
+		-- Crafting Profit tab
+		craftMinMargin = 20,        -- a good plan earns at least this percent of what it costs
+		craftMinGold = 1,           -- and at least this much gold per crafted item
+		craftMaxCrafts = 5,         -- the most crafts one plan counts with
+		craftOwnFree = false,       -- your own materials cost nothing (off: their market value)
+		craftInterval = 2,          -- seconds between two searches of a profit check (at least 2)
 		underprice = 40,
 		rememberPrice = true,       -- use your last posted price when nobody else sells the item
-		defaultTab = "none",        -- open on this EldoUI tab, stored as: none, Shopping, Selling, Cancelling (spelling: ok)
+		defaultTab = "none",        -- open on this EldoUI tab, stored as: none, Shopping, Selling, Cancelling, Sniper, Crafting (spelling: ok)
 		tooltip = true,
 		tooltipUsual = true,
 		tooltipTrend = true,
@@ -121,11 +127,11 @@ end)()
 -- Duration index (what the API takes) -> hours, for the labels.
 local DURATION_HOURS = IS_FOREVER and { 2, 8, 24 } or { 12, 24, 48 }
 
-local TABS = { "Shopping", "Selling", "Cancelling", "Sniper" }
+local TABS = { "Shopping", "Selling", "Cancelling", "Sniper", "Crafting" }
 -- Names that say what each tab adds next to Blizzard's Buy, Sell and
 -- Auctions tabs; the keys stay the stored ones.
 local TAB_TITLES = E:TranslateValues({ Shopping = E.Key("Shopping List"), Selling = E.Key("Quick Sell"), Cancelling = E.Key("Cancel Undercut"),
-	Sniper = E.Key("Sniper") })
+	Sniper = E.Key("Sniper"), Crafting = E.Key("Crafting Profit") })
 
 ---------------------------------------------------------------------------
 -- Small helpers
@@ -277,13 +283,17 @@ end
 --                       table with the Sniper's settings (Deals.Rule)
 --   chars[charKey]     = { counts = { [itemID] = listed }, updated = time }
 --   recipes[itemID]    = crafting costs (below)
+--   known[charKey][profession] = { at = time, recipes = { [recipeID] =
+--                        { name, out = item made, n = average made,
+--                          r = { { id, count } } } } }: the recipes each
+--                        character knows, for the Crafting Profit tab
 --   fullScan, fullScanInfo[realm] = the last full scan and when it ran
 -- The Profession Planner adds shopping lists to `lists`; the Alts window
 -- and the bags read `chars`. Store() fills a missing part and never
 -- replaces one that is there.
 ---------------------------------------------------------------------------
 E:RegisterStore("auction", { owner = "Auction",
-	shape = "prices, posted and history per realm (other auction houses packed); lists, recent searches, favorites, recipes and watch targets; chars per character" })
+	shape = "prices, posted and history per realm (other auction houses packed); lists, recent searches, favorites, recipes and watch targets; chars and known recipes per character" })
 
 local function Store()
 	EldoUIDB.auction = EldoUIDB.auction or {}
@@ -865,6 +875,31 @@ function M:GetCraftingCost(itemID, selectedRecipe)
 	return floor(cost / max(recipe.n or 1, 1) + 0.5), complete, recipe
 end
 
+-- The profession a recipe belongs to (its name), for the known recipes.
+local function ProfessionOf(recipeID)
+	local info = Get(C_TradeSkillUI.GetProfessionInfoByRecipeID, recipeID)
+	if type(info) == "table" then
+		local name = E.Plain(info.parentProfessionName) or E.Plain(info.professionName)
+		if type(name) == "string" and name ~= "" then return name end
+	end
+	local base = Get(C_TradeSkillUI.GetBaseProfessionInfo)
+	local name = type(base) == "table" and E.Plain(base.professionName)
+	return type(name) == "string" and name ~= "" and name or "?"
+end
+
+-- The recipes one scan found learned replace this character's recipes of
+-- those professions (a recipe unlearned since then drops out).
+local function SaveKnown(found)
+	if not next(found) or not E.charKey then return end
+	local store = Store()
+	store.known = type(store.known) == "table" and store.known or {}
+	local mine = type(store.known[E.charKey]) == "table" and store.known[E.charKey] or {}
+	store.known[E.charKey] = mine
+	for profession, recipes in pairs(found) do mine[profession] = { at = time(), recipes = recipes } end
+	local page = M.pages and M.pages.Crafting
+	if page and page.frame then page:Refresh() end
+end
+
 local recipeScan
 function M:ScanRecipes()
 	local TS = C_TradeSkillUI
@@ -874,7 +909,7 @@ function M:ScanRecipes()
 	local ids = Get(TS.GetAllRecipeIDs) or Get(TS.GetFilteredRecipeIDs)
 	if type(ids) ~= "table" or #ids == 0 then return end
 	if recipeScan then recipeScan.ids = ids return end
-	recipeScan = { ids = ids, index = 0 }
+	recipeScan = { ids = ids, index = 0, known = {} }
 	local basic = Enum.CraftingReagentType and Enum.CraftingReagentType.Basic
 	local itemType = Enum.TradeskillRecipeType and Enum.TradeskillRecipeType.Item
 	local function Step()
@@ -886,6 +921,7 @@ function M:ScanRecipes()
 			local recipeID = scan.ids[scan.index]
 			if not recipeID then
 				recipeScan = nil
+				SaveKnown(scan.known)
 				return
 			end
 			local info = Get(TS.GetRecipeInfo, recipeID)
@@ -900,10 +936,20 @@ function M:ScanRecipes()
 					end
 				end
 				if any then
-					recipes[schematic.outputItemID] = {
-						name = schematic.name, n = ((schematic.quantityMin or 1) + (schematic.quantityMax or 1)) / 2,
-						r = reagents, t = time(),
-					}
+					local made = ((schematic.quantityMin or 1) + (schematic.quantityMax or 1)) / 2
+					recipes[schematic.outputItemID] = { name = schematic.name, n = made, r = reagents, t = time() }
+					if info and info.learned ~= false then
+						local profession = ProfessionOf(recipeID)
+						scan.known[profession] = scan.known[profession] or {}
+						local list = {}
+						for _, slot in ipairs(schematic.reagentSlotSchematics or {}) do
+							local first = slot.reagents and slot.reagents[1]
+							if first and first.itemID and reagents[first.itemID] then
+								list[#list + 1] = { id = first.itemID, count = slot.quantityRequired or 1 }
+							end
+						end
+						scan.known[profession][recipeID] = { name = schematic.name, out = schematic.outputItemID, n = made, r = list }
+					end
 				end
 			end
 		end
@@ -1537,9 +1583,9 @@ end
 ---------------------------------------------------------------------------
 -- Panel on top of Blizzard's auction window
 ---------------------------------------------------------------------------
-local Shopping, Selling, Cancelling, Sniper = {}, {}, {}, {}
+local Shopping, Selling, Cancelling, Sniper, Crafting = {}, {}, {}, {}, {}
 Shopping.deals = Deals
-local pages = { Shopping = Shopping, Selling = Selling, Cancelling = Cancelling, Sniper = Sniper }
+local pages = { Shopping = Shopping, Selling = Selling, Cancelling = Cancelling, Sniper = Sniper, Crafting = Crafting }
 M.pages = pages
 local HEADER, FOOTER, PAD = 28, 26, 8
 -- The dark rail behind the window's bottom tabs reaches this far past them.
@@ -5721,6 +5767,680 @@ do -- the Sniper's own locals end with its page
 	function M:GetBuyList(source)
 		return Sniper.lists[source]
 	end
+
+	-- For the Crafting Profit tab: the Sniper's tabs work here and now (the
+	-- window open with EldoUI's tabs), a search target for an item ID (its
+	-- item key and whether it is a commodity, nil while the game doesn't
+	-- know), the session's room and raising its gold limit.
+	function M:TabsUsable()
+		return Sniper:Usable()
+	end
+
+	function M.SearchTargetFor(itemID)
+		return Sniper.Target(itemID)
+	end
+
+	-- { left = copper the session limit still allows, spent, money = the
+	-- copper you carry (nil when unknown) }.
+	function M:SniperRoom()
+		local money = E.PlainCall(GetMoney)
+		return { left = max(0, Sniper.SessionLimit() - Sniper.spent), spent = Sniper.spent,
+			money = type(money) == "number" and money or nil }
+	end
+
+	local SNIPE_SESSION_GOLD_MAX = 10000   -- the top of the option "Sniper gold per session"
+
+	-- Raises "Sniper gold per session" to `gold` (never lowers it, at most the
+	-- option's 10000); returns the limit in gold.
+	function M:RaiseSniperLimit(gold)
+		gold = min(SNIPE_SESSION_GOLD_MAX, math.ceil(tonumber(gold) or 0))
+		if gold > Sniper.SessionLimit() / 10000 then self.db.snipeSessionGold = gold end
+		Sniper:Refresh()
+		return Sniper.SessionLimit() / 10000
+	end
+end
+
+---------------------------------------------------------------------------
+-- Crafting Profit: which recipes this character knows pay at the auction
+-- house now, how many to make and what to buy (the sums are in
+-- Modules/CraftProfit.lua). The rules at the top of this file hold here too:
+--   * The recipes are the ones the profession windows showed this
+--     character (ScanRecipes keeps them per character and profession).
+--   * "Check profit" is a click. The check then searches each product and
+--     material once, one at a time, at most one every craftInterval seconds
+--     (at least 2), only while the auction window of that visit stays open,
+--     only when the game's throttle is ready and no other search waits (the
+--     Sniper's and the player's own go first). It stops on Cancel, when the
+--     window closes and when the module goes off.
+--   * Nothing here buys, bids, confirms, posts or cancels an auction. "Make
+--     buy list" hands the plan's purchases to the Sniper's buy list
+--     (M:SetBuyList("crafting", ...)): the Sniper's key and buttons buy them,
+--     one press each, with its lock, price check and session gold.
+--   * Crafting stays a click in the profession window, posting a click on
+--     Quick Sell.
+---------------------------------------------------------------------------
+do -- the Crafting Profit page's own locals end with its page
+	-- Crafting profit core: begin
+	local CP = E.CraftProfit
+	local CRAFT_MIN_INTERVAL = 2      -- seconds between two searches of a check
+	local CRAFT_ITEM_WAIT = 10        -- ticks an item the game doesn't know yet may wait before it is skipped
+	local BIND_ON_PICKUP, BIND_QUEST = 1, 4
+	local DEPOSIT_SHARE = 0.15        -- estimate: 15 % of the vendor price per 12 hours
+
+	Crafting.results = {}   -- [itemID] = { rows, offers, units }: this visit's searches
+	Crafting.list = {}      -- the ranking (CraftProfit.Rank), nil before a check
+
+	-- The recipes this character knows: { id, name, result, count,
+	-- reagents = { { id, count } }, profession }.
+	function Crafting:Recipes()
+		local known = Store().known
+		local mine = type(known) == "table" and known[E.charKey]
+		local list = {}
+		if type(mine) ~= "table" then return list end
+		local professions = {}
+		for profession, entry in pairs(mine) do
+			if type(entry) == "table" and type(entry.recipes) == "table" then professions[#professions + 1] = profession end
+		end
+		table.sort(professions, function(a, b) return tostring(a) < tostring(b) end)
+		for _, profession in ipairs(professions) do
+			local recipes, ids = mine[profession].recipes, {}
+			for recipeID in pairs(recipes) do ids[#ids + 1] = recipeID end
+			table.sort(ids)
+			for _, recipeID in ipairs(ids) do
+				local recipe = recipes[recipeID]
+				if type(recipe) == "table" and Deals.Whole(recipe.out, 1) and type(recipe.r) == "table" and #recipe.r > 0 then
+					list[#list + 1] = { id = recipeID, name = recipe.name, result = recipe.out, count = recipe.n or 1,
+						reagents = recipe.r, profession = profession }
+				end
+			end
+		end
+		return list
+	end
+
+	-- True for an item that binds when picked up (or a quest item): it can't
+	-- go on the auction house. Nil while the game doesn't know the item yet.
+	function Crafting.Bound(itemID)
+		local bind = select(14, E.PlainCallEach(C_Item.GetItemInfo, itemID))
+		if type(bind) ~= "number" then
+			Call(C_Item.RequestLoadItemDataByID, itemID)
+			return nil
+		end
+		return bind == BIND_ON_PICKUP or bind == BIND_QUEST
+	end
+
+	-- Others' listings of one search as CraftProfit rows, cheapest first.
+	function Crafting.Listings(list, commodity)
+		local rows, offers, units = {}, 0, 0
+		for _, entry in ipairs(list or {}) do
+			local quantity = entry.quantity
+			if not entry.own and IsPrice(entry.price) and Deals.Whole(quantity, 1) then
+				if commodity then
+					rows[#rows + 1] = { unit = entry.price, quantity = quantity }
+				else
+					rows[#rows + 1] = { unit = entry.price / quantity, quantity = quantity, whole = true, price = entry.price }
+				end
+				offers, units = offers + 1, units + quantity
+			end
+		end
+		table.sort(rows, function(a, b) return a.unit < b.unit end)
+		return { rows = rows, offers = offers, units = units }
+	end
+
+	function Crafting.Interval()
+		local seconds = M.db.craftInterval
+		if type(seconds) ~= "number" or seconds ~= seconds then seconds = CRAFT_MIN_INTERVAL end
+		return max(CRAFT_MIN_INTERVAL, seconds)
+	end
+
+	-- The auction window of the check's visit is still open.
+	function Crafting:Open()
+		local frame = AuctionHouseFrame
+		return self.visit == M.Visit() and frame ~= nil and E.PlainCall(frame.IsShown, frame) == true
+	end
+
+	-- Check profit (a click): the searches begin with the next tick.
+	function Crafting:Check()
+		if self.running then return end
+		if not M:TabsUsable() then
+			M:SetStatus(L["Open the auction house to check crafting profit."])
+			return
+		end
+		local recipes = self:Recipes()
+		if #recipes == 0 then
+			M:SetStatus(L["No known recipes yet: open your profession windows once."])
+			return
+		end
+		self.queue = CP.SearchItems(recipes, Crafting.Bound, CP.SmeltMap(recipes))
+		self.index, self.waits, self.retried, self.skipped = 0, {}, {}, 0
+		wipe(self.results)
+		self.running, self.visit, self.nextAt, self.searching, self.checked = true, M.Visit(), 0, nil, nil
+		if self.ticker then self.ticker:Cancel() end
+		self.ticker = C_Timer.NewTicker(0.5, function() Crafting:Tick() end)
+		M:SetStatus(L["Checking crafting profit..."])
+		self:Tick()
+		self:Refresh()
+	end
+
+	-- Cancel (a click), the window closing, the module going off.
+	function Crafting:Stop(text)
+		if self.ticker then self.ticker:Cancel(); self.ticker = nil end
+		local was = self.running
+		self.running, self.searching = false, nil
+		if was and text then M:SetStatus(text) end
+		if was and self.index and self.index > 0 then self:Evaluate() end
+		self:Refresh()
+	end
+
+	-- The listings of a closed visit are gone: the ranking goes with them.
+	function Crafting:OnClosed()
+		self:Stop(L["Profit check stopped: the auction house closed."])
+		wipe(self.results)
+		self.list, self.selected, self.checked = nil, nil, nil
+	end
+
+	function Crafting:Tick()
+		if not self.running then return end
+		if not self:Open() then return self:Stop(L["Profit check stopped: the auction house closed."]) end
+		if self.searching or SearchBusy() or not AHReady() then return end
+		if GetTime() < (self.nextAt or 0) then return end
+		local itemID = self.queue[self.index + 1]
+		if not itemID then
+			self.checked = true
+			return self:Stop(L["Profit check done."])
+		end
+		local target = M.SearchTargetFor(itemID)
+		if not target or target.commodity == nil then
+			-- The game doesn't know the item yet: it gets a few ticks, then it is left out.
+			self.waits[itemID] = (self.waits[itemID] or 0) + 1
+			Call(C_Item.RequestLoadItemDataByID, itemID)
+			if self.waits[itemID] < CRAFT_ITEM_WAIT then return end
+			self.index = self.index + 1
+			self.skipped = self.skipped + 1
+			return self:Refresh()
+		end
+		self.index = self.index + 1
+		self.nextAt = GetTime() + self.Interval()
+		self.searching = target
+		M:SearchItem(target.itemKey, target.commodity, function(list) Crafting:OnResults(target, list) end)
+		self:Refresh()
+	end
+
+	function Crafting:OnResults(target, list)
+		if self.searching == target then self.searching = nil end
+		if not self.running or not self:Open() then return end
+		if list then
+			self.results[target.itemID] = self.Listings(list, target.commodity)
+		elseif not self.retried[target.itemID] then
+			-- No answer, or a search of the player's own took its turn: once more at the end.
+			self.retried[target.itemID] = true
+			self.queue[#self.queue + 1] = target.itemID
+		end
+		self:Refresh()
+	end
+
+	-- What a vendor sells the item for (the Merchant module's saved prices).
+	function Crafting.VendorBuy(itemID)
+		local planner = E.ProfessionPlanner
+		local price
+		if planner and type(planner.VendorPrice) == "function" then
+			price = Get(planner.VendorPrice, planner, itemID)
+		else
+			price = EldoUIDB.vendorBuy and EldoUIDB.vendorBuy[itemID]
+		end
+		price = tonumber(price)
+		return price and price > 0 and price or nil
+	end
+
+	-- This character's bags and bank (the Profession Planner's count without
+	-- other characters: what you hold here can go into the craft).
+	function Crafting.Have(itemID)
+		local planner = E.ProfessionPlanner
+		local count
+		if planner and type(planner.Have) == "function" then
+			local _, mine = Get(planner.Have, planner, itemID, { includeBank = true, countAlts = false })
+			count = mine
+		else
+			count = Get(C_Item.GetItemCount, itemID, true)
+		end
+		count = tonumber(count)
+		return count and count > 0 and count or 0
+	end
+
+	-- The deposit of one unit: the game's own for a commodity, else an
+	-- estimate from the vendor price (the game computes an item's deposit
+	-- only for an item in your bags).
+	function Crafting.Deposit(itemID)
+		local duration = M.db.duration or 2
+		local target = M.SearchTargetFor(itemID)
+		if target and target.commodity then
+			local deposit = Get(AH.CalculateCommodityDeposit, itemID, duration, 1)
+			if type(deposit) == "number" and deposit >= 0 and deposit < math.huge then return deposit, false end
+		end
+		-- select() of an item the game doesn't know yet gives nothing at all.
+		local sell = select(11, E.PlainCallEach(C_Item.GetItemInfo, itemID))
+		sell = tonumber(sell) or 0
+		return math.ceil(sell * DEPOSIT_SHARE * (DURATION_HOURS[duration] or 8) / 12), true
+	end
+
+	function Crafting.Settings()
+		local db = M.db
+		return CP.Settings({ minMargin = db.craftMinMargin, minGold = db.craftMinGold, maxCrafts = db.craftMaxCrafts, ownFree = db.craftOwnFree })
+	end
+
+	-- What CraftProfit reads: this visit's listings, the saved usual prices,
+	-- vendor prices, your stock and the learned recipes for smelting.
+	function Crafting:Context(recipes)
+		local smelt = CP.SmeltMap(recipes)
+		local cache = {}
+		local ctx = {
+			settings = self.Settings(),
+			cut = M.HouseCut() or CP.UNKNOWN_CUT,
+			undercut = function(price, itemID) return Undercut(price, itemID) end,
+			deposit = function(itemID) return (self.Deposit(itemID)) end,
+			smelt = function(itemID) return smelt[itemID] end,
+			bound = self.Bound,
+		}
+		function ctx.info(itemID)
+			local entry = cache[itemID]
+			if entry then return entry end
+			local found = self.results[itemID]
+			local saved = M:GetPriceInfo(itemID)
+			entry = {
+				rows = found and found.rows, offers = found and found.offers, units = found and found.units,
+				usual = saved and IsPrice(saved.usual) and saved.usual or nil,
+				vendor = self.VendorBuy(itemID), have = self.Have(itemID),
+				name = Get(C_Item.GetItemNameByID, itemID),
+			}
+			cache[itemID] = entry
+			return entry
+		end
+		return ctx
+	end
+
+	-- The ranking from the listings read so far.
+	function Crafting:Evaluate()
+		local recipes = self:Recipes()
+		local selected = self.selected and self.selected.recipe.id
+		self.list = CP.Rank(self:Context(recipes), recipes)
+		self.selected = nil
+		for _, entry in ipairs(self.list) do
+			if entry.recipe.id == selected then self.selected = entry end
+		end
+		self.selected = self.selected or (self.list[1] and self.list[1].status == "good" and self.list[1]) or nil
+		self:Refresh()
+	end
+
+	-- The Sniper's room for the buy list that is left: what its open orders
+	-- may still cost against the session's gold and the gold you carry.
+	function Crafting:Budget()
+		local orders = M:GetBuyList("crafting")
+		if not orders then return end
+		local left = 0
+		for _, order in ipairs(orders) do left = left + order.maxUnit * max(0, order.quantity - order.bought) end
+		return CP.Budget(left, M:SniperRoom())
+	end
+
+	-- Make buy list (a click): the plan's auction house purchases go to the
+	-- Sniper's buy list, each at most the highest unit price the plan used.
+	-- It replaces the buy list of the plan before.
+	function Crafting:MakeBuyList(entry)
+		if not entry or entry.status ~= "good" then return end
+		local orders, total, vendor = CP.Orders(entry.plan)
+		self.vendor, self.planned = vendor, { recipe = entry.recipe, crafts = entry.plan.crafts, total = total }
+		if #orders == 0 then
+			M:SetBuyList("crafting", nil)
+			M:SetStatus(L["Nothing to buy at the auction house for this plan."])
+			return self:Refresh()
+		end
+		for _, order in ipairs(orders) do
+			order.name = order.name or Get(C_Item.GetItemNameByID, order.itemID)
+		end
+		M:SetBuyList("crafting", orders)
+		local budget = self:Budget()
+		if budget and budget.sessionShort > 0 then
+			M:SetStatus(L["The buy list may cost up to %s, more than the Sniper's session limit still allows (%s short)."]:format(
+				Money(total), Money(budget.sessionShort)))
+		else
+			M:SetStatus(L["Buy list for the Sniper: %d items, at most %s. Buy them with the Sniper key."]:format(#orders, Money(total)))
+		end
+		self:Refresh()
+	end
+
+	-- Raise limit (a click): the Sniper's session gold, just enough for the
+	-- buy list that is left.
+	function Crafting:RaiseLimit()
+		local budget = self:Budget()
+		if not (budget and budget.raiseTo) then return end
+		local gold = M:RaiseSniperLimit(budget.raiseTo)
+		M:SetStatus(L["Sniper gold per session is now %s."]:format(Money(gold * 10000)))
+		self:Refresh()
+	end
+
+	-- Pin (a click): the recipe with its crafts in the Profession Planner, so
+	-- its tracker shows the craft step.
+	function Crafting:Pin(entry)
+		local planner = E.ProfessionPlanner
+		if not (entry and entry.plan and planner and planner.active and type(planner.Pin) == "function") then
+			M:SetStatus(L["The Profession Planner is off."])
+			return
+		end
+		local recipe = entry.recipe
+		planner:Pin(recipe.id, entry.plan.crafts, { name = recipe.name, result = recipe.result, count = recipe.count, reagents = recipe.reagents })
+		M:SetStatus(L["Pinned in the Profession Planner: %d × %s."]:format(entry.plan.crafts, recipe.name or ("#" .. recipe.id)))
+	end
+	-- Crafting profit core: end
+
+	---------------------------------------------------------------------------
+	-- Crafting Profit page: Check profit, the ranking of the known recipes,
+	-- the materials of the selected one, and its buy list for the Sniper.
+	---------------------------------------------------------------------------
+	local STATUS_TEXT = {
+		soulbound = E.Key("Soulbound"), noprice = E.Key("No sale price"),
+		short = E.Key("Materials missing"), unprofitable = E.Key("Not worth it"),
+	}
+	local LIMIT_TEXT = {
+		max = E.Key("Most crafts reached (option Most crafts per recipe)."),
+		material = E.Key("More would run out of listed materials."),
+		price = E.Key("More would buy dearer listings and miss your thresholds."),
+	}
+
+	local function Faded(text) return text, E:TokenColor("secondary") end
+
+	local function ItemName(itemID)
+		return Get(C_Item.GetItemNameByID, itemID) or L["Item %s"]:format(itemID)
+	end
+
+	local function ItemIcon(itemID)
+		return Get(C_Item.GetItemIconByID, itemID)
+	end
+
+	local function Percent(margin)
+		if margin == math.huge then return "∞" end
+		return ("%d %%"):format(floor(margin + 0.5))
+	end
+
+	-- Where a material comes from, in words.
+	local function SourceText(line)
+		local parts = {}
+		if line.have > 0 then parts[#parts + 1] = L["have %d"]:format(line.have) end
+		if line.short then
+			parts[#parts + 1] = L["missing %d"]:format(line.buy)
+		elseif line.source == "ah" then
+			parts[#parts + 1] = L["buy %d"]:format(line.quantity)
+		elseif line.source == "vendor" then
+			parts[#parts + 1] = L["buy at a vendor %d"]:format(line.buy)
+		elseif line.source == "smelt" then
+			parts[#parts + 1] = L["smelt %d × %s"]:format(line.crafts, line.recipe.name or "?")
+		end
+		return table.concat(parts, " · ")
+	end
+
+	-- The plan's materials as rows; smelted ones with their ore under them.
+	local function MaterialRows(plan)
+		local rows = {}
+		local function Add(line, depth)
+			rows[#rows + 1] = { line = line, depth = depth, itemID = line.id }
+			for _, sub in ipairs(line.sub or {}) do Add(sub, depth + 1) end
+		end
+		for _, line in ipairs(plan and plan.materials or {}) do Add(line, 0) end
+		return rows
+	end
+
+	function Crafting:Create(frame)
+		self.frame = frame
+		local check = Button(frame, L["Check profit"], 140, false, "primary")
+		check:SetPoint("TOPLEFT", 0, -2)
+		check:SetScript("OnClick", function()
+			if Crafting.running then Crafting:Stop(L["Profit check canceled."]) else Crafting:Check() end
+		end)
+		Tooltip(check, L["Check profit"], L["Searches the products and materials of the recipes you know, each once, one after another, while the auction house stays open. It never buys: a buy list goes to the Sniper, where each purchase is a press of yours."])
+		self.check = check
+		self.state = Grey(Text(frame, 12, "LEFT"))
+		self.state:SetPoint("LEFT", check, "RIGHT", 10, 0)
+		local own = Kit.Check(frame, L["Count your own materials as free"],
+			L["Off: materials in your bags and bank cost what they would sell for. On: they cost nothing, so the profit looks higher than it is."],
+			function(on)
+				M.db.craftOwnFree = on
+				if Crafting.list then Crafting:Evaluate() end
+			end)
+		own:SetPoint("TOPRIGHT", -250, -2)
+		self.own = own
+
+		self.ranking = CreateListView(frame, {
+			header = true, itemKind = "crafting",
+			columns = {
+				{ key = "name", title = "Recipe", flex = true, icon = function(entry) return ItemIcon(entry.recipe.result) end,
+					text = function(entry) return entry.recipe.name or ItemName(entry.recipe.result) end,
+					sort = function(entry) return tostring(entry.recipe.name or ""):lower() end },
+				{ title = "Crafts", width = 120, justify = "RIGHT",
+					text = function(entry)
+						if entry.status == "good" then return tostring(entry.plan.crafts), E:TokenColor("good") end
+						return Faded(L[STATUS_TEXT[entry.status]])
+					end,
+					sort = function(entry) return entry.status == "good" and entry.plan.crafts or 0 end },
+				{ title = "Cost", width = 100, justify = "RIGHT",
+					text = function(entry)
+						if not entry.plan then return "" end
+						if entry.status ~= "good" then return Faded(Money(entry.plan.cost)) end
+						return Money(entry.plan.cost)
+					end,
+					sort = function(entry) return entry.plan and entry.plan.cost or 0 end },
+				{ title = "Revenue", width = 100, justify = "RIGHT",
+					text = function(entry)
+						if not entry.plan then return "" end
+						if entry.status ~= "good" then return Faded(Money(entry.plan.revenue)) end
+						return Money(entry.plan.revenue)
+					end,
+					sort = function(entry) return entry.plan and entry.plan.revenue or 0 end },
+				{ title = "Profit", width = 100, justify = "RIGHT",
+					text = function(entry)
+						if not entry.plan then return "" end
+						local profit = entry.plan.profit
+						local text = profit < 0 and ("-" .. Money(-profit)) or Money(profit)
+						if entry.status ~= "good" then return Faded(text) end
+						return text, E:TokenColor("good")
+					end,
+					sort = function(entry) return entry.status == "good" and entry.plan.profit or -math.huge end },
+				{ title = "Margin", width = 60, justify = "RIGHT",
+					text = function(entry)
+						if not entry.plan then return "" end
+						if entry.status ~= "good" then return Faded(Percent(entry.plan.margin)) end
+						return Percent(entry.plan.margin)
+					end,
+					sort = function(entry) return entry.plan and entry.plan.margin or -math.huge end },
+				{ title = "Listed", width = 60, justify = "RIGHT",
+					text = function(entry) return entry.offers and tostring(entry.offers) or "" end,
+					sort = function(entry) return entry.offers or -1 end },
+			},
+			onClick = function(entry)
+				Crafting.selected = entry
+				Crafting:Refresh()
+			end,
+			isSelected = function(entry) return entry == Crafting.selected end,
+			onEnter = function(entry, row) Crafting:RecipeTooltip(entry, row) end,
+			empty = L["Click Check profit to search the products and materials of the recipes you know."],
+		})
+		self.ranking:SetPoint("TOPLEFT", 0, -30)
+		self.ranking:SetPoint("TOPRIGHT", 0, -30)
+		self.ranking:SetHeight(190)
+
+		self.title = Text(frame, 13, "LEFT", true)
+		self.title:SetPoint("TOPLEFT", 0, -228)
+		self.title:SetPoint("RIGHT", 0, 0)
+		self.materials = CreateListView(frame, {
+			header = true, itemKind = "crafting",
+			columns = {
+				{ title = "Material", flex = true, icon = function(row) return ItemIcon(row.line.id) end,
+					text = function(row)
+						local name = row.line.name or ItemName(row.line.id)
+						if row.depth > 0 then name = "   " .. name end
+						if row.line.short then return name, E:TokenColor("bad") end
+						return name
+					end },
+				{ title = "Need", width = 60, justify = "RIGHT", text = function(row) return tostring(row.line.need) end },
+				{ title = "Source", width = 220, text = function(row) return SourceText(row.line) end },
+				{ title = "Up to", width = 100, justify = "RIGHT",
+					text = function(row)
+						local unit = row.line.maxUnit or row.line.vendorUnit
+						return unit and Money(unit) or ""
+					end },
+				{ title = "Cost", width = 100, justify = "RIGHT", text = function(row) return Money(row.line.cost) end },
+			},
+			onEnter = function(row, button)
+				GameTooltip:SetOwner(button, "ANCHOR_RIGHT")
+				Call(GameTooltip.SetItemByID, GameTooltip, row.line.id)
+				local line = row.line
+				if line.have > 0 then
+					GameTooltip:AddLine(M.db.craftOwnFree and L["Your own: counted as free."]
+						or L["Your own: counted at %s, what they would sell for."]:format(Money(line.haveValue)), E:TokenColor("secondary"))
+				end
+				if line.source == "ah" then
+					GameTooltip:AddLine(L["Bought from the cheapest listings up: %s in all, the dearest at %s each."]:format(
+						Money(line.buyCost), Money(line.maxUnit)), E:TokenColor("secondary"))
+				elseif line.source == "vendor" then
+					GameTooltip:AddLine(L["Buy at a vendor: not on the buy list."], E:TokenColor("warn"))
+				elseif line.source == "smelt" then
+					GameTooltip:AddLine(L["Buying the ore and smelting it costs less than buying the bars."], E:TokenColor("secondary"))
+				elseif line.short then
+					GameTooltip:AddLine(L["Only %d listed at the auction house."]:format(line.available or 0), E:TokenColor("bad"))
+				end
+				GameTooltip:Show()
+			end,
+			empty = L["Pick a recipe to see its materials."],
+		})
+		self.materials:SetPoint("TOPLEFT", 0, -246)
+		self.materials:SetPoint("BOTTOMRIGHT", 0, 74)
+
+		self.summary = Text(frame, 12, "LEFT")
+		self.summary:SetPoint("BOTTOMLEFT", 0, 46)
+		self.summary:SetPoint("RIGHT", 0, 0)
+		self.note = Grey(Text(frame, 11, "LEFT"))
+		self.note:SetPoint("BOTTOMLEFT", 0, 32)
+		self.note:SetPoint("RIGHT", 0, 0)
+		self.note:SetText(L["Every profit is an estimate: the auction house doesn't say how much sells. Listed: other sellers' auctions of the product now."])
+
+		local make = Button(frame, L["Make buy list"], 160, true, "primary")
+		make:SetPoint("BOTTOMLEFT", 0, 2)
+		make:SetScript("OnClick", function() Crafting:MakeBuyList(Crafting.selected) end)
+		Tooltip(make, L["Make buy list"], L["Hands the materials to buy at the auction house to the Sniper's buy list, each at most the highest unit price this plan counted with. It replaces the buy list of the plan before. Buy them with the Sniper key or the Sniper tab's button, one press each."])
+		self.make = make
+		local raise = Button(frame, L["Raise limit"], 130)
+		raise:SetPoint("LEFT", make, "RIGHT", 6, 0)
+		raise:SetScript("OnClick", function() Crafting:RaiseLimit() end)
+		Tooltip(raise, L["Raise limit"], L["Raises the Sniper's gold per session just enough for this buy list."])
+		raise:Hide()
+		self.raise = raise
+		local pin = Button(frame, L["Pin in the planner"], 150)
+		pin:SetPoint("BOTTOMRIGHT", -110, 2)
+		pin:SetScript("OnClick", function() Crafting:Pin(Crafting.selected) end)
+		Tooltip(pin, L["Pin in the planner"], L["Pins the recipe with this number of crafts in the Profession Planner: its tracker shows what to buy and when to craft."])
+		self.pin = pin
+		local sniper = Button(frame, L["To the Sniper"], 104)
+		sniper:SetPoint("BOTTOMRIGHT", 0, 2)
+		sniper:SetScript("OnClick", function() M:ShowPage("Sniper") end)
+		self.toSniper = sniper
+	end
+
+	function Crafting:RecipeTooltip(entry, row)
+		GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
+		Call(GameTooltip.SetItemByID, GameTooltip, entry.recipe.result)
+		local grey = { E:TokenColor("secondary") }
+		local revenue = entry.revenue
+		if entry.status == "soulbound" then
+			GameTooltip:AddLine(L["Soulbound: it can't be sold at the auction house."], E:TokenColor("bad"))
+		elseif entry.status == "noprice" then
+			GameTooltip:AddLine(L["No sale price: nobody lists it now and it has no usual price yet."], E:TokenColor("bad"))
+		end
+		if revenue then
+			GameTooltip:AddLine(L["Sells at %s each: the lower of the cheapest listing after your undercut (%s) and the usual price (%s)."]:format(
+				Money(revenue.price), revenue.quick and Money(revenue.quick) or "-", revenue.usual and Money(revenue.usual) or "-"), unpack(grey))
+			local _, estimated = self.Deposit(entry.recipe.result)
+			GameTooltip:AddLine((estimated and L["Less the house's cut (%d %%) and a deposit of about %s each."]
+				or L["Less the house's cut (%d %%) and a deposit of %s each."]):format(floor(revenue.cut * 100 + 0.5), Money(revenue.deposit)), unpack(grey))
+			if revenue.offers then
+				GameTooltip:AddLine(L["Listed now by others: %d auctions, %d items."]:format(revenue.offers, revenue.units or 0), unpack(grey))
+			else
+				GameTooltip:AddLine(L["Not searched in this check."], unpack(grey))
+			end
+		end
+		local plan = entry.plan
+		if plan and entry.status == "good" then
+			GameTooltip:AddLine(L["%d crafts: %s profit, %s each, %s if every purchase costs its highest price."]:format(plan.crafts,
+				Money(plan.profit), Money(floor(plan.perUnit)), Money(plan.worstProfit)), E:TokenColor("good"))
+			if entry.limit and LIMIT_TEXT[entry.limit] then GameTooltip:AddLine(L[LIMIT_TEXT[entry.limit]], unpack(grey)) end
+		elseif plan and entry.status == "unprofitable" then
+			GameTooltip:AddLine(L["One craft misses your thresholds: at least %d %% margin and %s per item."]:format(
+				self.Settings().minMargin, Money(self.Settings().minGold * 10000)), E:TokenColor("warn"))
+		end
+		GameTooltip:AddLine(L["An estimate: the auction house doesn't say how much sells."], unpack(grey))
+		GameTooltip:Show()
+	end
+
+	function Crafting:Refresh()
+		if not self.frame then return end
+		self.check:SetText(self.running and L["Cancel"] or L["Check profit"])
+		Kit.SetButtonKind(self.check, self.running and "danger" or "primary")
+		self.check:SetEnabled(self.running or M:TabsUsable())
+		local state
+		if self.running then
+			local total = #(self.queue or {})
+			if self.searching then
+				state = L["Searching %d of %d: %s..."]:format(self.index, total, ItemName(self.searching.itemID))
+			else
+				state = L["Searching %d of %d..."]:format(self.index, total)
+			end
+		elseif self.list then
+			local good = 0
+			for _, entry in ipairs(self.list) do if entry.status == "good" then good = good + 1 end end
+			state = self.checked and L["%d of %d recipes pay."]:format(good, #self.list)
+				or L["Partly checked: %d of %d recipes pay."]:format(good, #self.list)
+		elseif #self:Recipes() == 0 then
+			state = L["No known recipes yet: open your profession windows once."]
+		else
+			state = L["Not checked in this visit."]
+		end
+		self.state:SetText(state)
+		self.own:SetChecked(M.db.craftOwnFree and true or false)
+		if not self.frame:IsVisible() then return end
+		self.ranking:SetItems(self.list or {})
+		local entry = self.selected
+		if entry then
+			local plan = entry.plan
+			self.title:SetText(entry.status == "good"
+				and L["%s: %d crafts"]:format(entry.recipe.name or ItemName(entry.recipe.result), plan.crafts)
+				or (entry.recipe.name or ItemName(entry.recipe.result)))
+			self.materials:SetItems(MaterialRows(plan))
+		else
+			self.title:SetText(L["Materials"])
+			self.materials:SetItems({})
+		end
+		-- The buy list: its most, the vendor errands and the Sniper's room.
+		local summary
+		local good = entry and entry.status == "good"
+		if good then
+			local orders, total, vendor = CP.Orders(entry.plan)
+			local parts = { L["Buy list: %d items, at most %s."]:format(#orders, Money(total)) }
+			for _, item in ipairs(vendor) do
+				parts[#parts + 1] = L["At a vendor: %d × %s (%s)."]:format(item.quantity, item.name or ItemName(item.itemID), Money(item.cost))
+			end
+			summary = table.concat(parts, "  ")
+		end
+		local budget = self:Budget()
+		if budget and budget.sessionShort > 0 then
+			summary = L["The Sniper's session limit is %s short for the buy list."]:format(Money(budget.sessionShort))
+		elseif budget and budget.moneyShort > 0 then
+			summary = L["You carry %s too little gold for the buy list."]:format(Money(budget.moneyShort))
+		end
+		self.summary:SetText(summary or "")
+		self.make:SetEnabled(good and M:TabsUsable() or false)
+		self.raise:SetShown(budget ~= nil and budget.sessionShort > 0)
+		self.pin:SetEnabled(good or false)
+	end
+
+	function Crafting:OnShow()
+		-- Bags, prices or options may have changed since the last look.
+		if self.list and not self.running then self:Evaluate() else self:Refresh() end
+	end
 end
 
 ---------------------------------------------------------------------------
@@ -5770,6 +6490,7 @@ function M:OnAuctionHouseClosed()
 	ClearWaiter()
 	itemSearch = nil
 	Sniper:OnClosed()
+	Crafting:OnClosed()
 	if Shopping.searchButton then Shopping.searchButton:Enable() end
 	if Cancelling.scanButton then Cancelling.scanButton:Enable() end
 	local ahf = AuctionHouseFrame
@@ -6096,6 +6817,7 @@ function M:OnDisable()
 	Shopping:ReleaseVisit()
 	itemSearch = nil
 	Sniper:Stop()
+	Crafting:Stop()
 	if Shopping.searchButton then Shopping.searchButton:Enable() end
 	self:RestoreBlizzard()
 end
@@ -6160,7 +6882,8 @@ M.options = {
 	{ type = "range", key = "underprice", label = "Low price warning", unit = "%", min = 0, max = 99, step = 1, zeroText = "Off",
 		desc = "Warns in Quick Sell and the game's Sell tab when your unit price is this far below the usual price." },
 	{ type = "select", key = "defaultTab", label = "Open the auction house on", desc = "Which tab is shown when you talk to an auctioneer.",
-		values = { none = "Blizzard's Buy tab", Shopping = "EldoUI Shopping List", Selling = "EldoUI Quick Sell", Cancelling = "EldoUI Cancel Undercut", Sniper = "EldoUI Sniper" } },
+		values = { none = "Blizzard's Buy tab", Shopping = "EldoUI Shopping List", Selling = "EldoUI Quick Sell", Cancelling = "EldoUI Cancel Undercut", Sniper = "EldoUI Sniper",
+			Crafting = "EldoUI Crafting Profit" } },
 	{ type = "header", label = "Deals and watch list" },
 	{ type = "range", key = "dealPercent", label = "Minimum percentage saved", unit = "%", min = 0, max = 99, step = 1,
 		desc = "How far below the usual price an item must be for Deals to show it." },
@@ -6189,6 +6912,18 @@ M.options = {
 	{ type = "select", key = "snipeRelist", label = "Offer to post bought items",
 		values = { lowest = "Just under the cheapest listing", usual = "At the usual price", off = "Off" },
 		desc = "After a purchase, the Sniper offers to post the item again with Quick Sell's undercut and duration, only while it pays after the house's cut and the deposit." },
+	{ type = "header", label = "Crafting Profit" },
+	{ type = "description", label = "The Crafting Profit tab ranks the recipes this character knows (open each profession window once) by what they earn at the auction house now. Check profit searches their products and materials once each while the auction house is open. Make buy list hands the materials to the Sniper; nothing is bought without a press of yours." },
+	{ type = "range", key = "craftMinMargin", label = "Least margin", unit = "%", min = 0, max = 500, step = 1,
+		desc = "A plan is good only when its profit is at least this share of what its materials cost." },
+	{ type = "range", key = "craftMinGold", label = "Least gold per item", min = 0, max = 1000, step = 1,
+		desc = "A plan is good only when each crafted item earns at least this much gold after the house's cut and the deposit." },
+	{ type = "range", key = "craftMaxCrafts", label = "Most crafts per recipe", min = 1, max = 100, step = 1,
+		desc = "The most crafts one plan counts with. Fewer when the listed materials run out or dearer listings would miss the two minimums." },
+	{ type = "toggle", key = "craftOwnFree", label = "Count your own materials as free",
+		desc = "Off: materials in your bags and bank cost what they would sell for. On: they cost nothing, so the profit looks higher than it is." },
+	{ type = "range", key = "craftInterval", label = "Profit check interval", unit = "s", min = 2, max = 30, step = 1,
+		desc = "Seconds between two searches of a profit check. Each search also waits for the game's auction house throttle." },
 	{ type = "header", label = "Tooltip" },
 	{ type = "toggle", key = "tooltip", label = "Auction price line",
 		disabled = function()
@@ -6210,8 +6945,12 @@ M.options = {
 	{ type = "toggle", key = "tooltipCrafting", label = "Crafting cost line", dependsOn = "craftingPrices",
 		desc = "For items you can craft: what the reagents cost at your saved auction or vendor prices, and the profit at the item's auction price. Needs Remember recipes (Crafting, below)." },
 	{ type = "header", label = "Crafting" },
-	{ type = "toggle", key = "craftingPrices", label = "Remember recipes", desc = "While a profession window is open, EldoUI notes which reagents each recipe needs. Used by the crafting cost line and the Crafting list in the Shopping List tab." },
-	{ type = "execute", confirm = true, label = "Forget recipes", desc = "Clears every remembered recipe.", func = function() wipe(Recipes()); M:Print(L["Recipes forgotten."]) end },
+	{ type = "toggle", key = "craftingPrices", label = "Remember recipes", desc = "While a profession window is open, EldoUI notes which reagents each recipe needs and which recipes this character knows. Used by the crafting cost line, the Crafting list in the Shopping List tab and the Crafting Profit tab." },
+	{ type = "execute", confirm = true, label = "Forget recipes", desc = "Clears every remembered recipe.", func = function()
+		wipe(Recipes())
+		Store().known = nil
+		M:Print(L["Recipes forgotten."])
+	end },
 	{ type = "description", label = "Full scan (Shopping List tab) asks the auction house for every listing at once. The game allows it once every 15 minutes." },
 	{ type = "header", label = "Look" },
 	{ type = "range", unit = "px", key = "rowHeight", label = "Row height", min = 16, max = 28, step = 1, desc = "Height of every list row." },
