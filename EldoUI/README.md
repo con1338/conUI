@@ -20,7 +20,7 @@ This README and the [player guide](docs/wiki/getting-started.md) describe EldoUI
 - **Saved data and backups.** Settings and journals live separately from the addon files. `/eui data` lists copies kept before saved-data updates and lets you restore them; the journal also has backup and export controls.
 - **English and German.** In conUI, this fork, EldoUI's own texts can be shown in German with its German pack, under General > EldoUI language.
 - **Other addon choices.** Setup offers profiles for supported addons such as Details! and BigWigs. The Other addons page lets you choose who handles recognized overlapping jobs.
-- **Fair play.** EldoUI only changes how the interface looks and where things sit, and shows only what the game gives addons. It never plays for you, and nothing acts without your click unless you turn it on.
+- **Fair play.** EldoUI only changes how the interface looks and where things sit, and shows only what the game gives addons. It never plays for you, and nothing acts without your click unless you turn it on. The Auction House Sniper searches by itself only after you click Start and only while the auction house is open; every purchase step and every post is still one click or key press of yours.
 
 What changed in each release is in the [changelog](CHANGELOG.md). Version 0.7.1000 starts with a fresh EldoUI profile and eleven built-in presets. Profile and preset updates are supported from this version onward.
 
