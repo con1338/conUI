@@ -348,6 +348,58 @@ do
 	Check("buy list: never a loss at maxUnit for every unit", r.plan.worstProfit > 0, r.plan.worstProfit)
 end
 
+-- One item on two lines of a plan (directly and inside a smelted bar):
+-- the listings are shared, never bought twice.
+do
+	local STEEL = 3859
+	local smeltSteel = { id = 3569, name = "Smelt Steel", result = STEEL, count = 1, reagents = { { id = BAR, count = 1 }, { id = COAL, count = 1 } } }
+	local recipe = { id = 9100, name = "Steel Thing", result = HELM, count = 1, reagents = { { id = BAR, count = 2 }, { id = STEEL, count = 1 } } }
+	local info = {
+		[HELM] = { rows = Rows({ { 2000, 5 } }) },
+		[BAR] = { rows = Rows({ { 10, 1 }, { 100, 1 } }) },
+		[STEEL] = {},
+		[COAL] = { vendor = 5 },
+	}
+	local ctx = NewCtx(info, { minMargin = 0, minGold = 0 })
+	ctx.smeltMap[STEEL] = smeltSteel
+	local revenue = CP.Revenue(ctx, HELM)
+	local plan = CP.Plan(ctx, recipe, 1, revenue)
+	Check("shared rows: 3 bars needed over two lines, 2 listed: short", plan.short == true, plan.short)
+	Check("shared rows: not buildable", CP.Evaluate(ctx, recipe).status == "short", CP.Evaluate(ctx, recipe).status)
+	-- Ten more bars at 200: the third bar costs 200, not 10 again.
+	info[BAR].rows = Rows({ { 10, 1 }, { 100, 1 }, { 200, 10 } })
+	plan = CP.Plan(ctx, recipe, 1, revenue)
+	Check("shared rows: the third bar from the 200 row", not plan.short and plan.cost == 10 + 100 + 200 + 5, plan.cost)
+	local orders, total = CP.Orders(plan)
+	Check("shared rows: one merged order of 3 bars", #orders == 1 and orders[1].itemID == BAR and orders[1].quantity == 3, orders[1] and orders[1].quantity)
+	Check("shared rows: the merged order's maxUnit is the highest planned price over both lines", orders[1].maxUnit == 200, orders[1].maxUnit)
+	Check("shared rows: the worst case is the buy list's total", plan.worstCost == 5 + total and total == 600
+		and plan.worstProfit == plan.revenue - plan.worstCost, plan.worstCost)
+	-- The margin: at 400 copper a helm (380 after the cut) the true cost of
+	-- 315 gives 20 %; counting the cheapest bar twice (125) would give 204 %.
+	info[HELM].rows = Rows({ { 401, 5 } })
+	ctx.settings = CP.Settings({ minMargin = 30, minGold = 0, maxCrafts = 1 })
+	local r = CP.Evaluate(ctx, recipe)
+	Check("shared rows: the margin from the dearer third bar misses 30 %", r.status == "unprofitable" and r.plan.margin < 30, r.plan.margin)
+	-- A whole auction (an item) taken by one line is gone for the next.
+	local whole = { { unit = 50, quantity = 2, whole = true, price = 100 }, { unit = 70, quantity = 2, whole = true, price = 140 } }
+	local cost, taken = CP.TakeRows(whole, 1, 2)
+	Check("shared rows: a whole auction taken before is skipped", cost == 140 and taken == 2, cost)
+	cost, taken = CP.TakeRows(whole, 1, 1)
+	Check("shared rows: a whole auction is never split between two lines", cost == 140 and taken == 2, cost)
+	-- The smelted line first, the direct one after: the bars the smelting
+	-- took are gone for the direct line too.
+	local steelFirst = { id = 9101, name = "Steel First", result = HELM, count = 1, reagents = { { id = STEEL, count = 1 }, { id = BAR, count = 2 } } }
+	info[BAR].rows = Rows({ { 10, 1 }, { 100, 1 } })
+	ctx.settings = CP.Settings({ minMargin = 0, minGold = 0 })
+	plan = CP.Plan(ctx, steelFirst, 1, revenue)
+	Check("shared rows: smelting's bars count for the next line (short)", plan.short == true, plan.short)
+	info[BAR].rows = Rows({ { 10, 1 }, { 100, 1 }, { 200, 10 } })
+	plan = CP.Plan(ctx, steelFirst, 1, revenue)
+	Check("shared rows: smelting first, then the direct bars at 100 and 200", plan.materials[2].buyCost == 300 and plan.materials[2].maxUnit == 200,
+		plan.materials[2].buyCost)
+end
+
 -- The Sniper's session: the hint and the raise.
 do
 	local budget = CP.Budget(50 * GOLD, { left = 30 * GOLD, spent = 70 * GOLD, money = 1000 * GOLD })

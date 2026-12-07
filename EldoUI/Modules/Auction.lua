@@ -5304,6 +5304,12 @@ do -- the Sniper's own locals end with its page
 		return self.frame and self.frame:IsVisible() and self:Usable()
 	end
 
+	-- A buy list's source as the player reads it.
+	local SOURCE_NAMES = { crafting = E.Key("Crafting Profit") }
+	local function SourceName(source)
+		return SOURCE_NAMES[source] and L[SOURCE_NAMES[source]] or source
+	end
+
 	-- Pulses the Buy button for a few seconds.
 	function Sniper:Flash()
 		local glow = self.glow
@@ -5638,7 +5644,7 @@ do -- the Sniper's own locals end with its page
 				GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
 				if entry.itemKey then SetItemKeyTooltip(GameTooltip, entry.itemKey) end
 				if entry.order then
-					GameTooltip:AddLine(L["On a buy list (%s): up to %d at up to %s each."]:format(entry.order.source, entry.order.quantity,
+					GameTooltip:AddLine(L["On a buy list (%s): up to %d at up to %s each."]:format(SourceName(entry.order.source), entry.order.quantity,
 						Money(entry.order.maxUnit)), E:TokenColor("secondary"))
 				else
 					E:TooltipHint(GameTooltip, { L["Click"], L["Edit the limit"] }, { L["Right-click"], L["Snipe on or off"] })

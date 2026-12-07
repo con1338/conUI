@@ -64,14 +64,22 @@ end
 -- Takes `need` units from the listings, cheapest first. rows = { { unit =
 -- copper per unit, quantity = units, whole = true for an auction that can
 -- only be bought whole (an item, not a commodity), price = its buyout } },
--- sorted by unit price, other sellers only. Returns the cost, the units
--- taken (a whole auction can bring more than needed) and the highest unit
--- price taken (nil when nothing was taken).
-function CP.TakeRows(rows, need)
+-- sorted by unit price, other sellers only. `skip` units are already
+-- taken by another line of the same plan (from the cheapest; a whole
+-- auction is always taken whole, so skip ends on a row's edge). Returns the
+-- cost, the units taken (a whole auction can bring more than needed) and
+-- the highest unit price taken (nil when nothing was taken).
+function CP.TakeRows(rows, need, skip)
 	local cost, taken, highest = 0, 0, nil
+	skip = skip or 0
 	for _, row in ipairs(rows or {}) do
 		if taken >= need then break end
 		local quantity = row.quantity or 0
+		if skip > 0 and quantity > 0 then
+			local gone = min(skip, quantity)
+			skip = skip - gone
+			quantity = row.whole and (gone > 0 and 0 or quantity) or quantity - gone
+		end
 		if quantity > 0 and row.unit and row.unit > 0 then
 			if row.whole then
 				cost = cost + (row.price or row.unit * quantity)
@@ -102,8 +110,10 @@ end
 -- One material of a plan
 ---------------------------------------------------------------------------
 -- ctx.info(itemID) -> { rows, usual, vendor, have, name }; ctx.smelt(itemID)
--- -> a learned recipe that makes it, or nil. `used` counts the stock the
--- plan already took. Returns a line:
+-- -> a learned recipe that makes it, or nil. `used` counts what the plan
+-- already took: used[itemID] of your stock, used["rows" .. itemID] units of
+-- the listings (two lines of one item never buy the same listing).
+-- Returns a line:
 --   { id, need, have, haveValue, buy (units still needed after your stock),
 --     source = "stock" | "ah" | "vendor" | "smelt", cost (all of it, your
 --     stock at its value included), buyCost, quantity and maxUnit (ah: units
@@ -129,7 +139,8 @@ function CP.Material(ctx, itemID, need, depth, used)
 	end
 	local best
 	if info.vendor and info.vendor > 0 then best = { source = "vendor", cost = rest * info.vendor, unit = info.vendor } end
-	local ahCost, taken, highest = CP.TakeRows(info.rows, rest)
+	local rowsKey = "rows" .. itemID
+	local ahCost, taken, highest = CP.TakeRows(info.rows, rest, used[rowsKey])
 	line.available = taken
 	if taken >= rest and (not best or ahCost < best.cost) then
 		best = { source = "ah", cost = ahCost, quantity = taken, maxUnit = ceil(highest) }
@@ -157,20 +168,19 @@ function CP.Material(ctx, itemID, need, depth, used)
 	line.sub, line.crafts, line.recipe = best.sub, best.crafts, best.recipe
 	if best.used then
 		for key, value in pairs(best.used) do used[key] = value end
+	elseif best.source == "ah" then
+		used[rowsKey] = (used[rowsKey] or 0) + best.quantity
 	end
 	return line
 end
 
--- A line's cost when every unit from the auction house costs its highest
--- unit price (maxUnit): the most the buy list may spend, plus the rest.
-function CP.WorstCost(line)
-	local cost = line.haveValue or 0
-	if line.source == "ah" then
-		cost = cost + line.maxUnit * line.quantity
-	elseif line.source == "smelt" then
-		for _, sub in ipairs(line.sub) do cost = cost + CP.WorstCost(sub) end
-	elseif line.source == "vendor" then
-		cost = cost + line.buyCost
+-- What the plan's auction house purchases cost as planned (smelted ore
+-- included).
+local function AuctionCost(line)
+	if line.source == "ah" then return line.buyCost end
+	local cost = 0
+	if line.source == "smelt" then
+		for _, sub in ipairs(line.sub) do cost = cost + AuctionCost(sub) end
 	end
 	return cost
 end
@@ -204,12 +214,13 @@ end
 -- { { id, count } } }. A plan for `crafts` crafts.
 function CP.Plan(ctx, recipe, crafts, revenue)
 	local used = {}
-	local plan = { recipe = recipe, crafts = crafts, units = crafts * (recipe.count or 1), materials = {}, cost = 0, worstCost = 0 }
+	local plan = { recipe = recipe, crafts = crafts, units = crafts * (recipe.count or 1), materials = {}, cost = 0 }
+	local auction = 0
 	for _, reagent in ipairs(recipe.reagents or {}) do
 		local line = CP.Material(ctx, reagent.id, reagent.count * crafts, 0, used)
 		plan.materials[#plan.materials + 1] = line
 		plan.cost = plan.cost + line.cost
-		plan.worstCost = plan.worstCost + CP.WorstCost(line)
+		auction = auction + AuctionCost(line)
 		if line.short then plan.short = true end
 	end
 	plan.revenue = floor(plan.units * revenue.net)
@@ -220,6 +231,10 @@ function CP.Plan(ctx, recipe, crafts, revenue)
 		plan.margin = plan.profit > 0 and HUGE or 0
 	end
 	plan.perUnit = plan.units > 0 and plan.profit / plan.units or 0
+	-- The worst case: every unit on the buy list at its order's maxUnit (the
+	-- highest unit price planned for that item over all its lines).
+	local _, total = CP.Orders(plan)
+	plan.worstCost = plan.cost - auction + total
 	plan.worstProfit = plan.revenue - plan.worstCost
 	return plan
 end
