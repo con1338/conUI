@@ -82,6 +82,8 @@ auction:GetBuyList("crafting")
 
 An order needs a whole `itemID`, `quantity` and `maxUnit` of at least 1; others are left out. Battle pets are not supported on buy lists. Lists live until you change them or reload.
 
+The [Crafting Profit](crafting-profit.md) tab uses the source `"crafting"`: *Make buy list* puts a profitable recipe's materials there, each with the highest unit price its plan counted with.
+
 ## Saved data
 
 The Sniper's items are the auction watch list (`EldoUIDB.auction.watch`). A plain target price stays a number, as before; an item with Sniper settings is saved as `{ p = copper | pct = percent, qty = units, spend = copper, snipe = true }`. Hits, purchases and the session's spending are not saved.

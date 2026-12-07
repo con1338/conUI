@@ -6,6 +6,7 @@
 - [Modules](modules.md)
   - [Using conUI with other addons](other-addons.md)
   - [Auction House Sniper](auction-sniper.md)
+  - [Crafting Profit](crafting-profit.md)
 - [Layouts and presets](layouts.md)
 - [conStar](eldostar.md)
 - [My Adventure](my-adventure.md)
