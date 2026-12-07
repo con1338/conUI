@@ -1,0 +1,80 @@
+-- The Crafting Profit tab drawn once offline, in the harness's stand-in for
+-- the game. Run from the repository root:
+--   lua5.1 tools/harness/load_eldoui.lua --extra tools/auction/crafting_page_smoke.lua
+-- After the start it builds the page, fills it with a check's listings
+-- (known recipes, bars, ore, a vendor's coal, a helm that pays and one that
+-- binds), draws the ranking and the materials, shows both tooltips, makes
+-- the buy list and raises the Sniper's limit. Any error is the harness's
+-- error (exit code 1). It can't tell whether the game would draw it right.
+local _, E = ...
+
+local ORE, BAR, COAL, HELM, BOUND = 2772, 3575, 3857, 7914, 7916
+local GOLD = 10000
+
+local function Fail(text) error("Crafting page smoke: " .. text, 0) end
+
+C_Timer.After(0, function()
+	local M = E.modules and E.modules.Auction
+	if not (M and M.db and M.pages and M.pages.Crafting) then Fail("the Auction module or its Crafting page is missing") end
+	local Crafting = M.pages.Crafting
+	-- The harness's coin textures are stand-ins without text: prices as letters.
+	M.db.moneyStyle = "letters"
+	local store = M.Store()
+	store.known = { [E.charKey] = {
+		Blacksmithing = { recipes = {
+			[9001] = { name = "Iron Helm", out = HELM, n = 1, r = { { id = BAR, count = 4 }, { id = COAL, count = 1 } } },
+			[9002] = { name = "Bound Thing", out = BOUND, n = 1, r = { { id = BAR, count = 2 } } },
+		} },
+		Mining = { recipes = { [3307] = { name = "Smelt Iron", out = BAR, n = 1, r = { { id = ORE, count = 1 } } } } },
+	} }
+	if #Crafting:Recipes() ~= 3 then Fail("the known recipes were not read") end
+	local frame = CreateFrame("Frame", nil, UIParent)
+	frame:SetSize(800, 420)
+	Crafting:Create(frame)
+	Crafting.ranking:SetSize(800, 190)
+	Crafting.materials:SetSize(800, 100)
+	Crafting.ranking:Layout()
+	Crafting.materials:Layout()
+	frame:Show()
+	Crafting:Refresh()
+	-- A check's listings, as the searches would have brought them.
+	Crafting.results[BAR] = Crafting.Listings({ { price = GOLD, quantity = 9 }, { price = GOLD + 5000, quantity = 100 } }, true)
+	Crafting.results[ORE] = Crafting.Listings({ { price = 3000, quantity = 40 }, { price = 2000, quantity = 5, own = true } }, true)
+	Crafting.results[HELM] = Crafting.Listings({ { price = 6 * GOLD, quantity = 1 }, { price = 7 * GOLD, quantity = 1 } }, false)
+	EldoUIDB.vendorBuy = EldoUIDB.vendorBuy or {}
+	EldoUIDB.vendorBuy[COAL] = 500
+	Crafting.checked = true
+	Crafting:Evaluate()
+	if not (Crafting.list and #Crafting.list == 3) then Fail("no ranking") end
+	local helm
+	for _, entry in ipairs(Crafting.list) do if entry.recipe.id == 9001 then helm = entry end end
+	if not helm then Fail("the helm is not ranked") end
+	Crafting.selected = helm
+	Crafting:Refresh()
+	local first = Crafting.ranking.rows[1]
+	if not (first and first.item and first.cells[2].text:GetText() ~= "") then Fail("the ranking drew no row") end
+	local material = Crafting.materials.rows[1]
+	if not (material and material.item and material.cells[3].text:GetText() ~= "") then Fail("the materials drew no row") end
+	for _, entry in ipairs(Crafting.list) do Crafting:RecipeTooltip(entry, frame) end
+	for _, row in ipairs(Crafting.materials.rows) do
+		local script = row:GetScript("OnEnter")
+		if row.item and script then script(row) end
+	end
+	for _, row in ipairs(Crafting.ranking.rows) do
+		local script = row:GetScript("OnClick")
+		if row.item and script then script(row, "LeftButton") end
+	end
+	Crafting.selected = helm
+	if helm.status == "good" then
+		Crafting:MakeBuyList(helm)
+		if not M:GetBuyList("crafting") then Fail("the buy list did not reach the Sniper") end
+		Crafting:RaiseLimit()
+		Crafting:Pin(helm)
+	end
+	Crafting:Refresh()
+	Crafting:OnShow()
+	Crafting:OnClosed()
+	Crafting:Refresh()
+	M:SetBuyList("crafting", nil)
+	print(("crafting page smoke: drawn, %d recipes ranked, the helm %s"):format(3, helm.status))
+end)

@@ -3184,6 +3184,7 @@ E:RegisterLocale("deDE", function() return {
 	["Snap"] = "Einrasten",
 	["Snap frames"] = "Rahmen einrasten",
 	["Snap to screen edges"] = "An Bildschirmrändern einrasten",
+	["Sniper: confirm, buy or scan (auction house)"] = "Sniper: bestätigen, kaufen oder scannen (Auktionshaus)",
 	["Social"] = "Soziales",
 	["Social and group windows"] = "Kontakt- und Gruppenfenster",
 	["Social window"] = "Kontaktfenster",

@@ -1,0 +1,93 @@
+# Auction House Sniper
+
+The Sniper is a tab of the Auction House module, next to Shopping List, Quick Sell and Cancel Undercut. It watches items you choose, searches them while you have it running, and lists what is up for sale under each item's price limit. You buy a hit with one click or one key press per step, and it offers to post what you bought again when that still pays.
+
+It is **half automatic on purpose**. The game only lets a purchase, a confirmation or a post happen from a click or a key press of the player, so the Sniper never buys, confirms or posts by itself, and it queues nothing. Only its searches run on their own, and only while you have started it and the auction house is open.
+
+## Getting started
+
+1. Talk to an auctioneer and open the **Sniper** tab at the bottom of the auction window (turn on *Let conUI change this* for the auction house under Blizzard UI if conUI's tabs are missing).
+2. Drop an item from your bags on **Drop an item to snipe**, for example Mageweave Cloth. The editor opens with a limit of 80 % of the item's usual price. Pick **Fixed price** instead if you want a set price. Optionally set **Most units** and **Most gold for this item**, keep **Snipe this item** ticked and click **Save**.
+3. Under Key Bindings > AddOns, give **Sniper: confirm, buy or scan** a key. That one key scans and buys (see [The Sniper key](#the-sniper-key)); the large button at the bottom of the tab does the same and always says what the next press will do.
+4. Either press the key again and again (each press with nothing to buy searches the next item), or click **Start sniper** to have the items searched in the background while you do other things in the auction house.
+5. When something is listed under the limit, you hear a sound, the Buy button flashes and the hit shows in the **Hits** list (and in chat or as a toast, as set under *Auction watch alerts*). The button now reads *Buy: 20 × Mageweave Cloth for …*.
+6. Press the key. An item is bought at once. For a commodity such as Mageweave Cloth the auction house first sends its price, and the button reads *Confirm: …*; press again to confirm. If the price went up in between, the purchase is canceled instead.
+7. After a purchase a line offers **Post for …**: one click posts the item once, at Quick Sell's price rules and duration. It only shows while the sale pays after the house's cut and the deposit.
+8. Click **Stop sniper** when you are done, or just close the auction house.
+
+## The Sniper key
+
+*Sniper: confirm, buy or scan* (Key Bindings > AddOns) and the large button at the bottom of the tab do exactly one thing per press, picked in this order:
+
+1. **Confirm**: a commodity's price came back from the auction house and is still within the limit and your limits. The price and limits are checked once more, then the purchase is confirmed; otherwise it is canceled.
+2. **Buy**: the best hit (the lowest price against its limit) is bought, or for a commodity its price is asked for.
+3. **Scan**: the next item is searched, if the throttle allows it (the game's throttle, no search on its way, at least 2 seconds since the last search). If it does not, the press does nothing and the button says *Scan (waiting for the throttle)*.
+
+While a price or a purchase is on its way, a press does nothing. A press never does two things, and nothing repeats while you hold the key.
+
+**Lock for new hits** (options page, 0.5 seconds to start, 0 turns it off): a hit that is new, or would buy something else than a moment before, can only be bought after this time. A press in that time does nothing — it is not taken as a scan either — so a press meant as a scan never buys what turned up just then. The button shows the hit, greyed, until it can be bought.
+
+The **Buy** button on a row of the Hits list buys that hit (after the same lock).
+
+## Limits
+
+- **Price limit** per item: a fixed price, or a percentage (1 to 100) of the item's usual price. The usual price is the middle of the daily lows of your searches and scans; it needs prices from at least 3 days. Until then a percentage limit has no price, and the item is not searched.
+- **Most units** and **Most gold for this item**: what the Sniper may buy of the item. Empty means no limit of its own.
+- **Sniper gold per session** (options page, 100 gold to start): what the Sniper spends in all.
+- The gold you carry.
+
+The item's and the session's spending count from your log-in until you click **Reset limits** or reload. Every limit is checked when a hit is found, again at the first press and once more when you confirm a commodity. A hit that a limit stops shows *Limit* and cannot be bought.
+
+For a commodity the Sniper takes the cheapest units, row by row, the way the auction house sells them, as many as the limits allow. Listings of your own never count. For other items it takes the one auction with the lowest price per unit whose buyout fits.
+
+## Searching
+
+- One search at a time, at most one every **Sniper search interval** seconds (5 to start, at least 2; the game allows 100 searches a minute).
+- Each search also waits for the game's auction house throttle, and a search of your own (Quick Sell's price check, Cancel Undercut's scan) always goes first.
+- The Sniper stops when you click Stop, when the auction house closes, or when the module is switched off. It does not start again by itself.
+
+## The purchase, step by step
+
+| Press | Item | Commodity |
+|---|---|---|
+| 1 | Buys the auction at its buyout, which never costs more than the search showed. | Asks the auction house for the price of the units. |
+| (answer) | Counted as bought. | The price arrives. Above the search's total, the limit or your limits: canceled at once. Otherwise the button says *Confirm*. |
+| 2 | – | Confirms the purchase. A price offer that ran out (about a minute) is not confirmed. |
+
+The **Cancel** button next to the Buy button drops an open price offer. A price that does not arrive within 10 seconds is dropped too. A purchase that gets no answer within 30 seconds counts as spent, so your limits hold.
+
+## Posting again
+
+After each purchase the Sniper offers to post the item again (*Offer to post bought items* on the options page):
+
+- **Just under the cheapest listing** (default): the cheapest listing that is left after your purchase, less Quick Sell's undercut; the usual price when nothing is left.
+- **At the usual price**: the usual price; just under the cheapest listing when the item has none yet.
+- **Off**: no offers.
+
+The offer shows only while *sale price × units − the house's cut − the deposit − what you paid* is above zero. The cut is 5 % at your faction's auction house and 15 % at a neutral one (also when the house is not known). Offers that do not pay are dropped with a line in chat. **Skip** drops an offer without posting.
+
+## Buy lists from other parts of conUI
+
+Other parts of conUI can hand the Sniper a list of things to buy, which the same key then works off: each order is searched with the watched items, found listings become hits, and they are bought with the same lock, price check and session gold limit. Orders show in the item list as *Buy list*. Bought items from a list are not offered for posting again.
+
+```lua
+local auction = EldoUI.modules.Auction -- in conUI's own code: E.modules.Auction
+-- Replaces this source's list; nil or {} clears it. Returns the orders kept.
+local orders = auction:SetBuyList("crafting", {
+	{ itemID = 2772, quantity = 20, maxUnit = 1500, name = "Iron Ore" }, -- maxUnit: highest unit price in copper
+})
+-- orders[1].bought and orders[1].spent grow as you buy; a full order is no longer searched.
+auction:GetBuyList("crafting")
+```
+
+An order needs a whole `itemID`, `quantity` and `maxUnit` of at least 1; others are left out. Battle pets are not supported on buy lists. Lists live until you change them or reload.
+
+The [Crafting Profit](crafting-profit.md) tab uses the source `"crafting"`: *Make buy list* puts a profitable recipe's materials there, each with the highest unit price its plan counted with.
+
+## Saved data
+
+The Sniper's items are the auction watch list (`EldoUIDB.auction.watch`). A plain target price stays a number, as before; an item with Sniper settings is saved as `{ p = copper | pct = percent, qty = units, spend = copper, snipe = true }`. Hits, purchases and the session's spending are not saved.
+
+## Fair play
+
+Searches are the only thing the Sniper does on its own, after your Start click and while the auction house is open. Every purchase, confirmation and post — and every search you start with the key — is one click or key press of yours, one action per press. Nothing is queued to happen later. There is no way to run it away from the keyboard, and it is not meant to be one.
