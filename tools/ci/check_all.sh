@@ -121,6 +121,8 @@ check_tests() {
 	lua5.1 tools/lootsim/test_judgement.lua || bad+=("$name")
 	name="Auction House: Blizzard's screens come back under EldoUI's pages (F22)"; step "$name"
 	lua5.1 tools/auction/test_native_screens.lua || bad+=("$name")
+	name="Auction House: the Sniper (limits, throttle, stop on close, one step per press, price check, posting again)"; step "$name"
+	lua5.1 tools/auction/test_sniper.lua || bad+=("$name")
 	name="Bags: EldoUI's bag window never runs the game's bag code (F24)"; step "$name"
 	lua5.1 tools/bags/test_game_bag_code.lua || bad+=("$name")
 	name="Bags: the bag window's box in Combat mode, under the other boxes"; step "$name"
