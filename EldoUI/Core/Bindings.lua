@@ -16,10 +16,12 @@
 --   ADVENTURE_TRACKER  show or hide the journal tracker
 --   ADVENTURE_NEXT open My Adventure on Next trips
 --   MOVEMODE       open or close move mode (/eui move); refused in combat
---   AUCTION_SNIPE  one step of the Auction House Sniper's next purchase:
---                  buy an item, or ask for a commodity's price and, on the
---                  next press, confirm it (one key press = one step; the
---                  key press is what the game needs for a purchase)
+--   AUCTION_SNIPE  the Auction House Sniper's one key: each press does
+--                  one thing, in this order: confirm a commodity whose
+--                  price was checked, else buy the best hit (an item at
+--                  once, a commodity's price asked first), else search the
+--                  next item when the throttle allows (one key press = one
+--                  action; the press is what the game needs for a purchase)
 --   ELDOUI_SHOW_HUD  hold to show every faded EldoUI frame (Core/Visibility.lua,
 --                  alpha only, so it works in combat)
 --   FOCUS_QUEST_NEXT / FOCUS_QUEST_PREVIOUS  cycle the native quest focus
@@ -124,7 +126,7 @@ function E:NameKeyBindings()
 	_G.BINDING_NAME_ELDOUI_ADVENTURE_NEXT = L["Open Next trips"]
 	_G.BINDING_NAME_ELDOUI_SHOW_HUD = L["Show the HUD (hold)"]
 	_G.BINDING_NAME_ELDOUI_MOVEMODE = L["Open or close move mode"]
-	_G.BINDING_NAME_ELDOUI_AUCTION_SNIPE = L["Buy the next sniper hit (auction house)"]
+	_G.BINDING_NAME_ELDOUI_AUCTION_SNIPE = L["Sniper: confirm, buy or scan (auction house)"]
 	_G.BINDING_NAME_ELDOUI_FOCUS_QUEST_NEXT = L["Focus next tracked quest"]
 	_G.BINDING_NAME_ELDOUI_FOCUS_QUEST_PREVIOUS = L["Focus previous tracked quest"]
 	_G["BINDING_NAME_CLICK EldoUI_QuestItemButton:LeftButton"] = L["Use the quest item (Objective Tracker)"]
