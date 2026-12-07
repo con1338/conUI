@@ -21,7 +21,7 @@ own interface code. This watcher reads every build from wago.tools:
 
 --issues needs GITHUB_TOKEN and GITHUB_REPOSITORY. Each build gets one issue
 (label LABEL), ever. Builds up to the newest one conUI's data names
-("Client tables of WoW: Forever 1.60.1.71139") count as known.
+("Client tables of WoW: Forever 1.60.1.71309") count as known.
 """
 import argparse
 import collections
@@ -76,6 +76,8 @@ TABLES = [
     {"name": "SpellName", "kind": "spells", "label": "Name_lang", "why": "Zaubernamen"},
     {"name": "Spell", "kind": "spells", "label": "SpellName:Name_lang",
      "why": "Zaubertexte (die Kampfsimulation liest Ränge und Werte daraus)"},
+    {"name": "SpellReagents", "key": "SpellID", "kind": "spells", "label": "SpellName:Name_lang",
+     "why": "Zutaten der Rezepte (Data/Forever.lua, crafts)"},
     {"name": "GlobalStrings", "key": "BaseTag", "kind": "globals", "label": "BaseTag", "why": "Texte des Spiels"},
 ]
 WATCHED = {t["name"].lower(): t for t in TABLES}

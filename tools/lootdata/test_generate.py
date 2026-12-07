@@ -212,7 +212,7 @@ def expected_core(counts, commit=COMMIT, date="2026-01-02"):
 
 out = os.path.join(tmp, "data")
 data_folder(out, COUNTS)
-# overrides/version.json for the fixture's commit (the repository's names be949c5)
+# overrides/version.json for the fixture's commit (the repository's names another)
 VERSION_JSON = os.path.join(tmp, "version.json")
 with open(VERSION_JSON, "w", encoding="utf-8") as fh:
     fh.write('{"version": "1.8.0", "attuneVersion": "1.8.0-x", "commit": "%s", "why": "test"}\n' % COMMIT)

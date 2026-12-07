@@ -16,8 +16,8 @@ folder, not the tables. The rest of
 conUI is Apache-2.0 and does not include this data; a release zip that
 ships both folders side by side is an aggregate (GPLv3 section 5).
 
-- Source: cmangos/classic-db, commit `be949c535ef82983399367c4db31bbe9b49bbfdc` (2026-12-04),
-  data version `con-5`
+- Source: cmangos/classic-db, commit `0be6987cc739e9e02d3c8558f8ba30d4c9fd8353` (2026-12-05),
+  data version `con-6`
 - Generator: `tools/lootdata/generate.py` in the conUI repository
   (<https://github.com/con1338/conUI>). The corresponding source of this
   data is the folder `tools/lootdata/` together with `tools/forever/wago.py`
@@ -47,8 +47,12 @@ ships both folders side by side is an aggregate (GPLv3 section 5).
   other file but `Core.lua` (the count), `Locale/deDE.lua` (the names of
   its new creatures) and the `.toc`; `con-4` adds the chances of each drop
   and of any loot to `Gold.lua`, `con-5` the fishing areas (`LD.goldFish`),
-  both changing no other file but `Core.lua` and the `.toc`;
-  `attuneVersion` stays `con-2-be949c5`, the attunement data is the same.
+  both changing no other file but `Core.lua` and the `.toc`; `con-6` comes
+  from classic-db 0be6987, whose two new updates (quest scripts, a creature
+  text) change no record, so no file changes but the first line of each
+  file, `Core.lua` (`LD.version`, `LD.commit`, `LD.build`) and the `.toc`;
+  `attuneVersion` stays `con-2-be949c5`, the attunement
+  data is the same.
 - Values are Classic-era emulator values. **WoW: Forever may differ.**
 - Blizzard owns World of Warcraft and its names; classic-db's own copyright
   note (`COPYRIGHT.md` in that repository) applies to the game content.

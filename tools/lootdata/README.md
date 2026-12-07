@@ -6,7 +6,8 @@ Stand: Stufe 3 ist abgeschlossen, Pakete P0 bis P10 (P10: Workflow, Wächter, Li
 „Workflow und Wächter“ unten), danach **Paket E: `format = 2`** (unten) und **Paket F: classic-db `be949c5`**
 (2026-12-04, Version „con-2“; der Ablauf steht im BAUPLAN unter „So geht das nächste Update“), dann **`Gold.lua`** für
 den Gold-Farm-Guide (Version „con-3“, gleicher Commit; seit „con-4“ mit den Chancen je Item und `LD.goldLoot`, seit „con-5“
-mit den Angelgebieten `LD.goldFish`;
+mit den Angelgebieten `LD.goldFish`, seit „con-6“ von classic-db `0be6987` (2026-12-05, nur Kopfzeilen und `LD.commit`
+geändert, siehe „con-6“ unten);
 Abschnitt „Gold.lua“ unten und
 [`tools/goldguide/BAUPLAN.md`](../goldguide/BAUPLAN.md)). Erzeugt werden alle 17 Dateien:
 `Attunements.lua`, `Instances.lua`, `Quests.lua`, `Journey.lua`, `Vendors.lua`, `Recipes.lua`, `World.lua`,
@@ -36,9 +37,21 @@ Format 2 lässt weg, was kein Leser nutzte (Durchsicht aller Leser in `EldoUI/`,
 `LD.format` ist 2; `EldoUI/Modules/LootGuide/Data.lua` nimmt nur 2 an (eine Datei in format 1 hat den Status „old“).
 Versionen nach eigenem Schema (BAUPLAN, Entscheidungen 6): `LD.version` „con-1“, `attuneVersion` „con-1-ec4f596“,
 `.toc` `Version: con-1` (seit Paket F „con-2“, „con-2-be949c5“; seit `Gold.lua` „con-3“, seit dessen Chancen
-„con-4“, seit den Angelgebieten „con-5“; `attuneVersion` bleibt „con-2-be949c5“, weil sich die Zugangsdaten nicht änderten). `tools/lootguide/test_lootdata_format.lua` prüft die umgestellten Leser an bekannten
+„con-4“, seit den Angelgebieten „con-5“, seit classic-db `0be6987` „con-6“; `attuneVersion` bleibt „con-2-be949c5“, weil sich die Zugangsdaten nicht änderten). `tools/lootguide/test_lootdata_format.lua` prüft die umgestellten Leser an bekannten
 Datensätzen der echten Dateien und den Format-Check. Dass jeder verbliebene Wert gleich blieb (format 1 gegen 2, nach
 Abbildung der Feldpositionen), zeigte beim Umbau ein einmaliges Skript; es liegt nicht im Repo.
+
+## con-6: classic-db `0be6987`
+
+classic-db `0be6987` (2026-12-05) ist zwei Commits neuer als `be949c5`, Ablauf wie im BAUPLAN unter „So geht das nächste
+Update“. Neu sind nur `Updates/4895_q.3463_set_them_ablaze.sql` (`quest_template` StartScript/CompleteScript von 3463,
+`dbscripts_on_quest_*`) und `Updates/4896_gurubashi_arena_yell.sql` (`broadcast_text`); keine Datei umbenannt, kein
+`db_version`, kein neuer Ladefehler. Zwei Neubauten gaben byte-gleiche Momentaufnahmen. Gegen `be949c5` unterscheidet
+sich darin nur `quest_template` 3463, Spalte `StartScript` (3463 → 0); die liest kein Generator, `broadcast_text` und die
+Skripttabellen exportiert `export.py` gar nicht. Deshalb ändert sich in allen 17 Dateien nur die erste Zeile, dazu in
+`Core.lua` `LD.version` „con-6“, `LD.commit` und `LD.build`. `attuneVersion` bleibt „con-2-be949c5“
+(`Attunements.lua` hat außer der ersten Zeile denselben Inhalt), ebenso `ItemOverlay.lua` und `ForeverGold.lua`
+(`tools/forever/generate.py --only item_overlay,gold_overlay --check`: 0 Abweichungen).
 
 ## Aufruf
 

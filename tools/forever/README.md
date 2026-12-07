@@ -15,7 +15,7 @@ python3 tools/forever/test_watch_forever.py                               # Test
 
 Läuft täglich mit dem Versionswächter (`.github/workflows/watch.yml`) und legt für jeden neuen Build ein Issue mit
 dem Label **Forever-Build** an. Vor dem ersten Issue gelten Builds bis zu dem, aus dem conUIs Daten stammen
-(`Client tables of WoW: Forever 1.60.1.71139` in den Dateiköpfen), als bekannt; danach zählt nur noch das zuletzt
+(`Client tables of WoW: Forever 1.60.1.71309` in den Dateiköpfen), als bekannt; danach zählt nur noch das zuletzt
 gemeldete Build, auch wenn die Daten später aus einem neueren Build kommen. Pro Lauf höchstens drei Builds, der
 älteste zuerst. Liefert wago.tools eine Tabelle oder Datei nicht, bricht der Lauf ab (rot), bevor er das Issue
 anlegt, und es folgt kein späterer Build: Keiner bleibt ohne Issue oder mit Lücken. Eine Datei, die sich nicht
@@ -43,7 +43,7 @@ Versionswächter.
 
 1. **Clienttabellen**: die Tabellen, aus denen conUIs Daten stammen (`TABLES` in `watch_forever.py`): ItemSparse,
    Item, ItemSet, ItemLimitCategory, QuestV2, QuestLine, QuestLineXQuest, Faction, FactionTemplate, Map,
-   DungeonEncounter, AreaTable, UiMap, WorldMapOverlay, TaxiNodes, SpellName, Spell, GlobalStrings. Zeilen werden
+   DungeonEncounter, AreaTable, UiMap, WorldMapOverlay, TaxiNodes, SpellName, Spell, SpellReagents, GlobalStrings. Zeilen werden
    über die ID verglichen (GlobalStrings über den Namen), Spalten über ihren Namen. Andere geänderte Tabellen stehen
    nur mit Namen im Issue.
 2. **Unsere Daten**: Welche geänderten Zeilen in conUIs Datendateien vorkommen, liest `refs.py` aus den Dateien
@@ -83,7 +83,7 @@ neu (Stufe 2). Je Datei ein Generator in `gen/`; die Tabellen holt `wago.py`.
 ```sh
 python3 tools/forever/generate.py --check                        # stimmen die Dateien noch? (Build aus den Dateiköpfen)
 python3 tools/forever/generate.py --build latest                 # aus dem neuesten Build neu schreiben
-python3 tools/forever/generate.py --build 1.60.1.71139 --only factions,pvp
+python3 tools/forever/generate.py --build 1.60.1.71309 --only factions,pvp
 python3 tools/forever/generate.py --cache /tmp/wago              # Downloads für den nächsten Lauf behalten
 python3 tools/forever/test_generate.py                           # Tests, ohne Netz
 ```
@@ -96,12 +96,30 @@ python3 tools/forever/test_generate.py                           # Tests, ohne N
 | `world_places` | `EldoUI/Data/WorldPlaceFactions.lua` | FactionTemplate | welche Seite eine Fraktionsvorlage hat |
 | `item_overlay` | `EldoUI/Data/ItemOverlay.lua` | ItemSparse, Item (gegen `EldoUI_LootData/Items.lua`) | Forevers Werte, wo sie von den Classic-Werten der Loot-Daten abweichen |
 | `quest_starters` | `EldoUI/Data/ForeverQuestStarters.lua` | ItemSparse, QuestV2 | Gegenstände, die eine Quest beginnen |
-| `gold_overlay` | `EldoUI/Data/ForeverGold.lua` | ItemSparse, Item, ItemDisenchantLoot (gegen `EldoUI_LootData/Gold.lua`) | Forevers Händlerpreis und Bindung der Gold-Farm-Items, wo sie abweichen; die Entzauberungs-Bänder mit nötiger Fertigkeit (bei 1.60.1.71139 überall 0) |
+| `gold_overlay` | `EldoUI/Data/ForeverGold.lua` | ItemSparse, Item, ItemDisenchantLoot (gegen `EldoUI_LootData/Gold.lua`) | Forevers Händlerpreis und Bindung der Gold-Farm-Items, wo sie abweichen; die Entzauberungs-Bänder mit nötiger Fertigkeit (bei 1.60.1.71139 und 1.60.1.71309 überall 0) |
 | `item_limit_groups` | `EldoUI/Data/ItemLimitGroups.lua` | ItemSparse, ItemLimitCategory | Items, von denen man nur eins einer Gruppe tragen kann (zwei gleiche Ringe, ein Teil von „Artisan's Tier“) |
 | `quest_lines` | `EldoUI/Data/QuestLines.lua` | QuestLine, QuestLineXQuest | Forevers Questreihen mit Namen und Quests in ihrer Reihenfolge |
 
 Mit Build 1.60.1.71139 schreiben sie die Dateien byte-genau so, wie EldoUI sie geliefert hat; nur die erste Zeile
 nennt jetzt `tools/forever/generate.py`. Die Regeln stehen jeweils oben im Generator.
+
+**Stand:** alle zehn Dateien aus Build **1.60.1.71309** (Issue #33). Gegenüber 1.60.1.71139 änderte sich außer der
+Build-Nummer: `ItemOverlay.lua` (12806 „Unforged Rune Covered Breastplate“ hat Bindung 4, Questgegenstand, statt 1;
+`trade` 5530 „Blinding Powder“ ungebunden), `ForeverGold.lua` (20404 „Encrypted Twilight Text“ ist nicht mehr
+gebunden und gleicht damit `Gold.lua`), `ForeverQuestStarters.lua` (275985 beginnt Quest 97267) und
+`ItemLimitGroups.lua` (Gruppe 722 „Band of Don“: 19325 und 21563). Was der Build sonst ändert, schreibt kein
+Generator: `QualityModifier` und `MaxCount` liest keiner, `Faction.ReputationFlags` (2740 Kirin Tor, 471 Wildhammer
+Clan) ebenso wenig, und die Klassen eines Items (`AllowableClass`, bei 21563 jetzt alle) führt `ItemOverlay.lua`
+nicht (schon bei 1.60.1.71139 wichen 203 Items darin von den Loot-Daten ab).
+
+Von Hand nachgezogen, weil `EldoUI/Data/Forever.lua` keinen Generator im Repo hat (siehe „Grenzen“): `SpellReagents`
+1.60.1.71309 ändert die Zutaten zweier Kochrezepte in `crafts`, 1270633 Skywall Souffle (Ergebnis 263509: 6889 × 1 und
+2678 × 1 statt 6889 × 2 und 10284 × 1) und 1270635 Pincer Bites (263512: 2675 × 1 und 2678 × 1 statt 2675 × 1 und 10284 × 1); beide
+nennen als Quelle jetzt 1.60.1.71309. Sonst ändert 71309 an den 806 Rezepten nichts (`SpellEffect`,
+`SkillLineAbility`, `SpellTotems`, `SpellCastingRequirements`, `SpellName`, `SpellLevels`, die Items ihrer Ergebnisse
+und Zutaten), ebenso wenig an den Items und Flugpunkten von `Forever.lua`. Damit so etwas künftig gemeldet wird, liest
+der Wächter `SpellReagents` (Zeilen über `SpellID`) und zählt die Rezept-Zauber aus `crafts` zu unseren Daten (`refs.py`,
+`spells`).
 
 ### Bekannte Eigenheiten
 
@@ -165,6 +183,8 @@ noch in keiner Datei stehen. Scheitert ein Generator an dem Build oder warnt er,
 - 🔵 lässt sich nur zum Teil beheben: Neun Dateien schreibt `generate.py` neu (siehe „Daten neu erzeugen“).
   `EldoUI/Data/Forever.lua` (aus Spielermeldungen) und die übrigen Dateien, deren Kopf einen anderen Generator
   nennt, haben noch keinen eigenen: Deren Generatoren gehören zu EldoUI und sind nicht veröffentlicht.
+  Meldet der Wächter Zeilen daraus (bei `Forever.lua` etwa Rezepte über `SpellReagents`), werden sie von Hand
+  nachgezogen, mit dem Build als Quelle; so bei 1.60.1.71309 zwei Kochrezepte (siehe „Stand“).
 - Die Loot-Daten (`EldoUI_LootData`) haben seit Stufe 3 einen eigenen Generator, `tools/lootdata/generate.py`
   ([`tools/lootdata/README.md`](../lootdata/README.md)). Sie sind Classic-Werte aus cmangos/classic-db; ein
   Forever-Build ändert sie nicht. Was Forever an einem Item ändert, steht in `EldoUI/Data/ItemOverlay.lua`
