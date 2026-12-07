@@ -26,6 +26,11 @@
 --   * posting again: the price after the purchase, the profit after the
 --     house's cut and the deposit, unprofitable offers dropped, one post per
 --     click
+--   * the Sniper key (Sniper:Press): confirm before buy before scan, one
+--     action per press and never two, the lock for new hits, the throttle
+--     of a pressed search
+--   * buy lists of other parts of EldoUI (M:SetBuyList): searched, locked,
+--     price checked and bought with the same key
 local ROOT = (arg and arg[0] or ""):match("^(.-)tools/auction/") or "./"
 
 local function ReadFile(path)
@@ -84,11 +89,16 @@ do
 				Check("static: " .. api .. " only in Sniper:" .. allowed[api], entry.owner == allowed[api], entry.owner)
 			end
 		end
-		if entry.line:find("self:Buy(", 1, true) then Check("static: Buy only from Step", entry.owner == "Step", entry.owner) end
+		if entry.line:find("self:Buy(", 1, true) then
+			Check("static: Buy only from Step and Press", entry.owner == "Step" or entry.owner == "Press", entry.owner)
+		end
 		if entry.line:find("self:Confirm(", 1, true) then Check("static: Confirm only from Step", entry.owner == "Step", entry.owner) end
 		local definition = entry.line:match("^%s*function ") ~= nil
 		if not definition and (entry.line:find("Sniper:Step(", 1, true) or entry.line:find("self:Step(", 1, true)) then
-			Check("static: the core never calls Step", false, entry.line)
+			Check("static: inside the core only Press calls Step", entry.owner == "Press", entry.line)
+		end
+		if not definition and (entry.line:find("Sniper:Press(", 1, true) or entry.line:find("self:Press(", 1, true)) then
+			Check("static: the core never calls Press", false, entry.line)
 		end
 		if not definition and (entry.line:find("Sniper:Post(", 1, true) or entry.line:find("self:Post(", 1, true)) then
 			Check("static: the core never calls Post", false, entry.line)
@@ -99,12 +109,12 @@ do
 	local current, steps = nil, 0
 	for line in (outside .. "\n"):gmatch("([^\n]*)\n") do
 		current = line:match("^%s*function ([%w_.:]+)%(") or current
-		if line:find("Sniper:Step(", 1, true) or line:find("Sniper:Post(", 1, true) then
+		if line:find("Sniper:Step(", 1, true) or line:find("Sniper:Post(", 1, true) or line:find("Sniper:Press(", 1, true) then
 			steps = steps + 1
-			Check("static: Step/Post only from OnClick or the key", line:find('"OnClick"', 1, true) ~= nil or current == "M:SnipeBinding", line)
+			Check("static: Press/Step/Post only from OnClick or the key", line:find('"OnClick"', 1, true) ~= nil or current == "M:SnipeBinding", line)
 		end
 	end
-	Check("static: the Buy, row Buy, Post buttons and the key reach Step/Post", steps == 4, steps)
+	Check("static: the large button, row Buy, Post and the key reach Press/Step/Post", steps == 4, steps)
 	local binding = 0
 	for _ in AUCTION:gmatch(":SnipeBinding%(") do binding = binding + 1 end
 	Check("static: SnipeBinding is not called inside Auction.lua", binding == 1, binding)
@@ -307,10 +317,12 @@ local function MageweaveWorld(rule)
 	return w
 end
 
--- Searches the first target and answers it: the hit is ready to buy.
+-- Searches the first target and answers it, then waits out the lock for
+-- new hits: the hit is ready to buy.
 local function Hit(w)
 	w.Sniper:Start()
 	w.Answer()
+	w.Advance(0.6)
 	return w.Sniper.hits[MAGEWEAVE]
 end
 
@@ -589,6 +601,7 @@ do
 	w.itemRows[SWORD] = { ItemRow(45000, 11), ItemRow(30000, 12), ItemRow(20000, 13, { containsOwnerItem = true }) }
 	w.Sniper:Start()
 	w.Answer()
+	w.Advance(0.6)
 	local hit = w.Sniper.hits[SWORD]
 	Check("item: your own auction is skipped", hit and hit.auctionID == 12 and hit.total == 30000)
 	w.Sniper:Step()
@@ -606,6 +619,7 @@ do
 	w.itemRows[SWORD] = { ItemRow(30000, 12) }
 	w.Sniper:Start()
 	w.Answer()
+	w.Advance(0.6)
 	w.Sniper:Step()
 	w.Advance(31)
 	Check("item: no answer in 30 s counts the price as spent", w.Sniper.spent == 30000 and w.Sniper.purchase == nil)
@@ -753,6 +767,196 @@ do
 	Check("offer: a click on an offer that no longer pays posts nothing", #w.Calls("PostCommodity") == 0 and #w.Sniper.offers == 0)
 	Check("offer: and says why", w.status and w.status:find("No profit", 1, true) ~= nil, w.status)
 	Check("offer: it was 15 units", offer.quantity == 15)
+end
+
+---------------------------------------------------------------------------
+-- The Sniper key: confirm > buy > scan, one action per press
+---------------------------------------------------------------------------
+-- What one press did: protected calls and searches it added.
+local function Press(w)
+	local calls, searches = #w.protected, #w.searches
+	w.Sniper:Press()
+	return #w.protected - calls, #w.searches - searches
+end
+
+do
+	local w = MageweaveWorld()
+	Check("key: nothing found yet, the next press scans", w.Sniper:NextAction() == "scan")
+	local calls, searches = Press(w)
+	Check("key: a press with no hit searches once", calls == 0 and searches == 1, calls .. "/" .. searches)
+	Check("key: without Start", not w.Sniper.running)
+	w.Answer()
+	Check("key: the answer is a hit, locked at first", w.Sniper.hits[MAGEWEAVE] and w.Sniper:NextAction() == "locked")
+	calls, searches = Press(w)
+	Check("lock: a press right after the hit does nothing at all", calls == 0 and searches == 0, calls .. "/" .. searches)
+	Check("lock: and says so", w.status == "A new hit: wait a moment before buying it.", w.status)
+	w.Advance(0.4)
+	calls, searches = Press(w)
+	Check("lock: still nothing at 0.4 s", calls == 0 and searches == 0)
+	w.Advance(0.2)
+	Check("lock: buyable after 0.5 s", w.Sniper:NextAction() == "buy")
+	calls, searches = Press(w)
+	Check("key: a hit before a scan: the press asks for the price", calls == 1 and searches == 0
+		and w.protected[#w.protected].name == "StartCommoditiesPurchase")
+	calls, searches = Press(w)
+	Check("key: while the price is on its way a press does nothing", calls == 0 and searches == 0)
+	w.Sniper:OnPriceUpdated(733, 11000)
+	Check("key: a checked price comes first", w.Sniper:NextAction() == "confirm")
+	calls, searches = Press(w)
+	Check("key: the press confirms, and does nothing else", calls == 1 and searches == 0
+		and w.protected[#w.protected].name == "ConfirmCommoditiesPurchase")
+	calls, searches = Press(w)
+	Check("key: while buying a press does nothing", calls == 0 and searches == 0)
+	w.Sniper:OnPurchased(true)
+	Check("key: bought; the next press scans again", w.Sniper:NextAction() == "scan")
+end
+
+do
+	local w = MageweaveWorld()
+	Press(w) -- Mageweave
+	w.Answer()
+	w.Advance(0.6)
+	-- A confirm waits while a newer hit shows: the confirm comes first.
+	Press(w)
+	w.Sniper:OnPriceUpdated(733, 11000)
+	w.Advance(1.5)
+	w.Sniper.lastSearch = -math.huge
+	w.Sniper.hits[SWORD] = w.Sniper.Evaluate({ id = SWORD, key = SWORD, itemID = SWORD, commodity = false },
+		{ { price = 1000, quantity = 1, auctionID = 77 } }, 40000, nil, 1000 * GOLD)
+	w.Sniper.hits[SWORD].ready = 0
+	w.store.watch[SWORD] = { p = 40000, snipe = true }
+	local calls = Press(w)
+	Check("order: confirm before a better hit", calls == 1 and w.protected[#w.protected].name == "ConfirmCommoditiesPurchase")
+end
+
+do
+	local w = MageweaveWorld()
+	w.M.db.snipeLock = 0
+	Press(w)
+	w.Answer()
+	Check("lock: 0 is off: buyable at once", w.Sniper:NextAction() == "buy")
+	w.M.db.snipeLock = 2
+	w.commodityRows[MAGEWEAVE] = { Row(700, 10), Row(800, 6), Row(801, 100) }
+	w.Advance(2)
+	w.Sniper:Scan() -- the running Sniper's search would do the same; the hit has 16 units now
+	w.Answer()
+	Check("lock: a changed hit is locked again", w.Sniper:NextAction() == "locked")
+	w.Advance(2.1)
+	Check("lock: buyable after its 2 s", w.Sniper:NextAction() == "buy")
+	w.Sniper:Scan() -- the same listings again
+	w.Answer()
+	Check("lock: the same hit again keeps its time", w.Sniper:NextAction() == "buy")
+end
+
+do
+	local w = MageweaveWorld()
+	w.commodityRows[MAGEWEAVE] = { Row(900, 10) } -- nothing under the limit
+	Press(w)
+	local _, searches = Press(w)
+	Check("throttle: a second press while the search is on its way searches nothing", searches == 0)
+	Check("throttle: and says it waits", w.status == "Waiting for the auction house's throttle...", w.status)
+	w.Answer()
+	_, searches = Press(w)
+	Check("throttle: answered, but under 2 s since the last search: nothing", searches == 0)
+	w.Advance(2)
+	_, searches = Press(w)
+	Check("throttle: 2 s later the press searches", searches == 1)
+	w.Answer()
+	w.Advance(2)
+	w.ready = false
+	_, searches = Press(w)
+	Check("throttle: not while the game's throttle isn't ready", searches == 0)
+	w.ready = true
+	w.M:SearchItem({ itemID = 999, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 }, true, function() end)
+	local before = #w.searches
+	_, searches = Press(w)
+	Check("throttle: not while the player's own search waits", #w.searches == before)
+end
+
+do
+	-- Many presses in a row, with answers in between: never two actions at once.
+	local w = MageweaveWorld()
+	w.store.watch[SWORD] = { p = 40000, snipe = true }
+	w.itemRows[SWORD] = { ItemRow(30000, 12) }
+	local worst, actions = 0, 0
+	for step = 1, 300 do
+		local calls, searches = Press(w)
+		worst = math.max(worst, calls + searches)
+		actions = actions + calls + searches
+		if step % 3 == 0 then w.Answer() end
+		if w.Sniper.purchase and w.Sniper.purchase.state == "quote" then w.Sniper:OnPriceUpdated(733, 11000) end
+		if w.Sniper.purchase and w.Sniper.purchase.state == "buying" then
+			if w.Sniper.purchase.commodity then w.Sniper:OnPurchased(true) else w.Sniper:OnPurchased(false, 12) end
+		end
+		w.Advance(0.25)
+	end
+	Check("one press: never more than one action", worst == 1, worst)
+	Check("one press: and the presses did buy and search", actions > 10 and w.Sniper.spent > 0, actions)
+	Check("one press: the session limit held", w.Sniper.spent <= 100 * GOLD, w.Sniper.spent)
+end
+
+do
+	-- Holding the key: presses as fast as the game could send them, no answers.
+	local w = MageweaveWorld()
+	local total = 0
+	for _ = 1, 50 do
+		local calls, searches = Press(w)
+		total = total + calls + searches
+	end
+	Check("one press: 50 presses without answers search once", total == 1, total)
+end
+
+---------------------------------------------------------------------------
+-- Buy lists from other parts of EldoUI
+---------------------------------------------------------------------------
+do
+	local w = NewWorld()
+	local ORE = 2772
+	w.commodity[ORE] = true
+	w.commodityRows[ORE] = { Row(1200, 8), Row(1500, 30), Row(1600, 50) }
+	local list = w.Sniper:SetList("craft", {
+		{ itemID = ORE, quantity = 20, maxUnit = 1500, name = "Iron Ore" },
+		{ itemID = "x", quantity = 1, maxUnit = 1 }, { itemID = 5, quantity = 0, maxUnit = 1 }, { itemID = 6, quantity = 1 },
+	})
+	Check("list: invalid orders are left out", list and #list == 1 and list[1].bought == 0)
+	Press(w)
+	Check("list: the key searches the order's item", w.searches[1] and w.searches[1].itemID == ORE)
+	w.Answer()
+	local hit = w.Sniper.hits["o:craft:1"]
+	Check("list: its hit: the units still wanted, at most the highest unit price", hit and hit.quantity == 20
+		and hit.total == 8 * 1200 + 12 * 1500 and hit.limit == 1500, hit and hit.quantity)
+	Check("list: locked like a sniper hit", w.Sniper:NextAction() == "locked")
+	w.Advance(0.6)
+	local calls = Press(w)
+	Check("list: a press asks the price of 20", calls == 1 and w.protected[1].args[1] == ORE and w.protected[1].args[2] == 20)
+	w.Sniper:OnPriceUpdated(1501, 27600)
+	Check("list: a unit price over its highest is canceled", w.cancels == 1 and #w.Calls("ConfirmCommoditiesPurchase") == 0)
+	w.Advance(2)
+	Press(w)
+	w.Answer()
+	w.Advance(0.6)
+	Press(w)
+	w.Sniper:OnPriceUpdated(1380, 27600)
+	Press(w)
+	w.Sniper:OnPurchased(true)
+	Check("list: bought and counted on the order", list[1].bought == 20 and list[1].spent == 27600 and w.Sniper.spent == 27600)
+	Check("list: no offer to sell what a list wanted", #w.Sniper.offers == 0)
+	Check("list: a done order is not searched again", #w.Sniper:Targets() == 0)
+	w.Sniper:SetList("craft", nil)
+	Check("list: cleared", w.Sniper.lists.craft == nil)
+end
+
+do
+	local w = NewWorld()
+	w.M.db.snipeSessionGold = 1
+	w.commodity[2772] = true
+	w.commodityRows[2772] = { Row(1200, 50) }
+	w.Sniper:SetList("craft", { { itemID = 2772, quantity = 20, maxUnit = 1500 } })
+	Press(w)
+	w.Answer()
+	Check("list: the session's gold limits a list too", w.Sniper.hits["o:craft:1"].quantity == 8)
+	w.Sniper:SetList("craft", {})
+	Check("list: a new list drops the old one's hits", w.Sniper.hits["o:craft:1"] == nil)
 end
 
 print(("Auction sniper: %d passed, %d failed"):format(passed, failed))
