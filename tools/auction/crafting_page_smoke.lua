@@ -22,7 +22,7 @@ C_Timer.After(0, function()
 	local store = M.Store()
 	store.known = { [E.charKey] = {
 		Blacksmithing = { recipes = {
-			[9001] = { name = "Iron Helm", out = HELM, n = 1, r = { { id = BAR, count = 4 }, { id = COAL, count = 1 } } },
+			[9001] = { name = "Iron Helm", out = HELM, n = 1.5, min = 1, max = 2, r = { { id = BAR, count = 4 }, { id = COAL, count = 1 } } },
 			[9002] = { name = "Bound Thing", out = BOUND, n = 1, r = { { id = BAR, count = 2 } } },
 		} },
 		Mining = { recipes = { [3307] = { name = "Smelt Iron", out = BAR, n = 1, r = { { id = ORE, count = 1 } } } } },
@@ -79,6 +79,29 @@ C_Timer.After(0, function()
 		Crafting:RaiseLimit()
 		Crafting:Pin(helm)
 	end
+	-- A check that runs: no buy list, the summary says why.
+	Crafting.running, Crafting.index, Crafting.queue = true, 1, { HELM }
+	Crafting:Refresh()
+	if Crafting:Chosen(helm) then Fail("Make buy list is usable while a check runs") end
+	if not Crafting.summary:GetText():find("wait until the check is done", 1, true) then Fail("no reason in the summary while a check runs") end
+	Crafting.running = false
+	-- The helm's price not checked: its tooltip, no buy list.
+	local saved = Crafting.results[HELM]
+	Crafting.results[HELM] = nil
+	local getPriceInfo = M.GetPriceInfo
+	M.GetPriceInfo = function(self, itemID)
+		if itemID == HELM then return { usual = 6 * GOLD } end
+		return getPriceInfo(self, itemID)
+	end
+	Crafting:Evaluate()
+	M.GetPriceInfo = getPriceInfo
+	for _, entry in ipairs(Crafting.list) do if entry.recipe.id == 9001 then helm = entry end end
+	if helm.status ~= "unchecked" then Fail("the helm without a search is " .. tostring(helm.status)) end
+	Crafting.selected = helm
+	Crafting:Refresh()
+	Crafting:RecipeTooltip(helm, frame)
+	if Crafting:Chosen(helm) then Fail("Make buy list is usable for an unchecked price") end
+	Crafting.results[HELM] = saved
 	-- Thresholds missed: the reason in the column and Make buy list anyway.
 	M.db.craftMinMargin = 500
 	Crafting:Evaluate()

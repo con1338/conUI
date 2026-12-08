@@ -241,6 +241,7 @@ local function NewWorld()
 		},
 		floor = math.floor, max = math.max, min = math.min,
 		GetTime = function() return w.now end,
+		GetServerTime = function() return 1700000000 + math.floor(w.now) end,
 		GetMoney = function() return w.money end,
 		AuctionHouseFrame = frame,
 		AHReady = function() return w.ready end,
@@ -565,6 +566,11 @@ do
 	Check("confirm: bought and counted", w.Sniper.spent == 11000 and w.Sniper.bought[MAGEWEAVE].qty == 15
 		and w.Sniper.bought[MAGEWEAVE].spend == 11000)
 	Check("confirm: the hit is gone until the next search", w.Sniper.hits[MAGEWEAVE] == nil and w.Sniper.purchase == nil)
+	-- Bought: in the mail until the mailbox is looked at (Crafting Profit counts it).
+	local mail = w.Sniper.inMail and w.Sniper.inMail[#w.Sniper.inMail]
+	Check("mail: the purchase is noted as in the mail", mail and mail.itemID == MAGEWEAVE and mail.quantity == 15
+		and mail.at == 1700000000 + math.floor(w.now), mail and mail.quantity)
+	Check("mail: counted after an older mailbox look only", mail and w.M.InMail and w.M:InMail(MAGEWEAVE, mail.at - 1) == 15 and w.M:InMail(MAGEWEAVE, mail.at) == 0)
 end
 
 do
@@ -1421,6 +1427,24 @@ do
 	Check("ids: the new order has its own ID", new.id ~= old.id, new.id)
 	w.Sniper:OnPurchased(true)
 	Check("ids: the old purchase is the old order's", old.bought == 10 and new.bought == 0, new.bought)
+end
+
+do
+	-- Posting again after a purchase: a commodity row with units of yours
+	-- still holds other sellers' units (stock before the purchase).
+	local w = MageweaveWorld()
+	local purchase = { commodity = true, quantity = 5, itemID = MAGEWEAVE, key = MAGEWEAVE, hit = { rows = {
+		{ price = 700, quantity = 5 },                            -- bought
+		{ price = 720, quantity = 10, own = true, owned = 4 },    -- 6 of others with 4 of yours
+		{ price = 800, quantity = 20 },
+	} } }
+	Check("relist: others' units in a row with yours undercut", w.Sniper.RelistPrice(purchase) == 719, w.Sniper.RelistPrice(purchase))
+	purchase.hit.rows[2].owned = 10
+	Check("relist: a row all yours does not", w.Sniper.RelistPrice(purchase) == 799, w.Sniper.RelistPrice(purchase))
+	-- An item auction's buyout is per item: a stack of 5 at 900 each.
+	local item = { commodity = false, quantity = 1, auctionID = 1, itemID = MAGEWEAVE, key = MAGEWEAVE, hit = { rows = {
+		{ price = 850, quantity = 1, auctionID = 1 }, { price = 900, quantity = 5, auctionID = 2 } } } }
+	Check("relist: an item stack's buyout per item", w.Sniper.RelistPrice(item) == 899, w.Sniper.RelistPrice(item))
 end
 
 print(("Auction sniper: %d passed, %d failed"):format(passed, failed))

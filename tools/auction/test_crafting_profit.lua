@@ -486,6 +486,17 @@ local function NewWorld()
 	function M.SetStatus(_, text) w.status = text; w.statuses[#w.statuses + 1] = text end
 	function M.Visit() return w.visit end
 	function M.HouseCut() return 0.05 end
+	w.house = "Horde"
+	function M.House() return w.house end
+	-- What the Sniper bought after `since` (in the mail): w.inMail.
+	w.inMail = {}
+	function M.InMail(_, itemID, since)
+		local count = 0
+		for _, entry in ipairs(w.inMail) do
+			if entry.itemID == itemID and entry.at > (since or 0) then count = count + entry.quantity end
+		end
+		return count
+	end
 	function M.TabsUsable() return w.shown end
 	function M.SearchTargetFor(itemID)
 		local target = { itemID = itemID, key = itemID, itemKey = { itemID = itemID, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 } }
@@ -1226,11 +1237,11 @@ do
 	w.M.selectedDuration = 2
 	local d8, e8 = w.Crafting.Deposit(AXE)
 	Check("learn: the deposit uses it and is no longer an estimate", d8 == 1688 and e8 == false, d8)
-	Check("learn: saved for the account", w.store.depositRates[2] == 0.15 and w.store.depositRates[3] == 0.6)
+	Check("learn: saved for the account, per auction house", w.store.depositRates.Horde[2] == 0.15 and w.store.depositRates.Horde[3] == 0.6)
 	Check("learn: nonsense is ignored", w.M:LearnDeposit(AXE, 9, 1, 100) == nil and w.M:LearnDeposit(AXE, 3, 1, 0) == nil
 		and w.M:LearnDeposit("x", 3, 1, 100) == nil)
 	w.env.C_Item.GetItemInfo = GetItemInfo
-	Check("static: Quick Sell's price check teaches the share", AUCTION:find("M:LearnDeposit(sell.entry.itemID, self:Duration(), quantity, deposit)", 1, true) ~= nil)
+	Check("static: Quick Sell's price check teaches the share", AUCTION:find("M:LearnDeposit(sell.entry.itemID, self:Duration(), quantity, deposit, sell.entry.link)", 1, true) ~= nil)
 	Check("static: Blizzard's sell screen teaches it too, read only", AUCTION:find('hooksecurefunc(frame, "UpdateDeposit"', 1, true) ~= nil)
 end
 
@@ -1356,6 +1367,392 @@ do
 	local listings = w.Crafting.Listings({ { price = 100, quantity = 5 }, { price = 90, quantity = 1, own = true } }, false)
 	Check("listings: an item stack, per item and whole", #listings.rows == 1 and listings.rows[1].unit == 100 and listings.rows[1].price == 500
 		and listings.rows[1].whole == true, listings.rows[1] and listings.rows[1].price)
+end
+
+---------------------------------------------------------------------------
+-- Second review: what may be bought, and what the numbers rest on
+---------------------------------------------------------------------------
+local function FindRecipe(list, id)
+	for _, entry in ipairs(list or {}) do if entry.recipe.id == id then return entry end end
+end
+
+-- Answers every search but those of the items in `skip` (they time out).
+local function RunExcept(w, skip, seconds)
+	for _ = 1, seconds * 2 do
+		w.Advance(0.5)
+		local last = w.searches[#w.searches]
+		if last and not skip[last.itemID] then w.api.Deliver(last.itemID) end
+	end
+end
+
+do
+	-- 1: a ranking from saved prices stays unbuyable while "Check profit"
+	-- runs: the helm usual 6g, the ore 30s, a click on Check profit, at once
+	-- Make buy list and Pin.
+	local w = NewWorld()
+	w.usual[HELM], w.usual[BAR], w.usual[ORE] = 6 * GOLD, GOLD, 3000
+	w.Crafting:OnShow()
+	Market(w)
+	w.Crafting:Check()
+	local helm = FindRecipe(w.Crafting.list, 9001)
+	w.Crafting.selected = helm
+	local lists, pins = #w.buyLists, #w.planner.pins
+	w.Crafting:MakeBuyList(helm)
+	w.Crafting:Pin(helm)
+	Check("stale: no buy list from the saved prices right after the click", #w.buyLists == lists, #w.buyLists - lists)
+	Check("stale: no pin either", #w.planner.pins == pins)
+	Check("stale: the list says it is not current", w.Crafting.list.stale == true and w.Crafting:Chosen(helm) == nil)
+	w.Run(4)
+	w.Crafting:MakeBuyList(helm)
+	Check("stale: nor halfway through the check", #w.buyLists == lists and w.Crafting.running == true)
+	w.Run(30)
+	helm = FindRecipe(w.Crafting.list, 9001)
+	w.Crafting.selected = helm
+	w.Crafting:MakeBuyList(helm)
+	Check("stale: after the check the buy list works", #w.buyLists == lists + 1 and not w.Crafting.list.stale)
+end
+
+do
+	-- 1: Cancel before the first search went out: the saved prices' ranking
+	-- stays, and stays unbuyable.
+	local w = NewWorld()
+	w.usual[HELM], w.usual[BAR], w.usual[ORE] = 6 * GOLD, GOLD, 3000
+	w.Crafting:OnShow()
+	w.ready = false
+	w.Crafting:Check()
+	w.Crafting:Stop("Profit check canceled.")
+	local helm = FindRecipe(w.Crafting.list, 9001)
+	w.Crafting.selected = helm
+	local lists = #w.buyLists
+	w.Crafting:MakeBuyList(helm)
+	Check("stale: canceled before any search, still no buy list", #w.buyLists == lists and not w.Crafting.running)
+	-- A vendor mark halfway through a check counts the ranking again from
+	-- half the listings: no buy list until the check is done.
+	w = NewWorld()
+	w.usual[BAR], w.usual[ORE] = GOLD, 3000
+	w.Crafting:OnShow()
+	Market(w)
+	w.Crafting:Check()
+	w.Run(5)
+	w.Crafting:ToggleVendor(STONE)
+	helm = FindRecipe(w.Crafting.list, 9001)
+	w.Crafting.selected = helm
+	lists = #w.buyLists
+	w.Crafting:MakeBuyList(helm)
+	Check("running: no buy list from a count halfway through the check", #w.buyLists == lists and w.Crafting.running == true)
+end
+
+do
+	-- 2: the helm's search times out (twice): its price is not checked.
+	local w = NewWorld()
+	Market(w)
+	w.Crafting:Check()
+	RunExcept(w, { [HELM] = true }, 90)
+	Check("unchecked: the check ends", not w.Crafting.running and w.Crafting.checked == true)
+	local helm = FindRecipe(w.Crafting.list, 9001)
+	Check("unchecked: the helm is not good but unchecked", helm and helm.status == "unchecked" and helm.reason == "unchecked",
+		helm and helm.status)
+	Check("unchecked: its own reason text", w.Crafting.ReasonText(helm) == "price not checked", w.Crafting.ReasonText(helm))
+	w.Crafting.selected = helm
+	local lists = #w.buyLists
+	w.Crafting:MakeBuyList(helm)
+	Check("unchecked: no buy list, no anyway", #w.buyLists == lists and helm.anyway == nil and w.Crafting:Chosen(helm) == nil)
+	Check("unchecked: the finish message counts it", w.status:find("1 products could not be searched", 1, true) ~= nil, w.status)
+	local sorted, order = pcall(CP.Sort, { { status = "unchecked", recipe = { id = 1 } }, { status = "short", recipe = { id = 2 } } })
+	Check("unchecked: after good and unprofitable in the ranking", sorted and order[1].status == "short")
+	-- A product searched with no other offers is not "unchecked".
+	w = NewWorld()
+	Market(w)
+	w.itemRows[HELM] = { ItemRow(5 * GOLD, 3, true) }
+	w.Crafting:Check()
+	w.Run(40)
+	helm = FindRecipe(w.Crafting.list, 9001)
+	Check("unchecked: searched without offers is no unchecked", helm and helm.status ~= "unchecked", helm and helm.status)
+	-- Materials whose searches failed say so.
+	w = NewWorld()
+	Market(w)
+	w.Crafting:Check()
+	RunExcept(w, { [BAR] = true, [ORE] = true }, 120)
+	helm = FindRecipe(w.Crafting.list, 9001)
+	local bar = helm and helm.plan and helm.plan.materials[1]
+	Check("unchecked: a material whose search failed", bar and bar.short and bar.unchecked
+		and w.Crafting.SourceText(bar):find("search failed", 1, true) ~= nil, bar and w.Crafting.SourceText(bar))
+end
+
+do
+	-- 3: coal marked for a vendor without any price: not free.
+	local ctx, info = HelmWorld(6 * GOLD, { { GOLD, 100 } })
+	info[COAL] = { vendorMarked = true }
+	local result = CP.Evaluate(ctx, HELMET)
+	Check("vendor price unknown: not good", result.status ~= "good", result.status)
+	Check("vendor price unknown: its reason, no anyway", result.reason == "vendorprice" and result.anyway == nil, result.reason)
+	Check("vendor price unknown: flagged on the plan", result.plan.unpriced == true and not CP.Profitable(result.plan))
+	info[COAL] = { vendorMarked = true, vendor = 500 }
+	Check("vendor price known: good again", CP.Evaluate(ctx, HELMET).status == "good")
+end
+
+do
+	-- 4: a commodity row with units of yours: the other sellers' units count.
+	local w = NewWorld()
+	local listings = w.Crafting.Listings({ { price = 100, quantity = 10, own = true, owned = 3 }, { price = 120, quantity = 5 },
+		{ price = 90, quantity = 4, own = true, owned = 4 } }, true)
+	Check("own units: the row less yours", #listings.rows == 2 and listings.rows[1].unit == 100 and listings.rows[1].quantity == 7,
+		listings.rows[1] and listings.rows[1].quantity)
+	Check("own units: offers and units of others", listings.offers == 2 and listings.units == 12, listings.units)
+	local items = w.Crafting.Listings({ { price = 100, quantity = 1, own = true }, { price = 120, quantity = 1 } }, false)
+	Check("own units: item auctions unchanged (yours drop out)", #items.rows == 1 and items.rows[1].unit == 120)
+	-- From the game's rows (numOwnerItems) through the search.
+	w = NewWorld()
+	Market(w)
+	w.commodityRows[ORE] = { { unitPrice = 2000, quantity = 5, numOwnerItems = 2, containsOwnerItem = true, auctionID = 1 }, Row(3000, 40) }
+	w.Crafting:Check()
+	w.Run(30)
+	local ore = w.Crafting.results[ORE]
+	Check("own units: 3 of the 5 at 20s are others'", ore.rows[1].unit == 2000 and ore.rows[1].quantity == 3, ore.rows[1].quantity)
+	Check("own units: the others' lowest is that row (stock before)", w.M.OtherLowest(ORE) == 2000, w.M.OtherLowest(ORE))
+	w.commodityRows[ORE] = { { unitPrice = 2000, quantity = 5, numOwnerItems = 5, containsOwnerItem = true, auctionID = 1 }, Row(3000, 40) }
+	w.Crafting.results = {}
+	w.Crafting:Check()
+	w.Run(30)
+	Check("own units: a row all yours drops out", w.Crafting.results[ORE].rows[1].unit == 3000 and w.M.OtherLowest(ORE) == 3000)
+end
+
+do
+	-- 6: a vendor mark with 83 recipes (counted over frames): Make buy list
+	-- before the new count is done buys nothing, the next one has no ore.
+	local w = NewWorld()
+	local recipes = {}
+	for i = 1, 80 do
+		recipes[10000 + i] = { name = ("Thing %02d"):format(i), out = 20000 + i, n = 1, r = { { id = BAR, count = 1 } } }
+		w.bind[20000 + i] = 1   -- soulbound: not searched, the check stays short
+	end
+	w.store.known["Tester - Realm"].Many = { recipes = recipes }
+	Market(w)
+	w.Crafting:Check()
+	w.Run(60)
+	local helm = FindRecipe(w.Crafting.list, 9001)
+	Check("mark: the helm buys ore first", helm and helm.status == "good" and helm.plan.materials[1].source == "smelt")
+	w.Crafting.selected = helm
+	w.Crafting:ToggleVendor(ORE)
+	Check("mark: counted again over frames", w.Crafting.evaluating ~= nil)
+	local lists = #w.buyLists
+	w.Crafting:MakeBuyList(helm)
+	local handed = w.buyLists[#w.buyLists]
+	local ore = false
+	for _, order in ipairs(#w.buyLists > lists and handed.orders or {}) do if order.itemID == ORE then ore = true end end
+	Check("mark: the ore is not on a buy list made right after", not ore and #w.buyLists == lists, #w.buyLists - lists)
+	w.Advance(0.1)
+	helm = FindRecipe(w.Crafting.list, 9001)
+	w.Crafting.selected = helm
+	w.Crafting:MakeBuyList(helm)
+	ore = false
+	for _, order in ipairs(w.buyLists[#w.buyLists].orders or {}) do if order.itemID == ORE then ore = true end end
+	Check("mark: the new count's buy list has no ore", #w.buyLists == lists + 1 and not ore)
+end
+
+do
+	-- 9: a recipe that makes 1 to 2: counted with 1; an old save's average.
+	local w = NewWorld()
+	local mine = w.store.known["Tester - Realm"]
+	mine.Blacksmithing.recipes[9001].min, mine.Blacksmithing.recipes[9001].max = 1, 2
+	mine.Blacksmithing.recipes[9001].n = 1.5
+	mine.Mining.recipes[3307].n = 1.5   -- saved before min / max existed
+	local helm, smelt
+	for _, recipe in ipairs(w.Crafting:Recipes()) do
+		if recipe.id == 9001 then helm = recipe elseif recipe.id == 3307 then smelt = recipe end
+	end
+	Check("yield: the least a craft makes is counted", helm.count == 1 and helm.countMax == 2, helm.count)
+	Check("yield: an old average counts its whole part", smelt.count == 1, smelt.count)
+	local ctx = HelmWorld(6 * GOLD, { { GOLD, 100 } })
+	local plan = CP.Plan(ctx, helm, 3, CP.Revenue(ctx, HELM))
+	Check("yield: revenue for 3 crafts is 3 items", plan.units == 3, plan.units)
+end
+
+do
+	-- 10: the deposit's share per auction house, and the posted item's own
+	-- vendor price.
+	local AXE = 3855
+	local w = NewWorld()
+	w.sell = { [AXE] = 11248, ["item:3855:upgraded"] = 22496 }
+	local GetItemInfo = w.env.C_Item.GetItemInfo
+	w.env.C_Item.GetItemInfo = function(itemID)
+		if w.sell[itemID] then return "Axe", nil, nil, nil, nil, nil, nil, 1, nil, nil, w.sell[itemID], nil, nil, 0 end
+		return GetItemInfo(itemID)
+	end
+	w.house = "Horde"
+	w.M:LearnDeposit(AXE, 3, 5, 33744)
+	local rate, learned = w.Crafting.DepositRate(3)
+	Check("house: learned at your faction's house", learned == true and math.abs(rate - 0.6) < 1e-4)
+	w.house = "Neutral"
+	rate, learned = w.Crafting.DepositRate(3)
+	Check("house: not used at a neutral house", learned == false, rate)
+	w.house = "Unknown"
+	Check("house: an unknown house teaches nothing", w.M:LearnDeposit(AXE, 3, 5, 33744) == nil)
+	w.house = "Horde"
+	Check("house: the link's vendor price (an upgraded axe)", w.M:LearnDeposit(AXE, 3, 1, 13498, "item:3855:upgraded") == 0.6,
+		w.M:LearnDeposit(AXE, 3, 1, 13498, "item:3855:upgraded"))
+	w.env.C_Item.GetItemInfo = GetItemInfo
+end
+
+do
+	-- 11: what the Sniper bought is in the mail: a new buy list does not buy it again.
+	local w = NewWorld()
+	Market(w)
+	w.Crafting:Check()
+	w.Run(30)
+	local helm = FindRecipe(w.Crafting.list, 9001)
+	w.Crafting.selected = helm
+	w.Crafting:MakeBuyList(helm)
+	Check("mail: one craft buys 4 ore", w.buyLists[#w.buyLists].orders[1].quantity == 4)
+	-- The Sniper bought them after the last look at the mailbox; an older
+	-- purchase is already in the store's mail count (not twice).
+	w.E.Characters = { Get = function() return { counts = { [ORE] = { 0, 0, 2, 0 } }, mailUpdated = 1700000050 } end }
+	w.inMail = { { itemID = ORE, quantity = 2, at = 1700000040 }, { itemID = ORE, quantity = 2, at = 1700000200 } }
+	local have, bags, mail = w.Crafting.Have(ORE)
+	Check("mail: the store's mail and the Sniper's newer purchase", have == 4 and mail == 4 and bags == 0, have)
+	w.Crafting:Evaluate()
+	helm = FindRecipe(w.Crafting.list, 9001)
+	w.Crafting.selected = helm
+	local plan = w.Crafting:Chosen(helm)
+	Check("mail: the 4 ore come from the mail", plan and plan.materials[1].sub[1].fromMail == 4, plan and plan.materials[1].sub
+		and plan.materials[1].sub[1].fromMail)
+	w.Crafting:MakeBuyList(helm)
+	local orders = w.buyLists[#w.buyLists].orders
+	Check("mail: nothing bought again", orders == nil or #orders == 0, orders and #orders)
+	Check("mail: the steps say get it from the mail", w.Crafting.Steps(plan, helm.recipe)[1]:find("Get from the mail", 1, true) ~= nil)
+end
+
+do
+	-- 12: your own stock without any price.
+	local ctx, info = HelmWorld(6 * GOLD, { { GOLD, 100 } })
+	info[BAR] = { have = 4, bags = 4 }
+	local result = CP.Evaluate(ctx, HELMET)
+	local bar = result.plans[1].materials[1]
+	Check("no price: own stock counted 0, flagged", bar.unvalued == true and bar.haveValue == 0 and result.plans[1].unvalued == true)
+	local w = NewWorld()
+	Check("no price: the line says so", w.Crafting.SourceText(bar):find("no price: counted 0", 1, true) ~= nil, w.Crafting.SourceText(bar))
+end
+
+---------------------------------------------------------------------------
+-- The recipe scan: a guild member's profession, a switch halfway, the yield
+---------------------------------------------------------------------------
+local SCAN = Between(AUCTION, "-- The profession a recipe belongs to (its name)",
+	"---------------------------------------------------------------------------\n-- Theme:", "Auction.lua recipe scan")
+local function ScanWorld()
+	local s = { timers = {}, store = { recipes = {} }, guild = false, ids = {}, schematics = {}, profession = {}, slots = {}, names = {} }
+	local TS = {
+		GetRecipeSchematic = function(id) return s.schematics[id] end,
+		GetRecipeInfo = function() return { learned = true } end,
+		GetAllRecipeIDs = function() return s.ids end,
+		IsNPCCrafting = function() return false end,
+		IsTradeSkillLinked = function() return false end,
+		IsTradeSkillGuild = function() return s.guild end,
+		GetProfessionInfoByRecipeID = function(id) return { professionName = s.profession[id] } end,
+		GetBaseProfessionInfo = function() return {} end,
+	}
+	local M = { active = true, db = { craftingPrices = true } }
+	local function Get(fn, ...)
+		if type(fn) ~= "function" then return nil end
+		local results = { pcall(fn, ...) }
+		if results[1] then return unpack(results, 2) end
+	end
+	local env = setmetatable({
+		M = M, C_TradeSkillUI = TS, Enum = {}, Get = Get, time = function() return 1 end,
+		E = { charKey = "Tester - Realm", Plain = function(value) return value end },
+		Store = function() return s.store end,
+		Recipes = function() return s.store.recipes end,
+		C_Timer = { After = function(_, fn) s.timers[#s.timers + 1] = fn end },
+		GetProfessions = function() return s.slots[1], s.slots[2], s.slots[3], s.slots[4], s.slots[5] end,
+		GetProfessionInfo = function(slot) return s.names[slot] end,
+	}, { __index = _G })
+	local chunk = assert(loadstring(SCAN, "@EldoUI/Modules/Auction.lua (recipe scan)"))
+	setfenv(chunk, env)
+	chunk()
+	s.M = M
+	function s.Finish()
+		while #s.timers > 0 do
+			local list = s.timers
+			s.timers = {}
+			for _, fn in ipairs(list) do fn() end
+		end
+	end
+	function s.Add(id, profession, low, high)
+		s.profession[id] = profession
+		s.schematics[id] = { name = "Recipe " .. id, outputItemID = 50000 + id, quantityMin = low or 1, quantityMax = high or 1,
+			reagentSlotSchematics = { { reagents = { { itemID = BAR } }, quantityRequired = 2 } } }
+	end
+	return s
+end
+local function Count(t) local n = 0 for _ in pairs(t or {}) do n = n + 1 end return n end
+
+do
+	-- 5: a guild member's profession (the guild roster's View) is not yours.
+	local s = ScanWorld()
+	s.Add(1, "Blacksmithing")
+	s.ids = { 1 }
+	s.guild = true
+	s.M:ScanRecipes()
+	s.Finish()
+	Check("guild: not saved as your recipes", s.store.known == nil)
+	s.guild = false
+	s.M:ScanRecipes()
+	s.Finish()
+	Check("guild: your own window is", s.store.known and Count(s.store.known["Tester - Realm"].Blacksmithing.recipes) == 1)
+end
+
+do
+	-- 7: another profession's window while a scan runs: the new list from its start.
+	local s = ScanWorld()
+	local smithing, mining = {}, {}
+	for i = 1, 60 do s.Add(i, "Blacksmithing"); smithing[i] = i end
+	for i = 1, 30 do s.Add(100 + i, "Mining"); mining[i] = 100 + i end
+	s.ids = smithing
+	s.M:ScanRecipes()       -- 40 at once, the rest in the next frame
+	s.ids = mining
+	s.M:ScanRecipes()
+	s.Finish()
+	local mine = s.store.known and s.store.known["Tester - Realm"] or {}
+	Check("switch: all 30 Mining recipes", mine.Mining and Count(mine.Mining.recipes) == 30, mine.Mining and Count(mine.Mining.recipes))
+	Check("switch: the half Blacksmithing scan is not saved", mine.Blacksmithing == nil)
+	-- The same list again (the window updates) goes on.
+	s = ScanWorld()
+	for i = 1, 60 do s.Add(i, "Blacksmithing") end
+	s.ids = smithing
+	s.M:ScanRecipes()
+	s.M:ScanRecipes()
+	s.Finish()
+	mine = s.store.known["Tester - Realm"]
+	Check("switch: an update of the same list goes on", Count(mine.Blacksmithing.recipes) == 60)
+end
+
+do
+	-- 9: the least and the most a craft makes are kept.
+	local s = ScanWorld()
+	s.Add(1, "Blacksmithing", 1, 2)
+	s.ids = { 1 }
+	s.M:ScanRecipes()
+	s.Finish()
+	local recipe = s.store.known["Tester - Realm"].Blacksmithing.recipes[1]
+	Check("yield: min and max saved", recipe.min == 1 and recipe.max == 2 and recipe.n == 1.5, recipe.min)
+end
+
+do
+	-- 8: an unlearned profession's recipes go; nothing when the game names none.
+	local s = ScanWorld()
+	s.store.known = { ["Tester - Realm"] = { Blacksmithing = { recipes = {} }, Mining = { recipes = {} }, ["?"] = { recipes = {} } },
+		["Other - Realm"] = { Mining = { recipes = {} } } }
+	local prune = s.M.PruneKnown
+	Check("prune: exists", type(prune) == "function")
+	if type(prune) == "function" then
+		Check("prune: nothing when the game names no profession", s.M:PruneKnown() == nil
+			and s.store.known["Tester - Realm"].Mining ~= nil)
+		s.slots[1], s.names[7] = 7, "Blacksmithing"
+		s.slots[3] = nil
+		Check("prune: Mining unlearned goes", s.M:PruneKnown() == 1 and s.store.known["Tester - Realm"].Mining == nil
+			and s.store.known["Tester - Realm"].Blacksmithing ~= nil)
+		Check("prune: an unnamed entry and other characters stay", s.store.known["Tester - Realm"]["?"] ~= nil
+			and s.store.known["Other - Realm"].Mining ~= nil)
+	end
 end
 
 print(("Crafting profit: %d passed, %d failed"):format(passed, failed))
