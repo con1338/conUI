@@ -186,7 +186,7 @@ do
 	local used = { [BAR] = 3 }
 	local again = CP.Material(NewCtx(info), BAR, 2, 0, used)
 	Check("stock: what one line used is not used twice", again.have == 0 and again.quantity == 2)
-	Check("defaults: margin 20 %, 1 gold, 5 crafts, own materials not free", CP.DEFAULTS.minMargin == 20 and CP.DEFAULTS.minGold == 1
+	Check("defaults: margin 20 %, 20 silver, 5 crafts, own materials not free", CP.DEFAULTS.minMargin == 20 and CP.DEFAULTS.minCopper == 2000
 		and CP.DEFAULTS.maxCrafts == 5 and CP.DEFAULTS.ownFree == false)
 end
 
@@ -293,21 +293,27 @@ do
 	local result = CP.Evaluate(ctx, HELMET)
 	Check("threshold: below both, not worth it", result.status == "unprofitable", result.status)
 	-- The margin alone: 0 gold per item asked, 20 % margin missed.
-	ctx.settings = CP.Settings({ minGold = 0 })
+	ctx.settings = CP.Settings({ minCopper = 0 })
 	Check("threshold: the margin alone holds it back", CP.Evaluate(ctx, HELMET).status == "unprofitable")
-	ctx.settings = CP.Settings({ minGold = 0, minMargin = 10 })
+	ctx.settings = CP.Settings({ minCopper = 0, minMargin = 10 })
 	Check("threshold: a lower margin lets it through", CP.Evaluate(ctx, HELMET).status == "good")
 	-- Cheap materials, a small product: 50 % margin but 0.5 g per item.
 	local info = { [HELM] = { rows = Rows({ { 15 * SILVER * 100 / 100 * 10 + 1, 3 } }) }, [BAR] = { rows = Rows({ { 2500, 100 } }) },
 		[COAL] = { vendor = 0 } }
 	info[HELM].rows = Rows({ { 15001, 3 } })   -- sells at 1.5g, less 5 %: 1.425 g
-	local small = NewCtx(info)
+	local small = NewCtx(info, { minCopper = GOLD })
 	local recipe = { id = 1, name = "Small", result = HELM, count = 1, reagents = { { id = BAR, count = 4 } } }   -- 1 g of bars
 	local r = CP.Evaluate(small, recipe)
 	Check("threshold: the margin is met (42 %)", r.plan.margin >= 20, r.plan.margin)
 	Check("threshold: the gold per item is not (0.42 g)", r.status == "unprofitable" and r.plan.perUnit < GOLD, r.plan.perUnit)
-	small.settings = CP.Settings({ minGold = 0 })
-	Check("threshold: with 0 gold asked it is good", CP.Evaluate(small, recipe).status == "good")
+	small.settings = CP.Settings({ minCopper = 0 })
+	Check("threshold: with 0 asked it is good", CP.Evaluate(small, recipe).status == "good")
+	small.settings = CP.Settings({})
+	Check("threshold: 0.42 g per item passes the 20 silver default", CP.Evaluate(small, recipe).status == "good")
+	small.settings = CP.Settings({ minCopper = 4300 })
+	Check("threshold: silver steps: 43 silver is too much for 42.5", CP.Evaluate(small, recipe).status == "unprofitable")
+	small.settings = CP.Settings({ minCopper = 4200 })
+	Check("threshold: silver steps: 42 silver is met", CP.Evaluate(small, recipe).status == "good")
 end
 
 do
@@ -343,7 +349,7 @@ do
 	Check("buy list: still a profit at the highest prices", plan.worstProfit > 0 and plan.worstProfit <= plan.profit)
 	-- Cheap first rows, a very dear last one: the plan stops before the
 	-- dear one makes the worst case a loss.
-	local risky = HelmWorld(6 * GOLD, { { 100, 4 }, { 15000, 100 } }, { minMargin = 0, minGold = 0 })
+	local risky = HelmWorld(6 * GOLD, { { 100, 4 }, { 15000, 100 } }, { minMargin = 0, minCopper = 0 })
 	local r = CP.Evaluate(risky, HELMET)
 	Check("buy list: never a loss at maxUnit for every unit", r.plan.worstProfit > 0, r.plan.worstProfit)
 end
@@ -360,7 +366,7 @@ do
 		[STEEL] = {},
 		[COAL] = { vendor = 5 },
 	}
-	local ctx = NewCtx(info, { minMargin = 0, minGold = 0 })
+	local ctx = NewCtx(info, { minMargin = 0, minCopper = 0 })
 	ctx.smeltMap[STEEL] = smeltSteel
 	local revenue = CP.Revenue(ctx, HELM)
 	local plan = CP.Plan(ctx, recipe, 1, revenue)
@@ -378,7 +384,7 @@ do
 	-- The margin: at 400 copper a helm (380 after the cut) the true cost of
 	-- 315 gives 20 %; counting the cheapest bar twice (125) would give 204 %.
 	info[HELM].rows = Rows({ { 401, 5 } })
-	ctx.settings = CP.Settings({ minMargin = 30, minGold = 0, maxCrafts = 1 })
+	ctx.settings = CP.Settings({ minMargin = 30, minCopper = 0, maxCrafts = 1 })
 	local r = CP.Evaluate(ctx, recipe)
 	Check("shared rows: the margin from the dearer third bar misses 30 %", r.status == "unprofitable" and r.plan.margin < 30, r.plan.margin)
 	-- A whole auction (an item) taken by one line is gone for the next.
@@ -391,7 +397,7 @@ do
 	-- took are gone for the direct line too.
 	local steelFirst = { id = 9101, name = "Steel First", result = HELM, count = 1, reagents = { { id = STEEL, count = 1 }, { id = BAR, count = 2 } } }
 	info[BAR].rows = Rows({ { 10, 1 }, { 100, 1 } })
-	ctx.settings = CP.Settings({ minMargin = 0, minGold = 0 })
+	ctx.settings = CP.Settings({ minMargin = 0, minCopper = 0 })
 	plan = CP.Plan(ctx, steelFirst, 1, revenue)
 	Check("shared rows: smelting's bars count for the next line (short)", plan.short == true, plan.short)
 	info[BAR].rows = Rows({ { 10, 1 }, { 100, 1 }, { 200, 10 } })
@@ -475,7 +481,7 @@ local function NewWorld()
 		} },
 		Mining = { recipes = { [3307] = { name = "Smelt Iron", out = BAR, n = 1, r = { { id = ORE, count = 1 } } } } },
 	}, ["Other - Realm"] = { Tailoring = { recipes = { [1] = { name = "Cloth", out = 99, n = 1, r = { { id = 98, count = 1 } } } } } } } }
-	local M = { active = true, db = { craftMinMargin = 20, craftMinGold = 1, craftMaxCrafts = 5, craftOwnFree = false, craftInterval = 2,
+	local M = { active = true, db = { craftMinMargin = 20, craftMinSilver = 100, craftMaxCrafts = 5, craftOwnFree = false, craftInterval = 2,
 		duration = 2, snipeInterval = 5 } }
 	function M.SetStatus(_, text) w.status = text; w.statuses[#w.statuses + 1] = text end
 	function M.Visit() return w.visit end
@@ -498,6 +504,18 @@ local function NewWorld()
 	end
 	function M.GetBuyList(_, source) return source == "crafting" and w.list or nil end
 	function M.SniperRoom() return { left = math.max(0, w.sessionGold * GOLD - w.spent), spent = w.spent, money = w.money } end
+	w.vendorItems = {}
+	function M.IsVendorItem(_, itemID) return w.vendorItems[itemID] == true end
+	function M.SetVendorItem(_, itemID, on)
+		w.vendorItems[itemID] = on and true or nil
+		local removed = 0
+		if on and w.list then
+			for index = #w.list, 1, -1 do
+				if w.list[index].itemID == itemID then table.remove(w.list, index); removed = removed + 1 end
+			end
+		end
+		return removed
+	end
 	function M.RaiseSniperLimit(_, gold)
 		w.raised = gold
 		if gold > w.sessionGold then w.sessionGold = gold end
@@ -750,6 +768,221 @@ do
 	w.shown = false
 	w.Crafting:Check()
 	Check("hint: the auction house closed, no search", #w.searches == 0 and not w.Crafting.running)
+end
+
+---------------------------------------------------------------------------
+-- Least profit per item in silver: the saved gold moves over
+---------------------------------------------------------------------------
+do
+	local text = Between(AUCTION, "function M.MigrateCraftMinGold(profile)", "E:RegisterProfileMigration(M.MigrateCraftMinGold", "migration")
+	local M = {}
+	local chunk = assert(loadstring("local M = ...\n" .. text, "@EldoUI/Modules/Auction.lua (migration)"))
+	chunk(M)
+	local function Run(auction)
+		local profile = { modules = { Auction = auction } }
+		M.MigrateCraftMinGold(profile)
+		return profile.modules.Auction
+	end
+	local zero = Run({ craftMinGold = 0 })
+	Check("migration: 0 gold stays 0 (in silver)", zero.craftMinSilver == 0 and zero.craftMinGold == nil, zero.craftMinSilver)
+	local two = Run({ craftMinGold = 2 })
+	Check("migration: 2 gold is 200 silver", two.craftMinSilver == 200 and two.craftMinGold == nil, two.craftMinSilver)
+	local never = Run({})
+	Check("migration: never changed, the new default stands", never.craftMinSilver == nil)
+	local both = Run({ craftMinGold = 3, craftMinSilver = 55 })
+	Check("migration: a silver value already there stays", both.craftMinSilver == 55 and both.craftMinGold == nil)
+	local profile = {}
+	M.MigrateCraftMinGold(profile)
+	Check("migration: a profile without the module is left alone", next(profile) == nil)
+	Check("migration: registered once per profile", AUCTION:find('E:RegisterProfileMigration(M.MigrateCraftMinGold, "Auction:craftMinSilver", 1)', 1, true) ~= nil)
+	Check("default: 20 silver", AUCTION:find("craftMinSilver = 20,", 1, true) ~= nil and not AUCTION:find("craftMinGold = 1,", 1, true))
+	Check("option: silver in steps of 1", AUCTION:find('key = "craftMinSilver", label = "Least profit per item", unit = "silver", min = 0, max = 100000, softMax = 1000, step = 1', 1, true) ~= nil)
+end
+
+---------------------------------------------------------------------------
+-- Why a recipe is not good, and the plan that may be bought anyway
+---------------------------------------------------------------------------
+do
+	local settings = CP.Settings({ minMargin = 20, minCopper = 2000 })
+	local function P(t) t.margin = t.margin or 50; t.perUnit = t.perUnit or 5000; t.profit = t.profit or 100; t.worstProfit = t.worstProfit or 50; return t end
+	Check("reason: materials missing", CP.Reason(P({ short = true }), settings) == "short")
+	Check("reason: no profit", CP.Reason(P({ profit = 0 }), settings) == "loss")
+	Check("reason: a loss at the highest prices", CP.Reason(P({ worstProfit = -1 }), settings) == "risk")
+	Check("reason: margin", CP.Reason(P({ margin = 10 }), settings) == "margin")
+	Check("reason: gold per item", CP.Reason(P({ perUnit = 1999 }), settings) == "gold")
+	Check("reason: both missed, the margin first", CP.Reason(P({ margin = 10, perUnit = 1 }), settings) == "margin")
+	Check("reason: none for a good plan", CP.Reason(P({}), settings) == nil)
+	-- Thresholds missed, profit at every number of crafts: anyway = the most crafts.
+	local ctx = HelmWorld(6 * GOLD, { { GOLD, 100 } }, { minMargin = 90 })
+	local r = CP.Evaluate(ctx, HELMET)
+	Check("anyway: unprofitable by the margin", r.status == "unprofitable" and r.reason == "margin", r.reason)
+	Check("anyway: the most crafts that still make a profit", r.anyway and r.anyway.crafts == 5 and r.plan == r.anyway, r.anyway and r.anyway.crafts)
+	Check("anyway: profit and the worst case above 0", r.anyway.profit > 0 and r.anyway.worstProfit > 0)
+	-- Bars run out after two crafts: anyway stops there too.
+	ctx = HelmWorld(6 * GOLD, { { GOLD, 9 } }, { minMargin = 90 })
+	r = CP.Evaluate(ctx, HELMET)
+	Check("anyway: no more crafts than the listings allow", r.anyway and r.anyway.crafts == 2, r.anyway and r.anyway.crafts)
+	-- Dearer bars later: the anyway plan ends before the loss.
+	ctx = HelmWorld(6 * GOLD, { { GOLD, 8 }, { 2 * GOLD, 100 } }, { minMargin = 90 })
+	r = CP.Evaluate(ctx, HELMET)
+	Check("anyway: ends before the dear listings make a loss", r.anyway and r.anyway.crafts == 2, r.anyway and r.anyway.crafts)
+	-- A loss: no anyway plan.
+	ctx = HelmWorld(3 * GOLD, { { GOLD, 100 } })
+	r = CP.Evaluate(ctx, HELMET)
+	Check("anyway: none at a loss", r.status == "unprofitable" and r.reason == "loss" and r.anyway == nil, r.reason)
+	-- Materials missing: no anyway plan.
+	ctx = HelmWorld(6 * GOLD, {})
+	r = CP.Evaluate(ctx, HELMET)
+	Check("anyway: none with materials missing", r.status == "short" and r.reason == "short" and r.anyway == nil)
+	-- Profit, but a loss at the highest prices: no anyway plan for that many crafts.
+	ctx = HelmWorld(6 * GOLD, { { 100, 4 }, { 15000, 100 } }, { minMargin = 0, minCopper = 0 })
+	r = CP.Evaluate(ctx, HELMET)
+	Check("anyway: never with a loss at the highest prices", not r.anyway or r.anyway.worstProfit > 0)
+	Check("soulbound and no price have their reason", CP.Evaluate(HelmWorld(6 * GOLD, {}), { id = 2, result = BOUND, count = 1, reagents = {} }).reason == "soulbound")
+end
+
+---------------------------------------------------------------------------
+-- Buy at a vendor: marked materials
+---------------------------------------------------------------------------
+do
+	local info = { [FLUX] = { rows = Rows({ { 100, 50 } }), vendor = 2000, vendorMarked = true } }
+	local line = CP.Material(NewCtx(info), FLUX, 2, 0, {})
+	Check("vendor mark: never the auction house, even when it is cheaper", line.source == "vendor" and line.marked and line.cost == 4000, line.cost)
+	Check("vendor mark: off the buy list", #CP.Orders({ materials = { line } }) == 0 and #select(3, CP.Orders({ materials = { line } })) == 1)
+	info[FLUX] = { rows = Rows({ { 1950, 50 } }), usual = 1800, vendorMarked = true }
+	line = CP.Material(NewCtx(info), FLUX, 2, 0, {})
+	Check("vendor mark: no vendor price yet, the auction price as an estimate", line.source == "vendor" and line.estimated and line.vendorUnit == 1800
+		and line.cost == 3600, line.vendorUnit)
+	info[FLUX] = { vendorMarked = true }
+	line = CP.Material(NewCtx(info), FLUX, 2, 0, {})
+	Check("vendor mark: no price at all is said", line.unpriced == true and line.cost == 0 and not line.short)
+	info[FLUX] = { vendor = 500, vendorMarked = true, have = 1, usual = 600 }
+	line = CP.Material(NewCtx(info), FLUX, 3, 0, {})
+	Check("vendor mark: your own first, the rest at the vendor", line.have == 1 and line.buy == 2 and line.buyCost == 1000)
+	-- A marked bar is never smelted or bought: the vendor line stands.
+	local bars = { [BAR] = { rows = Rows({ { 500, 50 } }), vendorMarked = true, vendor = 900 }, [ORE] = { rows = Rows({ { 10, 50 } }) } }
+	local ctx = NewCtx(bars)
+	ctx.smeltMap[BAR] = SMELT_IRON
+	line = CP.Material(ctx, BAR, 4, 0, {})
+	Check("vendor mark: not smelted either", line.source == "vendor" and line.buyCost == 3600)
+end
+
+---------------------------------------------------------------------------
+-- The page: reasons in the column, Make buy list anyway, the vendor mark
+---------------------------------------------------------------------------
+do
+	local w = NewWorld()
+	Market(w)
+	w.M.db.craftMinMargin = 500
+	w.Crafting:Check()
+	w.Run(30)
+	local helm
+	for _, entry in ipairs(w.Crafting.list or {}) do if entry.recipe.id == 9001 then helm = entry end end
+	Check("page: the helm misses the margin", helm and helm.status == "unprofitable" and helm.reason == "margin", helm and helm.reason)
+	Check("page: the reason in the column", w.Crafting.ReasonText(helm) == "margin under 500 %", w.Crafting.ReasonText(helm))
+	w.M.db.craftMinMargin = 20
+	helm.reason = "gold"
+	Check("page: the gold reason in silver", w.Crafting.ReasonText(helm) == "under 10000c each", w.Crafting.ReasonText(helm))
+	helm.reason = "margin"
+	w.M.db.craftMinMargin = 500
+	Check("page: a good recipe has no reason", w.Crafting.ReasonText({ status = "good", reason = "margin" }) == nil)
+	Check("page: the anyway plan can be bought", w.Crafting.BuyPlan(helm) == helm.anyway and helm.anyway ~= nil)
+	w.Crafting:MakeBuyList(helm)
+	local handed = w.buyLists[#w.buyLists]
+	Check("page: Make buy list anyway hands the anyway plan", handed and handed.source == "crafting" and handed.orders[1].quantity == helm.anyway.crafts * 4,
+		handed and handed.orders[1] and handed.orders[1].quantity)
+	w.Crafting:Pin(helm)
+	Check("page: Pin follows the same rule", w.planner.pins[1] and w.planner.pins[1].qty == helm.anyway.crafts)
+	local lists = #w.buyLists
+	local loss = { status = "unprofitable", reason = "loss", recipe = helm.recipe, plan = helm.plan }
+	w.Crafting:MakeBuyList(loss)
+	w.Crafting:Pin(loss)
+	Check("page: at a loss nothing is handed or pinned", #w.buyLists == lists and #w.planner.pins == 1)
+	w.Crafting:MakeBuyList({ status = "short", reason = "short", recipe = helm.recipe, plan = helm.plan })
+	Check("page: with materials missing nothing is handed", #w.buyLists == lists)
+	-- The ore is bought at a vendor from now on: it leaves the buy list.
+	Check("vendor mark: the ore is on the buy list", w.list and w.list[1] and w.list[1].itemID == ORE)
+	w.Crafting:ToggleVendor(ORE)
+	Check("vendor mark: marked", w.vendorItems[ORE] == true)
+	Check("vendor mark: taken off the buy list at once", w.list and #w.list == 0, w.list and #w.list)
+	Check("vendor mark: said so", w.status:find("taken off the buy list", 1, true) ~= nil, w.status)
+	for _, entry in ipairs(w.Crafting.list or {}) do if entry.recipe.id == 9001 then helm = entry end end
+	local ore
+	for _, line in ipairs(helm.plan.materials) do
+		for _, sub in ipairs(line.sub or {}) do if sub.id == ORE then ore = sub end end
+		if line.id == ORE then ore = line end
+	end
+	local orders = CP.Orders(helm.plan)
+	local onList = false
+	for _, order in ipairs(orders) do if order.itemID == ORE then onList = true end end
+	Check("vendor mark: counted again without the ore on any buy list", not onList)
+	w.Crafting:ToggleVendor(ORE)
+	Check("vendor mark: taken back", w.vendorItems[ORE] == nil and w.status:find("auction house again", 1, true) ~= nil, w.status)
+	Check("vendor mark: nothing bought by the page", #w.protected == 0)
+end
+
+---------------------------------------------------------------------------
+-- The bottom tabs: German names fit, a label never grows past its tab
+---------------------------------------------------------------------------
+do
+	local text = Between(AUCTION, "local TAB_TEXT, TAB_TEXT_MIN, TAB_FULL_MIN", "-- Tab fit: end", "tab fit")
+	local M = {}
+	local env = setmetatable({ M = M, max = math.max, E = {
+		Key = function(t) return t end, TranslateValues = function(_, map) return map end } }, { __index = _G })
+	local chunk = assert(loadstring(text, "@EldoUI/Modules/Auction.lua (tab fit)"))
+	setfenv(chunk, env)
+	chunk()
+	-- An estimate of a label's width: about 0.55 of the size per letter (wide for
+	-- the game's fonts, so the test errs on the side of overlap).
+	local function Measure(t, size)
+		local letters = select(2, t:gsub("[^\128-\191]", ""))
+		return letters * size * 0.55
+	end
+	local german = {
+		{ full = "Einkaufsliste", short = "Einkauf" }, { full = "Schnellverkauf", short = "Schnellverkauf" },
+		{ full = "Unterbotene abbrechen", short = "Unterboten" }, { full = "Sniper", short = "Sniper" },
+		{ full = "Herstellgewinn", short = "Handwerk" },
+	}
+	local function Fits(plan, items)
+		for index, item in ipairs(items) do
+			local t = plan.short and item.short or item.full
+			if plan.widths[index] < Measure(t, plan.size) + 16 then return false end
+		end
+		return true
+	end
+	-- The room right of Blizzard's three tabs in an 800 px window: an estimate.
+	for _, room in ipairs({ 600, 480, 420, 360 }) do
+		local plan = M.TabPlan(german, room, Measure)
+		Check(("tabs: German at %d px fits the window"):format(room), plan.total <= room, plan.total)
+		Check(("tabs: German at %d px, every label inside its tab"):format(room), Fits(plan, german))
+	end
+	local roomy = M.TabPlan(german, 2000, Measure)
+	Check("tabs: room enough, full names at 13", not roomy.short and roomy.size == 13)
+	local tight = M.TabPlan(german, 360, Measure)
+	Check("tabs: tight, the short names", tight.short == true, tight.size)
+	local hopeless = M.TabPlan(german, 50, Measure)
+	Check("tabs: no room at all, the smallest short names, labels still inside", hopeless.short and hopeless.size == 9 and Fits(hopeless, german))
+	Check("tabs: no window size yet, the full names", not M.TabPlan(german, nil, Measure).short)
+	Check("static: the tabs' font objects take the measured size", AUCTION:find("SizedTabFonts(item.tab, plan.size)", 1, true) ~= nil)
+	Check("static: a short tab says its full name", AUCTION:find("GameTooltip:SetText(self.eldoFullTitle)", 1, true) ~= nil)
+	Check("static: the estimate note may take two lines", PAGE:find("self.note:SetWordWrap(true)", 1, true) ~= nil)
+end
+
+-- The reasons in German fit the Crafts column (150 px at the list's 13 px
+-- text, estimated at 0.55 of the size per letter: 20 letters).
+do
+	local pack = ReadFile("EldoUI_Locale_deDE/ModulesAL.lua") .. ReadFile("EldoUI_Locale_deDE/ModulesMZ.lua") .. ReadFile("EldoUI_Locale_deDE/Core.lua")
+	for _, key in ipairs({ "soulbound", "no price", "materials missing", "no profit", "loss at top prices", "margin under %d %%", "under %s each" }) do
+		local german = pack:match('%["' .. key:gsub("%%", "%%%%") .. '"%] = "([^"]*)"')
+		Check("column: a German text for " .. key, german ~= nil)
+		if german then
+			local shown = german:gsub("%%d %%%%", "20 %%"):gsub("%%s", "20s")
+			local letters = select(2, shown:gsub("[^\128-\191]", ""))
+			Check(("column: %q fits the Crafts column"):format(shown), letters <= 20, letters)
+		end
+	end
+	Check("column: the Crafts column is 150 px", PAGE:find('{ title = "Crafts", width = 150', 1, true) ~= nil)
+	Check("column: Listed is wide enough for Angebote (8 letters)", PAGE:find('{ title = "Listed", width = 78', 1, true) ~= nil)
 end
 
 print(("Crafting profit: %d passed, %d failed"):format(passed, failed))

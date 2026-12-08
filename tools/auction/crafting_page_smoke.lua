@@ -71,6 +71,54 @@ C_Timer.After(0, function()
 		Crafting:RaiseLimit()
 		Crafting:Pin(helm)
 	end
+	-- Thresholds missed: the reason in the column and Make buy list anyway.
+	M.db.craftMinMargin = 500
+	Crafting:Evaluate()
+	for _, entry in ipairs(Crafting.list) do if entry.recipe.id == 9001 then helm = entry end end
+	Crafting.selected = helm
+	Crafting:Refresh()
+	if helm.status ~= "unprofitable" or not Crafting.ReasonText(helm) then Fail("no reason for the helm") end
+	if Crafting.ranking.rows[1].cells[2].text:GetText() == "" then Fail("the reason is not in the column") end
+	if helm.anyway then Crafting:MakeBuyList(helm) end
+	-- The material menu: buy at a vendor and back.
+	for _, row in ipairs(Crafting.materials.rows) do
+		local script = row:GetScript("OnClick")
+		if row.item and script then script(row, "RightButton") end
+	end
+	Crafting:ToggleVendor(BAR)
+	if not M:IsVendorItem(BAR) then Fail("the vendor mark was not saved") end
+	Crafting:ToggleVendor(BAR)
+	M.db.craftMinMargin = 20
+	-- The Sniper page with a buy list: its rows, the X and the Clear button.
+	local Sniper = M.pages.Sniper
+	local sniperFrame = CreateFrame("Frame", nil, UIParent)
+	sniperFrame:SetSize(800, 420)
+	Sniper:Create(sniperFrame)
+	Sniper.targets:SetSize(800, 170)
+	Sniper.targets:Layout()
+	sniperFrame:Show()
+	M:SetBuyList("crafting", { { itemID = ORE, quantity = 4, maxUnit = 3000, name = "Iron Ore" } })
+	Sniper:Refresh()
+	for _, row in ipairs(Sniper.targets.rows) do
+		if row.item then
+			local enter = row:GetScript("OnEnter")
+			if enter then enter(row) end
+		end
+	end
+	Sniper:ClearLists()
+	if M:GetBuyList("crafting") then Fail("Clear buy list left the list") end
+	-- The bottom tabs' fit runs (the window's size is unknown here: the
+	-- full names; the widths and font objects are set without an error).
+	local saved = M.tabs
+	M.tabs = {}
+	for _, name in ipairs({ "Shopping", "Selling", "Cancelling", "Sniper", "Crafting" }) do
+		local tab = CreateFrame("Button", nil, UIParent)
+		local label = tab:CreateFontString(nil, "OVERLAY")
+		tab:SetFontString(label)
+		M.tabs[name] = tab
+	end
+	M:FitTabs()
+	M.tabs = saved
 	Crafting:Refresh()
 	Crafting:OnShow()
 	Crafting:OnClosed()

@@ -52,6 +52,7 @@ local AUCTION = ReadFile("EldoUI/Modules/Auction.lua")
 local BINDINGS = ReadFile("EldoUI/Core/Bindings.lua")
 local SEARCH = Between(AUCTION, "local waiter, poll", "-- Panel on top of Blizzard's auction window", "Auction.lua search")
 local CORE = Between(AUCTION, "-- Sniper core: begin", "-- Sniper core: end", "Auction.lua sniper core")
+local HELPERS = Between(AUCTION, "-- Buy list helpers: begin", "-- Buy list helpers: end", "Auction.lua buy list helpers")
 assert(SEARCH:find("local function SearchBusy", 1, true), "Auction.lua: SearchBusy is gone")
 
 local passed, failed = 0, 0
@@ -198,7 +199,7 @@ local function NewWorld()
 	local function Whole(value, lowest)
 		return type(value) == "number" and value >= lowest and value < math.huge and math.floor(value) == value
 	end
-	w.store = { watch = {} }
+	w.store = { watch = {}, vendorItems = {} }
 	local Deals = {
 		Whole = Whole,
 		ReadableTable = function(value) return type(value) == "table" end,
@@ -250,6 +251,7 @@ local function NewWorld()
 		Get = Get,
 		Call = function(fn, ...) if type(fn) ~= "function" then return false end return pcall(fn, ...) end,
 		RealmKey = function() return "Realm - Horde" end,
+		Store = function() return w.store end,
 		SavePrice = function() end, SaveBatch = function() end,
 		DBKey = function(itemID) return itemID end,
 		DBKeyFromItemKey = function(itemKey) return itemKey.itemID end,
@@ -280,7 +282,7 @@ return {
 	Busy = function() return SearchBusy() end,
 }
 ]]
-	local chunk = assert(loadstring(SEARCH .. "\n" .. CORE .. EXPORT, "@EldoUI/Modules/Auction.lua (sniper)"))
+	local chunk = assert(loadstring(SEARCH .. "\n" .. CORE .. "\n" .. HELPERS .. EXPORT, "@EldoUI/Modules/Auction.lua (sniper)"))
 	setfenv(chunk, env)
 	w.api = chunk()
 	-- The answer to the last search, as the game's events bring it.
@@ -957,6 +959,127 @@ do
 	Check("list: the session's gold limits a list too", w.Sniper.hits["o:craft:1"].quantity == 8)
 	w.Sniper:SetList("craft", {})
 	Check("list: a new list drops the old one's hits", w.Sniper.hits["o:craft:1"] == nil)
+end
+
+---------------------------------------------------------------------------
+-- Taking an entry off: an order, a whole list, a watched item
+---------------------------------------------------------------------------
+local ORE, BAR = 2772, 3575
+
+-- Two orders, the ore searched and its price asked for (a quote is open).
+local function QuoteWorld()
+	local w = NewWorld()
+	w.commodity[ORE], w.commodity[BAR] = true, true
+	w.commodityRows[ORE] = { Row(1200, 50) }
+	w.commodityRows[BAR] = { Row(3000, 50) }
+	local list = w.Sniper:SetList("crafting", {
+		{ itemID = ORE, quantity = 10, maxUnit = 1500, name = "Iron Ore" },
+		{ itemID = BAR, quantity = 4, maxUnit = 3500, name = "Iron Bar" },
+	})
+	Press(w)
+	w.Answer()
+	w.Advance(0.6)
+	Press(w)
+	return w, list
+end
+
+do
+	local w, list = QuoteWorld()
+	Check("remove: a quote is open for the ore", w.Sniper.purchase and w.Sniper.purchase.state == "quote" and w.Sniper.purchase.id == "o:crafting:1")
+	local ore = list[1]
+	Check("remove: the order leaves its list", w.Sniper:RemoveOrder(ore) == true and #w.Sniper.lists.crafting == 1 and w.Sniper.lists.crafting[1].itemID == BAR)
+	Check("remove: its open quote is canceled", w.cancels == 1 and w.Sniper.purchase == nil, w.cancels)
+	Check("remove: its hit goes", w.Sniper.hits["o:crafting:1"] == nil)
+	Check("remove: it is no longer searched", #w.Sniper:Targets() == 1 and w.Sniper:Targets()[1].order.itemID == BAR)
+	Check("remove: a removed order has no limit", w.Sniper:Limits({ order = ore }) == nil)
+	Check("remove: the other order keeps its limit", w.Sniper:Limits({ order = w.Sniper.lists.crafting[1] }) == 3500)
+	Check("remove: nothing bought or confirmed", #w.Calls("ConfirmCommoditiesPurchase") == 0 and #w.Calls("PlaceBid") == 0)
+	Check("remove: twice does nothing", w.Sniper:RemoveOrder(ore) == false and w.cancels == 1)
+	Check("remove: the last order takes its list along", w.Sniper:RemoveOrder(w.Sniper.lists.crafting[1]) and w.Sniper.lists.crafting == nil)
+end
+
+do
+	-- The price came back: the order is removed before the confirming press.
+	local w, list = QuoteWorld()
+	w.Sniper:OnPriceUpdated(1200, 12000)
+	Check("remove: price checked, waiting for the press", w.Sniper.purchase.state == "confirm")
+	w.Sniper:RemoveOrder(list[1])
+	Check("remove: the checked price is canceled too", w.cancels == 1 and w.Sniper.purchase == nil)
+	Press(w)
+	Check("remove: the next press confirms nothing", #w.Calls("ConfirmCommoditiesPurchase") == 0)
+end
+
+do
+	-- The purchase is already sent: it runs to its end and is counted.
+	local w, list = QuoteWorld()
+	w.Sniper:OnPriceUpdated(1200, 12000)
+	Press(w)
+	Check("remove: the purchase is sent", w.Sniper.purchase.state == "buying" and #w.Calls("ConfirmCommoditiesPurchase") == 1)
+	local ore = list[1]
+	w.Sniper:RemoveOrder(ore)
+	Check("remove: a sent purchase is not canceled", w.cancels == 0 and w.Sniper.purchase ~= nil)
+	w.Sniper:OnPurchased(true)
+	Check("remove: and counted when it arrives", ore.bought == 10 and ore.spent == 12000 and w.Sniper.spent == 12000)
+end
+
+do
+	-- Clear buy list (SetList(source, nil)) with a quote open.
+	local w = QuoteWorld()
+	w.Sniper:SetList("crafting", nil)
+	Check("clear: the list goes", w.Sniper.lists.crafting == nil and next(w.Sniper.hits) == nil)
+	Check("clear: its open quote is canceled", w.cancels == 1 and w.Sniper.purchase == nil)
+	Press(w)
+	Check("clear: nothing left to buy or confirm", #w.Calls("ConfirmCommoditiesPurchase") == 0 and #w.Calls("StartCommoditiesPurchase") == 1)
+end
+
+do
+	-- A watched item taken out of the Sniper while its price is asked for.
+	local w = MageweaveWorld()
+	Hit(w)
+	Press(w)
+	Check("forget: a quote is open for the watched item", w.Sniper.purchase and w.Sniper.purchase.state == "quote")
+	w.Sniper:Forget(MAGEWEAVE)
+	Check("forget: its quote is canceled and its hit gone", w.cancels == 1 and w.Sniper.purchase == nil and w.Sniper.hits[MAGEWEAVE] == nil)
+	w.Sniper:Forget(MAGEWEAVE)
+	Check("forget: again, nothing more", w.cancels == 1)
+	w.Sniper:Stop()
+end
+
+do
+	-- Buy at a vendor: the mark, and the crafting buy list without the item.
+	local w = NewWorld()
+	w.Sniper:SetList("crafting", {
+		{ itemID = ORE, quantity = 10, maxUnit = 1500 }, { itemID = BAR, quantity = 4, maxUnit = 3500 }, { itemID = ORE, quantity = 2, maxUnit = 1600 },
+	})
+	Check("vendor: not marked yet", not w.M:IsVendorItem(ORE))
+	local removed = w.M:SetVendorItem(ORE, true)
+	Check("vendor: marked and saved", w.M:IsVendorItem(ORE) and w.store.vendorItems[ORE] == true)
+	Check("vendor: every order of it left the buy list", removed == 2 and #w.Sniper.lists.crafting == 1 and w.Sniper.lists.crafting[1].itemID == BAR, removed)
+	Check("vendor: taking it back removes nothing", w.M:SetVendorItem(ORE, false) == 0 and not w.M:IsVendorItem(ORE) and w.store.vendorItems[ORE] == nil)
+	Check("vendor: a bad item ID is ignored", w.M:SetVendorItem("x", true) == 0 and w.store.vendorItems.x == nil)
+	Check("vendor: nothing bought", #w.protected == 0)
+end
+
+do
+	-- Who may take entries off: only clicks (a menu entry, the X, the button).
+	local function Callers(name)
+		local count, handler, ok = 0, nil, true
+		for line in (AUCTION .. "\n"):gmatch("([^\n]*)\n") do
+			handler = line:match(':SetScript%("(%w+)"') or line:match("menu:CreateButton") and "menu" or (line:match("^%s*function ") and line) or handler
+			if line:find(name, 1, true) and not line:match("^%s*function ") then
+				count = count + 1
+				if not (handler == "OnClick" or handler == "menu" or (type(handler) == "string" and handler:find("function Sniper:Remove(", 1, true))
+					or (type(handler) == "string" and handler:find("function M:RemoveBuyItem(", 1, true))) then ok = false end
+			end
+		end
+		return count, ok
+	end
+	local count, ok = Callers("Sniper:RemoveOrder(")
+	Check("static: RemoveOrder only from Remove and RemoveBuyItem", count >= 1 and ok, count)
+	count, ok = Callers("Sniper:ClearLists(")
+	Check("static: ClearLists only from its button", count == 1 and ok, count)
+	count, ok = Callers("Sniper:Remove(")
+	Check("static: Remove only from the X and the menu", count >= 2 and ok, count)
 end
 
 print(("Auction sniper: %d passed, %d failed"):format(passed, failed))
