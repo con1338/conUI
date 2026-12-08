@@ -90,9 +90,10 @@ local chunk = assert(loadstring(table.concat({
 	"local ShowTooltip = function() end",
 	"local MASQUE_GROUP = 'Consumable Bar'",
 	"local max = math.max",
-	"local function Signature() return 'applied' end",
+	Between(consumable, "local function Signature(chosen)", "-- Item, count and cooldown on every button", "ConsumableBar.lua"),
 	Between(consumable, "function M:CreateButton(category, index)", "function M:BuildBar()", "ConsumableBar.lua"),
 	Between(consumable, "local shapeRequest = 0", "-- Events and lifecycle", "ConsumableBar.lua"),
+	"return Signature",
 }, "\n"), "=ConsumableBar.lua parts"))
 
 local CATEGORIES = {
@@ -106,7 +107,7 @@ local M = {
 }
 function M.ForClass() return true end
 function M:OrderedButtons() return self.buttons end
-chunk(E, M, CreateFrame, function() end)
+local Signature = chunk(E, M, CreateFrame, function() end)
 
 -- What the game would do for this click: the action and the value of `what` (item or spell), or nil.
 local function Resolve(button, name, prefix, suffix)
@@ -156,12 +157,19 @@ for _, button in ipairs(M.buttons) do if button.key == "healthstone" then health
 Check(healthstone and not healthstone.shown and Resolve(healthstone, "item", "ctrl-", "1") == nil,
 	"a button with nothing to use is hidden and has no item, also with a modifier")
 
--- A mount spell the game has no name for yet keeps its ID.
+-- A mount spell the game has no name for yet keeps its ID. M:Update skips ApplySecure after a bag or item event
+-- while Signature(chosen) equals the applied one: once the name arrives the signature must change, so the button
+-- gets the name with the next event instead of keeping the ID that does nothing.
 M.chosen = { mount = { spell = 458 } }
 M:ApplySecure()
 local mount
 for _, button in ipairs(M.buttons) do if button.key == "mount" then mount = button end end
 Check(mount and Resolve(mount, "spell", "", "1") == 458, "a mount spell without a name keeps its spell ID")
+Check(M.appliedSignature == Signature(M.chosen), "right after ApplySecure the signature matches (no needless re-apply)")
+SPELL_NAMES[458] = "Brauner Hengst"
+Check(Signature(M.chosen) ~= M.appliedSignature, "once the game has the mount's name, the signature changes (the next event re-applies)")
+M:ApplySecure()
+Check(mount and Resolve(mount, "spell", "", "1") == "Brauner Hengst", "after that the button casts the mount by its name")
 
 print(("%d checks passed, %d failed"):format(passed, failed))
 if failed > 0 then os.exit(1) end

@@ -1237,22 +1237,42 @@ gehalten (nur F29s Finder-Teil doppelt) und alle 386 neuen deutschen Texte geles
   `Kit.CreateList`)
 - **Ursache:** zwei Fehler, beide aus EldoUI:
   - Für ein Reittier aus der Sammlung bekam der sichere Knopf die Zauber-ID. Blizzards Knopf wirkt eine Zahl mit
-    `CastSpellByID`. Das tut auf WoW: Forever für ein Sammlungs-Reittier nichts, ohne Fehler; `CastSpellByName`
-    desselben Zaubers wirkt. Finder und Quickdraw gaben ihren Reittier-Einträgen dieselbe ID.
-  - Das Spiel meldet die gesetzte Höhe eines Rahmens einen Hauch zu klein. `list:Visible()` rundete 1,99999 Zeilen
-    auf 1 ab: Die letzte Zeile jeder genau bemessenen Liste lag versteckt unter einem Scrollbalken. Im
-    Auswahlfenster war das das Schlachtross.
+    `CastSpellByID`. Das tut auf WoW: Forever für dieses Sammlungs-Reittier (1279399) nichts, ohne Fehler;
+    `CastSpellByName` desselben Zaubers wirkt. Warum, sagt das Spiel nicht; geprüft ist nur dieser eine Zauber.
+    Finder und Quickdraw gaben ihren Reittier-Einträgen dieselbe ID.
+  - Eine Liste, die genau für ihre Zeilen bemessen ist, kommt manchmal einen Hauch zu klein heraus: Das
+    Auswahlfenster ist auf 112 gesetzt und liest sich als 111,99998, seine Liste als 67,99998. `list:Visible()`
+    rundete 1,99999 Zeilen auf 1 ab, die letzte Zeile lag versteckt unter einem Scrollbalken. Im Auswahlfenster war
+    das das Schlachtross. Betroffen sind nur Listen, deren Höhe knapp unter dem Sollwert herauskommt.
 - **Umsetzung:**
   - Neu ist `E.MountCastSpell(spellID)` (`Core/Safe.lua`): der Name des Zaubers, die ID nur, solange das Spiel keinen
     Namen kennt. Verbrauchsgüterleiste, Finder und Quickdraw setzen damit das Attribut `spell` ihrer
     Reittier-Knöpfe. Tooltip, Abklingzeit und Auswahl arbeiten weiter mit der ID.
+  - Die Verbrauchsgüterleiste vergleicht in `Signature` den Wert, den der Knopf wirkt (Name oder ID). Bekam er die
+    ID, weil das Spiel den Namen noch nicht hatte, setzt das nächste Taschen- oder Gegenstandsereignis den Namen.
+  - Ein Quickdraw-Eintrag der Art „spell“, der ein Sammlungs-Reittier ist (`C_MountJournal.GetMountFromSpell`, aus
+    dem Zauberbuch gezogen), wirkt ebenfalls per Name.
   - `list:Visible()` lässt einen halben Pixel Spielraum und rechnet für die letzte Zeile keinen Abstand darunter.
-- **Test:** `tools/consumablebar/test_modifier_clicks.lua` (jetzt 128 Prüfungen) nimmt das echte
-  `E.MountCastSpell` aus `Core/Safe.lua`: Der Reittier-Knopf findet bei jeder Zusatztaste den Namen
-  „Schlachtross beschwören“, ein Zauber ohne Namen behält die ID. Neu ist `tools/consumablebar/test_picker_rows.lua`
-  (7 Prüfungen) mit dem echten `list:Visible`: 67,99998 Pixel für zwei 34er-Zeilen geben 2, acht Zeilen 8, mehr als
-  ein halber Pixel zu wenig eine Zeile weniger, Zeilen mit Abstand ohne Abstand unter der letzten. Beide in
-  `check_all.sh`. Mit dem alten Code schlagen 6 bzw. 3 Prüfungen fehl.
+- **Test:** `tools/consumablebar/test_modifier_clicks.lua` (jetzt 131 Prüfungen) nimmt das echte
+  `E.MountCastSpell` aus `Core/Safe.lua` und das echte `Signature`: Der Reittier-Knopf findet bei jeder Zusatztaste
+  den Namen „Schlachtross beschwören“; ein Zauber ohne Namen behält die ID, und sobald der Name da ist, ändert sich
+  die Signatur und der Knopf bekommt ihn. Neu ist `tools/consumablebar/test_picker_rows.lua` (7 Prüfungen) mit dem
+  echten `list:Visible`: 67,99998 Pixel für zwei 34er-Zeilen geben 2, acht Zeilen 8, mehr als ein halber Pixel zu
+  wenig eine Zeile weniger, Zeilen mit Abstand ohne Abstand unter der letzten. Beide in `check_all.sh`. Mit dem Code
+  vor F34 schlagen 6 bzw. 3 Prüfungen fehl, mit dem ersten Fix (`b786ea4`) 1 (die Signatur). Die Änderungen an
+  Finder und Quickdraw haben keinen eigenen Test.
+- **Gegenprüfung (08.12.2026):** Ein unabhängiger Prüfer hat `b786ea4` anhand von Code, Blizzards
+  `SecureTemplates.lua` (Zweig `forever`) und den Messwerten aus dem Spiel nachvollzogen. Keine hohen oder mittleren
+  Befunde; `list:Visible` hat er für Zeilenhöhen 18–48, Abstände 0–2 und Höhen 0–600 nachgerechnet. Befunde und
+  Reaktion:
+
+  | Befund des Prüfers | Reaktion |
+  |---|---|
+  | Niedrig: Bekam der Knopf die ID, weil das Spiel den Namen noch nicht hatte, blieb sie bis zum Reload: `Signature` verglich nur die ID | `Signature` vergleicht den gewirkten Wert; Test |
+  | Niedrig: Ein Quickdraw-Eintrag der Art „spell“ (aus dem Zauberbuch gezogen) wirkte ein Sammlungs-Reittier weiter per ID | per Name, wenn `GetMountFromSpell` ein Reittier nennt |
+  | Niedrig: Die Ursache ist aus einem Zauber geschlossen. Scheitern alle neuen Forever-IDs per `CastSpellByID`, betrifft das auch Quickdraws Wiederbelebung (1237948–1237951), Klassenleiste, Magier-Reisen und Totems | offen, im Spiel prüfen (Tabelle unten) |
+  | Kleinigkeit: Per Name wählt das Spiel zwischen gleichnamigen Zaubern (alter Klassenzauber 13819, Zwillingsreittiere der Fraktionen) | bewusst so gelassen: in den bekannten Fällen tun beide dasselbe |
+  | Kleinigkeit: `E.MountCastSpell` fehlte in der Kopfliste von `Safe.lua`; „jede genau bemessene Liste“ übertrieben, die Höhe der Liste ist nicht direkt gesetzt | Kopfliste ergänzt, Wortlaut hier und in `UIKit.lua` angepasst |
 - **Im Spiel prüfen:** siehe Tabelle unten.
 
 ## Sonstiges
@@ -1318,7 +1338,8 @@ Paladin Stufe 24, allein). „Keine Abweichung gemeldet“: Der Schritt war dran
 | F33 | einige Briefe anhaken, darunter Auktionsbriefe, „Öffnen (n)“ | nur die angehakten Briefe werden geleert, die Nachbarn behalten ihr Gold | offen |
 | F34 | Verbrauchsgüterleiste mit Reittier, automatische Wahl, das Schlachtross in der Sammlung: `/reload`, die Taste des Reittier-Knopfs drücken, auch einmal klicken | das Schlachtross kommt; `/run print(EldoUI_ConsumableButton8:GetAttribute("spell"))` zeigt `Schlachtross beschwören` | offen |
 | F34 | Rechtsklick auf den Reittier-Knopf | zwei Zeilen, „Automatische Wahl“ und „Schlachtross beschwören“, kein Scrollbalken; ein Klick auf das Schlachtross wählt es, die Taste beschwört es weiter | offen |
-| F34 | im Finder (`/eui find`) „Schlachtross“ suchen und wählen; in Quickdraw ein Menü mit dem Schlachtross als Eintrag | beides beschwört das Reittier | offen |
+| F34 | im Finder (`/eui find`) „Schlachtross“ suchen und wählen; in Quickdraw ein Menü mit dem Schlachtross als Eintrag, einmal aus der Reittiersammlung und einmal aus dem Zauberbuch gezogen | alles beschwört das Reittier | offen |
+| F34 | Gegenprobe zur offenen Ursache: `/run for i=1,300 do local t=C_SpellBook.GetSpellBookItemInfo(i,0) if t and t.spellID and t.spellID>1e6 then print(i,t.spellID,t.name) end end`; einen harmlosen der gelisteten Zauber auf einen Testknopf legen (`/run T=CreateFrame("Button","CTest",UIParent,"SecureActionButtonTemplate") T:RegisterForClicks("AnyUp","AnyDown") T:SetAttribute("useOnKeyDown",false) T:SetAttribute("type","spell") T:SetAttribute("spell",<ID>)`), dann `/click CTest` | der Zauber wirkt; tut er nichts, scheitern alle neuen Forever-IDs per ID, nicht nur Sammlungs-Reittiere | offen |
 | F17 | Persönliche Ressourcenanzeige (falls genutzt) | Leisten mit EldoUI-Textur | offen |
 | F17 | Blizzard-Raidframes mit „Improve“ und Click-Casting an; im Kampf jemanden in die Gruppe einladen oder einen Raid bilden lassen, nach dem Kampf mit einer Click-Cast-Bindung auf den neuen Frame klicken | Bindung wirkt sofort nach dem Kampf, nicht erst nach der nächsten Gruppenänderung | offen (Gruppe) |
 | F17 | Nameplates im EldoUI-Modus, an einer Gruppe Gegner vorbeilaufen | wie vorher; keine Lua-Fehler beim ersten Erscheinen der Plates | keine Abweichung gemeldet, keine Lua-Fehler im Log |

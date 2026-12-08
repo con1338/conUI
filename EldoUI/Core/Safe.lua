@@ -20,6 +20,8 @@
 --                                  missing, errors or any result is secret
 --   E.PlainCallEach(fn, ...)       fn(...) in a pcall: every result, each secret one as nil;
 --                                  nothing when fn is missing or errors
+--   E.MountCastSpell(spellID)      the "spell" attribute for a secure button that casts a
+--                                  collection mount: its name, the ID while the game has none
 --   E.FrameCheck(frame, method)    frame:IsForbidden(), :IsProtected() or
 --                                  :IsAnchoringRestricted() as plain true or false; a secret
 --                                  or failed answer counts as true (the frame is left alone)

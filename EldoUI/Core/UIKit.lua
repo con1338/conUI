@@ -3179,9 +3179,10 @@ function Kit.CreateList(parent, opts)
 		return height or Kit.ROW_HEIGHT
 	end
 
-	-- Whole rows that fit. The game reports a height a hair short of what was
-	-- set (a picker sized for two 34-pixel rows measures 67.99998), so half
-	-- a pixel counts as a full one; the last row needs no gap below it.
+	-- Whole rows that fit. A list sized for its rows can come out a hair
+	-- short (the Consumable Bar's picker, set to 112, reads 111.99998; its
+	-- list for two 34-pixel rows 67.99998), so half a pixel counts as a full
+	-- one; the last row needs no gap below it.
 	function list:Visible()
 		local height = self:GetHeight() or 0
 		local gap = self.opts.gap or 0
