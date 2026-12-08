@@ -427,7 +427,7 @@ local function NewWorld()
 	local w = {
 		now = 100, timers = {}, protected = {}, searches = {}, ready = true, money = 1000 * GOLD, visit = 1, shown = true,
 		commodity = { [ORE] = true, [BAR] = true, [COAL] = true, [HELM] = false }, commodityRows = {}, itemRows = {},
-		usual = {}, vendor = { [COAL] = 500 }, have = {}, buyLists = {}, statuses = {}, spent = 0, sessionGold = 100,
+		usual = {}, vendor = { [COAL] = 500 }, have = {}, bags = {}, buyLists = {}, statuses = {}, spent = 0, sessionGold = 100,
 		bind = { [HELM] = 0, [BOUND] = 1 },
 	}
 	local function Protected(name)
@@ -542,6 +542,7 @@ local function NewWorld()
 		PlainCallEach = function(fn, ...) if type(fn) == "function" then return fn(...) end end,
 		Key = function(text) return text end,
 	}
+	w.E = E
 	local C_Item = {
 		GetItemInfo = function(itemID)
 			local bind = w.bind[itemID]
@@ -550,7 +551,10 @@ local function NewWorld()
 		end,
 		GetItemNameByID = function(itemID) return "Item " .. itemID end,
 		RequestLoadItemDataByID = function() end,
-		GetItemCount = function(itemID) return w.have[itemID] or 0 end,
+		GetItemCount = function(itemID, bank)
+			if bank then return w.have[itemID] or 0 end
+			return w.bags[itemID] or w.have[itemID] or 0
+		end,
 	}
 	local env = setmetatable({
 		M = M, Crafting = Crafting, AH = AH, C_Timer = C_Timer, C_Item = C_Item, E = E,
@@ -558,6 +562,7 @@ local function NewWorld()
 		L = setmetatable({}, { __index = function(_, key) return key end }),
 		floor = math.floor, max = math.max, min = math.min,
 		GetTime = function() return w.now end,
+		time = function() return 1700000000 + math.floor(w.now) end,
 		AuctionHouseFrame = { IsShown = function() return w.shown end },
 		AHReady = function() return w.ready end,
 		IsPrice = function(price) return type(price) == "number" and price > 0 and price < math.huge end,
@@ -651,6 +656,17 @@ do
 	Check("check: the competition: 2 helms listed by others", helm.offers == 2, helm.offers)
 	Check("check: nothing bought, posted or canceled", #w.protected == 0, #w.protected)
 
+	-- Make buy list: one craft to start.
+	Check("crafts: 1 for a new page", NewWorld().Crafting:Crafts() == 1)
+	Check("crafts: 1 to start", w.Crafting:Crafts() == 1)
+	w.Crafting.selected = helm
+	w.Crafting:MakeBuyList(helm)
+	local first = w.buyLists[#w.buyLists]
+	Check("crafts: the buy list is for 1 craft", first and first.orders[1].quantity == 4, first and first.orders[1].quantity)
+	w.Crafting:SetCrafts(0)
+	Check("crafts: never under 1", w.Crafting:Crafts() == 1)
+	w.Crafting:SetCrafts(99)
+	Check("crafts: at most the most that may be bought", w.Crafting:Crafts() == helm.plan.crafts, w.Crafting:Crafts())
 	-- Make buy list: the Sniper's crafting list with the plan's highest prices.
 	w.Crafting:MakeBuyList(helm)
 	local handed = w.buyLists[#w.buyLists]
@@ -740,7 +756,10 @@ do
 	w.Run(20)
 	Check("close: another visit stops it too", not w.Crafting.running and #w.searches == before)
 	w.Crafting:OnClosed()
-	Check("close: the ranking of a closed visit goes", w.Crafting.list == nil and next(w.Crafting.results) == nil)
+	Check("close: the ranking stays to look at, not current", w.Crafting.list ~= nil and w.Crafting.stale == true)
+	local lists = #w.buyLists
+	for _, entry in ipairs(w.Crafting.list) do w.Crafting:MakeBuyList(entry) end
+	Check("close: no buy list from a ranking that is not current", #w.buyLists == lists)
 	Check("close: nothing bought", #w.protected == 0)
 end
 
@@ -886,7 +905,11 @@ do
 	helm.reason = "margin"
 	w.M.db.craftMinMargin = 500
 	Check("page: a good recipe has no reason", w.Crafting.ReasonText({ status = "good", reason = "margin" }) == nil)
-	Check("page: the anyway plan can be bought", w.Crafting.BuyPlan(helm) == helm.anyway and helm.anyway ~= nil)
+	w.Crafting.selected = helm
+	w.Crafting:SetCrafts(99)
+	local chosen, kind = w.Crafting:Chosen(helm)
+	Check("page: the most crafts for anyway is the anyway plan", w.Crafting:Crafts() == helm.anyway.crafts and chosen == helm.anyway and kind == "anyway",
+		w.Crafting:Crafts())
 	w.Crafting:MakeBuyList(helm)
 	local handed = w.buyLists[#w.buyLists]
 	Check("page: Make buy list anyway hands the anyway plan", handed and handed.source == "crafting" and handed.orders[1].quantity == helm.anyway.crafts * 4,
@@ -983,6 +1006,190 @@ do
 	end
 	Check("column: the Crafts column is 150 px", PAGE:find('{ title = "Crafts", width = 150', 1, true) ~= nil)
 	Check("column: Listed is wide enough for Angebote (8 letters)", PAGE:find('{ title = "Listed", width = 78', 1, true) ~= nil)
+end
+
+---------------------------------------------------------------------------
+-- Picking the number of crafts
+---------------------------------------------------------------------------
+do
+	-- Bars at 1 g for two crafts, then dearer: 2 crafts good, more only "anyway".
+	local ctx = HelmWorld(6 * GOLD, { { GOLD, 8 }, { GOLD + 2000, 100 } }, { minMargin = 35 })
+	local r = CP.Evaluate(ctx, HELMET)
+	local s1 = ctx.settings
+	Check("choice: good up to 2", r.status == "good" and r.plan.crafts == 2, r.plan.crafts)
+	local _, k1 = CP.Choice(r, 1, s1)
+	local _, k3 = CP.Choice(r, 3, s1)
+	Check("choice: 1 craft is good", k1 == "good")
+	Check("choice: 3 crafts are anyway (a profit, under the margin)", k3 == "anyway", k3)
+	Check("choice: the picker goes up to the most with a profit", CP.MostChoice(r, s1) == 5, CP.MostChoice(r, s1))
+	Check("choice: no plan past the most crafts", CP.Choice(r, 6, s1) == nil)
+	-- Bars for two crafts only: 3 is short.
+	ctx = HelmWorld(6 * GOLD, { { GOLD, 9 } }, { minMargin = 30 })
+	r = CP.Evaluate(ctx, HELMET)
+	Check("choice: materials missing at 3, no choice", CP.Choice(r, 3, ctx.settings) == nil and CP.MostChoice(r, ctx.settings) == 2)
+	-- A loss: nothing to pick.
+	ctx = HelmWorld(3 * GOLD, { { GOLD, 100 } })
+	r = CP.Evaluate(ctx, HELMET)
+	Check("choice: at a loss nothing", CP.MostChoice(r, ctx.settings) == 0 and CP.Choice(r, 1, ctx.settings) == nil)
+	-- A profit, but a loss if every purchase costs its highest price: not even anyway.
+	ctx = HelmWorld(6 * GOLD, { { 100, 4 }, { 15000, 100 } }, { minMargin = 0, minCopper = 0 })
+	r = CP.Evaluate(ctx, HELMET)
+	local risky
+	for crafts, plan in pairs(r.plans) do
+		if not plan.short and plan.profit > 0 and plan.worstProfit <= 0 then risky = crafts end
+	end
+	Check("choice: a plan with a loss at the highest prices exists here", risky ~= nil)
+	Check("choice: it may not be picked", risky and CP.Choice(r, risky, ctx.settings) == nil)
+	Check("choice: soulbound nothing", CP.MostChoice(CP.Evaluate(ctx, { id = 2, result = BOUND, count = 1, reagents = {} }), ctx.settings) == 0)
+end
+
+---------------------------------------------------------------------------
+-- Bags and bank, counted once
+---------------------------------------------------------------------------
+do
+	local GOLDBAR = 3577
+	local info = { [GOLDBAR] = { have = 20, bags = 3, rows = Rows({ { 900, 50 } }) } }
+	local used = {}
+	local a = CP.Material(NewCtx(info), GOLDBAR, 2, 0, used)
+	local b = CP.Material(NewCtx(info), GOLDBAR, 10, 0, used)
+	Check("bank: the bags first", a.fromBags == 2 and a.fromBank == 0)
+	Check("bank: then the rest of the bags and the bank", b.fromBags == 1 and b.fromBank == 9, b.fromBags .. "/" .. b.fromBank)
+	local w = NewWorld()
+	-- The planner's total counts other characters; the craft takes only this one's.
+	w.planner.Have = function() return 34, 17, { { name = "Alt", count = 17 } } end
+	w.bags[GOLDBAR] = 0
+	local have, bags = w.Crafting.Have(GOLDBAR)
+	Check("bank: this character's count once, never the alts' or a second one", have == 17 and bags == 0, have .. "/" .. bags)
+	w.E.ProfessionPlanner = nil
+	w.have[GOLDBAR], w.bags[GOLDBAR] = 17, 4
+	have, bags = w.Crafting.Have(GOLDBAR)
+	Check("bank: without the planner, the game's count with the bank", have == 17 and bags == 4)
+end
+
+do
+	-- The Profession Planner's Have: GetItemCount(id, true) holds the bank;
+	-- this character's own record is never added again.
+	local text = Between(ReadFile("EldoUI/Modules/ProfessionPlanner/Planner.lua"), "function M:Have(itemID, options)", "\n---", "planner have")
+	local E = { charKey = "Me - Realm" }
+	local store = { ["Me - Realm"] = { counts = { [3577] = { 0, 17, 0 } } }, ["Alt - Realm"] = { counts = { [3577] = { 1, 2, 0 } } } }
+	local C = { Keys = function() return { "Me - Realm", "Alt - Realm" } end, Get = function(_, key) return store[key] end }
+	local env = setmetatable({ E = E, C_Item = { GetItemCount = function(_, bank) return bank and 17 or 0 end },
+		Clean = function(v) return v end, Try = function(fn, ...) return fn(...) end, Characters = function() return C end }, { __index = _G })
+	local chunk = assert(loadstring("local M = {}\n" .. text .. "\nreturn M", "@Planner.lua (Have)"))
+	setfenv(chunk, env)
+	local M = chunk()
+	local total, mine = M:Have(3577, { includeBank = true, countAlts = false })
+	Check("planner: bags and bank once (17)", total == 17 and mine == 17, total)
+	total, mine = M:Have(3577, { includeBank = true, countAlts = true, altScope = "realm" })
+	Check("planner: with the alts, this character's record is not added again", total == 20 and mine == 17, total)
+end
+
+---------------------------------------------------------------------------
+-- What each material line says, and the steps after buying
+---------------------------------------------------------------------------
+do
+	local STONE_ITEM, GRIND = 2838, 3486
+	local grinding = { id = 3337, name = "Heavy Grinding Stone", result = GRIND, count = 1, reagents = { { id = STONE_ITEM, count = 3 } },
+		profession = "Blacksmithing" }
+	local smelt = { id = 3307, name = "Smelt Iron", result = BAR, count = 1, reagents = { { id = ORE, count = 1 } }, profession = "Mining" }
+	local info = {
+		[BAR] = { rows = Rows({ { 9000, 100 } }), have = 45, bags = 21, name = "Iron Bar" },
+		[ORE] = { rows = Rows({ { 400, 100 } }), name = "Iron Ore" },
+		[GRIND] = { rows = Rows({ { 9000, 100 } }), have = 6, bags = 6, name = "Heavy Grinding Stone" },
+		[STONE_ITEM] = { rows = Rows({ { 350, 100 } }), have = 2, bags = 2, name = "Heavy Stone" },
+	}
+	local ctx = NewCtx(info)
+	ctx.smeltMap[BAR], ctx.smeltMap[GRIND] = smelt, grinding
+	local w = NewWorld()
+	local bar = CP.Material(ctx, BAR, 70, 0, {})
+	Check("text: bars from the bags, the bank and smelted ore", w.Crafting.SourceText(bar) == "in bags %d · from the bank %d · %s %d (%s)" and false or
+		w.Crafting.SourceText(bar) == "in bags 21 · from the bank 24 · smelt 25 (Smelt Iron)", w.Crafting.SourceText(bar))
+	Check("text: the ore line says buy", w.Crafting.SourceText(bar.sub[1]) == "buy 25", w.Crafting.SourceText(bar.sub[1]))
+	local grind = CP.Material(ctx, GRIND, 10, 0, {})
+	Check("text: grinding stones made, with what is left over", w.Crafting.SourceText(grind) == "in bags 6 · make 4 (Heavy Grinding Stone)", w.Crafting.SourceText(grind))
+	Check("text: their stone: your own counted, the rest bought", w.Crafting.SourceText(grind.sub[1]) == "in bags 2 · buy 10", w.Crafting.SourceText(grind.sub[1]))
+	-- A recipe that makes 2: 3 needed, 2 crafts make 4, one spare.
+	grinding.count = 2
+	info[GRIND].have, info[GRIND].bags = 7, 7
+	grind = CP.Material(ctx, GRIND, 10, 0, {})
+	Check("text: a spare one made is said", grind.spare == 1 and w.Crafting.SourceText(grind):find("1 spare", 1, true) ~= nil, w.Crafting.SourceText(grind))
+	local recipe = { id = 3498, name = "Massive Iron Axe", result = 3855, count = 1 }
+	local steps = w.Crafting.Steps({ crafts = 5, materials = { bar } }, recipe)
+	Check("steps: bank, buy, smelt, craft in that order", steps[1] == "Get from the bank: 24 × Iron Bar" and steps[2] == "Buy with the Sniper key"
+		and steps[3] == "smelt 25 × Iron Bar" and steps[4] == "Craft 5 × Massive Iron Axe", table.concat(steps, " | "))
+end
+
+---------------------------------------------------------------------------
+-- A new visit: the known recipes at once, not current
+---------------------------------------------------------------------------
+do
+	local w = NewWorld()
+	w.usual[HELM], w.usual[BAR], w.usual[ORE] = 6 * GOLD, GOLD, 3000
+	w.Crafting:OnShow()
+	Check("new visit: the ranking shows before a check", w.Crafting.list and #w.Crafting.list == 3, w.Crafting.list and #w.Crafting.list)
+	Check("new visit: marked not current", w.Crafting.stale == true)
+	local helm
+	for _, entry in ipairs(w.Crafting.list) do if entry.recipe.id == 9001 then helm = entry end end
+	Check("new visit: counted from the saved prices (no material missing)", helm and helm.plan and helm.status ~= "short"
+		and helm.plan.cost > 0, helm and helm.status)
+	local lists = #w.buyLists
+	w.Crafting.selected = helm
+	w.Crafting:MakeBuyList(helm)
+	Check("new visit: no buy list until a check", #w.buyLists == lists and w.Crafting:Chosen(helm) == nil)
+	Market(w)
+	w.Crafting:Check()
+	Check("new visit: a check makes it current", w.Crafting.stale == false)
+	w.Run(30)
+	for _, entry in ipairs(w.Crafting.list) do if entry.recipe.id == 9001 then helm = entry end end
+	w.Crafting.selected = helm
+	w.Crafting:MakeBuyList(helm)
+	Check("new visit: then the buy list works", #w.buyLists == lists + 1)
+	Check("new visit: as of the check's time", w.Crafting.checkedAt ~= nil)
+	Check("new visit: nothing bought", #w.protected == 0)
+end
+
+---------------------------------------------------------------------------
+-- The player's Massive Iron Axe buy list (14 Iron Bar, 2 Strong Flux, 2
+-- Heavy Grinding Stone, 4 Gold Bar, 2 Heavy Leather; a grinding stone is 3
+-- Heavy Stone): which stock explains 25 ore, 10 stone, 10 leather, 10 flux
+-- and no gold?
+---------------------------------------------------------------------------
+do
+	local GOLDBAR, GRIND, STONE_ITEM, LEATHER, GOLDORE = 3577, 3486, 2838, 4234, 2776
+	local AXE = { id = 3498, name = "Massive Iron Axe", result = 3855, count = 1, reagents = {
+		{ id = BAR, count = 14 }, { id = FLUX, count = 2 }, { id = GRIND, count = 2 }, { id = GOLDBAR, count = 4 }, { id = LEATHER, count = 2 } } }
+	local SMELT_GOLD = { id = 3308, name = "Smelt Gold", result = GOLDBAR, count = 1, reagents = { { id = GOLDORE, count = 1 } }, profession = "Mining" }
+	local GRINDING = { id = 3337, name = "Heavy Grinding Stone", result = GRIND, count = 1, reagents = { { id = STONE_ITEM, count = 3 } } }
+	local function Buy(stock, goldListed)
+		local info = {
+			[3855] = { rows = Rows({ { 4 * GOLD, 5 } }) },
+			[BAR] = { rows = Rows({ { 900, 200 } }), have = stock.bar or 0 },
+			[ORE] = { rows = Rows({ { 431, 200 } }) },
+			[FLUX] = { rows = Rows({ { 1950, 100 } }) },
+			[GRIND] = { rows = Rows({ { 2500, 100 } }), have = stock.grind or 0 },
+			[STONE_ITEM] = { rows = Rows({ { 353, 200 } }), have = stock.stone or 0 },
+			[GOLDBAR] = { rows = goldListed and Rows({ { 2500, 50 } }) or {}, have = stock.gold or 0 },
+			[GOLDORE] = { rows = {} },
+			[LEATHER] = { rows = Rows({ { 339, 100 } }) },
+		}
+		local ctx = NewCtx(info, { minMargin = 0, minCopper = 0 })
+		ctx.smeltMap[BAR], ctx.smeltMap[GOLDBAR], ctx.smeltMap[GRIND] = SMELT_IRON, SMELT_GOLD, GRINDING
+		local plan = CP.Plan(ctx, AXE, 5, CP.Revenue(ctx, 3855))
+		local bought = {}
+		for _, order in ipairs((CP.Orders(plan))) do bought[order.itemID] = order.quantity end
+		return plan, bought
+	end
+	-- Gold 17 counted once (the bank), no gold listed: 5 axes are short.
+	local plan = Buy({ bar = 45, grind = 6, stone = 2, gold = 17 }, false)
+	Check("axe: 17 gold bars, none listed: 5 axes cannot be planned", plan.short == true)
+	-- 17 gold bars and gold listed: 3 gold bars on the buy list.
+	local _, bought = Buy({ bar = 45, grind = 6, stone = 2, gold = 17 }, true)
+	Check("axe: 17 gold bars, gold listed: 3 bought", bought[GOLDBAR] == 3, bought[GOLDBAR])
+	-- The player's list (no gold) needs 20 or more gold bars counted.
+	plan, bought = Buy({ bar = 45, grind = 6, stone = 2, gold = 20 }, true)
+	Check("axe: with 20 gold bars the list is 25 ore, 10 stone, 10 flux, 10 leather, no gold", not plan.short and bought[ORE] == 25
+		and bought[STONE_ITEM] == 10 and bought[FLUX] == 10 and bought[LEATHER] == 10 and bought[GOLDBAR] == nil,
+		("%s/%s/%s/%s/%s"):format(tostring(bought[ORE]), tostring(bought[STONE_ITEM]), tostring(bought[FLUX]), tostring(bought[LEATHER]), tostring(bought[GOLDBAR])))
 end
 
 print(("Crafting profit: %d passed, %d failed"):format(passed, failed))

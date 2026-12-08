@@ -37,6 +37,10 @@ C_Timer.After(0, function()
 	Crafting.materials:Layout()
 	frame:Show()
 	Crafting:Refresh()
+	-- Before any check: the known recipes at once, not current.
+	Crafting:OnShow()
+	if not (Crafting.list and Crafting.stale) then Fail("no ranking before the first check") end
+	Crafting.stale = false
 	-- A check's listings, as the searches would have brought them.
 	Crafting.results[BAR] = Crafting.Listings({ { price = GOLD, quantity = 9 }, { price = GOLD + 5000, quantity = 100 } }, true)
 	Crafting.results[ORE] = Crafting.Listings({ { price = 3000, quantity = 40 }, { price = 2000, quantity = 5, own = true } }, true)
@@ -51,6 +55,10 @@ C_Timer.After(0, function()
 	if not helm then Fail("the helm is not ranked") end
 	Crafting.selected = helm
 	Crafting:Refresh()
+	-- The crafts picker: more and fewer.
+	Crafting.more:GetScript("OnClick")(Crafting.more)
+	Crafting.fewer:GetScript("OnClick")(Crafting.fewer)
+	if Crafting.steps:GetText() == "" then Fail("no steps under the materials") end
 	local first = Crafting.ranking.rows[1]
 	if not (first and first.item and first.cells[2].text:GetText() ~= "") then Fail("the ranking drew no row") end
 	local material = Crafting.materials.rows[1]

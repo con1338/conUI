@@ -921,6 +921,7 @@ do
 		{ itemID = "x", quantity = 1, maxUnit = 1 }, { itemID = 5, quantity = 0, maxUnit = 1 }, { itemID = 6, quantity = 1 },
 	})
 	Check("list: invalid orders are left out", list and #list == 1 and list[1].bought == 0)
+	local order = list[1]
 	Press(w)
 	Check("list: the key searches the order's item", w.searches[1] and w.searches[1].itemID == ORE)
 	w.Answer()
@@ -941,9 +942,12 @@ do
 	w.Sniper:OnPriceUpdated(1380, 27600)
 	Press(w)
 	w.Sniper:OnPurchased(true)
-	Check("list: bought and counted on the order", list[1].bought == 20 and list[1].spent == 27600 and w.Sniper.spent == 27600)
+	Check("list: bought and counted on the order", order.bought == 20 and order.spent == 27600 and w.Sniper.spent == 27600)
 	Check("list: no offer to sell what a list wanted", #w.Sniper.offers == 0)
 	Check("list: a done order is not searched again", #w.Sniper:Targets() == 0)
+	Check("list: a done order leaves the list by itself", w.Sniper.lists.craft == nil and order.removed == true)
+	Check("list: a line in chat for the done order", w.prints[#w.prints - 1] == "Buy list: 20 × Iron Ore done.", w.prints[#w.prints - 1])
+	Check("list: and one for the done list", w.prints[#w.prints] == "Buy list done.", w.prints[#w.prints])
 	w.Sniper:SetList("craft", nil)
 	Check("list: cleared", w.Sniper.lists.craft == nil)
 end
@@ -1080,6 +1084,50 @@ do
 	Check("static: ClearLists only from its button", count == 1 and ok, count)
 	count, ok = Callers("Sniper:Remove(")
 	Check("static: Remove only from the X and the menu", count >= 2 and ok, count)
+end
+
+do
+	-- Two crafting orders: the first done leaves with its line, the list
+	-- stays; the last one done says what comes next.
+	local w = NewWorld()
+	w.commodity[ORE], w.commodity[BAR] = true, true
+	w.commodityRows[ORE] = { Row(1200, 50) }
+	w.commodityRows[BAR] = { Row(3000, 50) }
+	local list = w.Sniper:SetList("crafting", {
+		{ itemID = ORE, quantity = 10, maxUnit = 1500, name = "Iron Ore" },
+		{ itemID = BAR, quantity = 4, maxUnit = 3500, name = "Iron Bar" },
+	})
+	local ore, bar = list[1], list[2]
+	local function BuyNext()
+		Press(w)
+		w.Answer()
+		w.Advance(0.6)
+		Press(w)
+		local purchase = w.Sniper.purchase
+		w.Sniper:OnPriceUpdated(purchase.hit.unit, purchase.expected)
+		Press(w)
+		w.Sniper:OnPurchased(true)
+		w.Advance(2.5)
+	end
+	BuyNext()
+	Check("done: the ore leaves, the bars stay", ore.removed and #w.Sniper.lists.crafting == 1 and w.Sniper.lists.crafting[1] == bar)
+	Check("done: its line", w.prints[#w.prints] == "Buy list: 10 × Iron Ore done.", w.prints[#w.prints])
+	BuyNext()
+	Check("done: the last one empties the list", w.Sniper.lists.crafting == nil and bar.bought == 4)
+	Check("done: the next steps for Crafting Profit", w.prints[#w.prints]:find("get your materials from the bank", 1, true) ~= nil, w.prints[#w.prints])
+	-- Half bought: stays on the list.
+	w = NewWorld()
+	w.commodity[ORE] = true
+	w.commodityRows[ORE] = { Row(1200, 4) }
+	list = w.Sniper:SetList("crafting", { { itemID = ORE, quantity = 10, maxUnit = 1500 } })
+	Press(w)
+	w.Answer()
+	w.Advance(0.6)
+	Press(w)
+	w.Sniper:OnPriceUpdated(1200, 4800)
+	Press(w)
+	w.Sniper:OnPurchased(true)
+	Check("done: a part bought stays on the list", #w.Sniper.lists.crafting == 1 and list[1].bought == 4 and not list[1].removed)
 end
 
 print(("Auction sniper: %d passed, %d failed"):format(passed, failed))
