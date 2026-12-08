@@ -115,7 +115,8 @@ end
 ---------------------------------------------------------------------------
 -- One material of a plan
 ---------------------------------------------------------------------------
--- ctx.info(itemID) -> { rows, usual, vendor, have, name, vendorMarked };
+-- ctx.info(itemID) -> { rows, usual, vendor, have, bags (of have: in the
+-- bags, the rest in the bank), name, vendorMarked };
 -- ctx.smelt(itemID)
 -- -> a learned recipe that makes it, or nil. `used` counts what the plan
 -- already took: used[itemID] of your stock, used["rows" .. itemID] units of
@@ -126,6 +127,8 @@ end
 --     stock at its value included), buyCost, quantity and maxUnit (ah: units
 --     to buy and the highest unit price), sub (smelt: the ore lines), crafts,
 --     recipe, short (no way to get it all), available (ah units there),
+--     fromBags and fromBank (your stock used: the bags first, then the bank),
+--     spare (smelt: units made beyond the need),
 --     marked (the player buys it at a vendor), estimated (marked, but no
 --     vendor price known: the auction price stands in), unpriced }
 function CP.Material(ctx, itemID, need, depth, used)
@@ -135,6 +138,12 @@ function CP.Material(ctx, itemID, need, depth, used)
 	local have = min(stock, need)
 	used[itemID] = (used[itemID] or 0) + have
 	line.have = have
+	-- The bags first, then the bank (taken in the order the plan uses them).
+	local bags = info.bags or info.have or 0
+	local bagsUsed = used["bags" .. itemID] or 0
+	line.fromBags = max(0, min(have, bags - bagsUsed))
+	line.fromBank = have - line.fromBags
+	used["bags" .. itemID] = bagsUsed + line.fromBags
 	if have > 0 and not ctx.settings.ownFree then
 		local value = CP.Value(info)
 		line.haveValue = have * (value or 0)
@@ -179,7 +188,8 @@ function CP.Material(ctx, itemID, need, depth, used)
 			if sub.short then whole = false end
 		end
 		if whole and #subs > 0 and (not best or cost < best.cost) then
-			best = { source = "smelt", cost = cost, sub = subs, crafts = crafts, recipe = recipe, used = subUsed }
+			best = { source = "smelt", cost = cost, sub = subs, crafts = crafts, recipe = recipe, used = subUsed,
+				spare = crafts * recipe.count - rest }
 		end
 	end
 	if not best then
@@ -188,7 +198,7 @@ function CP.Material(ctx, itemID, need, depth, used)
 	end
 	line.source, line.buyCost, line.cost = best.source, best.cost, line.haveValue + best.cost
 	line.quantity, line.maxUnit, line.vendorUnit = best.quantity, best.maxUnit, best.unit
-	line.sub, line.crafts, line.recipe = best.sub, best.crafts, best.recipe
+	line.sub, line.crafts, line.recipe, line.spare = best.sub, best.crafts, best.recipe, best.spare
 	if best.used then
 		for key, value in pairs(best.used) do used[key] = value end
 	elseif best.source == "ah" then
@@ -293,7 +303,8 @@ end
 -- "material" | "price" (what kept the number of crafts down), reason
 -- (CP.Reason of one craft, or the status: why it is not good), anyway (an
 -- unprofitable recipe's largest plan up to the most crafts that is still
--- CP.Profitable, nil when none) }.
+-- CP.Profitable, nil when none), plans = { [crafts] = plan } (every number
+-- of crafts counted, up to the first one with materials missing) }.
 function CP.Evaluate(ctx, recipe)
 	local settings = ctx.settings
 	local result = { recipe = recipe }
@@ -309,8 +320,10 @@ function CP.Evaluate(ctx, recipe)
 	end
 	result.offers = revenue.offers
 	local best, first, why, anyway = nil, nil, {}, nil
+	result.plans = {}
 	for crafts = 1, settings.maxCrafts do
 		local plan = CP.Plan(ctx, recipe, crafts, revenue)
+		result.plans[crafts] = plan
 		first = first or plan
 		if plan.short then
 			why[crafts] = "material"
@@ -329,6 +342,26 @@ function CP.Evaluate(ctx, recipe)
 		result.plan = anyway or first
 	end
 	return result
+end
+
+-- The plan for a number of crafts the player picked, and whether it is
+-- "good" (both thresholds) or "anyway" (a profit, also at the highest
+-- prices, every material there). Nil when that number may not be bought.
+function CP.Choice(result, crafts, settings)
+	local plan = result and result.plans and result.plans[crafts]
+	if not plan or plan.short then return end
+	if result.status ~= "good" and result.status ~= "unprofitable" then return end
+	if CP.Good(plan, settings) then return plan, "good" end
+	if CP.Profitable(plan) then return plan, "anyway" end
+end
+
+-- The most crafts the picker offers: the largest number with a choice.
+function CP.MostChoice(result, settings)
+	local most = 0
+	for crafts in pairs(result and result.plans or {}) do
+		if crafts > most and CP.Choice(result, crafts, settings) then most = crafts end
+	end
+	return most
 end
 
 -- Every recipe, good plans first (largest profit first), then the rest.
