@@ -83,7 +83,7 @@ local M = E:NewModule("Auction", {
 		snipeRelist = "lowest",     -- offer to post bought items: lowest (just under the cheapest listing), usual, off
 		-- Crafting Profit tab
 		craftMinMargin = 20,        -- a good plan earns at least this percent of what it costs
-		craftMinGold = 1,           -- and at least this much gold per crafted item
+		craftMinSilver = 20,        -- and at least this much silver per crafted item
 		craftMaxCrafts = 5,         -- the most crafts one plan counts with
 		craftOwnFree = false,       -- your own materials cost nothing (off: their market value)
 		craftInterval = 2,          -- seconds between two searches of a profit check (at least 2)
@@ -132,6 +132,7 @@ local TABS = { "Shopping", "Selling", "Cancelling", "Sniper", "Crafting" }
 -- Auctions tabs; the keys stay the stored ones.
 local TAB_TITLES = E:TranslateValues({ Shopping = E.Key("Shopping List"), Selling = E.Key("Quick Sell"), Cancelling = E.Key("Cancel Undercut"),
 	Sniper = E.Key("Sniper"), Crafting = E.Key("Crafting Profit") })
+
 
 ---------------------------------------------------------------------------
 -- Small helpers
@@ -287,6 +288,8 @@ end
 --                        { name, out = item made, n = average made,
 --                          r = { { id, count } } } } }: the recipes each
 --                        character knows, for the Crafting Profit tab
+--   vendorItems[itemID] = true: the player buys it at a vendor (Crafting
+--                        Profit never puts it on a buy list)
 --   fullScan, fullScanInfo[realm] = the last full scan and when it ran
 -- The Profession Planner adds shopping lists to `lists`; the Alts window
 -- and the bags read `chars`. Store() fills a missing part and never
@@ -307,6 +310,7 @@ local function Store()
 	store.watch = store.watch or {}
 	store.chars = store.chars or {}
 	store.packed = store.packed or {}
+	store.vendorItems = store.vendorItems or {}
 	return store
 end
 M.Store = Store
@@ -1803,6 +1807,14 @@ function M:CreateTabs()
 		previous = tab
 		tab.pageName = name
 		tab:SetScript("OnClick", function() M:ShowPage(name) end)
+		-- A tab that shows its short name says its full name on hover.
+		tab:HookScript("OnEnter", function(self)
+			if not self.eldoFullTitle then return end
+			GameTooltip:SetOwner(self, "ANCHOR_TOP")
+			GameTooltip:SetText(self.eldoFullTitle)
+			GameTooltip:Show()
+		end)
+		tab:HookScript("OnLeave", function(self) if self.eldoFullTitle then GameTooltip:Hide() end end)
 		self.tabs[name] = tab
 	end
 	local list = {}
@@ -1820,38 +1832,111 @@ end
 -- Each EldoUI tab is as wide as its label needs, at every text size. When
 -- the row would pass the window's right edge (large text, a longer
 -- language), the tabs first lose some padding, then their labels step down
--- a size until the last tab ends inside the window.
-local TAB_TEXT, TAB_TEXT_MIN = 13, 9
+-- a size, then they take their short names (the full name in the tab's
+-- tooltip), stepping down again until the last tab ends inside the window.
+-- The size measured is the size drawn: the tabs' own font objects (the
+-- skin's, which a hover or a click puts back on the label) get the same
+-- size, so a label never grows past its tab.
+do -- the tab fit's own locals
+local TAB_TEXT, TAB_TEXT_MIN, TAB_FULL_MIN = 13, 9, 12
+-- Shorter names for a narrow row (a long language, large text); the full
+-- name then shows in the tab's tooltip.
+local TAB_SHORT = E:TranslateValues({ Shopping = E.Key("Shopping"), Selling = E.Key("Quick Sell"), Cancelling = E.Key("Undercuts"),
+	Sniper = E.Key("Sniper"), Crafting = E.Key("Crafting") })
+
+-- Tab fit: begin
+-- The plan for one row: items = { { full = text, short = text } }, room in
+-- pixels, measure(text, size) -> width. Returns { size, short (true: the
+-- short names), widths = { ... }, total }. Tries, in order: full names at
+-- the full size with wide padding, then with narrow padding down to
+-- TAB_FULL_MIN, then the short names down to TAB_TEXT_MIN. The last try
+-- stands when nothing fits.
+function M.TabPlan(items, room, measure)
+	local function Try(size, pad, least, short)
+		local widths, total = {}, 0
+		for index, item in ipairs(items) do
+			local text = short and item.short or item.full
+			local width = max(least, math.ceil(measure(text, size)) + pad)
+			widths[index] = width
+			total = total + width
+		end
+		total = total + 4 * max(0, #items - 1)
+		return { size = size, short = short, widths = widths, total = total }
+	end
+	local plan = Try(TAB_TEXT, 30, 90, false)
+	if not room or plan.total <= room then return plan end
+	for size = TAB_TEXT, TAB_FULL_MIN, -1 do
+		plan = Try(size, 16, 0, false)
+		if plan.total <= room then return plan end
+	end
+	for size = TAB_TEXT, TAB_TEXT_MIN, -1 do
+		plan = Try(size, 16, 0, true)
+		if plan.total <= room then return plan end
+	end
+	return plan
+end
+-- Tab fit: end
+
+-- A label's width at a size. A font string that has not drawn yet can
+-- measure 0: then an estimate of about half the size per letter.
+local function MeasureLabel(label, text, size)
+	ApplyFont(label, size)
+	label:SetText(text)
+	local width = E.Plain(label:GetStringWidth())
+	if type(width) ~= "number" or width < 1 then
+		local letters = select(2, tostring(text):gsub("[^\128-\191]", ""))
+		width = letters * size * 0.55
+	end
+	return width
+end
+
+-- The tab's own font objects at `size`: copies of the skin's (their color
+-- and face), so the size the plan measured stays when a hover or click
+-- puts a font object back on the label.
+local tabFonts = {}
+local function SizedTabFonts(tab, size)
+	tab.eldoFonts = tab.eldoFonts or {
+		normal = E.PlainCall(tab.GetNormalFontObject, tab), highlight = E.PlainCall(tab.GetHighlightFontObject, tab),
+		disabled = E.PlainCall(tab.GetDisabledFontObject, tab),
+	}
+	for kind, setter in pairs({ normal = "SetNormalFontObject", highlight = "SetHighlightFontObject", disabled = "SetDisabledFontObject" }) do
+		local original = tab.eldoFonts[kind]
+		if original and original.GetFont and tab[setter] then
+			local key = kind .. size
+			local font = tabFonts[key]
+			if not font then
+				font = CreateFont("EldoUI_AuctionTabFont_" .. key)
+				tabFonts[key] = font
+			end
+			Call(font.CopyFontObject, font, original)
+			local path, _, flags = original:GetFont()
+			if path then Call(font.SetFont, font, path, size, flags or "") end
+			Call(tab[setter], tab, font)
+		end
+	end
+end
 
 function M:FitTabs()
 	local list = {}
 	for _, name in ipairs(TABS) do
 		local tab = self.tabs and self.tabs[name]
 		local label = tab and tab:GetFontString()
-		if label then list[#list + 1] = { tab = tab, label = label } end
+		if label then list[#list + 1] = { tab = tab, label = label, full = TAB_TITLES[name], short = TAB_SHORT[name] } end
 	end
-	local function Fit(size, pad, least)
-		local total = 0
-		for _, item in ipairs(list) do
-			ApplyFont(item.label, size)
-			local width = max(least, math.ceil(item.label:GetStringWidth()) + pad)
-			item.tab:SetWidth(width)
-			total = total + width
-		end
-		return total + 4 * (#list - 1)
+	if #list == 0 then return end
+	local ahf, first = AuctionHouseFrame, list[1].tab
+	local left, right = first:GetLeft(), ahf and ahf:GetRight()
+	local room = left and right and (right - 4 - left) or nil
+	local plan = M.TabPlan(list, room, function(text, size) return MeasureLabel(list[1].label, text, size) end)
+	for index, item in ipairs(list) do
+		local text = plan.short and item.short or item.full
+		SizedTabFonts(item.tab, plan.size)
+		ApplyFont(item.label, plan.size)
+		item.tab:SetText(text)
+		item.tab:SetWidth(plan.widths[index])
+		item.tab.eldoFullTitle = text ~= item.full and item.full or nil
 	end
-	local total = Fit(TAB_TEXT, 30, 90)
-	local ahf, first = AuctionHouseFrame, list[1] and list[1].tab
-	local left, right = first and first:GetLeft(), ahf and ahf:GetRight()
-	if not (left and right) then return end
-	local room = right - 4 - left
-	if total <= room then return end
-	local size = TAB_TEXT
-	total = Fit(size, 16, 0)
-	while total > room and size > TAB_TEXT_MIN do
-		size = size - 1
-		total = Fit(size, 16, 0)
-	end
+end
 end
 
 -- The bottom tabs in their row, left to right: Blizzard's when they have
@@ -4581,7 +4666,7 @@ do -- the Sniper's own locals end with its page
 	function Sniper:Limits(target)
 		local order = target.order
 		if order then
-			if self.lists[order.source] ~= order.list or order.bought >= order.quantity then return end
+			if order.removed or self.lists[order.source] ~= order.list or order.bought >= order.quantity then return end
 			return order.maxUnit, order.quantity - order.bought, self:SessionCopper()
 		end
 		local rule = Deals.Rule(target.key)
@@ -4661,9 +4746,13 @@ do -- the Sniper's own locals end with its page
 	-- left out. Returns the orders kept, each with .bought (units bought).
 	function Sniper:SetList(source, orders)
 		if type(source) ~= "string" or source == "" then return end
+		local prefix = "o:" .. source .. ":"
 		for id in pairs(self.hits) do
-			if type(id) == "string" and id:sub(1, #source + 3) == "o:" .. source .. ":" then self.hits[id] = nil end
+			if type(id) == "string" and id:sub(1, #prefix) == prefix then self.hits[id] = nil end
 		end
+		local purchase = self.purchase
+		if purchase and type(purchase.id) == "string" and purchase.id:sub(1, #prefix) == prefix then self:Forget(purchase.id) end
+		for _, old in ipairs(self.lists[source] or {}) do old.removed = true end
 		local list = {}
 		for _, order in ipairs(type(orders) == "table" and orders or {}) do
 			if type(order) == "table" and Deals.Whole(order.itemID, 1) and Deals.Whole(order.quantity, 1) and Deals.Whole(order.maxUnit, 1) then
@@ -4885,6 +4974,34 @@ do -- the Sniper's own locals end with its page
 		for _, hit in ipairs(self:HitList()) do
 			if not hit.blocked then return hit end
 		end
+	end
+
+	-- Forgets one target (a watched key or "o:<order id>"), after a click
+	-- that removed it: its hit goes, and its price quote that is not yet
+	-- confirmed is canceled. A purchase already sent runs to its end and is
+	-- counted. Buys nothing.
+	function Sniper:Forget(id)
+		self.hits[id] = nil
+		local purchase = self.purchase
+		if purchase and purchase.id == id and purchase.state ~= "buying" then self:DropPurchase() end
+	end
+
+	-- Takes one order off its buy list (a click). It is no longer searched,
+	-- shown as a hit or bought. Returns true when it was on a list.
+	function Sniper:RemoveOrder(order)
+		local list = type(order) == "table" and self.lists[order.source]
+		if not list then return false end
+		for index, entry in ipairs(list) do
+			if entry == order then
+				table.remove(list, index)
+				order.removed = true
+				self:Forget("o:" .. order.id)
+				if #list == 0 then self.lists[order.source] = nil end
+				self:Refresh()
+				return true
+			end
+		end
+		return false
 	end
 
 	-- Ends an open purchase; a price quote not yet confirmed is canceled.
@@ -5376,6 +5493,7 @@ do -- the Sniper's own locals end with its page
 		self.state:SetText(state)
 		if not self.frame:IsVisible() then return end
 		self.targets:SetItems(self:TargetRows())
+		self.clear:SetShown(next(self.lists) ~= nil)
 		self.hitList:SetItems(self:HitList())
 		-- The big button: what the next press (of it or the key) does.
 		local action, what = self:NextAction()
@@ -5427,14 +5545,47 @@ do -- the Sniper's own locals end with its page
 		if not rule then return end
 		rule.snipe = not rule.snipe
 		Deals:SetRule(row.key, rule)
-		if not rule.snipe then self.hits[row.key] = nil end
+		if not rule.snipe then self:Forget(row.key) end
 		self:Refresh()
 	end
 
 	function Sniper:Remove(row)
-		if not self:Usable() or row.order then return end
+		if not self:Usable() then return end
+		if row.order then return self:RemoveOrder(row.order) end
 		Deals:SetRule(row.key, nil)
-		self.hits[row.key] = nil
+		self:Forget(row.key)
+		self:Refresh()
+	end
+
+	-- Right-click on an item: a buy list order can leave its list or be
+	-- marked as bought at a vendor (Crafting Profit then leaves it off); a
+	-- watched item can leave the Sniper (its target price stays on the watch
+	-- list) or the watch list. Each entry is one click that buys nothing.
+	function Sniper:Menu(entry, row)
+		if not self:Usable() then return end
+		Kit.ContextMenu(row, function(_, menu)
+			if entry.order then
+				menu:CreateButton(L["Remove from the buy list"], function() Sniper:Remove(entry) end)
+				menu:CreateButton(L["Buy at a vendor"], function()
+					M:SetVendorItem(entry.order.itemID, true)
+					Sniper:Remove(entry)
+					local page = M.pages.Crafting
+					if page.list then page:Evaluate() end
+				end)
+			else
+				menu:CreateButton(entry.rule.snipe and L["Take out of the Sniper"] or L["Snipe this item"], function() Sniper:ToggleSnipe(entry) end)
+				menu:CreateButton(L["Edit the limit"], function() Sniper:Edit(entry) end)
+				menu:CreateButton(L["Delete from the watch list"], function() Sniper:Remove(entry) end)
+			end
+		end)
+	end
+
+	-- Clear buy list (a click): every buy list's orders leave the Sniper.
+	function Sniper:ClearLists()
+		local sources = {}
+		for source in pairs(self.lists) do sources[#sources + 1] = source end
+		for _, source in ipairs(sources) do self:SetList(source, nil) end
+		M:SetStatus(L["Buy lists cleared."])
 		self:Refresh()
 	end
 
@@ -5636,9 +5787,11 @@ do -- the Sniper's own locals end with its page
 				row.remove:SetPoint("RIGHT", -6, 0)
 				row.remove:SetScript("OnClick", function() if row.item then Sniper:Remove(row.item) end end)
 			end,
-			updateRow = function(row, entry) row.remove:SetShown(entry.order == nil) end,
-			onClick = function(entry, mouse)
-				if mouse == "RightButton" then Sniper:ToggleSnipe(entry) else Sniper:Edit(entry) end
+			updateRow = function(row, entry)
+				row.remove.tip = entry.order and L["Remove from the buy list"] or L["Remove from watch list"]
+			end,
+			onClick = function(entry, mouse, row)
+				if mouse == "RightButton" then Sniper:Menu(entry, row) elseif not entry.order then Sniper:Edit(entry) end
 			end,
 			onEnter = function(entry, row)
 				GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
@@ -5646,8 +5799,9 @@ do -- the Sniper's own locals end with its page
 				if entry.order then
 					GameTooltip:AddLine(L["On a buy list (%s): up to %d at up to %s each."]:format(SourceName(entry.order.source), entry.order.quantity,
 						Money(entry.order.maxUnit)), E:TokenColor("secondary"))
+					E:TooltipHint(GameTooltip, { L["Right-click"], L["Remove or buy at a vendor"] })
 				else
-					E:TooltipHint(GameTooltip, { L["Click"], L["Edit the limit"] }, { L["Right-click"], L["Snipe on or off"] })
+					E:TooltipHint(GameTooltip, { L["Click"], L["Edit the limit"] }, { L["Right-click"], L["Snipe off or delete"] })
 				end
 				GameTooltip:Show()
 			end,
@@ -5661,6 +5815,12 @@ do -- the Sniper's own locals end with its page
 		local hitsTitle = Text(frame, 13, "LEFT", true)
 		hitsTitle:SetPoint("TOPLEFT", 0, -208)
 		hitsTitle:SetText(L["Hits"])
+		local clear = Button(frame, L["Clear buy list"], 130)
+		clear:SetPoint("TOPRIGHT", 0, -203)
+		clear:SetScript("OnClick", function() Sniper:ClearLists() end)
+		Tooltip(clear, L["Clear buy list"], L["Takes every order of the buy lists off the Sniper (Crafting Profit's too). An open price check of one is canceled; nothing is bought."])
+		clear:Hide()
+		self.clear = clear
 		self.hitList = CreateListView(frame, {
 			header = true,
 			columns = {
@@ -5804,6 +5964,32 @@ do -- the Sniper's own locals end with its page
 		Sniper:Refresh()
 		return Sniper.SessionLimit() / 10000
 	end
+
+	-- Buy list helpers: begin
+	-- Takes every order of one item off a source's buy list (a click that
+	-- buys nothing). Returns how many orders left.
+	function M:RemoveBuyItem(source, itemID)
+		local removed = 0
+		for _, order in ipairs({ unpack(Sniper.lists[source] or {}) }) do
+			if order.itemID == itemID and Sniper:RemoveOrder(order) then removed = removed + 1 end
+		end
+		return removed
+	end
+
+	-- Items the player buys at a vendor (EldoUIDB.auction.vendorItems):
+	-- Crafting Profit counts them at the vendor's price and never puts them
+	-- on a buy list. Marking one takes it off the crafting buy list; returns
+	-- how many orders left it.
+	function M:IsVendorItem(itemID)
+		return itemID ~= nil and Store().vendorItems[itemID] == true
+	end
+
+	function M:SetVendorItem(itemID, on)
+		if not Deals.Whole(itemID, 1) then return 0 end
+		Store().vendorItems[itemID] = on and true or nil
+		return on and self:RemoveBuyItem("crafting", itemID) or 0
+	end
+	-- Buy list helpers: end
 end
 
 ---------------------------------------------------------------------------
@@ -6030,7 +6216,8 @@ do -- the Crafting Profit page's own locals end with its page
 
 	function Crafting.Settings()
 		local db = M.db
-		return CP.Settings({ minMargin = db.craftMinMargin, minGold = db.craftMinGold, maxCrafts = db.craftMaxCrafts, ownFree = db.craftOwnFree })
+		local silver = tonumber(db.craftMinSilver) or 20
+		return CP.Settings({ minMargin = db.craftMinMargin, minCopper = max(0, silver) * 100, maxCrafts = db.craftMaxCrafts, ownFree = db.craftOwnFree })
 	end
 
 	-- What CraftProfit reads: this visit's listings, the saved usual prices,
@@ -6054,7 +6241,7 @@ do -- the Crafting Profit page's own locals end with its page
 			entry = {
 				rows = found and found.rows, offers = found and found.offers, units = found and found.units,
 				usual = saved and IsPrice(saved.usual) and saved.usual or nil,
-				vendor = self.VendorBuy(itemID), have = self.Have(itemID),
+				vendor = self.VendorBuy(itemID), have = self.Have(itemID), vendorMarked = M:IsVendorItem(itemID),
 				name = Get(C_Item.GetItemNameByID, itemID),
 			}
 			cache[itemID] = entry
@@ -6086,13 +6273,23 @@ do -- the Crafting Profit page's own locals end with its page
 		return CP.Budget(left, M:SniperRoom())
 	end
 
+	-- The plan a buy list or a pin may use: a good plan, or the anyway plan
+	-- of a recipe that misses a threshold but still makes a profit (also at
+	-- the highest prices). Nil at a loss or with materials missing.
+	function Crafting.BuyPlan(entry)
+		if not entry then return end
+		if entry.status == "good" then return entry.plan end
+		if entry.status == "unprofitable" then return entry.anyway end
+	end
+
 	-- Make buy list (a click): the plan's auction house purchases go to the
 	-- Sniper's buy list, each at most the highest unit price the plan used.
 	-- It replaces the buy list of the plan before.
 	function Crafting:MakeBuyList(entry)
-		if not entry or entry.status ~= "good" then return end
-		local orders, total, vendor = CP.Orders(entry.plan)
-		self.vendor, self.planned = vendor, { recipe = entry.recipe, crafts = entry.plan.crafts, total = total }
+		local plan = self.BuyPlan(entry)
+		if not plan then return end
+		local orders, total, vendor = CP.Orders(plan)
+		self.vendor, self.planned = vendor, { recipe = entry.recipe, crafts = plan.crafts, total = total }
 		if #orders == 0 then
 			M:SetBuyList("crafting", nil)
 			M:SetStatus(L["Nothing to buy at the auction house for this plan."])
@@ -6125,14 +6322,50 @@ do -- the Crafting Profit page's own locals end with its page
 	-- Pin (a click): the recipe with its crafts in the Profession Planner, so
 	-- its tracker shows the craft step.
 	function Crafting:Pin(entry)
+		local plan = self.BuyPlan(entry)
+		if not plan then return end
 		local planner = E.ProfessionPlanner
-		if not (entry and entry.plan and planner and planner.active and type(planner.Pin) == "function") then
+		if not (planner and planner.active and type(planner.Pin) == "function") then
 			M:SetStatus(L["The Profession Planner is off."])
 			return
 		end
 		local recipe = entry.recipe
-		planner:Pin(recipe.id, entry.plan.crafts, { name = recipe.name, result = recipe.result, count = recipe.count, reagents = recipe.reagents })
-		M:SetStatus(L["Pinned in the Profession Planner: %d × %s."]:format(entry.plan.crafts, recipe.name or ("#" .. recipe.id)))
+		planner:Pin(recipe.id, plan.crafts, { name = recipe.name, result = recipe.result, count = recipe.count, reagents = recipe.reagents })
+		M:SetStatus(L["Pinned in the Profession Planner: %d × %s."]:format(plan.crafts, recipe.name or ("#" .. recipe.id)))
+	end
+
+	-- Buy at a vendor (a click in the material's menu): the item is marked,
+	-- or the mark taken back. A marked item on the crafting buy list leaves
+	-- it at once (nothing is bought by the click), and the ranking is
+	-- counted again.
+	function Crafting:ToggleVendor(itemID)
+		local on = not M:IsVendorItem(itemID)
+		local removed = M:SetVendorItem(itemID, on)
+		local name = Get(C_Item.GetItemNameByID, itemID) or L["Item %s"]:format(itemID)
+		if on then
+			M:SetStatus(removed > 0 and L["%s: bought at a vendor from now on, and taken off the buy list."]:format(name)
+				or L["%s: bought at a vendor from now on."]:format(name))
+		else
+			M:SetStatus(L["%s: bought at the auction house again."]:format(name))
+		end
+		if self.list then self:Evaluate() else self:Refresh() end
+	end
+	-- Why a recipe is not good, short enough for the ranking's column:
+	-- "under 20s each", "margin under 20 %", "no profit", "materials
+	-- missing", "soulbound", "no price". Nil for a good recipe.
+	local REASON_TEXT = {
+		soulbound = E.Key("soulbound"), noprice = E.Key("no price"), short = E.Key("materials missing"),
+		loss = E.Key("no profit"), risk = E.Key("loss at top prices"),
+		margin = E.Key("margin under %d %%"), gold = E.Key("under %s each"),
+	}
+	function Crafting.ReasonText(entry)
+		local reason = entry and entry.status ~= "good" and entry.reason
+		local text = reason and REASON_TEXT[reason]
+		if not text then return end
+		local settings = Crafting.Settings()
+		if reason == "margin" then return L[text]:format(settings.minMargin) end
+		if reason == "gold" then return L[text]:format(Money(settings.minCopper)) end
+		return L[text]
 	end
 	-- Crafting profit core: end
 
@@ -6140,10 +6373,6 @@ do -- the Crafting Profit page's own locals end with its page
 	-- Crafting Profit page: Check profit, the ranking of the known recipes,
 	-- the materials of the selected one, and its buy list for the Sniper.
 	---------------------------------------------------------------------------
-	local STATUS_TEXT = {
-		soulbound = E.Key("Soulbound"), noprice = E.Key("No sale price"),
-		short = E.Key("Materials missing"), unprofitable = E.Key("Not worth it"),
-	}
 	local LIMIT_TEXT = {
 		max = E.Key("Most crafts reached (option Most crafts per recipe)."),
 		material = E.Key("More would run out of listed materials."),
@@ -6175,6 +6404,11 @@ do -- the Crafting Profit page's own locals end with its page
 			parts[#parts + 1] = L["buy %d"]:format(line.quantity)
 		elseif line.source == "vendor" then
 			parts[#parts + 1] = L["buy at a vendor %d"]:format(line.buy)
+			if line.unpriced then
+				parts[#parts + 1] = L["price unknown"]
+			elseif line.estimated then
+				parts[#parts + 1] = L["estimated"]
+			end
 		elseif line.source == "smelt" then
 			parts[#parts + 1] = L["smelt %d × %s"]:format(line.crafts, line.recipe.name or "?")
 		end
@@ -6218,10 +6452,10 @@ do -- the Crafting Profit page's own locals end with its page
 				{ key = "name", title = "Recipe", flex = true, icon = function(entry) return ItemIcon(entry.recipe.result) end,
 					text = function(entry) return entry.recipe.name or ItemName(entry.recipe.result) end,
 					sort = function(entry) return tostring(entry.recipe.name or ""):lower() end },
-				{ title = "Crafts", width = 120, justify = "RIGHT",
+				{ title = "Crafts", width = 150, justify = "RIGHT",
 					text = function(entry)
 						if entry.status == "good" then return tostring(entry.plan.crafts), E:TokenColor("good") end
-						return Faded(L[STATUS_TEXT[entry.status]])
+						return Faded(Crafting.ReasonText(entry) or "")
 					end,
 					sort = function(entry) return entry.status == "good" and entry.plan.crafts or 0 end },
 				{ title = "Cost", width = 100, justify = "RIGHT",
@@ -6254,7 +6488,7 @@ do -- the Crafting Profit page's own locals end with its page
 						return Percent(entry.plan.margin)
 					end,
 					sort = function(entry) return entry.plan and entry.plan.margin or -math.huge end },
-				{ title = "Listed", width = 60, justify = "RIGHT",
+				{ title = "Listed", width = 78, justify = "RIGHT",
 					text = function(entry) return entry.offers and tostring(entry.offers) or "" end,
 					sort = function(entry) return entry.offers or -1 end },
 			},
@@ -6305,27 +6539,47 @@ do -- the Crafting Profit page's own locals end with its page
 						Money(line.buyCost), Money(line.maxUnit)), E:TokenColor("secondary"))
 				elseif line.source == "vendor" then
 					GameTooltip:AddLine(L["Buy at a vendor: not on the buy list."], E:TokenColor("warn"))
+					if line.unpriced then
+						GameTooltip:AddLine(L["No vendor price known yet: visit a vendor that sells it once."], E:TokenColor("bad"))
+					elseif line.estimated then
+						GameTooltip:AddLine(L["No vendor price known yet: the auction price stands in as an estimate."], E:TokenColor("secondary"))
+					end
 				elseif line.source == "smelt" then
 					GameTooltip:AddLine(L["Buying the ore and smelting it costs less than buying the bars."], E:TokenColor("secondary"))
 				elseif line.short then
 					GameTooltip:AddLine(L["Only %d listed at the auction house."]:format(line.available or 0), E:TokenColor("bad"))
 				end
+				E:TooltipHint(GameTooltip, { L["Right-click"], M:IsVendorItem(line.id) and L["Buy at the auction house"] or L["Buy at a vendor"] })
 				GameTooltip:Show()
+			end,
+			onClick = function(row, mouse, button)
+				if mouse ~= "RightButton" then return end
+				local itemID = row.line.id
+				Kit.ContextMenu(button, function(_, menu)
+					menu:CreateButton(M:IsVendorItem(itemID) and L["Buy at the auction house"] or L["Buy at a vendor"], function()
+						Crafting:ToggleVendor(itemID)
+					end)
+				end)
 			end,
 			empty = L["Pick a recipe to see its materials."],
 		})
 		self.materials:SetPoint("TOPLEFT", 0, -246)
-		self.materials:SetPoint("BOTTOMRIGHT", 0, 74)
+		self.materials:SetPoint("BOTTOMRIGHT", 0, 96)
 
+		-- The summary on one line, the estimate note on up to two: neither is cut off.
 		self.summary = Text(frame, 12, "LEFT")
-		self.summary:SetPoint("BOTTOMLEFT", 0, 46)
+		self.summary:SetPoint("BOTTOMLEFT", 0, 70)
 		self.summary:SetPoint("RIGHT", 0, 0)
 		self.note = Grey(Text(frame, 11, "LEFT"))
-		self.note:SetPoint("BOTTOMLEFT", 0, 32)
+		self.note:SetPoint("BOTTOMLEFT", 0, 38)
 		self.note:SetPoint("RIGHT", 0, 0)
-		self.note:SetText(L["Every profit is an estimate: the auction house doesn't say how much sells. Listed: other sellers' auctions of the product now."])
+		self.note:SetHeight(28)
+		self.note:SetJustifyV("BOTTOM")
+		self.note:SetWordWrap(true)
+		if self.note.SetMaxLines then self.note:SetMaxLines(2) end
+		self.note:SetText(L["Profits are estimates: the auction house doesn't say how much sells. Listed: other sellers' auctions of the product."])
 
-		local make = Button(frame, L["Make buy list"], 160, true, "primary")
+		local make = Button(frame, L["Make buy list anyway"], 220, true, "primary")
 		make:SetPoint("BOTTOMLEFT", 0, 2)
 		make:SetScript("OnClick", function() Crafting:MakeBuyList(Crafting.selected) end)
 		Tooltip(make, L["Make buy list"], L["Hands the materials to buy at the auction house to the Sniper's buy list, each at most the highest unit price this plan counted with. It replaces the buy list of the plan before. Buy them with the Sniper key or the Sniper tab's button, one press each."])
@@ -6375,8 +6629,13 @@ do -- the Crafting Profit page's own locals end with its page
 				Money(plan.profit), Money(floor(plan.perUnit)), Money(plan.worstProfit)), E:TokenColor("good"))
 			if entry.limit and LIMIT_TEXT[entry.limit] then GameTooltip:AddLine(L[LIMIT_TEXT[entry.limit]], unpack(grey)) end
 		elseif plan and entry.status == "unprofitable" then
-			GameTooltip:AddLine(L["One craft misses your thresholds: at least %d %% margin and %s per item."]:format(
-				self.Settings().minMargin, Money(self.Settings().minGold * 10000)), E:TokenColor("warn"))
+			local settings = self.Settings()
+			GameTooltip:AddLine(L["Misses your thresholds (%s): at least %d %% margin and %s per item."]:format(
+				self.ReasonText(entry) or "", settings.minMargin, Money(settings.minCopper)), E:TokenColor("warn"))
+			if entry.anyway then
+				GameTooltip:AddLine(L["Still a profit: %d crafts for %s (%s if every purchase costs its highest price). Make buy list anyway buys for them."]:format(
+					entry.anyway.crafts, Money(entry.anyway.profit), Money(entry.anyway.worstProfit)), E:TokenColor("secondary"))
+			end
 		end
 		GameTooltip:AddLine(L["An estimate: the auction house doesn't say how much sells."], unpack(grey))
 		GameTooltip:Show()
@@ -6410,11 +6669,11 @@ do -- the Crafting Profit page's own locals end with its page
 		if not self.frame:IsVisible() then return end
 		self.ranking:SetItems(self.list or {})
 		local entry = self.selected
+		local buyPlan = self.BuyPlan(entry)
 		if entry then
-			local plan = entry.plan
-			self.title:SetText(entry.status == "good"
-				and L["%s: %d crafts"]:format(entry.recipe.name or ItemName(entry.recipe.result), plan.crafts)
-				or (entry.recipe.name or ItemName(entry.recipe.result)))
+			local plan = buyPlan or entry.plan
+			local name = entry.recipe.name or ItemName(entry.recipe.result)
+			self.title:SetText(plan and L["%s: %d crafts"]:format(name, plan.crafts) or name)
 			self.materials:SetItems(MaterialRows(plan))
 		else
 			self.title:SetText(L["Materials"])
@@ -6423,13 +6682,17 @@ do -- the Crafting Profit page's own locals end with its page
 		-- The buy list: its most, the vendor errands and the Sniper's room.
 		local summary
 		local good = entry and entry.status == "good"
-		if good then
-			local orders, total, vendor = CP.Orders(entry.plan)
-			local parts = { L["Buy list: %d items, at most %s."]:format(#orders, Money(total)) }
+		if buyPlan then
+			local orders, total, vendor = CP.Orders(buyPlan)
+			local parts = {}
+			if not good then parts[1] = L["Misses your thresholds: %s."]:format(self.ReasonText(entry) or "") end
+			parts[#parts + 1] = L["Buy list: %d items, at most %s."]:format(#orders, Money(total))
 			for _, item in ipairs(vendor) do
 				parts[#parts + 1] = L["At a vendor: %d × %s (%s)."]:format(item.quantity, item.name or ItemName(item.itemID), Money(item.cost))
 			end
 			summary = table.concat(parts, "  ")
+		elseif entry and entry.status ~= "good" then
+			summary = L["No buy list: %s."]:format(self.ReasonText(entry) or "")
 		end
 		local budget = self:Budget()
 		if budget and budget.sessionShort > 0 then
@@ -6438,9 +6701,11 @@ do -- the Crafting Profit page's own locals end with its page
 			summary = L["You carry %s too little gold for the buy list."]:format(Money(budget.moneyShort))
 		end
 		self.summary:SetText(summary or "")
-		self.make:SetEnabled(good and M:TabsUsable() or false)
+		-- At a loss or with materials missing both stay grey.
+		self.make:SetText(buyPlan and not good and L["Make buy list anyway"] or L["Make buy list"])
+		self.make:SetEnabled(buyPlan ~= nil and M:TabsUsable() or false)
 		self.raise:SetShown(budget ~= nil and budget.sessionShort > 0)
-		self.pin:SetEnabled(good or false)
+		self.pin:SetEnabled(buyPlan ~= nil)
 	end
 
 	function Crafting:OnShow()
@@ -6922,8 +7187,8 @@ M.options = {
 	{ type = "description", label = "The Crafting Profit tab ranks the recipes this character knows (open each profession window once) by what they earn at the auction house now. Check profit searches their products and materials once each while the auction house is open. Make buy list hands the materials to the Sniper; nothing is bought without a press of yours." },
 	{ type = "range", key = "craftMinMargin", label = "Least margin", unit = "%", min = 0, max = 500, step = 1,
 		desc = "A plan is good only when its profit is at least this share of what its materials cost." },
-	{ type = "range", key = "craftMinGold", label = "Least gold per item", min = 0, max = 1000, step = 1,
-		desc = "A plan is good only when each crafted item earns at least this much gold after the house's cut and the deposit." },
+	{ type = "range", key = "craftMinSilver", label = "Least profit per item", unit = "silver", min = 0, max = 100000, softMax = 1000, step = 1,
+		desc = "A plan is good only when each crafted item earns at least this much silver after the house's cut and the deposit (100 silver = 1 gold). The box takes up to 1000 gold." },
 	{ type = "range", key = "craftMaxCrafts", label = "Most crafts per recipe", min = 1, max = 100, step = 1,
 		desc = "The most crafts one plan counts with. Fewer when the listed materials run out or dearer listings would miss the two minimums." },
 	{ type = "toggle", key = "craftOwnFree", label = "Count your own materials as free",
@@ -6987,6 +7252,20 @@ M.options = {
 		end },
 	{ type = "description", label = function() return M.SavedPricesText() end },
 }
+
+-- Crafting Profit's least profit per item was whole gold (craftMinGold)
+-- and is silver now (craftMinSilver, 20 silver to start). A value the
+-- player saved moves over in silver (0 stays 0); a profile that never
+-- changed it gets the new default.
+function M.MigrateCraftMinGold(profile)
+	local modules = type(profile) == "table" and type(profile.modules) == "table" and profile.modules
+	local own = modules and type(modules.Auction) == "table" and modules.Auction
+	if not own or own.craftMinGold == nil then return end
+	local gold = tonumber(own.craftMinGold)
+	own.craftMinGold = nil
+	if gold and gold >= 0 and gold < math.huge and own.craftMinSilver == nil then own.craftMinSilver = math.floor(gold * 100 + 0.5) end
+end
+E:RegisterProfileMigration(M.MigrateCraftMinGold, "Auction:craftMinSilver", 1)
 
 E:RegisterStyles("Auction", {
 	{ key = "Standard", title = "Standard", desc = "Balanced rows and accent headers, with prices in your general money style.",
