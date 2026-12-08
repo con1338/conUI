@@ -56,6 +56,7 @@ local HELPERS = Between(AUCTION, "-- Buy list helpers: begin", "-- Buy list help
 assert(SEARCH:find("local function SearchBusy", 1, true), "Auction.lua: SearchBusy is gone")
 
 local passed, failed = 0, 0
+local SameItemKeyTest = function(a, b) return SAME_ITEM_KEY(a, b) end
 local function Check(name, ok, detail)
 	if ok then
 		passed = passed + 1
@@ -280,11 +281,13 @@ return {
 		return true
 	end,
 	Busy = function() return SearchBusy() end,
+	SameItemKey = function(a, b) return SameItemKey(a, b) end,
 }
 ]]
 	local chunk = assert(loadstring(SEARCH .. "\n" .. CORE .. "\n" .. HELPERS .. EXPORT, "@EldoUI/Modules/Auction.lua (sniper)"))
 	setfenv(chunk, env)
 	w.api = chunk()
+	SAME_ITEM_KEY = w.api.SameItemKey
 	-- The answer to the last search, as the game's events bring it.
 	function w.Answer()
 		local last = w.searches[#w.searches]
@@ -542,7 +545,8 @@ do
 	local w = MageweaveWorld()
 	Hit(w)
 	w.Sniper:Step()
-	w.Sniper:OnPriceUpdated(801, 11000)
+	-- The event's unit price is the average (Blizzard's buy dialog compares it with total / units).
+	w.Sniper:OnPriceUpdated(801, 12015)
 	Check("rise: a unit price above the limit is canceled", w.cancels == 1 and #w.Calls("ConfirmCommoditiesPurchase") == 0)
 end
 
@@ -610,7 +614,7 @@ do
 	local bid = w.Calls("PlaceBid")
 	Check("item: one press bids the buyout", #bid == 1 and bid[1].args[1] == 12 and bid[1].args[2] == 30000)
 	w.Sniper:OnPurchased(false, 99)
-	Check("item: another auction's answer counts nothing", w.Sniper.spent == 0 and w.Sniper.purchase ~= nil)
+	Check("item: another auction's answer counts nothing more (the bid is reserved)", w.Sniper.spent == 30000 and w.Sniper.purchase ~= nil)
 	w.Sniper:OnPurchased(false, 12)
 	Check("item: its own answer counts it", w.Sniper.spent == 30000 and w.Sniper.purchase == nil)
 end
@@ -925,16 +929,16 @@ do
 	Press(w)
 	Check("list: the key searches the order's item", w.searches[1] and w.searches[1].itemID == ORE)
 	w.Answer()
-	local hit = w.Sniper.hits["o:craft:1"]
+	local hit = w.Sniper.hits["o:" .. order.id]
 	Check("list: its hit: the units still wanted, at most the highest unit price", hit and hit.quantity == 20
 		and hit.total == 8 * 1200 + 12 * 1500 and hit.limit == 1500, hit and hit.quantity)
 	Check("list: locked like a sniper hit", w.Sniper:NextAction() == "locked")
 	w.Advance(0.6)
 	local calls = Press(w)
 	Check("list: a press asks the price of 20", calls == 1 and w.protected[1].args[1] == ORE and w.protected[1].args[2] == 20)
-	w.Sniper:OnPriceUpdated(1501, 27600)
+	w.Sniper:OnPriceUpdated(1501, 30020)
 	Check("list: a unit price over its highest is canceled", w.cancels == 1 and #w.Calls("ConfirmCommoditiesPurchase") == 0)
-	w.Advance(2)
+	w.Advance(3)   -- the quiet moment after a canceled quote
 	Press(w)
 	w.Answer()
 	w.Advance(0.6)
@@ -957,12 +961,12 @@ do
 	w.M.db.snipeSessionGold = 1
 	w.commodity[2772] = true
 	w.commodityRows[2772] = { Row(1200, 50) }
-	w.Sniper:SetList("craft", { { itemID = 2772, quantity = 20, maxUnit = 1500 } })
+	local id = "o:" .. w.Sniper:SetList("craft", { { itemID = 2772, quantity = 20, maxUnit = 1500 } })[1].id
 	Press(w)
 	w.Answer()
-	Check("list: the session's gold limits a list too", w.Sniper.hits["o:craft:1"].quantity == 8)
+	Check("list: the session's gold limits a list too", w.Sniper.hits[id].quantity == 8)
 	w.Sniper:SetList("craft", {})
-	Check("list: a new list drops the old one's hits", w.Sniper.hits["o:craft:1"] == nil)
+	Check("list: a new list drops the old one's hits", w.Sniper.hits[id] == nil)
 end
 
 ---------------------------------------------------------------------------
@@ -989,11 +993,11 @@ end
 
 do
 	local w, list = QuoteWorld()
-	Check("remove: a quote is open for the ore", w.Sniper.purchase and w.Sniper.purchase.state == "quote" and w.Sniper.purchase.id == "o:crafting:1")
+	Check("remove: a quote is open for the ore", w.Sniper.purchase and w.Sniper.purchase.state == "quote" and w.Sniper.purchase.id == "o:" .. list[1].id)
 	local ore = list[1]
 	Check("remove: the order leaves its list", w.Sniper:RemoveOrder(ore) == true and #w.Sniper.lists.crafting == 1 and w.Sniper.lists.crafting[1].itemID == BAR)
 	Check("remove: its open quote is canceled", w.cancels == 1 and w.Sniper.purchase == nil, w.cancels)
-	Check("remove: its hit goes", w.Sniper.hits["o:crafting:1"] == nil)
+	Check("remove: its hit goes", w.Sniper.hits["o:" .. ore.id] == nil)
 	Check("remove: it is no longer searched", #w.Sniper:Targets() == 1 and w.Sniper:Targets()[1].order.itemID == BAR)
 	Check("remove: a removed order has no limit", w.Sniper:Limits({ order = ore }) == nil)
 	Check("remove: the other order keeps its limit", w.Sniper:Limits({ order = w.Sniper.lists.crafting[1] }) == 3500)
@@ -1184,6 +1188,239 @@ do
 	Check("suggest: Enter picks the marked one", AUCTION:find("Sniper:PickSuggestion(list.entries and list.entries[list.selected or 1])", 1, true) ~= nil)
 	Check("suggest: the arrow keys move", AUCTION:find('if key == "UP" then Sniper:MoveSuggest(-1) elseif key == "DOWN" then Sniper:MoveSuggest(1) end', 1, true) ~= nil)
 	Check("suggest: a drop on the box still adds", AUCTION:find('add:SetScript("OnReceiveDrag", function() Sniper:AddCursor() end)', 1, true) ~= nil)
+end
+
+---------------------------------------------------------------------------
+-- Review findings (7897799): each scenario as it was reported
+---------------------------------------------------------------------------
+-- 1. A purchase already sent is counted, even after Stop, the window
+-- closing or the module going off.
+do
+	local w = MageweaveWorld({ pct = 80, snipe = true, qty = 15 })
+	Hit(w)
+	w.Sniper:Step()
+	w.Sniper:OnPriceUpdated(733, 11000)
+	w.Sniper:Step()
+	Check("sent 1: confirmed, on its way", #w.Calls("ConfirmCommoditiesPurchase") == 1)
+	w.Sniper:Stop("Sniper stopped.")
+	Check("sent 1: Stop counts what was sent at once", w.Sniper.spent == 11000 and w.Sniper.bought[MAGEWEAVE].qty == 15, w.Sniper.spent)
+	Check("sent 1: Stop takes the hit away", w.Sniper.hits[MAGEWEAVE] == nil)
+	w.Sniper:OnPurchased(true)
+	Check("sent 1: the late answer does not count it twice", w.Sniper.spent == 11000 and w.Sniper.bought[MAGEWEAVE].qty == 15)
+	w.Sniper.nextAt = 0
+	w.Sniper:Start()
+	w.Answer()
+	w.Advance(0.6)
+	w.Sniper:Step()
+	Check("sent 1: the most units hold: no second 15", #w.Calls("StartCommoditiesPurchase") == 1, #w.Calls("StartCommoditiesPurchase"))
+	w.Sniper:Stop()
+end
+
+do
+	local w = NewWorld()
+	w.M.db.snipeSessionGold = 5
+	w.store.watch[SWORD] = { p = 40000, snipe = true }
+	w.itemRows[SWORD] = { ItemRow(30000, 12) }
+	w.Sniper:Start()
+	w.Answer()
+	w.Advance(0.6)
+	w.Sniper:Step()
+	Check("sent 2: the bid is sent", #w.Calls("PlaceBid") == 1)
+	w.Sniper:Stop()
+	w.Sniper:OnPurchased(false, 12)
+	Check("sent 2: an item bought after Stop is counted", w.Sniper.spent == 30000, w.Sniper.spent)
+	w.itemRows[SWORD] = { ItemRow(30000, 13) }
+	w.Sniper:Start()
+	w.Advance(5.5)
+	w.Answer()
+	w.Advance(0.6)
+	w.Sniper:Step()
+	Check("sent 2: no second bid past the session's gold", #w.Calls("PlaceBid") == 1, #w.Calls("PlaceBid"))
+	w.Sniper:Stop()
+end
+
+do
+	local w = NewWorld()
+	local ORE = 2772
+	w.commodity[ORE] = true
+	w.commodityRows[ORE] = { Row(1200, 50) }
+	local list = w.Sniper:SetList("crafting", { { itemID = ORE, quantity = 20, maxUnit = 1500 } })
+	local order = list[1]
+	Press(w)
+	w.Answer()
+	w.Advance(0.6)
+	Press(w)
+	w.Sniper:OnPriceUpdated(1200, 24000)
+	Press(w)
+	w.shown = false
+	w.Sniper:OnClosed()
+	Check("sent 3: the window closed right after the confirm: counted", order.bought == 20 and w.Sniper.spent == 24000, order.bought)
+	w.Advance(31)
+	Check("sent 3: no answer: it stays counted, the order is done", order.bought == 20 and w.Sniper.lists.crafting == nil)
+	Check("sent 3: nothing searched or bought again", #w.Sniper:Targets() == 0)
+end
+
+do
+	-- A purchase that fails clearly gives its money back.
+	local w = NewWorld()
+	w.store.watch[SWORD] = { p = 40000, snipe = true }
+	w.itemRows[SWORD] = { ItemRow(30000, 12) }
+	w.Sniper:Start()
+	w.Answer()
+	w.Advance(0.6)
+	w.Sniper:Step()
+	Check("sent 4: reserved while on its way", w.Sniper.spent == 30000)
+	w.Sniper:OnPurchaseFailed(false, 1)
+	Check("sent 4: a bid error gives it back", w.Sniper.spent == 0 and w.Sniper.purchase == nil, w.Sniper.spent)
+	w.Sniper:Stop()
+end
+
+-- 2. A price that is not the answer to the Sniper's quote is never taken.
+do
+	-- Quote 1 runs out; quote 2 waits a moment; a late answer to quote 1
+	-- does not fit quote 2's units; the real one is above the limit.
+	local w = MageweaveWorld({ pct = 80, snipe = true })
+	w.commodityRows[MAGEWEAVE] = { Row(700, 15) }
+	Hit(w)
+	w.Sniper:Step()
+	w.Advance(11)
+	Check("quote 2: the first quote ran out and was canceled", w.Sniper.purchase == nil and w.cancels == 1)
+	w.commodityRows[MAGEWEAVE] = { Row(800, 5) }
+	w.Sniper.nextAt = 0
+	w.Answer()
+	w.Sniper:Start()
+	w.Answer()
+	w.Advance(0.6)
+	w.Sniper:Step()
+	local started = #w.Calls("StartCommoditiesPurchase")
+	w.Advance(3)
+	w.Sniper:Step()
+	Check("quote 2: the second quote starts after a quiet moment", #w.Calls("StartCommoditiesPurchase") == started + (started == 1 and 1 or 0)
+		and w.Sniper.purchase and w.Sniper.purchase.quantity == 5, #w.Calls("StartCommoditiesPurchase"))
+	w.Sniper:OnPriceUpdated(700, 2100)
+	Check("quote 2: a price for other units is not taken", w.Sniper.purchase and w.Sniper.purchase.state == "quote")
+	w.Sniper:OnPriceUpdated(1200, 6000)
+	Check("quote 2: the real price above the limit cancels", w.Sniper.purchase == nil and #w.Calls("ConfirmCommoditiesPurchase") == 0)
+	w.Sniper:Stop()
+end
+
+do
+	-- Within the quiet moment after a canceled quote, prices are not taken.
+	local w = MageweaveWorld()
+	Hit(w)
+	w.Sniper:Step()
+	w.Sniper:DropPurchase()
+	w.Sniper:Step()
+	Check("quiet: no new quote right after a cancel", #w.Calls("StartCommoditiesPurchase") == 1, #w.Calls("StartCommoditiesPurchase"))
+	w.Sniper:Stop()
+end
+
+do
+	-- Blizzard's own commodity purchase starts while the Sniper's quote is open.
+	local w = MageweaveWorld()
+	Hit(w)
+	w.Sniper:Step()
+	Check("foreign: the Sniper's quote is open", w.Sniper.purchase and w.Sniper.purchase.state == "quote")
+	local cancels = w.cancels
+	w.Sniper:OnQuoteStarted()
+	Check("foreign: another quote drops the Sniper's (without canceling Blizzard's)", w.Sniper.purchase == nil and w.cancels == cancels)
+	w.Sniper:OnPriceUpdated(700, 10500)
+	w.Sniper:Step()
+	Check("foreign: its price never leads to a confirm", #w.Calls("ConfirmCommoditiesPurchase") == 0)
+	w.Sniper:Stop()
+end
+
+do
+	-- A second price while waiting for the press is checked again.
+	local w = MageweaveWorld()
+	Hit(w)
+	w.Sniper:Step()
+	w.Sniper:OnPriceUpdated(733, 11000)
+	Check("again: price checked", w.Sniper.purchase.state == "confirm")
+	w.Sniper:OnPriceUpdated(900, 13500)
+	Check("again: a higher price cancels", w.Sniper.purchase == nil and #w.Calls("ConfirmCommoditiesPurchase") == 0)
+	w.Sniper:Stop()
+end
+
+-- 3. A pet's search takes only its own species.
+do
+	Check("pets: the same item key", SameItemKeyTest({ itemID = 82800, battlePetSpeciesID = 123 }, { itemID = 82800, battlePetSpeciesID = 123 }))
+	Check("pets: another species is not the search's answer",
+		not SameItemKeyTest({ itemID = 82800, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 123 }, { itemID = 82800, itemLevel = 25, battlePetSpeciesID = 456 }))
+	Check("pets: an item's level counts only when searched for", SameItemKeyTest({ itemID = 2000, itemLevel = 0 }, { itemID = 2000, itemLevel = 20 })
+		and not SameItemKeyTest({ itemID = 2000, itemLevel = 25 }, { itemID = 2000, itemLevel = 20 }))
+	Check("pets: the event handler compares the whole key",
+		Between(AUCTION, "ITEM_SEARCH_RESULTS_UPDATED = function(itemKey)", "OWNED_AUCTIONS_UPDATED", "event"):find("SameItemKey(itemSearch.itemKey, itemKey)", 1, true) ~= nil)
+end
+
+-- 4. A hit that changed with today's budgets is not bought by that press.
+do
+	local w = MageweaveWorld({ pct = 80, snipe = true, qty = 20 })
+	w.commodityRows[MAGEWEAVE] = { Row(700, 50) }
+	w.Sniper.bought[MAGEWEAVE] = { qty = 19, spend = 13300 }
+	local hit = Hit(w)
+	Check("changed: shown is 1 unit", hit and hit.quantity == 1)
+	w.Sniper:ResetLimits()
+	w.Sniper:Step()
+	Check("changed: the press after Reset limits buys nothing", #w.Calls("StartCommoditiesPurchase") == 0)
+	Check("changed: the hit shows 20 now, locked again", w.Sniper.hits[MAGEWEAVE].quantity == 20 and w.Sniper:NextAction() == "locked")
+	Check("changed: and says so", w.status:find("changed", 1, true) ~= nil, w.status)
+	w.Advance(0.6)
+	w.Sniper:Step()
+	local start = w.Calls("StartCommoditiesPurchase")[1]
+	Check("changed: the next press asks for the 20 shown", start and start.args[2] == 20)
+	w.Sniper:Stop()
+end
+
+-- 5. Only an error about the bid ends an item purchase on its way.
+do
+	local w = NewWorld()
+	w.store.watch[SWORD] = { p = 40000, snipe = true }
+	w.itemRows[SWORD] = { ItemRow(30000, 12) }
+	w.Sniper:Start()
+	w.Answer()
+	w.Advance(0.6)
+	w.Sniper:Step()
+	w.Sniper:OnPurchaseFailed(false, 12)   -- NotEnoughItems: a post's error, not the bid's
+	Check("error: another error leaves the purchase on its way", w.Sniper.purchase and w.Sniper.purchase.state == "buying" and w.Sniper.spent == 30000)
+	w.Sniper:OnPurchaseFailed(false, nil)
+	Check("error: an error without a code too", w.Sniper.purchase ~= nil)
+	w.Advance(31)
+	Check("error: no answer counts as spent", w.Sniper.spent == 30000 and w.Sniper.purchase == nil)
+	w.Sniper:Stop()
+end
+
+-- 6. Items: the buyout of an auction is per item; a stack is not bought,
+-- and posting again gives the price per item.
+do
+	local w = NewWorld()
+	local stack = w.Sniper.Evaluate({ key = SWORD, itemID = SWORD, commodity = false },
+		{ { price = 10000, quantity = 5, auctionID = 21 }, { price = 30000, quantity = 1, auctionID = 22 } }, 40000, nil, 1000 * GOLD)
+	Check("stack: a stack of 5 is left out, the single one is the hit", stack and stack.auctionID == 22 and stack.total == 30000 and stack.unit == 30000)
+	Check("stack: only stacks: no hit", w.Sniper.Evaluate({ key = SWORD, itemID = SWORD, commodity = false },
+		{ { price = 10000, quantity = 5, auctionID = 21 } }, 40000, nil, 1000 * GOLD) == nil)
+	Check("stack: posting again gives PostItem the price per item",
+		AUCTION:find("pcall(AH.PostItem, state.location, state.duration, state.quantity, nil, state.unit)", 1, true) ~= nil
+		and not AUCTION:find("local buyout = state.unit * state.quantity", 1, true))
+end
+
+-- 7. A new list never reuses an old order's ID.
+do
+	local w = NewWorld()
+	local ORE = 2772
+	w.commodity[ORE] = true
+	w.commodityRows[ORE] = { Row(1200, 50) }
+	local old = w.Sniper:SetList("crafting", { { itemID = ORE, quantity = 10, maxUnit = 1500 } })[1]
+	Press(w)
+	w.Answer()
+	w.Advance(0.6)
+	Press(w)
+	w.Sniper:OnPriceUpdated(1200, 12000)
+	Press(w)
+	local new = w.Sniper:SetList("crafting", { { itemID = ORE, quantity = 4, maxUnit = 1500 } })[1]
+	Check("ids: the new order has its own ID", new.id ~= old.id, new.id)
+	w.Sniper:OnPurchased(true)
+	Check("ids: the old purchase is the old order's", old.bought == 10 and new.bought == 0, new.bought)
 end
 
 print(("Auction sniper: %d passed, %d failed"):format(passed, failed))

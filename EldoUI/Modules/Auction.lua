@@ -1579,6 +1579,17 @@ function M:SearchItem(itemKey, commodity, done)
 	end)
 end
 
+-- Is a search's answer for this search? The item, the pet species (every
+-- caged pet is item 82800), and the level and suffix when the search named
+-- them.
+local function SameItemKey(searched, got)
+	if type(searched) ~= "table" or type(got) ~= "table" or searched.itemID ~= got.itemID then return false end
+	if (searched.battlePetSpeciesID or 0) ~= (got.battlePetSpeciesID or 0) then return false end
+	if (searched.itemLevel or 0) ~= 0 and searched.itemLevel ~= got.itemLevel then return false end
+	if (searched.itemSuffix or 0) ~= 0 and searched.itemSuffix ~= got.itemSuffix then return false end
+	return true
+end
+
 -- A search of the player's own is on its way or waits for the throttle:
 -- the Sniper lets it go first.
 local function SearchBusy()
@@ -4564,6 +4575,13 @@ do -- the Sniper's own locals end with its page
 	local SNIPE_QUOTE_WAIT = 60       -- seconds a checked price waits for its confirming press
 	local SNIPE_PET = 82800           -- the item ID of every caged battle pet
 	local SNIPE_LOCK_MAX = 5          -- seconds; the longest key lock for new hits
+	local SNIPE_QUIET = 3             -- seconds after a quote ended (canceled, ran out, another one started) before the next
+	-- AUCTION_HOUSE_SHOW_ERROR codes about a bid (Enum.AuctionHouseError): only
+	-- these end an item purchase on its way as failed. NotEnoughMoney,
+	-- HigherBid, BidIncrement, BidOwn, ItemNotFound, RestrictedAccountTrial,
+	-- HasRestriction, MinBid, DoubleBid, ItemNotAvailable.
+	local SNIPE_BID_ERRORS = { [0] = true, [1] = true, [2] = true, [3] = true, [4] = true, [5] = true, [6] = true,
+		[11] = true, [23] = true, [25] = true }
 
 	-- store.watch[key]: a number is a target price in copper (the watch
 	-- list's own form); a table { p = copper, pct = percent of the usual
@@ -4633,6 +4651,8 @@ do -- the Sniper's own locals end with its page
 	Sniper.offers = {}    -- bought items to post again, oldest first
 	Sniper.lists = {}     -- [source] = buy list of another part of EldoUI (SetList)
 	Sniper.cursor = 0
+	Sniper.sent = {}      -- purchases sent to the auction house, still without an answer
+	Sniper.listCount = 0  -- buy list generations: each list's orders get IDs of their own
 
 	function Sniper.Interval()
 		local seconds = M.db.snipeInterval
@@ -4765,11 +4785,13 @@ do -- the Sniper's own locals end with its page
 		local purchase = self.purchase
 		if purchase and type(purchase.id) == "string" and purchase.id:sub(1, #prefix) == prefix then self:Forget(purchase.id) end
 		for _, old in ipairs(self.lists[source] or {}) do old.removed = true end
+		self.listCount = self.listCount + 1
+		local generation = self.listCount
 		local list = {}
 		for _, order in ipairs(type(orders) == "table" and orders or {}) do
 			if type(order) == "table" and Deals.Whole(order.itemID, 1) and Deals.Whole(order.quantity, 1) and Deals.Whole(order.maxUnit, 1) then
 				list[#list + 1] = {
-					source = source, list = list, id = ("%s:%d"):format(source, #list + 1),
+					source = source, list = list, id = ("%s:%d:%d"):format(source, generation, #list + 1),
 					itemID = order.itemID, quantity = order.quantity, maxUnit = order.maxUnit,
 					name = type(order.name) == "string" and order.name or nil, bought = 0, spent = 0,
 				}
@@ -4808,11 +4830,14 @@ do -- the Sniper's own locals end with its page
 							hit.quantity, hit.total, hit.unit = hit.quantity + take, hit.total + take * row.price, row.price
 						end
 					end
-				elseif row.price / quantity <= limit and Deals.Whole(row.auctionID, 1) then
+				elseif quantity == 1 and row.price <= limit and Deals.Whole(row.auctionID, 1) then
+					-- An item auction's buyout is per item (Blizzard's sell screen
+					-- fills its per-item price from it). What the game charges for
+					-- a stack of more than one is not sure, so stacks are left out.
 					hit.available = hit.available + 1
-					local unit = row.price / quantity
-					if (not units or quantity <= units) and row.price <= copper and (not hit.unit or unit < hit.unit) then
-						hit.quantity, hit.total, hit.unit, hit.auctionID, hit.link = quantity, row.price, unit, row.auctionID, row.link
+					local unit = row.price
+					if (not units or units >= 1) and row.price <= copper and (not hit.unit or unit < hit.unit) then
+						hit.quantity, hit.total, hit.unit, hit.auctionID, hit.link = 1, row.price, unit, row.auctionID, row.link
 					end
 				end
 			end
@@ -4856,6 +4881,8 @@ do -- the Sniper's own locals end with its page
 		if self.ticker then self.ticker:Cancel(); self.ticker = nil end
 		local was = self.running
 		self.running, self.searching = false, nil
+		-- A purchase on its way stays counted (Sniper.sent); its hit goes.
+		if self.purchase and self.purchase.state == "buying" then self.hits[self.purchase.id] = nil end
 		self:DropPurchase()
 		if was and text then M:SetStatus(text) end
 		self:Refresh()
@@ -5028,11 +5055,67 @@ do -- the Sniper's own locals end with its page
 	end
 
 	-- Ends an open purchase; a price quote not yet confirmed is canceled.
-	function Sniper:DropPurchase()
+	-- A purchase already sent ("buying") stays in Sniper.sent: its money is
+	-- reserved and its answer, or its time running out, still settles it.
+	-- A quote's end starts a quiet moment: a late price is not taken for
+	-- the next quote. foreign: another quote replaced it (nothing to cancel).
+	function Sniper:DropPurchase(foreign)
 		local purchase = self.purchase
 		if not purchase then return end
 		self.purchase = nil
-		if purchase.commodity and purchase.state ~= "buying" then Call(AH.CancelCommoditiesPurchase) end
+		if purchase.state ~= "buying" and purchase.commodity then
+			if not foreign then Call(AH.CancelCommoditiesPurchase) end
+			self.quietUntil = GetTime() + SNIPE_QUIET
+		end
+	end
+
+	-- Reserves a purchase as it is sent: the units and copper count at once
+	-- (for the item, its buy list order and the session) and stay counted
+	-- unless the purchase clearly fails.
+	function Sniper:Reserve(purchase, sign)
+		sign = sign or 1
+		local order = purchase.hit.order
+		if order then
+			order.bought, order.spent = order.bought + sign * purchase.quantity, order.spent + sign * purchase.total
+		else
+			local entry = self.bought[purchase.key] or { qty = 0, spend = 0 }
+			self.bought[purchase.key] = entry
+			entry.qty, entry.spend = entry.qty + sign * purchase.quantity, entry.spend + sign * purchase.total
+		end
+		self.spent = self.spent + sign * purchase.total
+	end
+
+	-- A purchase on its way: kept until its answer, its failure or its time.
+	function Sniper:Send(purchase)
+		purchase.state, purchase.started = "buying", GetTime()
+		self:Reserve(purchase)
+		self.sent[#self.sent + 1] = purchase
+		self:Expire(purchase, SNIPE_BUY_WAIT)
+	end
+
+	function Sniper:IsSent(purchase)
+		for _, entry in ipairs(self.sent) do
+			if entry == purchase then return true end
+		end
+	end
+
+	-- The first purchase on its way that fits (an item: its auction ID).
+	function Sniper:SentFor(commodity, auctionID)
+		for index, purchase in ipairs(self.sent) do
+			if purchase.commodity == commodity and (commodity or auctionID == nil or purchase.auctionID == auctionID) then return purchase, index end
+		end
+	end
+
+	-- A purchase on its way is settled: bought (it stays counted), or failed
+	-- (its reservation is given back).
+	function Sniper:Settle(purchase, bought)
+		for index, entry in ipairs(self.sent) do
+			if entry == purchase then table.remove(self.sent, index) break end
+		end
+		if self.purchase == purchase then self.purchase = nil end
+		if not bought then self:Reserve(purchase, -1) return end
+		local order = purchase.hit.order
+		if order and order.bought >= order.quantity then self:OrderDone(order) end
 	end
 
 	-- A purchase step that waits too long for its answer ends (canceling
@@ -5041,30 +5124,19 @@ do -- the Sniper's own locals end with its page
 	function Sniper:Expire(purchase, seconds, text)
 		local state = purchase.state
 		C_Timer.After(seconds, function()
-			if Sniper.purchase ~= purchase or purchase.state ~= state then return end
-			Sniper:DropPurchase()
+			if purchase.state ~= state then return end
 			if state == "buying" then
-				Sniper:Count(purchase)
-				text = L["The purchase got no answer. Its price counts as spent so your limits hold."]
+				if purchase.settled or not Sniper:IsSent(purchase) then return end
+				purchase.settled = true
+				Sniper:Settle(purchase, true)
+				M:SetStatus(L["The purchase got no answer. Its price counts as spent so your limits hold."])
+				return Sniper:Refresh()
 			end
+			if Sniper.purchase ~= purchase then return end
+			Sniper:DropPurchase()
 			M:SetStatus(text)
 			Sniper:Refresh()
 		end)
-	end
-
-	-- Adds a purchase to the session's spending and to the watched item's,
-	-- or to its buy list order.
-	function Sniper:Count(purchase)
-		local order = purchase.hit.order
-		if order then
-			order.bought, order.spent = order.bought + purchase.quantity, order.spent + purchase.total
-			if order.bought >= order.quantity then self:OrderDone(order) end
-		else
-			local entry = self.bought[purchase.key] or { qty = 0, spend = 0 }
-			self.bought[purchase.key] = entry
-			entry.qty, entry.spend = entry.qty + purchase.quantity, entry.spend + purchase.total
-		end
-		self.spent = self.spent + purchase.total
 	end
 
 	-- One press: the next purchase step. chosen: the hit of a row's Buy button.
@@ -5137,6 +5209,14 @@ do -- the Sniper's own locals end with its page
 				or L["Nothing is under the limit any more."])
 			return self:Refresh()
 		end
+		-- Today's limits and budgets would buy something else than the hit
+		-- showed (Reset limits, more gold, a new limit): this press buys
+		-- nothing; the hit shows what it would buy now, behind a new lock.
+		if fresh.quantity ~= hit.quantity or fresh.total ~= hit.total or fresh.auctionID ~= hit.auctionID or hit.blocked then
+			self:SetReady(fresh, nil)
+			M:SetStatus(L["The hit changed: check it and press again."])
+			return self:Refresh()
+		end
 		if not AHReady() then
 			M:SetStatus(L["The auction house is busy. Press again in a moment."])
 			return
@@ -5145,7 +5225,15 @@ do -- the Sniper's own locals end with its page
 		local purchase = { id = fresh.id, key = fresh.key, hit = fresh, itemID = fresh.itemID, quantity = fresh.quantity, limit = limit,
 			commodity = fresh.commodity, expected = fresh.total, started = GetTime() }
 		if fresh.commodity then
-			if not Call(AH.StartCommoditiesPurchase, fresh.itemID, fresh.quantity, math.ceil(fresh.total / fresh.quantity)) then
+			-- A moment after the last quote ended, so its late price is not taken for this one.
+			if GetTime() < (self.quietUntil or 0) then
+				M:SetStatus(L["The auction house is busy. Press again in a moment."])
+				return
+			end
+			self.startingQuote = true
+			local ok = Call(AH.StartCommoditiesPurchase, fresh.itemID, fresh.quantity, math.ceil(fresh.total / fresh.quantity))
+			self.startingQuote = nil
+			if not ok then
 				M:SetStatus(L["The purchase could not start."])
 				return
 			end
@@ -5158,20 +5246,39 @@ do -- the Sniper's own locals end with its page
 				M:SetStatus(L["The purchase could not start."])
 				return
 			end
-			purchase.state, purchase.auctionID, purchase.total = "buying", fresh.auctionID, fresh.total
+			purchase.auctionID, purchase.total = fresh.auctionID, fresh.total
 			self.purchase = purchase
+			self:Send(purchase)
 			M:SetStatus(L["Buying %s for %s..."]:format(name, Money(fresh.total)))
-			self:Expire(purchase, SNIPE_BUY_WAIT)
 		end
 		self:Refresh()
 	end
 
-	-- COMMODITY_PRICE_UPDATED: the auction house's price for the open quote.
+	-- A commodity quote was started (a post-hook on StartCommoditiesPurchase).
+	-- Not the Sniper's own: the auction house now prices that one, so the
+	-- Sniper's quote is dropped (nothing to cancel) and its price not taken.
+	function Sniper:OnQuoteStarted()
+		if self.startingQuote then return end
+		local purchase = self.purchase
+		self.quietUntil = GetTime() + SNIPE_QUIET
+		if purchase and purchase.state ~= "buying" then
+			self:DropPurchase(true)
+			M:SetStatus(L["Another purchase started: the Sniper's price check is dropped."])
+			self:Refresh()
+		end
+	end
+
+	-- COMMODITY_PRICE_UPDATED: the auction house's price for the open quote,
+	-- or (waiting for the press) a newer one. The event names no quote, so
+	-- a price is taken only when it fits the quote's units (total about
+	-- units x unit price) and not in the quiet moment after another quote.
 	-- Above the search's total, the limit or a budget: canceled at once.
 	function Sniper:OnPriceUpdated(unit, total)
 		local purchase = self.purchase
-		if not purchase or purchase.state ~= "quote" then return end
+		if not purchase or (purchase.state ~= "quote" and purchase.state ~= "confirm") then return end
+		if GetTime() < (self.quietUntil or 0) then return end
 		unit, total = E.Plain(unit), E.Plain(total)
+		if IsPrice(unit) and IsPrice(total) and math.abs(unit * purchase.quantity - total) > purchase.quantity then return end
 		local limit, units, copper = self:Limits(purchase.hit)
 		local why
 		if not IsPrice(unit) or not IsPrice(total) then
@@ -5187,7 +5294,9 @@ do -- the Sniper's own locals end with its page
 			M:SetStatus(why)
 			return self:Refresh()
 		end
+		local again = purchase.state == "confirm"
 		purchase.state, purchase.total, purchase.unit = "confirm", total, unit
+		if again then return self:Refresh() end
 		M:SetStatus(L["Price checked: %d × %s for %s. Press again to buy."]:format(purchase.quantity, Deals:Name(purchase.hit), Money(total)))
 		if M.db.snipeFlash ~= false then self:Flash() end
 		self:Expire(purchase, SNIPE_QUOTE_WAIT, L["The price offer ran out. Nothing was bought."])
@@ -5222,30 +5331,48 @@ do -- the Sniper's own locals end with its page
 			M:SetStatus(L["The purchase could not start."])
 			return self:Refresh()
 		end
-		purchase.state, purchase.started = "buying", GetTime()
+		self:Send(purchase)
 		M:SetStatus(L["Buying %d × %s for %s..."]:format(purchase.quantity, Deals:Name(purchase.hit), Money(purchase.total)))
-		self:Expire(purchase, SNIPE_BUY_WAIT)
 		self:Refresh()
 	end
 
-	-- COMMODITY_PRICE_UNAVAILABLE, COMMODITY_PURCHASE_FAILED, AUCTION_HOUSE_SHOW_ERROR.
-	function Sniper:OnPurchaseFailed(commodity)
+	-- COMMODITY_PRICE_UNAVAILABLE: the open quote got no price.
+	function Sniper:OnQuoteFailed()
 		local purchase = self.purchase
-		if not purchase or purchase.commodity ~= commodity then return end
-		if not commodity and purchase.state ~= "buying" then return end
+		if not purchase or not purchase.commodity or purchase.state == "buying" then return end
 		self:DropPurchase()
 		self.hits[purchase.id] = nil
 		M:SetStatus(L["The purchase failed. Nothing was bought."])
 		self:Refresh()
 	end
 
-	-- COMMODITY_PURCHASE_SUCCEEDED (commodity) or AUCTION_HOUSE_PURCHASE_COMPLETED (auctionID).
+	-- COMMODITY_PURCHASE_FAILED (commodity) or AUCTION_HOUSE_SHOW_ERROR (an
+	-- item, with its error code): a purchase on its way failed and its
+	-- reservation is given back. For an item only an error about the bid
+	-- counts (SNIPE_BID_ERRORS): other errors (a post, a search) leave it
+	-- waiting for its answer or its time.
+	function Sniper:OnPurchaseFailed(commodity, code)
+		if commodity then
+			local purchase = self.purchase
+			if purchase and purchase.commodity and purchase.state ~= "buying" then return self:OnQuoteFailed() end
+		elseif not SNIPE_BID_ERRORS[E.Plain(code)] then
+			return
+		end
+		local purchase = self:SentFor(commodity)
+		if not purchase then return end
+		self:Settle(purchase, false)
+		self.hits[purchase.id] = nil
+		M:SetStatus(L["The purchase failed. Nothing was bought."])
+		self:Refresh()
+	end
+
+	-- COMMODITY_PURCHASE_SUCCEEDED (commodity) or AUCTION_HOUSE_PURCHASE_COMPLETED
+	-- (auctionID): a purchase on its way arrived; it is already counted.
 	function Sniper:OnPurchased(commodity, auctionID)
-		local purchase = self.purchase
-		if not purchase or purchase.state ~= "buying" or purchase.commodity ~= commodity then return end
-		if not commodity and purchase.auctionID ~= auctionID then return end
-		self.purchase = nil
-		self:Count(purchase)
+		local purchase = self:SentFor(commodity, not commodity and auctionID or nil)
+		if not purchase or (not commodity and purchase.auctionID ~= auctionID) then return end
+		purchase.settled = true
+		self:Settle(purchase, true)
 		self.hits[purchase.id] = nil
 		self.nextAt = 0
 		M:SetStatus(L["Bought %d × %s for %s."]:format(purchase.quantity, Deals:Name(purchase.hit), Money(purchase.total)))
@@ -5397,11 +5524,12 @@ do -- the Sniper's own locals end with its page
 				Call(frame.CachePendingPost, frame, state.location, state.duration, state.quantity, state.unit)
 			end
 		else
-			local buyout = state.unit * state.quantity
-			ok, result = pcall(AH.PostItem, state.location, state.duration, state.quantity, nil, buyout)
+			-- PostItem takes the buyout per item (Blizzard's sell screen: total =
+			-- quantity x the price per item).
+			ok, result = pcall(AH.PostItem, state.location, state.duration, state.quantity, nil, state.unit)
 			local frame = AuctionHouseFrame and AuctionHouseFrame.ItemSellFrame
 			if ok and result and frame and frame.CachePendingPost then
-				Call(frame.CachePendingPost, frame, state.location, state.duration, state.quantity, nil, buyout)
+				Call(frame.CachePendingPost, frame, state.location, state.duration, state.quantity, nil, state.unit)
 			end
 		end
 		if not ok then
@@ -6318,7 +6446,8 @@ do -- the Crafting Profit page's own locals end with its page
 				if commodity then
 					rows[#rows + 1] = { unit = entry.price, quantity = quantity }
 				else
-					rows[#rows + 1] = { unit = entry.price / quantity, quantity = quantity, whole = true, price = entry.price }
+					-- An item auction's buyout is per item; the whole auction costs it times its units.
+					rows[#rows + 1] = { unit = entry.price, quantity = quantity, whole = true, price = entry.price * quantity }
 				end
 				offers, units = offers + 1, units + quantity
 			end
@@ -7321,7 +7450,7 @@ local AH_EVENTS = {
 		end
 	end,
 	ITEM_SEARCH_RESULTS_UPDATED = function(itemKey)
-		if itemSearch and itemSearch.sent and type(itemKey) == "table" and itemKey.itemID == itemSearch.itemID then
+		if itemSearch and itemSearch.sent and SameItemKey(itemSearch.itemKey, itemKey) then
 			FinishItemSearch(CollectItems(itemKey))
 		elseif type(itemKey) == "table" and type(itemKey.itemID) == "number" then
 			SaveLowest(DBKeyFromItemKey(itemKey), CollectItems(itemKey))
@@ -7330,11 +7459,11 @@ local AH_EVENTS = {
 	OWNED_AUCTIONS_UPDATED = function() Cancelling:Update() end,
 	-- The Sniper's purchases: the answers to its own steps only.
 	COMMODITY_PRICE_UPDATED = function(unit, total) Sniper:OnPriceUpdated(unit, total) end,
-	COMMODITY_PRICE_UNAVAILABLE = function() Sniper:OnPurchaseFailed(true) end,
+	COMMODITY_PRICE_UNAVAILABLE = function() Sniper:OnQuoteFailed() end,
 	COMMODITY_PURCHASE_FAILED = function() Sniper:OnPurchaseFailed(true) end,
 	COMMODITY_PURCHASE_SUCCEEDED = function() Sniper:OnPurchased(true) end,
 	AUCTION_HOUSE_PURCHASE_COMPLETED = function(auctionID) Sniper:OnPurchased(false, auctionID) end,
-	AUCTION_HOUSE_SHOW_ERROR = function() Sniper:OnPurchaseFailed(false) end,
+	AUCTION_HOUSE_SHOW_ERROR = function(code) Sniper:OnPurchaseFailed(false, code) end,
 	ITEM_KEY_ITEM_INFO_RECEIVED = RefreshNames,
 	AUCTION_HOUSE_POST_WARNING = function()
 		M:SetStatus(L["The game asks you to confirm this post."])
@@ -7531,6 +7660,12 @@ end
 
 function M:OnEnable()
 	if AuctionHouseFrame and AuctionHouseFrame:IsShown() then M.SetHouse(ReadHouse()) end
+	-- A commodity quote that is not the Sniper's (Blizzard's Buy tab) drops
+	-- the Sniper's open quote; a post-hook, it only reads.
+	if not self.quoteHooked and type(AH.StartCommoditiesPurchase) == "function" then
+		self.quoteHooked = true
+		hooksecurefunc(AH, "StartCommoditiesPurchase", function() if M.active then Sniper:OnQuoteStarted() end end)
+	end
 	HookTooltips()
 	Deals:HookMarketRequests()
 	-- Events this client doesn't know are skipped instead of failing.

@@ -1350,5 +1350,13 @@ do
 	Check("frames: a few recipes at once", few.Crafting.list and #few.Crafting.list == 3)
 end
 
+do
+	-- An item auction's buyout is per item: a stack of 5 at 100 costs 500.
+	local w = NewWorld()
+	local listings = w.Crafting.Listings({ { price = 100, quantity = 5 }, { price = 90, quantity = 1, own = true } }, false)
+	Check("listings: an item stack, per item and whole", #listings.rows == 1 and listings.rows[1].unit == 100 and listings.rows[1].price == 500
+		and listings.rows[1].whole == true, listings.rows[1] and listings.rows[1].price)
+end
+
 print(("Crafting profit: %d passed, %d failed"):format(passed, failed))
 os.exit(failed == 0 and 0 or 1)

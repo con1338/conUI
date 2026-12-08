@@ -62,6 +62,14 @@ For a commodity the Sniper takes the cheapest units, row by row, the way the auc
 | (answer) | Counted as bought. | The price arrives. Above the search's total, the limit or your limits: canceled at once. Otherwise the button says *Confirm*. |
 | 2 | – | Confirms the purchase. A price offer that ran out (about a minute) is not confirmed. |
 
+A purchase counts against your limits as soon as it is sent (the bid placed, the price confirmed), not only when the auction house answers: if you stop the Sniper, close the auction house or switch the module off while it is on its way, it still counts, and a late answer does not count it twice. Only a clear failure of that purchase gives the gold back.
+
+A price the auction house sends is taken only when it fits the Sniper's own price check (its units) and not in the 3 seconds after a check ended; a new check waits those 3 seconds too. If another purchase starts a price check meanwhile (Blizzard's Buy tab), the Sniper's check is dropped. A second price while you are about to confirm is checked again.
+
+If a press would buy something else than the hit shows (after *Reset limits*, more gold or a new limit), it buys nothing: the hit shows what it would buy now, behind a new lock, and the next press buys it.
+
+Item auctions of more than one item are left out: their buyout is per item, and what the game charges for the whole stack is not sure. Posting again gives the price per item, as Blizzard's sell screen does.
+
 The **Cancel** button next to the Buy button drops an open price offer. A price that does not arrive within 10 seconds is dropped too. A purchase that gets no answer within 30 seconds counts as spent, so your limits hold.
 
 ## Posting again
