@@ -83,8 +83,9 @@ local M = E:NewModule("Auction", {
 		snipeRelist = "lowest",     -- offer to post bought items: lowest (just under the cheapest listing), usual, off
 		-- Crafting Profit tab
 		craftMinMargin = 20,        -- a good plan earns at least this percent of what it costs
-		craftMinGold = 1,           -- and at least this much gold per crafted item
+		craftMinSilver = 20,        -- and at least this much silver per crafted item
 		craftMaxCrafts = 5,         -- the most crafts one plan counts with
+		craftOwnUse = true,         -- your bags and bank count (off: the plan counts as if you had nothing)
 		craftOwnFree = false,       -- your own materials cost nothing (off: their market value)
 		craftInterval = 2,          -- seconds between two searches of a profit check (at least 2)
 		underprice = 40,
@@ -132,6 +133,7 @@ local TABS = { "Shopping", "Selling", "Cancelling", "Sniper", "Crafting" }
 -- Auctions tabs; the keys stay the stored ones.
 local TAB_TITLES = E:TranslateValues({ Shopping = E.Key("Shopping List"), Selling = E.Key("Quick Sell"), Cancelling = E.Key("Cancel Undercut"),
 	Sniper = E.Key("Sniper"), Crafting = E.Key("Crafting Profit") })
+
 
 ---------------------------------------------------------------------------
 -- Small helpers
@@ -287,6 +289,8 @@ end
 --                        { name, out = item made, n = average made,
 --                          r = { { id, count } } } } }: the recipes each
 --                        character knows, for the Crafting Profit tab
+--   vendorItems[itemID] = true: the player buys it at a vendor (Crafting
+--                        Profit never puts it on a buy list)
 --   fullScan, fullScanInfo[realm] = the last full scan and when it ran
 -- The Profession Planner adds shopping lists to `lists`; the Alts window
 -- and the bags read `chars`. Store() fills a missing part and never
@@ -307,6 +311,7 @@ local function Store()
 	store.watch = store.watch or {}
 	store.chars = store.chars or {}
 	store.packed = store.packed or {}
+	store.vendorItems = store.vendorItems or {}
 	return store
 end
 M.Store = Store
@@ -906,9 +911,22 @@ function M:ScanRecipes()
 	if not self.active or not self.db.craftingPrices or not TS or not TS.GetRecipeSchematic then return end
 	if TS.IsNPCCrafting and Get(TS.IsNPCCrafting) then return end
 	if TS.IsTradeSkillLinked and Get(TS.IsTradeSkillLinked) then return end
+	-- A guild member's profession (the guild roster's View) is not yours.
+	if TS.IsTradeSkillGuild and Get(TS.IsTradeSkillGuild) then return end
 	local ids = Get(TS.GetAllRecipeIDs) or Get(TS.GetFilteredRecipeIDs)
 	if type(ids) ~= "table" or #ids == 0 then return end
-	if recipeScan then recipeScan.ids = ids return end
+	if recipeScan then
+		-- The same list again (the window updates): the scan goes on. Another
+		-- profession's list: the half-done scan is dropped (nothing of it is
+		-- saved) and the new list is scanned from its start.
+		local old = recipeScan.ids
+		if #old == #ids and old[1] == ids[1] and old[#old] == ids[#ids] then
+			recipeScan.ids = ids
+		else
+			recipeScan.ids, recipeScan.index, recipeScan.known = ids, 0, {}
+		end
+		return
+	end
 	recipeScan = { ids = ids, index = 0, known = {} }
 	local basic = Enum.CraftingReagentType and Enum.CraftingReagentType.Basic
 	local itemType = Enum.TradeskillRecipeType and Enum.TradeskillRecipeType.Item
@@ -936,7 +954,9 @@ function M:ScanRecipes()
 					end
 				end
 				if any then
-					local made = ((schematic.quantityMin or 1) + (schematic.quantityMax or 1)) / 2
+					local low = schematic.quantityMin or 1
+					local high = math.max(schematic.quantityMax or low, low)
+					local made = (low + high) / 2
 					recipes[schematic.outputItemID] = { name = schematic.name, n = made, r = reagents, t = time() }
 					if info and info.learned ~= false then
 						local profession = ProfessionOf(recipeID)
@@ -948,7 +968,8 @@ function M:ScanRecipes()
 								list[#list + 1] = { id = first.itemID, count = slot.quantityRequired or 1 }
 							end
 						end
-						scan.known[profession][recipeID] = { name = schematic.name, out = schematic.outputItemID, n = made, r = list }
+						-- min: what one craft makes for sure (the plans count with it); max for show.
+						scan.known[profession][recipeID] = { name = schematic.name, out = schematic.outputItemID, n = made, min = low, max = high, r = list }
 					end
 				end
 			end
@@ -956,6 +977,41 @@ function M:ScanRecipes()
 		C_Timer.After(0, Step)
 	end
 	Step()
+end
+
+-- A profession this character no longer has (unlearned): its recipes go
+-- from known. The names the game gives (GetProfessionInfo) are kept per
+-- character (EldoUIDB.auction.profs[character]); a profession of known
+-- goes only when the last kept read named it and this read does not. A
+-- name that never matches the profession window's (ProfessionOf: another
+-- spelling, a profession GetProfessions does not list) is never removed.
+-- A read without any name changes nothing. Returns how many went.
+function M:PruneKnown()
+	if type(GetProfessions) ~= "function" or type(GetProfessionInfo) ~= "function" or not E.charKey then return end
+	local have, any = {}, false
+	local slots = { Get(GetProfessions) }
+	for index = 1, 5 do
+		local slot = slots[index]
+		if slot then
+			local name = E.Plain((Get(GetProfessionInfo, slot)))
+			if type(name) == "string" and name ~= "" then have[name], any = true, true end
+		end
+	end
+	if not any then return end
+	local store = Store()
+	store.profs = type(store.profs) == "table" and store.profs or {}
+	local before = type(store.profs[E.charKey]) == "table" and store.profs[E.charKey] or {}
+	store.profs[E.charKey] = have
+	local mine = type(store.known) == "table" and store.known[E.charKey]
+	if type(mine) ~= "table" then return 0 end
+	local removed = 0
+	for profession in pairs(mine) do
+		if before[profession] and not have[profession] then
+			mine[profession] = nil
+			removed = removed + 1
+		end
+	end
+	return removed
 end
 
 ---------------------------------------------------------------------------
@@ -1456,6 +1512,14 @@ function M.OtherLowest(key)
 	return record and record.market == RealmKey() and record.price or nil
 end
 
+-- Other sellers' units in a search row: a commodity row less your own
+-- units, an item auction all or nothing (one seller each).
+local function OthersUnits(entry)
+	local quantity = tonumber(entry.quantity) or 0
+	if entry.owned ~= nil then return max(0, quantity - entry.owned) end
+	return entry.own and 0 or quantity
+end
+
 local function FinishItemSearch(list)
 	local request = itemSearch
 	itemSearch = nil
@@ -1467,7 +1531,7 @@ local function FinishItemSearch(list)
 		if request.market and request.market == RealmKey() then
 			if list[1] then SavePrice(key, list[1].price, request.market) end
 			for _, entry in ipairs(list) do
-				if not entry.own then
+				if OthersUnits(entry) > 0 then
 					othersLowest[key] = { market = request.market, price = entry.price }
 					break
 				end
@@ -1487,6 +1551,9 @@ local function CollectCommodity(itemID)
 				price = info.unitPrice,
 				quantity = info.quantity or 0,
 				own = (info.numOwnerItems or 0) > 0 or info.containsOwnerItem or false,
+				-- The game puts sellers of one price in one row: your own units
+				-- of it (all of them when it only says the row holds some).
+				owned = tonumber(info.numOwnerItems) or (info.containsOwnerItem and (info.quantity or 0)) or 0,
 				auctionID = info.auctionID,
 			}
 		end
@@ -1572,6 +1639,17 @@ function M:SearchItem(itemKey, commodity, done)
 		if not ok then return FinishItemSearch(nil) end
 		request.sent = true
 	end)
+end
+
+-- Is a search's answer for this search? The item, the pet species (every
+-- caged pet is item 82800), and the level and suffix when the search named
+-- them.
+local function SameItemKey(searched, got)
+	if type(searched) ~= "table" or type(got) ~= "table" or searched.itemID ~= got.itemID then return false end
+	if (searched.battlePetSpeciesID or 0) ~= (got.battlePetSpeciesID or 0) then return false end
+	if (searched.itemLevel or 0) ~= 0 and searched.itemLevel ~= got.itemLevel then return false end
+	if (searched.itemSuffix or 0) ~= 0 and searched.itemSuffix ~= got.itemSuffix then return false end
+	return true
 end
 
 -- A search of the player's own is on its way or waits for the throttle:
@@ -1803,6 +1881,14 @@ function M:CreateTabs()
 		previous = tab
 		tab.pageName = name
 		tab:SetScript("OnClick", function() M:ShowPage(name) end)
+		-- A tab that shows its short name says its full name on hover.
+		tab:HookScript("OnEnter", function(self)
+			if not self.eldoFullTitle then return end
+			GameTooltip:SetOwner(self, "ANCHOR_TOP")
+			GameTooltip:SetText(self.eldoFullTitle)
+			GameTooltip:Show()
+		end)
+		tab:HookScript("OnLeave", function(self) if self.eldoFullTitle then GameTooltip:Hide() end end)
 		self.tabs[name] = tab
 	end
 	local list = {}
@@ -1820,38 +1906,111 @@ end
 -- Each EldoUI tab is as wide as its label needs, at every text size. When
 -- the row would pass the window's right edge (large text, a longer
 -- language), the tabs first lose some padding, then their labels step down
--- a size until the last tab ends inside the window.
-local TAB_TEXT, TAB_TEXT_MIN = 13, 9
+-- a size, then they take their short names (the full name in the tab's
+-- tooltip), stepping down again until the last tab ends inside the window.
+-- The size measured is the size drawn: the tabs' own font objects (the
+-- skin's, which a hover or a click puts back on the label) get the same
+-- size, so a label never grows past its tab.
+do -- the tab fit's own locals
+local TAB_TEXT, TAB_TEXT_MIN, TAB_FULL_MIN = 13, 9, 12
+-- Shorter names for a narrow row (a long language, large text); the full
+-- name then shows in the tab's tooltip.
+local TAB_SHORT = E:TranslateValues({ Shopping = E.Key("Shopping"), Selling = E.Key("Quick Sell"), Cancelling = E.Key("Undercuts"),
+	Sniper = E.Key("Sniper"), Crafting = E.Key("Make") })
+
+-- Tab fit: begin
+-- The plan for one row: items = { { full = text, short = text } }, room in
+-- pixels, measure(text, size) -> width. Returns { size, short (true: the
+-- short names), widths = { ... }, total }. Tries, in order: full names at
+-- the full size with wide padding, then with narrow padding down to
+-- TAB_FULL_MIN, then the short names down to TAB_TEXT_MIN. The last try
+-- stands when nothing fits.
+function M.TabPlan(items, room, measure)
+	local function Try(size, pad, least, short)
+		local widths, total = {}, 0
+		for index, item in ipairs(items) do
+			local text = short and item.short or item.full
+			local width = max(least, math.ceil(measure(text, size)) + pad)
+			widths[index] = width
+			total = total + width
+		end
+		total = total + 4 * max(0, #items - 1)
+		return { size = size, short = short, widths = widths, total = total }
+	end
+	local plan = Try(TAB_TEXT, 30, 90, false)
+	if not room or plan.total <= room then return plan end
+	for size = TAB_TEXT, TAB_FULL_MIN, -1 do
+		plan = Try(size, 16, 0, false)
+		if plan.total <= room then return plan end
+	end
+	for size = TAB_TEXT, TAB_TEXT_MIN, -1 do
+		plan = Try(size, 16, 0, true)
+		if plan.total <= room then return plan end
+	end
+	return plan
+end
+-- Tab fit: end
+
+-- A label's width at a size. A font string that has not drawn yet can
+-- measure 0: then an estimate of about half the size per letter.
+local function MeasureLabel(label, text, size)
+	ApplyFont(label, size)
+	label:SetText(text)
+	local width = E.Plain(label:GetStringWidth())
+	if type(width) ~= "number" or width < 1 then
+		local letters = select(2, tostring(text):gsub("[^\128-\191]", ""))
+		width = letters * size * 0.55
+	end
+	return width
+end
+
+-- The tab's own font objects at `size`: copies of the skin's (their color
+-- and face), so the size the plan measured stays when a hover or click
+-- puts a font object back on the label.
+local tabFonts = {}
+local function SizedTabFonts(tab, size)
+	tab.eldoFonts = tab.eldoFonts or {
+		normal = E.PlainCall(tab.GetNormalFontObject, tab), highlight = E.PlainCall(tab.GetHighlightFontObject, tab),
+		disabled = E.PlainCall(tab.GetDisabledFontObject, tab),
+	}
+	for kind, setter in pairs({ normal = "SetNormalFontObject", highlight = "SetHighlightFontObject", disabled = "SetDisabledFontObject" }) do
+		local original = tab.eldoFonts[kind]
+		if original and original.GetFont and tab[setter] then
+			local key = kind .. size
+			local font = tabFonts[key]
+			if not font then
+				font = CreateFont("EldoUI_AuctionTabFont_" .. key)
+				tabFonts[key] = font
+			end
+			Call(font.CopyFontObject, font, original)
+			local path, _, flags = original:GetFont()
+			if path then Call(font.SetFont, font, path, size, flags or "") end
+			Call(tab[setter], tab, font)
+		end
+	end
+end
 
 function M:FitTabs()
 	local list = {}
 	for _, name in ipairs(TABS) do
 		local tab = self.tabs and self.tabs[name]
 		local label = tab and tab:GetFontString()
-		if label then list[#list + 1] = { tab = tab, label = label } end
+		if label then list[#list + 1] = { tab = tab, label = label, full = TAB_TITLES[name], short = TAB_SHORT[name] } end
 	end
-	local function Fit(size, pad, least)
-		local total = 0
-		for _, item in ipairs(list) do
-			ApplyFont(item.label, size)
-			local width = max(least, math.ceil(item.label:GetStringWidth()) + pad)
-			item.tab:SetWidth(width)
-			total = total + width
-		end
-		return total + 4 * (#list - 1)
+	if #list == 0 then return end
+	local ahf, first = AuctionHouseFrame, list[1].tab
+	local left, right = first:GetLeft(), ahf and ahf:GetRight()
+	local room = left and right and (right - 4 - left) or nil
+	local plan = M.TabPlan(list, room, function(text, size) return MeasureLabel(list[1].label, text, size) end)
+	for index, item in ipairs(list) do
+		local text = plan.short and item.short or item.full
+		SizedTabFonts(item.tab, plan.size)
+		ApplyFont(item.label, plan.size)
+		item.tab:SetText(text)
+		item.tab:SetWidth(plan.widths[index])
+		item.tab.eldoFullTitle = text ~= item.full and item.full or nil
 	end
-	local total = Fit(TAB_TEXT, 30, 90)
-	local ahf, first = AuctionHouseFrame, list[1] and list[1].tab
-	local left, right = first and first:GetLeft(), ahf and ahf:GetRight()
-	if not (left and right) then return end
-	local room = right - 4 - left
-	if total <= room then return end
-	local size = TAB_TEXT
-	total = Fit(size, 16, 0)
-	while total > room and size > TAB_TEXT_MIN do
-		size = size - 1
-		total = Fit(size, 16, 0)
-	end
+end
 end
 
 -- The bottom tabs in their row, left to right: Blizzard's when they have
@@ -2026,6 +2185,16 @@ do
 				warning:SetTextColor(E:TokenColor("warn"))
 				native[frame] = warning
 				hooksecurefunc(frame, "UpdatePostState", function() UpdateWarning(frame, warning) end)
+				-- The deposit Blizzard's own sell screen shows teaches Crafting
+				-- Profit the deposit's share (items only; read, never posted).
+				if field == "ItemSellFrame" and type(frame.UpdateDeposit) == "function" then
+					hooksecurefunc(frame, "UpdateDeposit", function(self)
+						local location = Get(self.GetItem, self)
+						local itemID = location and Get(C_Item.GetItemID, location)
+						M:LearnDeposit(itemID, Get(self.GetDuration, self), Get(self.GetQuantity, self) or 1, Get(self.GetDepositAmount, self),
+							location and Get(C_Item.GetItemLink, location))
+					end)
+				end
 				frame:HookScript("OnShow", function() UpdateWarning(frame, warning) end)
 				frame:HookScript("OnHide", function() warning:SetText("") end)
 				UpdateWarning(frame, warning)
@@ -3886,6 +4055,10 @@ function Selling:Deposit(quantity)
 		deposit = Get(AH.CalculateCommodityDeposit, sell.entry.itemID, self:Duration(), quantity)
 	else
 		deposit = Get(AH.CalculateItemDeposit, sell.location, self:Duration(), quantity)
+		-- Crafting Profit learns the deposit's share of the vendor price.
+		if deposit and sell.entry then
+			M:LearnDeposit(sell.entry.itemID, self:Duration(), quantity, deposit, sell.entry.link)
+		end
 	end
 	return deposit or 0
 end
@@ -4464,9 +4637,29 @@ do -- the Sniper's own locals end with its page
 	local SNIPE_MIN_INTERVAL = 2      -- seconds; the game allows 100 searches a minute
 	local SNIPE_TIMEOUT = 10          -- seconds a price quote may take to answer
 	local SNIPE_BUY_WAIT = 30         -- seconds a purchase may take to answer
+	local SNIPE_LATE = 120            -- seconds a purchase that ran out still takes its late answer
 	local SNIPE_QUOTE_WAIT = 60       -- seconds a checked price waits for its confirming press
 	local SNIPE_PET = 82800           -- the item ID of every caged battle pet
 	local SNIPE_LOCK_MAX = 5          -- seconds; the longest key lock for new hits
+	local SNIPE_QUIET = 3             -- seconds after a quote ended (canceled, ran out, another one started) before the next
+	-- AUCTION_HOUSE_SHOW_ERROR codes about a bid: only these end an item
+	-- purchase on its way as failed (SnipeBidError). Looked up by name in
+	-- the game's Enum.AuctionHouseError; the numbers (Blizzard's, live) only
+	-- when this client has no such enum. A name the enum lacks is no bid
+	-- error here: the purchase then waits for its answer or its time.
+	local SNIPE_BID_ERRORS = { NotEnoughMoney = 0, HigherBid = 1, BidIncrement = 2, BidOwn = 3, ItemNotFound = 4,
+		RestrictedAccountTrial = 5, HasRestriction = 6, MinBid = 11, DoubleBid = 23, ItemNotAvailable = 25, SelfFound = 27 }
+	local function SnipeBidError(code)
+		code = tonumber(E.Plain(code))
+		if not code then return false end
+		local enum = type(Enum) == "table" and Enum.AuctionHouseError
+		for name, fallback in pairs(SNIPE_BID_ERRORS) do
+			local value = fallback
+			if type(enum) == "table" then value = tonumber(enum[name]) end
+			if value == code then return true end
+		end
+		return false
+	end
 
 	-- store.watch[key]: a number is a target price in copper (the watch
 	-- list's own form); a table { p = copper, pct = percent of the usual
@@ -4536,6 +4729,9 @@ do -- the Sniper's own locals end with its page
 	Sniper.offers = {}    -- bought items to post again, oldest first
 	Sniper.lists = {}     -- [source] = buy list of another part of EldoUI (SetList)
 	Sniper.cursor = 0
+	Sniper.sent = {}      -- purchases sent to the auction house, still without an answer
+	Sniper.inMail = {}    -- purchases bought this session: { itemID, quantity, at }
+	Sniper.listCount = 0  -- buy list generations: each list's orders get IDs of their own
 
 	function Sniper.Interval()
 		local seconds = M.db.snipeInterval
@@ -4581,7 +4777,7 @@ do -- the Sniper's own locals end with its page
 	function Sniper:Limits(target)
 		local order = target.order
 		if order then
-			if self.lists[order.source] ~= order.list or order.bought >= order.quantity then return end
+			if order.removed or self.lists[order.source] ~= order.list or order.bought >= order.quantity then return end
 			return order.maxUnit, order.quantity - order.bought, self:SessionCopper()
 		end
 		local rule = Deals.Rule(target.key)
@@ -4661,14 +4857,20 @@ do -- the Sniper's own locals end with its page
 	-- left out. Returns the orders kept, each with .bought (units bought).
 	function Sniper:SetList(source, orders)
 		if type(source) ~= "string" or source == "" then return end
+		local prefix = "o:" .. source .. ":"
 		for id in pairs(self.hits) do
-			if type(id) == "string" and id:sub(1, #source + 3) == "o:" .. source .. ":" then self.hits[id] = nil end
+			if type(id) == "string" and id:sub(1, #prefix) == prefix then self.hits[id] = nil end
 		end
+		local purchase = self.purchase
+		if purchase and type(purchase.id) == "string" and purchase.id:sub(1, #prefix) == prefix then self:Forget(purchase.id) end
+		for _, old in ipairs(self.lists[source] or {}) do old.removed = true end
+		self.listCount = self.listCount + 1
+		local generation = self.listCount
 		local list = {}
 		for _, order in ipairs(type(orders) == "table" and orders or {}) do
 			if type(order) == "table" and Deals.Whole(order.itemID, 1) and Deals.Whole(order.quantity, 1) and Deals.Whole(order.maxUnit, 1) then
 				list[#list + 1] = {
-					source = source, list = list, id = ("%s:%d"):format(source, #list + 1),
+					source = source, list = list, id = ("%s:%d:%d"):format(source, generation, #list + 1),
 					itemID = order.itemID, quantity = order.quantity, maxUnit = order.maxUnit,
 					name = type(order.name) == "string" and order.name or nil, bought = 0, spent = 0,
 				}
@@ -4707,11 +4909,14 @@ do -- the Sniper's own locals end with its page
 							hit.quantity, hit.total, hit.unit = hit.quantity + take, hit.total + take * row.price, row.price
 						end
 					end
-				elseif row.price / quantity <= limit and Deals.Whole(row.auctionID, 1) then
+				elseif quantity == 1 and row.price <= limit and Deals.Whole(row.auctionID, 1) then
+					-- An item auction's buyout is per item (Blizzard's sell screen
+					-- fills its per-item price from it). What the game charges for
+					-- a stack of more than one is not sure, so stacks are left out.
 					hit.available = hit.available + 1
-					local unit = row.price / quantity
-					if (not units or quantity <= units) and row.price <= copper and (not hit.unit or unit < hit.unit) then
-						hit.quantity, hit.total, hit.unit, hit.auctionID, hit.link = quantity, row.price, unit, row.auctionID, row.link
+					local unit = row.price
+					if (not units or units >= 1) and row.price <= copper and (not hit.unit or unit < hit.unit) then
+						hit.quantity, hit.total, hit.unit, hit.auctionID, hit.link = 1, row.price, unit, row.auctionID, row.link
 					end
 				end
 			end
@@ -4755,6 +4960,8 @@ do -- the Sniper's own locals end with its page
 		if self.ticker then self.ticker:Cancel(); self.ticker = nil end
 		local was = self.running
 		self.running, self.searching = false, nil
+		-- A purchase on its way stays counted (Sniper.sent); its hit goes.
+		if self.purchase and self.purchase.state == "buying" then self.hits[self.purchase.id] = nil end
 		self:DropPurchase()
 		if was and text then M:SetStatus(text) end
 		self:Refresh()
@@ -4887,12 +5094,117 @@ do -- the Sniper's own locals end with its page
 		end
 	end
 
+	-- Forgets one target (a watched key or "o:<order id>"), after a click
+	-- that removed it: its hit goes, and its price quote that is not yet
+	-- confirmed is canceled. A purchase already sent runs to its end and is
+	-- counted. Buys nothing.
+	function Sniper:Forget(id)
+		self.hits[id] = nil
+		local purchase = self.purchase
+		if purchase and purchase.id == id and purchase.state ~= "buying" then self:DropPurchase() end
+	end
+
+	-- A buy list order bought in full leaves its list with a line in chat; the
+	-- last one says the list is done (and what comes next, M:BuyListDone).
+	function Sniper:OrderDone(order)
+		local list = self.lists[order.source]
+		if not list or order.removed then return end
+		local name = order.name or Get(C_Item.GetItemNameByID, order.itemID) or ("#" .. order.itemID)
+		self:RemoveOrder(order)
+		M:Print(L["Buy list: %d × %s done."]:format(order.bought, name))
+		if not self.lists[order.source] then M:BuyListDone(order.source) end
+	end
+
+	-- Takes one order off its buy list (a click). It is no longer searched,
+	-- shown as a hit or bought. Returns true when it was on a list.
+	function Sniper:RemoveOrder(order)
+		local list = type(order) == "table" and self.lists[order.source]
+		if not list then return false end
+		for index, entry in ipairs(list) do
+			if entry == order then
+				table.remove(list, index)
+				order.removed = true
+				self:Forget("o:" .. order.id)
+				if #list == 0 then self.lists[order.source] = nil end
+				self:Refresh()
+				return true
+			end
+		end
+		return false
+	end
+
 	-- Ends an open purchase; a price quote not yet confirmed is canceled.
-	function Sniper:DropPurchase()
+	-- A purchase already sent ("buying") stays in Sniper.sent: its money is
+	-- reserved and its answer, or its time running out, still settles it.
+	-- A quote's end starts a quiet moment: a late price is not taken for
+	-- the next quote. foreign: another quote replaced it (nothing to cancel).
+	function Sniper:DropPurchase(foreign)
 		local purchase = self.purchase
 		if not purchase then return end
 		self.purchase = nil
-		if purchase.commodity and purchase.state ~= "buying" then Call(AH.CancelCommoditiesPurchase) end
+		if purchase.state ~= "buying" and purchase.commodity then
+			if not foreign then Call(AH.CancelCommoditiesPurchase) end
+			self.quietUntil = GetTime() + SNIPE_QUIET
+		end
+	end
+
+	-- Reserves a purchase as it is sent: the units and copper count at once
+	-- (for the item, its buy list order and the session) and stay counted
+	-- unless the purchase clearly fails.
+	function Sniper:Reserve(purchase, sign)
+		sign = sign or 1
+		local order = purchase.hit.order
+		if order then
+			order.bought, order.spent = order.bought + sign * purchase.quantity, order.spent + sign * purchase.total
+		else
+			local entry = self.bought[purchase.key] or { qty = 0, spend = 0 }
+			self.bought[purchase.key] = entry
+			entry.qty, entry.spend = entry.qty + sign * purchase.quantity, entry.spend + sign * purchase.total
+		end
+		self.spent = self.spent + sign * purchase.total
+	end
+
+	-- A purchase on its way: kept until its answer, its failure or its time.
+	function Sniper:Send(purchase)
+		purchase.state, purchase.started = "buying", GetTime()
+		self:Reserve(purchase)
+		self.sent[#self.sent + 1] = purchase
+		self:Expire(purchase, SNIPE_BUY_WAIT)
+	end
+
+	function Sniper:IsSent(purchase)
+		for _, entry in ipairs(self.sent) do
+			if entry == purchase then return true end
+		end
+	end
+
+	-- The first purchase on its way that fits (an item: its auction ID).
+	function Sniper:SentFor(commodity, auctionID)
+		for index, purchase in ipairs(self.sent) do
+			if purchase.commodity == commodity and (commodity or auctionID == nil or purchase.auctionID == auctionID) then return purchase, index end
+		end
+	end
+
+	function Sniper:Unsend(purchase)
+		for index, entry in ipairs(self.sent) do
+			if entry == purchase then table.remove(self.sent, index) return true end
+		end
+	end
+
+	-- A purchase on its way is settled: bought (it stays counted), or failed
+	-- (its reservation is given back). keep: it stays in Sniper.sent (it ran
+	-- out and may still get its late answer).
+	function Sniper:Settle(purchase, bought, keep)
+		if not keep then self:Unsend(purchase) end
+		if self.purchase == purchase then self.purchase = nil end
+		if not bought then self:Reserve(purchase, -1) return end
+		-- Bought: on its way in the mail until the mailbox is looked at.
+		-- (The character store's clock: the time of its last mailbox look.)
+		local now = GetServerTime and GetServerTime() or time()
+		purchase.mail = { itemID = purchase.itemID, quantity = purchase.quantity, at = now }
+		self.inMail[#self.inMail + 1] = purchase.mail
+		local order = purchase.hit.order
+		if order and order.bought >= order.quantity then self:OrderDone(order) end
 	end
 
 	-- A purchase step that waits too long for its answer ends (canceling
@@ -4901,29 +5213,23 @@ do -- the Sniper's own locals end with its page
 	function Sniper:Expire(purchase, seconds, text)
 		local state = purchase.state
 		C_Timer.After(seconds, function()
-			if Sniper.purchase ~= purchase or purchase.state ~= state then return end
-			Sniper:DropPurchase()
+			if purchase.state ~= state then return end
 			if state == "buying" then
-				Sniper:Count(purchase)
-				text = L["The purchase got no answer. Its price counts as spent so your limits hold."]
+				if purchase.settled or not Sniper:IsSent(purchase) then return end
+				-- Counted as bought, and still first in line for a late answer
+				-- (Sniper.sent is in the order sent), so that answer can't be
+				-- taken for a later purchase's.
+				purchase.settled, purchase.expired = true, true
+				Sniper:Settle(purchase, true, true)
+				C_Timer.After(SNIPE_LATE, function() Sniper:Unsend(purchase) end)
+				M:SetStatus(L["The purchase got no answer. Its price counts as spent so your limits hold."])
+				return Sniper:Refresh()
 			end
+			if Sniper.purchase ~= purchase then return end
+			Sniper:DropPurchase()
 			M:SetStatus(text)
 			Sniper:Refresh()
 		end)
-	end
-
-	-- Adds a purchase to the session's spending and to the watched item's,
-	-- or to its buy list order.
-	function Sniper:Count(purchase)
-		local order = purchase.hit.order
-		if order then
-			order.bought, order.spent = order.bought + purchase.quantity, order.spent + purchase.total
-		else
-			local entry = self.bought[purchase.key] or { qty = 0, spend = 0 }
-			self.bought[purchase.key] = entry
-			entry.qty, entry.spend = entry.qty + purchase.quantity, entry.spend + purchase.total
-		end
-		self.spent = self.spent + purchase.total
 	end
 
 	-- One press: the next purchase step. chosen: the hit of a row's Buy button.
@@ -4996,6 +5302,14 @@ do -- the Sniper's own locals end with its page
 				or L["Nothing is under the limit any more."])
 			return self:Refresh()
 		end
+		-- Today's limits and budgets would buy something else than the hit
+		-- showed (Reset limits, more gold, a new limit): this press buys
+		-- nothing; the hit shows what it would buy now, behind a new lock.
+		if fresh.quantity ~= hit.quantity or fresh.total ~= hit.total or fresh.auctionID ~= hit.auctionID or hit.blocked then
+			self:SetReady(fresh, nil)
+			M:SetStatus(L["The hit changed: check it and press again."])
+			return self:Refresh()
+		end
 		if not AHReady() then
 			M:SetStatus(L["The auction house is busy. Press again in a moment."])
 			return
@@ -5004,7 +5318,15 @@ do -- the Sniper's own locals end with its page
 		local purchase = { id = fresh.id, key = fresh.key, hit = fresh, itemID = fresh.itemID, quantity = fresh.quantity, limit = limit,
 			commodity = fresh.commodity, expected = fresh.total, started = GetTime() }
 		if fresh.commodity then
-			if not Call(AH.StartCommoditiesPurchase, fresh.itemID, fresh.quantity, math.ceil(fresh.total / fresh.quantity)) then
+			-- A moment after the last quote ended, so its late price is not taken for this one.
+			if GetTime() < (self.quietUntil or 0) then
+				M:SetStatus(L["The auction house is busy. Press again in a moment."])
+				return
+			end
+			self.startingQuote = true
+			local ok = Call(AH.StartCommoditiesPurchase, fresh.itemID, fresh.quantity, math.ceil(fresh.total / fresh.quantity))
+			self.startingQuote = nil
+			if not ok then
 				M:SetStatus(L["The purchase could not start."])
 				return
 			end
@@ -5017,20 +5339,39 @@ do -- the Sniper's own locals end with its page
 				M:SetStatus(L["The purchase could not start."])
 				return
 			end
-			purchase.state, purchase.auctionID, purchase.total = "buying", fresh.auctionID, fresh.total
+			purchase.auctionID, purchase.total = fresh.auctionID, fresh.total
 			self.purchase = purchase
+			self:Send(purchase)
 			M:SetStatus(L["Buying %s for %s..."]:format(name, Money(fresh.total)))
-			self:Expire(purchase, SNIPE_BUY_WAIT)
 		end
 		self:Refresh()
 	end
 
-	-- COMMODITY_PRICE_UPDATED: the auction house's price for the open quote.
+	-- A commodity quote was started (a post-hook on StartCommoditiesPurchase).
+	-- Not the Sniper's own: the auction house now prices that one, so the
+	-- Sniper's quote is dropped (nothing to cancel) and its price not taken.
+	function Sniper:OnQuoteStarted()
+		if self.startingQuote then return end
+		local purchase = self.purchase
+		self.quietUntil = GetTime() + SNIPE_QUIET
+		if purchase and purchase.state ~= "buying" then
+			self:DropPurchase(true)
+			M:SetStatus(L["Another purchase started: the Sniper's price check is dropped."])
+			self:Refresh()
+		end
+	end
+
+	-- COMMODITY_PRICE_UPDATED: the auction house's price for the open quote,
+	-- or (waiting for the press) a newer one. The event names no quote, so
+	-- a price is taken only when it fits the quote's units (total about
+	-- units x unit price) and not in the quiet moment after another quote.
 	-- Above the search's total, the limit or a budget: canceled at once.
 	function Sniper:OnPriceUpdated(unit, total)
 		local purchase = self.purchase
-		if not purchase or purchase.state ~= "quote" then return end
+		if not purchase or (purchase.state ~= "quote" and purchase.state ~= "confirm") then return end
+		if GetTime() < (self.quietUntil or 0) then return end
 		unit, total = E.Plain(unit), E.Plain(total)
+		if IsPrice(unit) and IsPrice(total) and math.abs(unit * purchase.quantity - total) > purchase.quantity then return end
 		local limit, units, copper = self:Limits(purchase.hit)
 		local why
 		if not IsPrice(unit) or not IsPrice(total) then
@@ -5046,7 +5387,9 @@ do -- the Sniper's own locals end with its page
 			M:SetStatus(why)
 			return self:Refresh()
 		end
+		local again = purchase.state == "confirm"
 		purchase.state, purchase.total, purchase.unit = "confirm", total, unit
+		if again then return self:Refresh() end
 		M:SetStatus(L["Price checked: %d × %s for %s. Press again to buy."]:format(purchase.quantity, Deals:Name(purchase.hit), Money(total)))
 		if M.db.snipeFlash ~= false then self:Flash() end
 		self:Expire(purchase, SNIPE_QUOTE_WAIT, L["The price offer ran out. Nothing was bought."])
@@ -5081,30 +5424,65 @@ do -- the Sniper's own locals end with its page
 			M:SetStatus(L["The purchase could not start."])
 			return self:Refresh()
 		end
-		purchase.state, purchase.started = "buying", GetTime()
+		self:Send(purchase)
 		M:SetStatus(L["Buying %d × %s for %s..."]:format(purchase.quantity, Deals:Name(purchase.hit), Money(purchase.total)))
-		self:Expire(purchase, SNIPE_BUY_WAIT)
 		self:Refresh()
 	end
 
-	-- COMMODITY_PRICE_UNAVAILABLE, COMMODITY_PURCHASE_FAILED, AUCTION_HOUSE_SHOW_ERROR.
-	function Sniper:OnPurchaseFailed(commodity)
+	-- COMMODITY_PRICE_UNAVAILABLE: the open quote got no price.
+	function Sniper:OnQuoteFailed()
 		local purchase = self.purchase
-		if not purchase or purchase.commodity ~= commodity then return end
-		if not commodity and purchase.state ~= "buying" then return end
+		if not purchase or not purchase.commodity or purchase.state == "buying" then return end
 		self:DropPurchase()
 		self.hits[purchase.id] = nil
 		M:SetStatus(L["The purchase failed. Nothing was bought."])
 		self:Refresh()
 	end
 
-	-- COMMODITY_PURCHASE_SUCCEEDED (commodity) or AUCTION_HOUSE_PURCHASE_COMPLETED (auctionID).
+	-- COMMODITY_PURCHASE_FAILED (commodity) or AUCTION_HOUSE_SHOW_ERROR (an
+	-- item, with its error code): a purchase on its way failed and its
+	-- reservation is given back. For an item only an error about the bid
+	-- counts (SNIPE_BID_ERRORS): other errors (a post, a search) leave it
+	-- waiting for its answer or its time.
+	function Sniper:OnPurchaseFailed(commodity, code)
+		if commodity then
+			local purchase = self.purchase
+			if purchase and purchase.commodity and purchase.state ~= "buying" then return self:OnQuoteFailed() end
+		elseif not SnipeBidError(code) then
+			return
+		end
+		local purchase = self:SentFor(commodity)
+		if not purchase then return end
+		if purchase.expired then return self:LateAnswer(purchase, false) end
+		self:Settle(purchase, false)
+		self.hits[purchase.id] = nil
+		M:SetStatus(L["The purchase failed. Nothing was bought."])
+		self:Refresh()
+	end
+
+	-- The late answer to a purchase that ran out (counted as bought): it
+	-- leaves Sniper.sent. Bought: nothing changes. Failed: its reservation
+	-- and its mail note are given back.
+	function Sniper:LateAnswer(purchase, bought)
+		self:Unsend(purchase)
+		purchase.expired = nil
+		if bought then return end
+		self:Reserve(purchase, -1)
+		for index, entry in ipairs(self.inMail) do
+			if entry == purchase.mail then table.remove(self.inMail, index) break end
+		end
+		M:SetStatus(L["A purchase that got no answer failed after all: its price no longer counts as spent."])
+		self:Refresh()
+	end
+
+	-- COMMODITY_PURCHASE_SUCCEEDED (commodity) or AUCTION_HOUSE_PURCHASE_COMPLETED
+	-- (auctionID): a purchase on its way arrived; it is already counted.
 	function Sniper:OnPurchased(commodity, auctionID)
-		local purchase = self.purchase
-		if not purchase or purchase.state ~= "buying" or purchase.commodity ~= commodity then return end
-		if not commodity and purchase.auctionID ~= auctionID then return end
-		self.purchase = nil
-		self:Count(purchase)
+		local purchase = self:SentFor(commodity, not commodity and auctionID or nil)
+		if not purchase or (not commodity and purchase.auctionID ~= auctionID) then return end
+		if purchase.expired then return self:LateAnswer(purchase, true) end
+		purchase.settled = true
+		self:Settle(purchase, true)
 		self.hits[purchase.id] = nil
 		self.nextAt = 0
 		M:SetStatus(L["Bought %d × %s for %s."]:format(purchase.quantity, Deals:Name(purchase.hit), Money(purchase.total)))
@@ -5134,14 +5512,21 @@ do -- the Sniper's own locals end with its page
 		local left = purchase.commodity and purchase.quantity or 0
 		local lowest
 		for _, row in ipairs(hit.rows or {}) do
-			if not row.own and IsPrice(row.price) and Deals.Whole(row.quantity, 1) then
+			local others = OthersUnits(row)
+			if others > 0 and IsPrice(row.price) and Deals.Whole(row.quantity, 1) then
 				if purchase.commodity then
-					local rest = row.quantity - left
-					left = max(0, left - row.quantity)
+					-- The purchase took the cheapest rows without units of yours
+					-- (Evaluate skips those); another seller's units in a row with
+					-- yours still undercut you.
+					local rest = others
+					if not row.own then
+						rest = row.quantity - left
+						left = max(0, left - row.quantity)
+					end
 					if rest > 0 and (not lowest or row.price < lowest) then lowest = row.price end
 				elseif row.auctionID ~= purchase.auctionID then
-					local unit = row.price / row.quantity
-					if not lowest or unit < lowest then lowest = unit end
+					-- An item auction's buyout is per item.
+					if not lowest or row.price < lowest then lowest = row.price end
 				end
 			end
 		end
@@ -5256,11 +5641,12 @@ do -- the Sniper's own locals end with its page
 				Call(frame.CachePendingPost, frame, state.location, state.duration, state.quantity, state.unit)
 			end
 		else
-			local buyout = state.unit * state.quantity
-			ok, result = pcall(AH.PostItem, state.location, state.duration, state.quantity, nil, buyout)
+			-- PostItem takes the buyout per item (Blizzard's sell screen: total =
+			-- quantity x the price per item).
+			ok, result = pcall(AH.PostItem, state.location, state.duration, state.quantity, nil, state.unit)
 			local frame = AuctionHouseFrame and AuctionHouseFrame.ItemSellFrame
 			if ok and result and frame and frame.CachePendingPost then
-				Call(frame.CachePendingPost, frame, state.location, state.duration, state.quantity, nil, buyout)
+				Call(frame.CachePendingPost, frame, state.location, state.duration, state.quantity, nil, state.unit)
 			end
 		end
 		if not ok then
@@ -5376,6 +5762,7 @@ do -- the Sniper's own locals end with its page
 		self.state:SetText(state)
 		if not self.frame:IsVisible() then return end
 		self.targets:SetItems(self:TargetRows())
+		self.clear:SetShown(next(self.lists) ~= nil)
 		self.hitList:SetItems(self:HitList())
 		-- The big button: what the next press (of it or the key) does.
 		local action, what = self:NextAction()
@@ -5427,14 +5814,47 @@ do -- the Sniper's own locals end with its page
 		if not rule then return end
 		rule.snipe = not rule.snipe
 		Deals:SetRule(row.key, rule)
-		if not rule.snipe then self.hits[row.key] = nil end
+		if not rule.snipe then self:Forget(row.key) end
 		self:Refresh()
 	end
 
 	function Sniper:Remove(row)
-		if not self:Usable() or row.order then return end
+		if not self:Usable() then return end
+		if row.order then return self:RemoveOrder(row.order) end
 		Deals:SetRule(row.key, nil)
-		self.hits[row.key] = nil
+		self:Forget(row.key)
+		self:Refresh()
+	end
+
+	-- Right-click on an item: a buy list order can leave its list or be
+	-- marked as bought at a vendor (Crafting Profit then leaves it off); a
+	-- watched item can leave the Sniper (its target price stays on the watch
+	-- list) or the watch list. Each entry is one click that buys nothing.
+	function Sniper:Menu(entry, row)
+		if not self:Usable() then return end
+		Kit.ContextMenu(row, function(_, menu)
+			if entry.order then
+				menu:CreateButton(L["Remove from the buy list"], function() Sniper:Remove(entry) end)
+				menu:CreateButton(L["Buy at a vendor"], function()
+					M:SetVendorItem(entry.order.itemID, true)
+					Sniper:Remove(entry)
+					local page = M.pages.Crafting
+					if page.list then page:Evaluate() end
+				end)
+			else
+				menu:CreateButton(entry.rule.snipe and L["Take out of the Sniper"] or L["Snipe this item"], function() Sniper:ToggleSnipe(entry) end)
+				menu:CreateButton(L["Edit the limit"], function() Sniper:Edit(entry) end)
+				menu:CreateButton(L["Delete from the watch list"], function() Sniper:Remove(entry) end)
+			end
+		end)
+	end
+
+	-- Clear buy list (a click): every buy list's orders leave the Sniper.
+	function Sniper:ClearLists()
+		local sources = {}
+		for source in pairs(self.lists) do sources[#sources + 1] = source end
+		for _, source in ipairs(sources) do self:SetList(source, nil) end
+		M:SetStatus(L["Buy lists cleared."])
 		self:Refresh()
 	end
 
@@ -5499,7 +5919,7 @@ do -- the Sniper's own locals end with its page
 		self:Refresh()
 	end
 
-	-- An item dropped on "Drop an item to snipe" (or the button clicked with
+	-- An item dropped on the name box (or the box clicked with
 	-- an item on the cursor).
 	function Sniper:AddCursor()
 		if not self:Live() then return end
@@ -5513,6 +5933,198 @@ do -- the Sniper's own locals end with its page
 		if id == SNIPE_PET and key == id then return end
 		ClearCursor()
 		self:Edit({ key = key, itemID = id, link = link })
+	end
+
+	-- One item for the Sniper (a drop or a pick from the suggestions): the
+	-- editor opens with the item's limit, as for a drop.
+	function Sniper:AddItem(itemID, link)
+		if not self:Live() or not Deals.Whole(itemID, 1) or itemID == SNIPE_PET then return end
+		self:Edit({ key = DBKeyFromLink(link, itemID), itemID = itemID, link = link })
+	end
+
+	---------------------------------------------------------------------------
+	-- Typing an item's name: suggestions from what EldoUI already knows (the
+	-- saved prices, the watch list, the known recipes and their materials,
+	-- your bags, and on an English client the loot data's names). Nothing is
+	-- asked of the auction house while typing. The index is built when the
+	-- box gets focus (at most once a minute), not on each key.
+	---------------------------------------------------------------------------
+	-- Item suggest: begin
+	local SUGGEST_MIN, SUGGEST_MAX = 3, 12
+	local FOLD = { ["\195\164"] = "a", ["\195\132"] = "a", ["\195\182"] = "o", ["\195\150"] = "o",
+		["\195\188"] = "u", ["\195\156"] = "u", ["\195\159"] = "ss" }
+
+	-- A name for comparing: lower case, umlauts as plain letters, ß as ss.
+	function Sniper.Fold(text)
+		text = tostring(text or ""):gsub("\195[\132\150\156\164\182\188\159]", FOLD)
+		return (text:lower():gsub("^%s+", ""):gsub("%s+$", ""))
+	end
+
+	-- Letters (not bytes) of a text.
+	local function Letters(text)
+		return select(2, text:gsub("[^\128-\191]", ""))
+	end
+
+	-- entries = { { id, name, quality } } -> the index (each with its folded name).
+	function Sniper.NameIndex(entries)
+		local index, seen = {}, {}
+		for _, entry in ipairs(entries) do
+			if entry.id and type(entry.name) == "string" and entry.name ~= "" and not seen[entry.id] then
+				seen[entry.id] = true
+				index[#index + 1] = { id = entry.id, name = entry.name, quality = entry.quality, fold = Sniper.Fold(entry.name) }
+			end
+		end
+		table.sort(index, function(a, b) return a.fold < b.fold end)
+		return index
+	end
+
+	-- Up to `most` items for a text of at least 3 letters: names that start
+	-- with it first, then names that hold it, each in name order.
+	function Sniper.Suggest(index, text, most)
+		local query = Sniper.Fold(text)
+		if Letters(query) < SUGGEST_MIN then return {} end
+		most = most or SUGGEST_MAX
+		local first, inside = {}, {}
+		for _, entry in ipairs(index or {}) do
+			local at = entry.fold:find(query, 1, true)
+			if at == 1 then
+				first[#first + 1] = entry
+				if #first >= most then break end
+			elseif at and #inside < most then
+				inside[#inside + 1] = entry
+			end
+		end
+		for _, entry in ipairs(inside) do
+			if #first >= most then break end
+			first[#first + 1] = entry
+		end
+		return first
+	end
+	-- Item suggest: end
+
+	-- The items EldoUI knows by name now; names the game has not loaded
+	-- yet are asked for (a few hundred at most) and come with the next build.
+	function Sniper:Names()
+		local now = GetTime()
+		if self.names and now - (self.namesAt or 0) < 60 then return self.names end
+		local ids, seen, asked = {}, {}, 0
+		local function Add(id)
+			if Deals.Whole(id, 1) and not seen[id] then seen[id] = true; ids[#ids + 1] = id end
+		end
+		for key in pairs(PriceDB() or {}) do Add(key) end
+		for key in pairs(Deals:WatchTargets() or {}) do Add(key) end
+		for _, professions in pairs(type(Store().known) == "table" and Store().known or {}) do
+			for _, profession in pairs(type(professions) == "table" and professions or {}) do
+				for _, recipe in pairs(type(profession.recipes) == "table" and profession.recipes or {}) do
+					Add(recipe.out)
+					for _, reagent in ipairs(recipe.r or {}) do Add(reagent.id) end
+				end
+			end
+		end
+		for bag = 0, NUM_BAG_SLOTS or 4 do
+			for slot = 1, Get(C_Container.GetContainerNumSlots, bag) or 0 do
+				local info = Get(C_Container.GetContainerItemInfo, bag, slot)
+				if type(info) == "table" then Add(E.Plain(info.itemID)) end
+			end
+		end
+		local entries = {}
+		for _, id in ipairs(ids) do
+			local name = Get(C_Item.GetItemNameByID, id)
+			if name then
+				entries[#entries + 1] = { id = id, name = name, quality = Get(C_Item.GetItemQualityByID, id) }
+			elseif asked < 300 then
+				asked = asked + 1
+				Call(C_Item.RequestLoadItemDataByID, id)
+			end
+		end
+		-- The loot data's names are English: only on an English client.
+		local LD = rawget(_G, "EldoUI_LootData")
+		local locale = E.PlainCall(GetLocale) or ""
+		if locale:sub(1, 2) == "en" and LD and type(LD.items) == "table" then
+			for id, packed in pairs(LD.items) do
+				if not seen[id] and type(packed) == "string" then
+					local name, quality = packed:match("^([^|]*)|(%d*)")
+					if name and name ~= "" then entries[#entries + 1] = { id = id, name = name, quality = tonumber(quality) } end
+				end
+			end
+		end
+		self.names, self.namesAt = Sniper.NameIndex(entries), now
+		return self.names
+	end
+
+	-- The suggestion list under the box: icon, name in its quality color;
+	-- the arrow keys move, Enter or a click picks.
+	local function CreateSuggest(frame, box)
+		local list = CreateFrame("Frame", nil, frame)
+		list:SetFrameLevel(frame:GetFrameLevel() + 20)
+		list:SetPoint("TOPLEFT", box, "BOTTOMLEFT", 0, -2)
+		list:SetWidth(300)
+		E:SetPanelTemplate(list)
+		list:EnableMouse(true)
+		list:Hide()
+		list.rows = {}
+		for index = 1, SUGGEST_MAX do
+			local row = CreateFrame("Button", nil, list)
+			row:SetHeight(18)
+			row:SetPoint("TOPLEFT", 4, -4 - (index - 1) * 18)
+			row:SetPoint("TOPRIGHT", -4, -4 - (index - 1) * 18)
+			row.icon = row:CreateTexture(nil, "ARTWORK")
+			row.icon:SetSize(16, 16)
+			row.icon:SetPoint("LEFT")
+			E:TrimIcon(row.icon)
+			row.text = Text(row, 12, "LEFT")
+			row.text:SetPoint("LEFT", row.icon, "RIGHT", 4, 0)
+			row.text:SetPoint("RIGHT")
+			row.mark = row:CreateTexture(nil, "BACKGROUND")
+			row.mark:SetAllPoints()
+			AccentTexture(row.mark, E.tokens.pressed)
+			row:SetScript("OnClick", function() if row.entry then Sniper:PickSuggestion(row.entry) end end)
+			row:SetScript("OnEnter", function() list.selected = index; Sniper:PaintSuggest() end)
+			list.rows[index] = row
+		end
+		return list
+	end
+
+	function Sniper:PaintSuggest()
+		local list = self.suggest
+		for index, row in ipairs(list.rows) do
+			local entry = list.entries and list.entries[index]
+			row.entry = entry
+			if entry then
+				row.icon:SetTexture(Get(C_Item.GetItemIconByID, entry.id))
+				row.text:SetText(entry.name)
+				row.text:SetTextColor(QualityColor(entry.quality))
+				row.mark:SetShown(index == list.selected)
+				row:Show()
+			else
+				row:Hide()
+			end
+		end
+	end
+
+	-- The box's text changed: the suggestions for it (none under 3 letters).
+	function Sniper:UpdateSuggest(text)
+		local list = self.suggest
+		list.entries = Sniper.Suggest(self:Names(), text, SUGGEST_MAX)
+		list.selected = list.entries[1] and 1 or nil
+		list:SetHeight(8 + #list.entries * 18)
+		list:SetShown(#list.entries > 0)
+		self:PaintSuggest()
+	end
+
+	function Sniper:MoveSuggest(step)
+		local list = self.suggest
+		local count = #(list.entries or {})
+		if count == 0 then return end
+		list.selected = ((list.selected or 0) - 1 + step) % count + 1
+		self:PaintSuggest()
+	end
+
+	function Sniper:PickSuggestion(entry)
+		self.suggest:Hide()
+		self.search:SetText("")
+		self.search:ClearFocus()
+		if entry then self:AddItem(entry.id) end
 	end
 
 	local function CreateSniperEditor(frame)
@@ -5588,13 +6200,29 @@ do -- the Sniper's own locals end with its page
 		Tooltip(start, L["Start sniper"], L["Searches your items with Snipe on, one after another, while the auction house stays open. It never buys by itself: each purchase step is a click or a key press of yours."])
 		E:BindOptionsLink(start, { page = "module:Auction" })
 		self.start = start
-		local add = Button(frame, L["Drop an item to snipe"], 200)
-		add:SetPoint("LEFT", start, "RIGHT", 4, 0)
-		add:SetScript("OnClick", function() Sniper:AddCursor() end)
+		-- Type an item's name (suggestions under the box) or drop an item on it.
+		local add = Kit.Input(frame, { width = 210, hint = L["Item name, or drop an item"] })
+		add:SetPoint("LEFT", start, "RIGHT", 8, 0)
 		add:SetScript("OnReceiveDrag", function() Sniper:AddCursor() end)
+		add:HookScript("OnMouseDown", function() if E.PlainCall(GetCursorInfo) == "item" then Sniper:AddCursor() end end)
+		add:HookScript("OnTextChanged", function(box, userInput) if userInput then Sniper:UpdateSuggest(box:GetText()) end end)
+		add:SetScript("OnArrowPressed", function(_, key)
+			if key == "UP" then Sniper:MoveSuggest(-1) elseif key == "DOWN" then Sniper:MoveSuggest(1) end
+		end)
+		add:SetScript("OnEnterPressed", function()
+			local list = Sniper.suggest
+			Sniper:PickSuggestion(list.entries and list.entries[list.selected or 1])
+		end)
+		add:SetScript("OnEscapePressed", function(box) Sniper.suggest:Hide(); box:ClearFocus() end)
+		add:HookScript("OnEditFocusLost", function()
+			C_Timer.After(0.2, function() if Sniper.suggest and not Sniper.search:HasFocus() then Sniper.suggest:Hide() end end)
+		end)
+		Tooltip(add, L["Add an item"], L["Type at least 3 letters of an item's name and pick it from the list (arrow keys and Enter, or a click), or drop an item from your bags here. The names come from your saved prices, the watch list, your recipes and your bags; nothing is asked of the auction house while you type."])
+		self.search = add
+		self.suggest = CreateSuggest(frame, add)
 		self.state = Grey(Text(frame, 12, "LEFT"))
 		self.state:SetPoint("LEFT", add, "RIGHT", 10, 0)
-		local reset = Button(frame, L["Reset limits"], 110)
+		local reset = Kit.Button(frame, { text = L["Reset limits"], minWidth = 90, size = E.tokens.size.body })
 		reset:SetPoint("TOPRIGHT", 0, -2)
 		reset:SetScript("OnClick", function() Sniper:ResetLimits() end)
 		Tooltip(reset, L["Reset limits"], L["Starts the session's spending and each item's most units and gold from zero. A reload does the same."])
@@ -5621,7 +6249,7 @@ do -- the Sniper's own locals end with its page
 						return done and done.qty > 0 and ("%s · %s"):format(Abbreviate(done.qty), Money(done.spend)) or ""
 					end,
 					sort = function(row) return row.order and row.order.spent or row.bought and row.bought.spend or 0 end },
-				{ title = "Snipe", width = 60, justify = "CENTER",
+				{ title = "Snipe", width = 84, justify = "CENTER",
 					text = function(row)
 						if row.order then return L["Buy list"], E:TokenColor("accent") end
 						if row.rule.snipe then return E:GameText(YES, L["Yes"]), E:TokenColor("good") end
@@ -5636,9 +6264,11 @@ do -- the Sniper's own locals end with its page
 				row.remove:SetPoint("RIGHT", -6, 0)
 				row.remove:SetScript("OnClick", function() if row.item then Sniper:Remove(row.item) end end)
 			end,
-			updateRow = function(row, entry) row.remove:SetShown(entry.order == nil) end,
-			onClick = function(entry, mouse)
-				if mouse == "RightButton" then Sniper:ToggleSnipe(entry) else Sniper:Edit(entry) end
+			updateRow = function(row, entry)
+				row.remove.tip = entry.order and L["Remove from the buy list"] or L["Remove from watch list"]
+			end,
+			onClick = function(entry, mouse, row)
+				if mouse == "RightButton" then Sniper:Menu(entry, row) elseif not entry.order then Sniper:Edit(entry) end
 			end,
 			onEnter = function(entry, row)
 				GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
@@ -5646,8 +6276,9 @@ do -- the Sniper's own locals end with its page
 				if entry.order then
 					GameTooltip:AddLine(L["On a buy list (%s): up to %d at up to %s each."]:format(SourceName(entry.order.source), entry.order.quantity,
 						Money(entry.order.maxUnit)), E:TokenColor("secondary"))
+					E:TooltipHint(GameTooltip, { L["Right-click"], L["Remove or buy at a vendor"] })
 				else
-					E:TooltipHint(GameTooltip, { L["Click"], L["Edit the limit"] }, { L["Right-click"], L["Snipe on or off"] })
+					E:TooltipHint(GameTooltip, { L["Click"], L["Edit the limit"] }, { L["Right-click"], L["Snipe off or delete"] })
 				end
 				GameTooltip:Show()
 			end,
@@ -5661,6 +6292,12 @@ do -- the Sniper's own locals end with its page
 		local hitsTitle = Text(frame, 13, "LEFT", true)
 		hitsTitle:SetPoint("TOPLEFT", 0, -208)
 		hitsTitle:SetText(L["Hits"])
+		local clear = Kit.Button(frame, { text = L["Clear buy list"], minWidth = 100, size = E.tokens.size.body })
+		clear:SetPoint("TOPRIGHT", 0, -203)
+		clear:SetScript("OnClick", function() Sniper:ClearLists() end)
+		Tooltip(clear, L["Clear buy list"], L["Takes every order of the buy lists off the Sniper (Crafting Profit's too). An open price check of one is canceled; nothing is bought."])
+		clear:Hide()
+		self.clear = clear
 		self.hitList = CreateListView(frame, {
 			header = true,
 			columns = {
@@ -5804,6 +6441,54 @@ do -- the Sniper's own locals end with its page
 		Sniper:Refresh()
 		return Sniper.SessionLimit() / 10000
 	end
+
+	-- Buy list helpers: begin
+	-- Units of an item the Sniper bought after `since` (the last look at the
+	-- mailbox): in the mail, not yet in the character store's mail count.
+	function M:InMail(itemID, since)
+		local count = 0
+		for _, entry in ipairs(Sniper.inMail) do
+			if entry.itemID == itemID and entry.at > (since or 0) then count = count + entry.quantity end
+		end
+		return count
+	end
+
+	-- A whole buy list is bought: a line in chat, for Crafting Profit's with
+	-- the next steps.
+	function M:BuyListDone(source)
+		if source == "crafting" then
+			self:Print(L["Buy list done: now get your materials from the bank, smelt or make what comes first, and craft."])
+		else
+			self:Print(L["Buy list done."])
+		end
+		local page = self.pages and self.pages.Crafting
+		if page and page.frame then page:Refresh() end
+	end
+
+	-- Takes every order of one item off a source's buy list (a click that
+	-- buys nothing). Returns how many orders left.
+	function M:RemoveBuyItem(source, itemID)
+		local removed = 0
+		for _, order in ipairs({ unpack(Sniper.lists[source] or {}) }) do
+			if order.itemID == itemID and Sniper:RemoveOrder(order) then removed = removed + 1 end
+		end
+		return removed
+	end
+
+	-- Items the player buys at a vendor (EldoUIDB.auction.vendorItems):
+	-- Crafting Profit counts them at the vendor's price and never puts them
+	-- on a buy list. Marking one takes it off the crafting buy list; returns
+	-- how many orders left it.
+	function M:IsVendorItem(itemID)
+		return itemID ~= nil and Store().vendorItems[itemID] == true
+	end
+
+	function M:SetVendorItem(itemID, on)
+		if not Deals.Whole(itemID, 1) then return 0 end
+		Store().vendorItems[itemID] = on and true or nil
+		return on and self:RemoveBuyItem("crafting", itemID) or 0
+	end
+	-- Buy list helpers: end
 end
 
 ---------------------------------------------------------------------------
@@ -5831,10 +6516,15 @@ do -- the Crafting Profit page's own locals end with its page
 	local CRAFT_MIN_INTERVAL = 2      -- seconds between two searches of a check
 	local CRAFT_ITEM_WAIT = 10        -- ticks an item the game doesn't know yet may wait before it is skipped
 	local BIND_ON_PICKUP, BIND_QUEST = 1, 4
-	local DEPOSIT_SHARE = 0.15        -- estimate: 15 % of the vendor price per 12 hours
+	-- The deposit of an item (not a commodity), as a share of its vendor
+	-- price per hour of the auction: measured on Forever, 24 hours = 60 %
+	-- (5 Massive Iron Axes, 11248 copper each: 33744 copper). 2 and 8 hours
+	-- follow it in a straight line (5 % and 20 %), an estimate until a
+	-- deposit the game computes teaches the real share (M:LearnDeposit).
+	local DEPOSIT_PER_HOUR = 0.025
 
 	Crafting.results = {}   -- [itemID] = { rows, offers, units }: this visit's searches
-	Crafting.list = {}      -- the ranking (CraftProfit.Rank), nil before a check
+	Crafting.list = nil     -- the ranking (CraftProfit.Rank), nil before the first look
 
 	-- The recipes this character knows: { id, name, result, count,
 	-- reagents = { { id, count } }, profession }.
@@ -5855,8 +6545,12 @@ do -- the Crafting Profit page's own locals end with its page
 			for _, recipeID in ipairs(ids) do
 				local recipe = recipes[recipeID]
 				if type(recipe) == "table" and Deals.Whole(recipe.out, 1) and type(recipe.r) == "table" and #recipe.r > 0 then
-					list[#list + 1] = { id = recipeID, name = recipe.name, result = recipe.out, count = recipe.n or 1,
-						reagents = recipe.r, profession = profession }
+					-- count: what one craft makes for sure (the least), countMax the
+					-- most. A recipe saved before kept only the average (n): its
+					-- whole part is the least it makes.
+					local least = tonumber(recipe.min) or math.max(1, floor(tonumber(recipe.n) or 1))
+					list[#list + 1] = { id = recipeID, name = recipe.name, result = recipe.out, count = least,
+						countMax = math.max(tonumber(recipe.max) or least, least), reagents = recipe.r, profession = profession }
 				end
 			end
 		end
@@ -5876,20 +6570,24 @@ do -- the Crafting Profit page's own locals end with its page
 
 	-- Others' listings of one search as CraftProfit rows, cheapest first.
 	function Crafting.Listings(list, commodity)
-		local rows, offers, units = {}, 0, 0
+		local rows, offers, units, lowest = {}, 0, 0, nil
 		for _, entry in ipairs(list or {}) do
-			local quantity = entry.quantity
-			if not entry.own and IsPrice(entry.price) and Deals.Whole(quantity, 1) then
+			local quantity = OthersUnits(entry)
+			if IsPrice(entry.price) and Deals.Whole(quantity, 1) then
 				if commodity then
 					rows[#rows + 1] = { unit = entry.price, quantity = quantity }
-				else
-					rows[#rows + 1] = { unit = entry.price / quantity, quantity = quantity, whole = true, price = entry.price }
+				elseif quantity == 1 then
+					rows[#rows + 1] = { unit = entry.price, quantity = 1, whole = true, price = entry.price }
 				end
+				-- An item auction of several units (a stack): the Sniper never
+				-- buys it, so it is no material to buy; its buyout (per item)
+				-- still undercuts a sale.
+				if not lowest or entry.price < lowest then lowest = entry.price end
 				offers, units = offers + 1, units + quantity
 			end
 		end
 		table.sort(rows, function(a, b) return a.unit < b.unit end)
-		return { rows = rows, offers = offers, units = units }
+		return { rows = rows, offers = offers, units = units, lowest = lowest }
 	end
 
 	function Crafting.Interval()
@@ -5920,6 +6618,7 @@ do -- the Crafting Profit page's own locals end with its page
 		self.index, self.waits, self.retried, self.skipped = 0, {}, {}, 0
 		wipe(self.results)
 		self.running, self.visit, self.nextAt, self.searching, self.checked = true, M.Visit(), 0, nil, nil
+		self.stale, self.checkedAt = false, nil
 		if self.ticker then self.ticker:Cancel() end
 		self.ticker = C_Timer.NewTicker(0.5, function() Crafting:Tick() end)
 		M:SetStatus(L["Checking crafting profit..."])
@@ -5933,15 +6632,19 @@ do -- the Crafting Profit page's own locals end with its page
 		local was = self.running
 		self.running, self.searching = false, nil
 		if was and text then M:SetStatus(text) end
-		if was and self.index and self.index > 0 then self:Evaluate() end
+		if was and self.index and self.index > 0 then
+			self.checkedAt = time()
+			self:Evaluate()
+		end
 		self:Refresh()
 	end
 
-	-- The listings of a closed visit are gone: the ranking goes with them.
+	-- The listings of a closed visit are no longer current: the ranking stays
+	-- to look at, marked as not current, and buys nothing until the next
+	-- check.
 	function Crafting:OnClosed()
 		self:Stop(L["Profit check stopped: the auction house closed."])
-		wipe(self.results)
-		self.list, self.selected, self.checked = nil, nil, nil
+		self.stale = true
 	end
 
 	function Crafting:Tick()
@@ -5952,7 +6655,11 @@ do -- the Crafting Profit page's own locals end with its page
 		local itemID = self.queue[self.index + 1]
 		if not itemID then
 			self.checked = true
-			return self:Stop(L["Profit check done."])
+			local unchecked = 0
+			for _, recipe in ipairs(self:Recipes()) do
+				if not self.results[recipe.result] and not self.Bound(recipe.result) then unchecked = unchecked + 1 end
+			end
+			return self:Stop(unchecked > 0 and L["Profit check done; %d products could not be searched."]:format(unchecked) or L["Profit check done."])
 		end
 		local target = M.SearchTargetFor(itemID)
 		if not target or target.commodity == nil then
@@ -5998,7 +6705,9 @@ do -- the Crafting Profit page's own locals end with its page
 	end
 
 	-- This character's bags and bank (the Profession Planner's count without
-	-- other characters: what you hold here can go into the craft).
+	-- other characters: what you hold here can go into the craft), counted
+	-- once: the game's count with the bank already holds the bank. The
+	-- second value is the part in the bags.
 	function Crafting.Have(itemID)
 		local planner = E.ProfessionPlanner
 		local count
@@ -6009,14 +6718,77 @@ do -- the Crafting Profit page's own locals end with its page
 			count = Get(C_Item.GetItemCount, itemID, true)
 		end
 		count = tonumber(count)
-		return count and count > 0 and count or 0
+		count = count and count > 0 and count or 0
+		local bags = tonumber(Get(C_Item.GetItemCount, itemID, false)) or count
+		bags = max(0, min(count, bags))
+		-- In the mail: what the last look at the mailbox saw (the character
+		-- store) and what the Sniper bought since (M:InMail). Taken from the
+		-- mail it is in the bags and no longer in either, so nothing counts twice.
+		local mail = 0
+		local C = E.Characters
+		local me = C and type(C.Get) == "function" and Get(C.Get, C, E.charKey)
+		local counts = type(me) == "table" and type(me.counts) == "table" and me.counts[itemID]
+		if type(counts) == "table" then mail = tonumber(counts[3]) or 0 end
+		mail = mail + M:InMail(itemID, type(me) == "table" and tonumber(me.mailUpdated) or 0)
+		return count + mail, bags, mail
 	end
 
-	-- The deposit of one unit: the game's own for a commodity, else an
-	-- estimate from the vendor price (the game computes an item's deposit
-	-- only for an item in your bags).
+	-- The auction duration the sums use: Quick Sell's (the one picked this
+	-- visit, else its default), so what is counted is what is posted.
+	function Crafting.Duration()
+		return M.selectedDuration or M.db.duration or 2
+	end
+
+	-- The tab's 2 / 8 / 24 h buttons pick Quick Sell's duration for this
+	-- visit too (the default stays on the options page).
+	function Crafting:SetDuration(index)
+		if not DURATION_HOURS[index] then return end
+		M.selectedDuration = index
+		if self.list then self:Evaluate() else self:Refresh() end
+	end
+
+	-- The deposit's share of the vendor price for a duration at this
+	-- auction house (your faction's or a neutral one): the share the game
+	-- showed there (learned, EldoUIDB.auction.depositRates[house][duration])
+	-- or the estimate. The second value is true for a learned share.
+	function Crafting.DepositRate(duration)
+		local rates = Store().depositRates
+		local house = M.House()
+		local here = type(rates) == "table" and house and type(rates[house]) == "table" and rates[house]
+		local learned = here and tonumber(here[duration])
+		if learned and learned >= 0 and learned < 100 then return learned, true end
+		return DEPOSIT_PER_HOUR * (DURATION_HOURS[duration] or 8), false
+	end
+
+	-- A deposit the game computed for an item to post (Quick Sell's price
+	-- check, Blizzard's sell screen): its share of the vendor price of that
+	-- very item (its link: an upgraded item has its own) is kept for the
+	-- duration at this auction house. Only read, never posts. Returns the share.
+	function M:LearnDeposit(itemID, duration, quantity, deposit, link)
+		local house = M.House()
+		if not (house and house ~= "Unknown") then return end
+		if not (Deals.Whole(itemID, 1) and DURATION_HOURS[duration] and Deals.Whole(quantity, 1)) then return end
+		if type(deposit) ~= "number" or deposit <= 0 or deposit >= math.huge then return end
+		local sell = tonumber((select(11, E.PlainCallEach(C_Item.GetItemInfo, type(link) == "string" and link or itemID))))
+		if not sell or sell <= 0 then return end
+		local rate = floor(deposit / (sell * quantity) * 10000 + 0.5) / 10000
+		local store = Store()
+		store.depositRates = type(store.depositRates) == "table" and store.depositRates or {}
+		-- The form before the houses: one share per duration, no longer read.
+		for old in pairs(DURATION_HOURS) do
+			if type(store.depositRates[old]) ~= "table" then store.depositRates[old] = nil end
+		end
+		store.depositRates[house] = type(store.depositRates[house]) == "table" and store.depositRates[house] or {}
+		store.depositRates[house][duration] = rate
+		return rate
+	end
+
+	-- The deposit of one unit: the game's own for a commodity, else the
+	-- vendor price times the share (learned or estimated: the game computes
+	-- an item's deposit only for an item in your bags). Second value: true
+	-- for an estimate.
 	function Crafting.Deposit(itemID)
-		local duration = M.db.duration or 2
+		local duration = Crafting.Duration()
 		local target = M.SearchTargetFor(itemID)
 		if target and target.commodity then
 			local deposit = Get(AH.CalculateCommodityDeposit, itemID, duration, 1)
@@ -6025,12 +6797,15 @@ do -- the Crafting Profit page's own locals end with its page
 		-- select() of an item the game doesn't know yet gives nothing at all.
 		local sell = select(11, E.PlainCallEach(C_Item.GetItemInfo, itemID))
 		sell = tonumber(sell) or 0
-		return math.ceil(sell * DEPOSIT_SHARE * (DURATION_HOURS[duration] or 8) / 12), true
+		local rate, learned = Crafting.DepositRate(duration)
+		return math.ceil(sell * rate), not learned
 	end
 
 	function Crafting.Settings()
 		local db = M.db
-		return CP.Settings({ minMargin = db.craftMinMargin, minGold = db.craftMinGold, maxCrafts = db.craftMaxCrafts, ownFree = db.craftOwnFree })
+		local silver = tonumber(db.craftMinSilver) or 20
+		return CP.Settings({ minMargin = db.craftMinMargin, minCopper = max(0, silver) * 100, maxCrafts = db.craftMaxCrafts,
+			ownUse = db.craftOwnUse ~= false, ownFree = db.craftOwnUse ~= false and db.craftOwnFree or false })
 	end
 
 	-- What CraftProfit reads: this visit's listings, the saved usual prices,
@@ -6046,15 +6821,25 @@ do -- the Crafting Profit page's own locals end with its page
 			smelt = function(itemID) return smelt[itemID] end,
 			bound = self.Bound,
 		}
+		local stale = self.stale
 		function ctx.info(itemID)
 			local entry = cache[itemID]
 			if entry then return entry end
 			local found = self.results[itemID]
 			local saved = M:GetPriceInfo(itemID)
+			local usual = saved and IsPrice(saved.usual) and saved.usual or nil
+			local rows = found and found.rows
+			-- Not checked in this visit: the usual price stands in for the
+			-- listings, so the ranking can show (as not current).
+			if not rows and stale and usual then rows = { { unit = usual, quantity = math.huge } } end
+			local have, bags, mail = self.Have(itemID)
 			entry = {
-				rows = found and found.rows, offers = found and found.offers, units = found and found.units,
-				usual = saved and IsPrice(saved.usual) and saved.usual or nil,
-				vendor = self.VendorBuy(itemID), have = self.Have(itemID),
+				rows = rows, offers = found and found.offers, units = found and found.units, usual = usual,
+				lowest = found and found.lowest,
+				vendor = self.VendorBuy(itemID), have = have, bags = bags, mail = mail, vendorMarked = M:IsVendorItem(itemID),
+				-- Not searched in this check (failed, skipped): its price is not
+				-- sure; with the ranking not current, every price is an estimate.
+				unchecked = not stale and found == nil or nil,
 				name = Get(C_Item.GetItemNameByID, itemID),
 			}
 			cache[itemID] = entry
@@ -6063,17 +6848,45 @@ do -- the Crafting Profit page's own locals end with its page
 		return ctx
 	end
 
-	-- The ranking from the listings read so far.
+	-- The ranking from the listings read so far. Up to EVALUATE_STEP
+	-- recipes are counted at once; more are counted EVALUATE_STEP per frame,
+	-- so opening the tab with many recipes never stalls the game (the old
+	-- ranking stays until the new one is done).
+	local EVALUATE_STEP = 25
 	function Crafting:Evaluate()
 		local recipes = self:Recipes()
+		local ctx = self:Context(recipes)
+		local stale = self.stale and true or false
+		local token = {}
+		self.evaluating = token
+		local list, index = {}, 0
+		local function Step()
+			if self.evaluating ~= token then return end
+			for _ = 1, EVALUATE_STEP do
+				index = index + 1
+				local recipe = recipes[index]
+				if not recipe then
+					self.evaluating = nil
+					list.stale = stale
+					return self:Ranked(CP.Sort(list))
+				end
+				list[#list + 1] = CP.Evaluate(ctx, recipe)
+			end
+			C_Timer.After(0, Step)
+		end
+		Step()
+	end
+
+	-- A new ranking: the selected recipe stays selected.
+	function Crafting:Ranked(list)
 		local selected = self.selected and self.selected.recipe.id
-		self.list = CP.Rank(self:Context(recipes), recipes)
+		self.list = list
 		self.selected = nil
-		for _, entry in ipairs(self.list) do
+		for _, entry in ipairs(list) do
 			if entry.recipe.id == selected then self.selected = entry end
 		end
-		self.selected = self.selected or (self.list[1] and self.list[1].status == "good" and self.list[1]) or nil
-		self:Refresh()
+		self.selected = self.selected or (list[1] and list[1].status == "good" and list[1]) or nil
+		self:SetCrafts(self:Crafts())
 	end
 
 	-- The Sniper's room for the buy list that is left: what its open orders
@@ -6086,13 +6899,43 @@ do -- the Crafting Profit page's own locals end with its page
 		return CP.Budget(left, M:SniperRoom())
 	end
 
+	-- The number of crafts picked for the selected recipe: kept per recipe
+	-- for the session (in memory only), 1 for a recipe not picked yet.
+	Crafting.picked = {}
+	function Crafting:Crafts()
+		local recipe = self.selected and self.selected.recipe.id
+		return recipe and self.picked[recipe] or 1
+	end
+
+	-- Picks a number of crafts: 1 up to the most a buy list may have
+	-- (CraftProfit.MostChoice), 1 when none may.
+	function Crafting:SetCrafts(crafts)
+		local most = max(1, CP.MostChoice(self.selected, self.Settings()))
+		local recipe = self.selected and self.selected.recipe.id
+		if recipe then self.picked[recipe] = min(most, max(1, floor(tonumber(crafts) or 1))) end
+		self:Refresh()
+	end
+
+	-- The plan a buy list or a pin may use for the picked crafts: good (both
+	-- thresholds) or anyway (a profit, also at the highest prices, every
+	-- material there), and which of the two. Nil at a loss, with materials
+	-- missing, or while the ranking is not current.
+	function Crafting:Chosen(entry)
+		-- Nothing while a check runs, while the ranking is counted again, or
+		-- from a ranking made from saved prices or an earlier visit (the flag
+		-- is the list's own: a check that starts does not make it current).
+		if not entry or self.stale or self.running or self.evaluating or not self.list or self.list.stale then return end
+		return CP.Choice(entry, self:Crafts(), self.Settings())
+	end
+
 	-- Make buy list (a click): the plan's auction house purchases go to the
 	-- Sniper's buy list, each at most the highest unit price the plan used.
 	-- It replaces the buy list of the plan before.
 	function Crafting:MakeBuyList(entry)
-		if not entry or entry.status ~= "good" then return end
-		local orders, total, vendor = CP.Orders(entry.plan)
-		self.vendor, self.planned = vendor, { recipe = entry.recipe, crafts = entry.plan.crafts, total = total }
+		local plan = self:Chosen(entry)
+		if not plan then return end
+		local orders, total, vendor = CP.Orders(plan)
+		self.vendor, self.planned = vendor, { recipe = entry.recipe, crafts = plan.crafts, total = total }
 		if #orders == 0 then
 			M:SetBuyList("crafting", nil)
 			M:SetStatus(L["Nothing to buy at the auction house for this plan."])
@@ -6125,14 +6968,130 @@ do -- the Crafting Profit page's own locals end with its page
 	-- Pin (a click): the recipe with its crafts in the Profession Planner, so
 	-- its tracker shows the craft step.
 	function Crafting:Pin(entry)
+		local plan = self:Chosen(entry)
+		if not plan then return end
 		local planner = E.ProfessionPlanner
-		if not (entry and entry.plan and planner and planner.active and type(planner.Pin) == "function") then
+		if not (planner and planner.active and type(planner.Pin) == "function") then
 			M:SetStatus(L["The Profession Planner is off."])
 			return
 		end
 		local recipe = entry.recipe
-		planner:Pin(recipe.id, entry.plan.crafts, { name = recipe.name, result = recipe.result, count = recipe.count, reagents = recipe.reagents })
-		M:SetStatus(L["Pinned in the Profession Planner: %d × %s."]:format(entry.plan.crafts, recipe.name or ("#" .. recipe.id)))
+		planner:Pin(recipe.id, plan.crafts, { name = recipe.name, result = recipe.result, count = recipe.count, reagents = recipe.reagents })
+		M:SetStatus(L["Pinned in the Profession Planner: %d × %s."]:format(plan.crafts, recipe.name or ("#" .. recipe.id)))
+	end
+
+	-- Buy at a vendor (a click in the material's menu): the item is marked,
+	-- or the mark taken back. A marked item on the crafting buy list leaves
+	-- it at once (nothing is bought by the click), and the ranking is
+	-- counted again.
+	function Crafting:ToggleVendor(itemID)
+		local on = not M:IsVendorItem(itemID)
+		local removed = M:SetVendorItem(itemID, on)
+		local name = Get(C_Item.GetItemNameByID, itemID) or L["Item %s"]:format(itemID)
+		if on then
+			M:SetStatus(removed > 0 and L["%s: bought at a vendor from now on, and taken off the buy list."]:format(name)
+				or L["%s: bought at a vendor from now on."]:format(name))
+		else
+			M:SetStatus(L["%s: bought at the auction house again."]:format(name))
+		end
+		if self.list then self:Evaluate() else self:Refresh() end
+	end
+	local function CoreItemName(itemID)
+		return Get(C_Item.GetItemNameByID, itemID) or L["Item %s"]:format(itemID)
+	end
+
+	-- The verb for a material made from another: smelting for Mining's
+	-- recipes, making for the rest.
+	local function MakeVerb(recipe)
+		local profession = recipe and recipe.profession
+		return (profession == "Mining" or profession == L["Mining"]) and L["smelt"] or L["make"]
+	end
+
+	-- Where a material comes from and what to do, in words: "in bags 3 ·
+	-- from the bank 17", "buy 25", "buy at a vendor 2", "buy 10 Heavy Stone
+	-- → make 4 (2 spare)".
+	function Crafting.SourceText(line)
+		local parts = {}
+		if line.fromBags and line.fromBags > 0 then parts[#parts + 1] = L["in bags %d"]:format(line.fromBags) end
+		if line.fromBank and line.fromBank > 0 then parts[#parts + 1] = L["from the bank %d"]:format(line.fromBank) end
+		if line.fromMail and line.fromMail > 0 then parts[#parts + 1] = L["in the mail %d"]:format(line.fromMail) end
+		if line.unvalued then parts[#parts + 1] = L["no price: counted 0"] end
+		if line.short and line.unchecked then
+			parts[#parts + 1] = L["search failed %d"]:format(line.buy)
+		elseif line.short then
+			parts[#parts + 1] = L["missing %d"]:format(line.buy)
+		elseif line.source == "ah" then
+			parts[#parts + 1] = L["buy %d"]:format(line.quantity)
+		elseif line.source == "vendor" then
+			parts[#parts + 1] = L["buy at a vendor %d"]:format(line.buy)
+			if line.unpriced then
+				parts[#parts + 1] = L["price unknown"]
+			elseif line.estimated then
+				parts[#parts + 1] = L["estimated"]
+			end
+		elseif line.source == "smelt" then
+			local made = line.crafts * (line.recipe.count or 1)
+			local text = L["%s %d (%s)"]:format(MakeVerb(line.recipe), made, line.recipe.name or "?")
+			if (line.spare or 0) > 0 then text = text .. " " .. L["%d spare"]:format(line.spare) end
+			parts[#parts + 1] = text
+		end
+		return table.concat(parts, " · ")
+	end
+
+	-- What to do after buying, in order: get from the bank, buy (the Sniper,
+	-- a vendor), smelt or make first, craft. One line per step.
+	function Crafting.Steps(plan, recipe)
+		local bank, mailbox, vendor, made = {}, {}, {}, {}
+		local function Walk(line)
+			local name = line.name or CoreItemName(line.id)
+			if (line.fromBank or 0) > 0 then bank[#bank + 1] = ("%d × %s"):format(line.fromBank, name) end
+			if (line.fromMail or 0) > 0 then mailbox[#mailbox + 1] = ("%d × %s"):format(line.fromMail, name) end
+			if line.source == "vendor" and line.buy > 0 then vendor[#vendor + 1] = ("%d × %s"):format(line.buy, name) end
+			for _, sub in ipairs(line.sub or {}) do Walk(sub) end
+			if line.source == "smelt" then
+				made[#made + 1] = ("%s %d × %s"):format(MakeVerb(line.recipe), line.crafts * (line.recipe.count or 1), name)
+			end
+		end
+		for _, line in ipairs(plan and plan.materials or {}) do Walk(line) end
+		local orders = CP.Orders(plan)
+		local steps = {}
+		if #mailbox > 0 then steps[#steps + 1] = L["Get from the mail: %s"]:format(table.concat(mailbox, ", ")) end
+		if #bank > 0 then steps[#steps + 1] = L["Get from the bank: %s"]:format(table.concat(bank, ", ")) end
+		if #orders > 0 then steps[#steps + 1] = L["Buy with the Sniper key"] end
+		if #vendor > 0 then steps[#steps + 1] = L["Buy at a vendor: %s"]:format(table.concat(vendor, ", ")) end
+		for _, text in ipairs(made) do steps[#steps + 1] = text end
+		if plan then
+			steps[#steps + 1] = L["Craft %d × %s"]:format(plan.crafts, recipe and (recipe.name or CoreItemName(recipe.result)) or "?")
+		end
+		return steps
+	end
+
+	function Crafting:OnShow()
+		-- Bags, prices or options may have changed since the last look. Before
+		-- the first check of a session the known recipes show at once, from
+		-- the saved prices and marked as not current.
+		if self.running then return self:Refresh() end
+		if not self.list then self.stale = true end
+		if self.list or #self:Recipes() > 0 then self:Evaluate() else self:Refresh() end
+	end
+
+	-- Why a recipe is not good, short enough for the ranking's column:
+	-- "under 20s each", "margin under 20 %", "no profit", "materials
+	-- missing", "soulbound", "no price". Nil for a good recipe.
+	local REASON_TEXT = {
+		soulbound = E.Key("soulbound"), noprice = E.Key("no price"), short = E.Key("materials missing"),
+		loss = E.Key("no profit"), risk = E.Key("loss at top prices"),
+		margin = E.Key("margin under %d %%"), gold = E.Key("under %s each"),
+		unchecked = E.Key("price not checked"), vendorprice = E.Key("vendor price unknown"),
+	}
+	function Crafting.ReasonText(entry)
+		local reason = entry and entry.status ~= "good" and entry.reason
+		local text = reason and REASON_TEXT[reason]
+		if not text then return end
+		local settings = Crafting.Settings()
+		if reason == "margin" then return L[text]:format(settings.minMargin) end
+		if reason == "gold" then return L[text]:format(Money(settings.minCopper)) end
+		return L[text]
 	end
 	-- Crafting profit core: end
 
@@ -6140,10 +7099,6 @@ do -- the Crafting Profit page's own locals end with its page
 	-- Crafting Profit page: Check profit, the ranking of the known recipes,
 	-- the materials of the selected one, and its buy list for the Sniper.
 	---------------------------------------------------------------------------
-	local STATUS_TEXT = {
-		soulbound = E.Key("Soulbound"), noprice = E.Key("No sale price"),
-		short = E.Key("Materials missing"), unprofitable = E.Key("Not worth it"),
-	}
 	local LIMIT_TEXT = {
 		max = E.Key("Most crafts reached (option Most crafts per recipe)."),
 		material = E.Key("More would run out of listed materials."),
@@ -6163,22 +7118,6 @@ do -- the Crafting Profit page's own locals end with its page
 	local function Percent(margin)
 		if margin == math.huge then return "∞" end
 		return ("%d %%"):format(floor(margin + 0.5))
-	end
-
-	-- Where a material comes from, in words.
-	local function SourceText(line)
-		local parts = {}
-		if line.have > 0 then parts[#parts + 1] = L["have %d"]:format(line.have) end
-		if line.short then
-			parts[#parts + 1] = L["missing %d"]:format(line.buy)
-		elseif line.source == "ah" then
-			parts[#parts + 1] = L["buy %d"]:format(line.quantity)
-		elseif line.source == "vendor" then
-			parts[#parts + 1] = L["buy at a vendor %d"]:format(line.buy)
-		elseif line.source == "smelt" then
-			parts[#parts + 1] = L["smelt %d × %s"]:format(line.crafts, line.recipe.name or "?")
-		end
-		return table.concat(parts, " · ")
 	end
 
 	-- The plan's materials as rows; smelted ones with their ore under them.
@@ -6203,14 +7142,26 @@ do -- the Crafting Profit page's own locals end with its page
 		self.check = check
 		self.state = Grey(Text(frame, 12, "LEFT"))
 		self.state:SetPoint("LEFT", check, "RIGHT", 10, 0)
+		self.state:SetHeight(28)
+		self.state:SetWordWrap(true)
+		if self.state.SetMaxLines then self.state:SetMaxLines(2) end
+		local use = Kit.Check(frame, L["Use your own materials"],
+			L["On: what this character has in its bags and bank is used first (your other characters don't count). Off: the plan counts as if you had nothing, so everything goes on the buy list or to the vendor."],
+			function(on)
+				M.db.craftOwnUse = on
+				if Crafting.list then Crafting:Evaluate() else Crafting:Refresh() end
+			end)
+		use:SetPoint("TOPRIGHT", -200, -2)
+		self.use = use
 		local own = Kit.Check(frame, L["Count your own materials as free"],
 			L["Off: materials in your bags and bank cost what they would sell for. On: they cost nothing, so the profit looks higher than it is."],
 			function(on)
 				M.db.craftOwnFree = on
 				if Crafting.list then Crafting:Evaluate() end
 			end)
-		own:SetPoint("TOPRIGHT", -250, -2)
+		own:SetPoint("TOPRIGHT", use, "TOPLEFT", -210, 0)
 		self.own = own
+		self.state:SetPoint("RIGHT", own, "LEFT", -8, 0)
 
 		self.ranking = CreateListView(frame, {
 			header = true, itemKind = "crafting",
@@ -6218,10 +7169,10 @@ do -- the Crafting Profit page's own locals end with its page
 				{ key = "name", title = "Recipe", flex = true, icon = function(entry) return ItemIcon(entry.recipe.result) end,
 					text = function(entry) return entry.recipe.name or ItemName(entry.recipe.result) end,
 					sort = function(entry) return tostring(entry.recipe.name or ""):lower() end },
-				{ title = "Crafts", width = 120, justify = "RIGHT",
+				{ title = "Crafts", width = 150, justify = "RIGHT",
 					text = function(entry)
 						if entry.status == "good" then return tostring(entry.plan.crafts), E:TokenColor("good") end
-						return Faded(L[STATUS_TEXT[entry.status]])
+						return Faded(Crafting.ReasonText(entry) or "")
 					end,
 					sort = function(entry) return entry.status == "good" and entry.plan.crafts or 0 end },
 				{ title = "Cost", width = 100, justify = "RIGHT",
@@ -6254,13 +7205,13 @@ do -- the Crafting Profit page's own locals end with its page
 						return Percent(entry.plan.margin)
 					end,
 					sort = function(entry) return entry.plan and entry.plan.margin or -math.huge end },
-				{ title = "Listed", width = 60, justify = "RIGHT",
+				{ title = "Listed", width = 78, justify = "RIGHT",
 					text = function(entry) return entry.offers and tostring(entry.offers) or "" end,
 					sort = function(entry) return entry.offers or -1 end },
 			},
 			onClick = function(entry)
 				Crafting.selected = entry
-				Crafting:Refresh()
+				Crafting:SetCrafts(Crafting:Crafts())
 			end,
 			isSelected = function(entry) return entry == Crafting.selected end,
 			onEnter = function(entry, row) Crafting:RecipeTooltip(entry, row) end,
@@ -6268,10 +7219,24 @@ do -- the Crafting Profit page's own locals end with its page
 		})
 		self.ranking:SetPoint("TOPLEFT", 0, -30)
 		self.ranking:SetPoint("TOPRIGHT", 0, -30)
-		self.ranking:SetHeight(190)
+		self.ranking:SetHeight(150)
 
 		self.title = Text(frame, 13, "LEFT", true)
-		self.title:SetPoint("TOPLEFT", 0, -228)
+		self.title:SetPoint("TOPLEFT", 0, -186)
+		-- The auction duration the deposit is counted for (Quick Sell's).
+		self.durationButtons = {}
+		local previous
+		for index = #DURATION_HOURS, 1, -1 do
+			local button = Button(frame, L["%d h"]:format(DURATION_HOURS[index]), 44)
+			if previous then button:SetPoint("RIGHT", previous, "LEFT", -4, 0) else button:SetPoint("TOPRIGHT", 0, -182) end
+			button:SetScript("OnClick", function() Crafting:SetDuration(index) end)
+			Tooltip(button, L["Auction duration"], L["The deposit is counted for this duration. It is Quick Sell's duration for this visit too."])
+			self.durationButtons[index] = button
+			previous = button
+		end
+		self.durationLabel = Grey(Text(frame, 12, "RIGHT"))
+		self.durationLabel:SetPoint("RIGHT", previous, "LEFT", -6, 0)
+		self.title:SetPoint("RIGHT", self.durationLabel, "LEFT", -8, 0)
 		self.title:SetPoint("RIGHT", 0, 0)
 		self.materials = CreateListView(frame, {
 			header = true, itemKind = "crafting",
@@ -6283,14 +7248,14 @@ do -- the Crafting Profit page's own locals end with its page
 						if row.line.short then return name, E:TokenColor("bad") end
 						return name
 					end },
-				{ title = "Need", width = 60, justify = "RIGHT", text = function(row) return tostring(row.line.need) end },
-				{ title = "Source", width = 220, text = function(row) return SourceText(row.line) end },
-				{ title = "Up to", width = 100, justify = "RIGHT",
+				{ title = "Need", width = 50, justify = "RIGHT", text = function(row) return tostring(row.line.need) end },
+				{ title = "Source", width = 310, text = function(row) return Crafting.SourceText(row.line) end },
+				{ title = "Up to", width = 90, justify = "RIGHT",
 					text = function(row)
 						local unit = row.line.maxUnit or row.line.vendorUnit
 						return unit and Money(unit) or ""
 					end },
-				{ title = "Cost", width = 100, justify = "RIGHT", text = function(row) return Money(row.line.cost) end },
+				{ title = "Cost", width = 90, justify = "RIGHT", text = function(row) return Money(row.line.cost) end },
 			},
 			onEnter = function(row, button)
 				GameTooltip:SetOwner(button, "ANCHOR_RIGHT")
@@ -6305,46 +7270,85 @@ do -- the Crafting Profit page's own locals end with its page
 						Money(line.buyCost), Money(line.maxUnit)), E:TokenColor("secondary"))
 				elseif line.source == "vendor" then
 					GameTooltip:AddLine(L["Buy at a vendor: not on the buy list."], E:TokenColor("warn"))
+					if line.unpriced then
+						GameTooltip:AddLine(L["No vendor price known yet: visit a vendor that sells it once."], E:TokenColor("bad"))
+					elseif line.estimated then
+						GameTooltip:AddLine(L["No vendor price known yet: the auction price stands in as an estimate."], E:TokenColor("secondary"))
+					end
 				elseif line.source == "smelt" then
 					GameTooltip:AddLine(L["Buying the ore and smelting it costs less than buying the bars."], E:TokenColor("secondary"))
 				elseif line.short then
 					GameTooltip:AddLine(L["Only %d listed at the auction house."]:format(line.available or 0), E:TokenColor("bad"))
 				end
+				E:TooltipHint(GameTooltip, { L["Right-click"], M:IsVendorItem(line.id) and L["Buy at the auction house"] or L["Buy at a vendor"] })
 				GameTooltip:Show()
+			end,
+			onClick = function(row, mouse, button)
+				if mouse ~= "RightButton" then return end
+				local itemID = row.line.id
+				Kit.ContextMenu(button, function(_, menu)
+					menu:CreateButton(M:IsVendorItem(itemID) and L["Buy at the auction house"] or L["Buy at a vendor"], function()
+						Crafting:ToggleVendor(itemID)
+					end)
+				end)
 			end,
 			empty = L["Pick a recipe to see its materials."],
 		})
-		self.materials:SetPoint("TOPLEFT", 0, -246)
-		self.materials:SetPoint("BOTTOMRIGHT", 0, 74)
+		self.materials:SetPoint("TOPLEFT", 0, -204)
+		self.materials:SetPoint("BOTTOMRIGHT", 0, 112)
 
+		-- Under the list: the steps after buying (up to two lines), the
+		-- crafts picker with how far it pays and the buy list's sums, the
+		-- estimate note, then the buttons. Nothing is cut off.
+		self.steps = Text(frame, 11, "LEFT")
+		self.steps:SetPoint("BOTTOMLEFT", 0, 80)
+		self.steps:SetPoint("RIGHT", 0, 0)
+		self.steps:SetHeight(28)
+		self.steps:SetJustifyV("TOP")
+		self.steps:SetWordWrap(true)
+		if self.steps.SetMaxLines then self.steps:SetMaxLines(2) end
+		local fewer = Button(frame, "-", 24)
+		fewer:SetPoint("BOTTOMLEFT", 0, 52)
+		fewer:SetScript("OnClick", function() Crafting:SetCrafts(Crafting:Crafts() - 1) end)
+		Tooltip(fewer, L["Fewer crafts"], L["The buy list, the materials and the sums are for this number of crafts."])
+		self.count = Text(frame, 13, "CENTER", true)
+		self.count:SetPoint("LEFT", fewer, "RIGHT", 2, 0)
+		self.count:SetWidth(30)
+		local more = Button(frame, "+", 24)
+		more:SetPoint("LEFT", self.count, "RIGHT", 2, 0)
+		more:SetScript("OnClick", function() Crafting:SetCrafts(Crafting:Crafts() + 1) end)
+		Tooltip(more, L["More crafts"], L["Up to the most crafts that still make a profit, also at the buy list's highest prices."])
+		self.fewer, self.more = fewer, more
 		self.summary = Text(frame, 12, "LEFT")
-		self.summary:SetPoint("BOTTOMLEFT", 0, 46)
-		self.summary:SetPoint("RIGHT", 0, 0)
+		self.summary:SetPoint("LEFT", more, "RIGHT", 10, 0)
+		self.summary:SetPoint("RIGHT", frame, "RIGHT", 0, 0)
+		self.summary:SetWordWrap(false)
 		self.note = Grey(Text(frame, 11, "LEFT"))
-		self.note:SetPoint("BOTTOMLEFT", 0, 32)
+		self.note:SetPoint("BOTTOMLEFT", 0, 36)
 		self.note:SetPoint("RIGHT", 0, 0)
-		self.note:SetText(L["Every profit is an estimate: the auction house doesn't say how much sells. Listed: other sellers' auctions of the product now."])
+		self.note:SetWordWrap(true)
+		self.note:SetText(L["Profits are estimates: the auction house doesn't say how much sells."])
 
-		local make = Button(frame, L["Make buy list"], 160, true, "primary")
+		local make = Kit.Button(frame, { text = L["Make buy list"], minWidth = 160, large = true, kind = "primary", size = E.tokens.size.body })
 		make:SetPoint("BOTTOMLEFT", 0, 2)
 		make:SetScript("OnClick", function() Crafting:MakeBuyList(Crafting.selected) end)
 		Tooltip(make, L["Make buy list"], L["Hands the materials to buy at the auction house to the Sniper's buy list, each at most the highest unit price this plan counted with. It replaces the buy list of the plan before. Buy them with the Sniper key or the Sniper tab's button, one press each."])
 		self.make = make
-		local raise = Button(frame, L["Raise limit"], 130)
+		local raise = Kit.Button(frame, { text = L["Raise limit"], minWidth = 100, size = E.tokens.size.body })
 		raise:SetPoint("LEFT", make, "RIGHT", 6, 0)
 		raise:SetScript("OnClick", function() Crafting:RaiseLimit() end)
 		Tooltip(raise, L["Raise limit"], L["Raises the Sniper's gold per session just enough for this buy list."])
 		raise:Hide()
 		self.raise = raise
-		local pin = Button(frame, L["Pin in the planner"], 150)
-		pin:SetPoint("BOTTOMRIGHT", -110, 2)
-		pin:SetScript("OnClick", function() Crafting:Pin(Crafting.selected) end)
-		Tooltip(pin, L["Pin in the planner"], L["Pins the recipe with this number of crafts in the Profession Planner: its tracker shows what to buy and when to craft."])
-		self.pin = pin
-		local sniper = Button(frame, L["To the Sniper"], 104)
+		local sniper = Kit.Button(frame, { text = L["To the Sniper"], minWidth = 90, size = E.tokens.size.body })
 		sniper:SetPoint("BOTTOMRIGHT", 0, 2)
 		sniper:SetScript("OnClick", function() M:ShowPage("Sniper") end)
 		self.toSniper = sniper
+		local pin = Kit.Button(frame, { text = L["Pin in the planner"], minWidth = 110, size = E.tokens.size.body })
+		pin:SetPoint("RIGHT", sniper, "LEFT", -6, 0)
+		pin:SetScript("OnClick", function() Crafting:Pin(Crafting.selected) end)
+		Tooltip(pin, L["Pin in the planner"], L["Pins the recipe with this number of crafts in the Profession Planner: its tracker shows what to buy and when to craft."])
+		self.pin = pin
 	end
 
 	function Crafting:RecipeTooltip(entry, row)
@@ -6356,13 +7360,30 @@ do -- the Crafting Profit page's own locals end with its page
 			GameTooltip:AddLine(L["Soulbound: it can't be sold at the auction house."], E:TokenColor("bad"))
 		elseif entry.status == "noprice" then
 			GameTooltip:AddLine(L["No sale price: nobody lists it now and it has no usual price yet."], E:TokenColor("bad"))
+		elseif entry.status == "unchecked" then
+			GameTooltip:AddLine(L["Price not checked: its search failed or was skipped. Its usual price is only shown; no buy list until a check finds it."], E:TokenColor("warn"))
+		end
+		local recipe = entry.recipe
+		if (recipe.countMax or 0) > (recipe.count or 1) then
+			GameTooltip:AddLine(L["Makes %d–%d per craft; counted with %d."]:format(recipe.count or 1, recipe.countMax, recipe.count or 1), E:TokenColor("secondary"))
+		end
+		if entry.plan and entry.plan.unpriced then
+			GameTooltip:AddLine(L["A material marked for a vendor has no price yet: visit a vendor that sells it, or take the mark back (right-click it)."], E:TokenColor("warn"))
+		end
+		if entry.plan and entry.plan.unvalued then
+			GameTooltip:AddLine(L["Some of your own stock has no price at all: counted at 0."], E:TokenColor("warn"))
 		end
 		if revenue then
 			GameTooltip:AddLine(L["Sells at %s each: the lower of the cheapest listing after your undercut (%s) and the usual price (%s)."]:format(
 				Money(revenue.price), revenue.quick and Money(revenue.quick) or "-", revenue.usual and Money(revenue.usual) or "-"), unpack(grey))
 			local _, estimated = self.Deposit(entry.recipe.result)
-			GameTooltip:AddLine((estimated and L["Less the house's cut (%d %%) and a deposit of about %s each."]
-				or L["Less the house's cut (%d %%) and a deposit of %s each."]):format(floor(revenue.cut * 100 + 0.5), Money(revenue.deposit)), unpack(grey))
+			GameTooltip:AddLine(L["Less the house's cut (%d %%)."]:format(floor(revenue.cut * 100 + 0.5)), unpack(grey))
+			GameTooltip:AddLine((estimated and L["Deposit about %s each for %d h: back with the sale, lost when the auction runs out."]
+				or L["Deposit %s each for %d h: back with the sale, lost when the auction runs out."]):format(Money(revenue.deposit),
+				DURATION_HOURS[self.Duration()] or 0), unpack(grey))
+			if entry.plan and entry.plan.depositWarn then
+				GameTooltip:AddLine(L["One round without a sale eats most of the profit."], E:TokenColor("warn"))
+			end
 			if revenue.offers then
 				GameTooltip:AddLine(L["Listed now by others: %d auctions, %d items."]:format(revenue.offers, revenue.units or 0), unpack(grey))
 			else
@@ -6375,8 +7396,13 @@ do -- the Crafting Profit page's own locals end with its page
 				Money(plan.profit), Money(floor(plan.perUnit)), Money(plan.worstProfit)), E:TokenColor("good"))
 			if entry.limit and LIMIT_TEXT[entry.limit] then GameTooltip:AddLine(L[LIMIT_TEXT[entry.limit]], unpack(grey)) end
 		elseif plan and entry.status == "unprofitable" then
-			GameTooltip:AddLine(L["One craft misses your thresholds: at least %d %% margin and %s per item."]:format(
-				self.Settings().minMargin, Money(self.Settings().minGold * 10000)), E:TokenColor("warn"))
+			local settings = self.Settings()
+			GameTooltip:AddLine(L["Misses your thresholds (%s): at least %d %% margin and %s per item."]:format(
+				self.ReasonText(entry) or "", settings.minMargin, Money(settings.minCopper)), E:TokenColor("warn"))
+			if entry.anyway then
+				GameTooltip:AddLine(L["Still a profit: %d crafts for %s (%s if every purchase costs its highest price). Make buy list anyway buys for them."]:format(
+					entry.anyway.crafts, Money(entry.anyway.profit), Money(entry.anyway.worstProfit)), E:TokenColor("secondary"))
+			end
 		end
 		GameTooltip:AddLine(L["An estimate: the auction house doesn't say how much sells."], unpack(grey))
 		GameTooltip:Show()
@@ -6395,6 +7421,9 @@ do -- the Crafting Profit page's own locals end with its page
 			else
 				state = L["Searching %d of %d..."]:format(self.index, total)
 			end
+		elseif self.list and self.stale then
+			state = self.checkedAt and L["As of %s, not current: click Check profit."]:format(date("%H:%M", self.checkedAt))
+				or L["Saved prices only, not current: click Check profit."]
 		elseif self.list then
 			local good = 0
 			for _, entry in ipairs(self.list) do if entry.status == "good" then good = good + 1 end end
@@ -6406,47 +7435,82 @@ do -- the Crafting Profit page's own locals end with its page
 			state = L["Not checked in this visit."]
 		end
 		self.state:SetText(state)
-		self.own:SetChecked(M.db.craftOwnFree and true or false)
+		local ownUse = M.db.craftOwnUse ~= false
+		self.use:SetChecked(ownUse)
+		self.own:SetChecked(ownUse and M.db.craftOwnFree and true or false)
+		self.own:SetEnabledLook(ownUse)
+		self.note:SetText(L["Profits are estimates: the auction house doesn't say how much sells."] .. " "
+			.. (ownUse and L["Your bags and bank count, your other characters don't."] or L["Your own materials don't count."]))
 		if not self.frame:IsVisible() then return end
 		self.ranking:SetItems(self.list or {})
 		local entry = self.selected
+		local crafts = self:Crafts()
+		local chosen, kind = self:Chosen(entry)
+		local settings = self.Settings()
+		local most = entry and CP.MostChoice(entry, settings) or 0
+		-- The materials, the steps and the sums are for the picked crafts.
+		local plan = entry and (chosen or (entry.plans and entry.plans[crafts]) or entry.plan)
 		if entry then
-			local plan = entry.plan
-			self.title:SetText(entry.status == "good"
-				and L["%s: %d crafts"]:format(entry.recipe.name or ItemName(entry.recipe.result), plan.crafts)
-				or (entry.recipe.name or ItemName(entry.recipe.result)))
+			local name = entry.recipe.name or ItemName(entry.recipe.result)
+			self.title:SetText(plan and L["%s: %d crafts"]:format(name, plan.crafts) or name)
 			self.materials:SetItems(MaterialRows(plan))
+			self.steps:SetText(plan and table.concat(self.Steps(plan, entry.recipe), "  →  ") or "")
 		else
 			self.title:SetText(L["Materials"])
 			self.materials:SetItems({})
+			self.steps:SetText("")
 		end
-		-- The buy list: its most, the vendor errands and the Sniper's room.
-		local summary
-		local good = entry and entry.status == "good"
-		if good then
-			local orders, total, vendor = CP.Orders(entry.plan)
-			local parts = { L["Buy list: %d items, at most %s."]:format(#orders, Money(total)) }
-			for _, item in ipairs(vendor) do
-				parts[#parts + 1] = L["At a vendor: %d × %s (%s)."]:format(item.quantity, item.name or ItemName(item.itemID), Money(item.cost))
+		self.count:SetText(tostring(crafts))
+		local duration = self.Duration()
+		for index, button in pairs(self.durationButtons) do Kit.SetButtonSelected(button, index == duration) end
+		local _, learned = self.DepositRate(duration)
+		self.durationLabel:SetText((learned and L["Deposit for %d h:"] or L["Deposit for %d h (estimated):"]):format(DURATION_HOURS[duration] or 0))
+		self.fewer:SetEnabled(entry ~= nil and crafts > 1)
+		self.more:SetEnabled(entry ~= nil and crafts < most)
+		-- How far it pays, then the buy list's sums or why there is none.
+		local parts = {}
+		if entry and entry.status == "good" then
+			parts[#parts + 1] = L["pays up to %d"]:format(entry.plan.crafts)
+		elseif entry and entry.anyway then
+			parts[#parts + 1] = L["profit up to %d"]:format(entry.anyway.crafts)
+		end
+		if chosen then
+			local orders, total, vendor = CP.Orders(chosen)
+			if kind == "anyway" then parts[#parts + 1] = L["misses your thresholds: %s"]:format(self.ReasonText(entry) or CP.Reason(chosen, settings) or "") end
+			parts[#parts + 1] = L["buy list: %d items, at most %s"]:format(#orders, Money(total))
+			if #vendor > 0 then parts[#parts + 1] = L["%d at a vendor"]:format(#vendor) end
+			if chosen.deposit > 0 then
+				parts[#parts + 1] = (chosen.depositWarn and L["deposit at risk %s each (most of the profit)"] or L["deposit at risk %s each"]):format(Money(chosen.deposit))
 			end
-			summary = table.concat(parts, "  ")
+		elseif entry and (self.running or self.evaluating) then
+			parts[#parts + 1] = L["wait until the check is done"]
+		elseif entry and (self.stale or not self.list or self.list.stale) then
+			parts[#parts + 1] = L["check profit first"]
+		elseif entry then
+			parts[#parts + 1] = L["no buy list: %s"]:format(self.ReasonText(entry) or L["materials missing"])
 		end
+		if plan and plan.unvalued then parts[#parts + 1] = L["own stock without a price, counted at 0"] end
 		local budget = self:Budget()
 		if budget and budget.sessionShort > 0 then
-			summary = L["The Sniper's session limit is %s short for the buy list."]:format(Money(budget.sessionShort))
+			parts[#parts + 1] = L["the Sniper's session limit is %s short"]:format(Money(budget.sessionShort))
 		elseif budget and budget.moneyShort > 0 then
-			summary = L["You carry %s too little gold for the buy list."]:format(Money(budget.moneyShort))
+			parts[#parts + 1] = L["you carry %s too little gold"]:format(Money(budget.moneyShort))
 		end
-		self.summary:SetText(summary or "")
-		self.make:SetEnabled(good and M:TabsUsable() or false)
+		self.summary:SetText(table.concat(parts, " · "))
+		-- At a loss, with materials missing or while not current both stay grey.
+		local label
+		if kind == "anyway" then
+			label = E:Plural(crafts, "Buy list for %d craft anyway", "Buy list for %d crafts anyway"):format(crafts)
+		else
+			label = E:Plural(crafts, "Make buy list for %d craft", "Make buy list for %d crafts"):format(crafts)
+		end
+		self.make:SetText(label)
+		Kit.RefitButton(self.make)
+		self.make:SetEnabled(chosen ~= nil and M:TabsUsable() or false)
 		self.raise:SetShown(budget ~= nil and budget.sessionShort > 0)
-		self.pin:SetEnabled(good or false)
+		self.pin:SetEnabled(chosen ~= nil)
 	end
 
-	function Crafting:OnShow()
-		-- Bags, prices or options may have changed since the last look.
-		if self.list and not self.running then self:Evaluate() else self:Refresh() end
-	end
 end
 
 ---------------------------------------------------------------------------
@@ -6576,7 +7640,7 @@ local AH_EVENTS = {
 		end
 	end,
 	ITEM_SEARCH_RESULTS_UPDATED = function(itemKey)
-		if itemSearch and itemSearch.sent and type(itemKey) == "table" and itemKey.itemID == itemSearch.itemID then
+		if itemSearch and itemSearch.sent and SameItemKey(itemSearch.itemKey, itemKey) then
 			FinishItemSearch(CollectItems(itemKey))
 		elseif type(itemKey) == "table" and type(itemKey.itemID) == "number" then
 			SaveLowest(DBKeyFromItemKey(itemKey), CollectItems(itemKey))
@@ -6585,11 +7649,11 @@ local AH_EVENTS = {
 	OWNED_AUCTIONS_UPDATED = function() Cancelling:Update() end,
 	-- The Sniper's purchases: the answers to its own steps only.
 	COMMODITY_PRICE_UPDATED = function(unit, total) Sniper:OnPriceUpdated(unit, total) end,
-	COMMODITY_PRICE_UNAVAILABLE = function() Sniper:OnPurchaseFailed(true) end,
+	COMMODITY_PRICE_UNAVAILABLE = function() Sniper:OnQuoteFailed() end,
 	COMMODITY_PURCHASE_FAILED = function() Sniper:OnPurchaseFailed(true) end,
 	COMMODITY_PURCHASE_SUCCEEDED = function() Sniper:OnPurchased(true) end,
 	AUCTION_HOUSE_PURCHASE_COMPLETED = function(auctionID) Sniper:OnPurchased(false, auctionID) end,
-	AUCTION_HOUSE_SHOW_ERROR = function() Sniper:OnPurchaseFailed(false) end,
+	AUCTION_HOUSE_SHOW_ERROR = function(code) Sniper:OnPurchaseFailed(false, code) end,
 	ITEM_KEY_ITEM_INFO_RECEIVED = RefreshNames,
 	AUCTION_HOUSE_POST_WARNING = function()
 		M:SetStatus(L["The game asks you to confirm this post."])
@@ -6786,6 +7850,12 @@ end
 
 function M:OnEnable()
 	if AuctionHouseFrame and AuctionHouseFrame:IsShown() then M.SetHouse(ReadHouse()) end
+	-- A commodity quote that is not the Sniper's (Blizzard's Buy tab) drops
+	-- the Sniper's open quote; a post-hook, it only reads.
+	if not self.quoteHooked and type(AH.StartCommoditiesPurchase) == "function" then
+		self.quoteHooked = true
+		hooksecurefunc(AH, "StartCommoditiesPurchase", function() if M.active then Sniper:OnQuoteStarted() end end)
+	end
 	HookTooltips()
 	Deals:HookMarketRequests()
 	-- Events this client doesn't know are skipped instead of failing.
@@ -6802,6 +7872,11 @@ function M:OnEnable()
 			pcall(self.RegisterEvent, self, event, function() M:ScanRecipes() end)
 		end
 	end
+	-- An unlearned profession: its known recipes go (at login and on a change).
+	if not valid or Get(valid, "SKILL_LINES_CHANGED") ~= false then
+		pcall(self.RegisterEvent, self, "SKILL_LINES_CHANGED", function() M:PruneKnown() end)
+	end
+	C_Timer.After(5, function() if M.active then M:PruneKnown() end end)
 	-- Forever loads the modern auction house (Blizzard_AuctionHouseUI) on demand.
 	E:OnBlizzardAddOn("Blizzard_AuctionHouseUI", function() M:ApplyBlizzard() end)
 	-- The Profession Planner fills a shopping list: redraw the side list.
@@ -6922,14 +7997,28 @@ M.options = {
 	{ type = "description", label = "The Crafting Profit tab ranks the recipes this character knows (open each profession window once) by what they earn at the auction house now. Check profit searches their products and materials once each while the auction house is open. Make buy list hands the materials to the Sniper; nothing is bought without a press of yours." },
 	{ type = "range", key = "craftMinMargin", label = "Least margin", unit = "%", min = 0, max = 500, step = 1,
 		desc = "A plan is good only when its profit is at least this share of what its materials cost." },
-	{ type = "range", key = "craftMinGold", label = "Least gold per item", min = 0, max = 1000, step = 1,
-		desc = "A plan is good only when each crafted item earns at least this much gold after the house's cut and the deposit." },
+	{ type = "range", key = "craftMinSilver", label = "Least profit per item", unit = "silver", min = 0, max = 100000, softMax = 1000, step = 1,
+		desc = "A plan is good only when each crafted item earns at least this much silver after the house's cut and the deposit (100 silver = 1 gold). The box takes up to 1000 gold." },
 	{ type = "range", key = "craftMaxCrafts", label = "Most crafts per recipe", min = 1, max = 100, step = 1,
 		desc = "The most crafts one plan counts with. Fewer when the listed materials run out or dearer listings would miss the two minimums." },
-	{ type = "toggle", key = "craftOwnFree", label = "Count your own materials as free",
+	{ type = "toggle", key = "craftOwnUse", label = "Use your own materials",
+		desc = "On: what this character has in its bags and bank is used first (your other characters don't count). Off: the plan counts as if you had nothing, so everything goes on the buy list or to the vendor." },
+	{ type = "toggle", key = "craftOwnFree", label = "Count your own materials as free", dependsOn = "craftOwnUse",
 		desc = "Off: materials in your bags and bank cost what they would sell for. On: they cost nothing, so the profit looks higher than it is." },
 	{ type = "range", key = "craftInterval", label = "Profit check interval", unit = "s", min = 2, max = 30, step = 1,
 		desc = "Seconds between two searches of a profit check. Each search also waits for the game's auction house throttle." },
+	{ type = "description", label = function()
+		local count = 0
+		for _ in pairs(Store().vendorItems) do count = count + 1 end
+		return L["Materials marked buy at a vendor: %d."]:format(count)
+	end },
+	{ type = "execute", confirm = true, label = "Reset vendor marks", desc = "Every material you marked buy at a vendor goes back to the auction house.",
+		func = function()
+			local count = 0
+			for _ in pairs(Store().vendorItems) do count = count + 1 end
+			wipe(Store().vendorItems)
+			M:Print(L["%d vendor marks reset."]:format(count))
+		end },
 	{ type = "header", label = "Tooltip" },
 	{ type = "toggle", key = "tooltip", label = "Auction price line",
 		disabled = function()
@@ -6987,6 +8076,20 @@ M.options = {
 		end },
 	{ type = "description", label = function() return M.SavedPricesText() end },
 }
+
+-- Crafting Profit's least profit per item was whole gold (craftMinGold)
+-- and is silver now (craftMinSilver, 20 silver to start). A value the
+-- player saved moves over in silver (0 stays 0); a profile that never
+-- changed it gets the new default.
+function M.MigrateCraftMinGold(profile)
+	local modules = type(profile) == "table" and type(profile.modules) == "table" and profile.modules
+	local own = modules and type(modules.Auction) == "table" and modules.Auction
+	if not own or own.craftMinGold == nil then return end
+	local gold = tonumber(own.craftMinGold)
+	own.craftMinGold = nil
+	if gold and gold >= 0 and gold < math.huge and own.craftMinSilver == nil then own.craftMinSilver = math.floor(gold * 100 + 0.5) end
+end
+E:RegisterProfileMigration(M.MigrateCraftMinGold, "Auction:craftMinSilver", 1)
 
 E:RegisterStyles("Auction", {
 	{ key = "Standard", title = "Standard", desc = "Balanced rows and accent headers, with prices in your general money style.",

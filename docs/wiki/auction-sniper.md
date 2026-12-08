@@ -7,7 +7,7 @@ It is **half automatic on purpose**. The game only lets a purchase, a confirmati
 ## Getting started
 
 1. Talk to an auctioneer and open the **Sniper** tab at the bottom of the auction window (turn on *Let conUI change this* for the auction house under Blizzard UI if conUI's tabs are missing).
-2. Drop an item from your bags on **Drop an item to snipe**, for example Mageweave Cloth. The editor opens with a limit of 80 % of the item's usual price. Pick **Fixed price** instead if you want a set price. Optionally set **Most units** and **Most gold for this item**, keep **Snipe this item** ticked and click **Save**.
+2. Type at least 3 letters of an item's name in the box next to **Start sniper** (for example *Mage*) and pick it from the suggestions with the arrow keys and Enter or a click, or drop an item from your bags on the box. The suggestions come from what conUI already knows: your saved prices, the watch list, your recipes and their materials, your bags, and on an English client the loot data's names; names that start with the text come first. Nothing is asked of the auction house while you type, so an item conUI has never seen is not suggested: search it once in the Shopping List, or drop it. The editor opens with a limit of 80 % of the item's usual price. Pick **Fixed price** instead if you want a set price. Optionally set **Most units** and **Most gold for this item**, keep **Snipe this item** ticked and click **Save**.
 3. Under Key Bindings > AddOns, give **Sniper: confirm, buy or scan** a key. That one key scans and buys (see [The Sniper key](#the-sniper-key)); the large button at the bottom of the tab does the same and always says what the next press will do.
 4. Either press the key again and again (each press with nothing to buy searches the next item), or click **Start sniper** to have the items searched in the background while you do other things in the auction house.
 5. When something is listed under the limit, you hear a sound, the Buy button flashes and the hit shows in the **Hits** list (and in chat or as a toast, as set under *Auction watch alerts*). The button now reads *Buy: 20 × Mageweave Cloth for …*.
@@ -28,6 +28,14 @@ While a price or a purchase is on its way, a press does nothing. A press never d
 **Lock for new hits** (options page, 0.5 seconds to start, 0 turns it off): a hit that is new, or would buy something else than a moment before, can only be bought after this time. A press in that time does nothing — it is not taken as a scan either — so a press meant as a scan never buys what turned up just then. The button shows the hit, greyed, until it can be bought.
 
 The **Buy** button on a row of the Hits list buys that hit (after the same lock).
+
+## Taking items off
+
+- **A watched item**: right-click it for **Take out of the Sniper** (Snipe off; its target price stays on the watch list), **Edit the limit** or **Delete from the watch list**. The **x** on its row deletes it from the watch list.
+- **A buy list order**: the **x** on its row or **Remove from the buy list** in its right-click menu takes it off the list. **Buy at a vendor** in the same menu also marks the item for the [Crafting Profit](crafting-profit.md) tab, so it does not come back on a buy list.
+- **Clear buy list** (next to *Hits*, shown while a buy list is there) takes every order off.
+
+Each of these is one click that buys nothing. The item's hit goes with it. A price the auction house is still checking for it, or one that waits for your confirming press, is canceled; a purchase already sent runs to its end and is counted.
 
 ## Limits
 
@@ -54,7 +62,15 @@ For a commodity the Sniper takes the cheapest units, row by row, the way the auc
 | (answer) | Counted as bought. | The price arrives. Above the search's total, the limit or your limits: canceled at once. Otherwise the button says *Confirm*. |
 | 2 | – | Confirms the purchase. A price offer that ran out (about a minute) is not confirmed. |
 
-The **Cancel** button next to the Buy button drops an open price offer. A price that does not arrive within 10 seconds is dropped too. A purchase that gets no answer within 30 seconds counts as spent, so your limits hold.
+A purchase counts against your limits as soon as it is sent (the bid placed, the price confirmed), not only when the auction house answers: if you stop the Sniper, close the auction house or switch the module off while it is on its way, it still counts, and a late answer does not count it twice. Only a clear failure of that purchase gives the gold back.
+
+A price the auction house sends is taken only when it fits the Sniper's own price check (its units) and not in the 3 seconds after a check ended; a new check waits those 3 seconds too. If another purchase starts a price check meanwhile (Blizzard's Buy tab), the Sniper's check is dropped. A second price while you are about to confirm is checked again.
+
+If a press would buy something else than the hit shows (after *Reset limits*, more gold or a new limit), it buys nothing: the hit shows what it would buy now, behind a new lock, and the next press buys it.
+
+Item auctions of more than one item are left out: their buyout is per item, and what the game charges for the whole stack is not sure. Posting again gives the price per item, as Blizzard's sell screen does.
+
+The **Cancel** button next to the Buy button drops an open price offer. A price that does not arrive within 10 seconds is dropped too. A purchase that gets no answer within 30 seconds counts as spent, so your limits hold. Its answer may still come for two more minutes: a late failure then gives the gold back, a late success changes nothing, and neither is taken for a purchase sent after it. A failed bid is recognized by the error the game names for it (not enough money, a higher bid, the auction gone, Self-found and the like); other errors leave the purchase waiting for its answer or its time.
 
 ## Posting again
 

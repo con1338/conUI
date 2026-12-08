@@ -13,19 +13,29 @@
 --   * Materials are bought from the listings that are there, row by row
 --     from the cheapest, never at an average. Vendor materials (flux, coal)
 --     cost the vendor price and are marked "buy at a vendor".
---   * Your own stock (bags and bank) is used first but costs its market
+--   * Your own stock (bags and bank; "Use your own materials", on to start)
+--     is used first but costs its market
 --     value (the lowest of the current price, the usual price and a vendor's
 --     price), unless the player ticks "Count your own materials as free".
 --   * A material a learned recipe makes (a bar from ore) is smelted when
 --     buying the ore and smelting it costs less than buying the bars.
 --   * The product sells at the lower of the current lowest price after
 --     Quick Sell's undercut and the usual price, less the house's cut
---     (unknown house: 15 %, as the Sniper counts) and the deposit.
---   * A plan is good when its margin and its profit per item reach the
---     player's two thresholds, and it still makes a profit when every unit
+--     (unknown house: 15 %, as the Sniper counts). The deposit comes back
+--     with a sale (the game's sold-auction mail pays bid + deposit - cut),
+--     so it is not taken off the profit; it is the risk of a round without
+--     a sale, shown per item, with a warning when it eats half the profit.
+--   * Materials the player marked "buy at a vendor" never go on the buy
+--     list: they cost the vendor's price, or an estimate from the auction
+--     house when no vendor price is known yet.
+--   * A plan is good when its margin and its profit per item (in copper)
+--     reach the player's two thresholds, and it still makes a profit when every unit
 --     is bought at the highest unit price the plan used (the buy list's
 --     maxUnit). The number of crafts is the largest good one up to the most
---     crafts setting; scarce or dearer listings make it smaller.
+--     crafts setting; scarce or dearer listings make it smaller. A recipe
+--     that misses a threshold gets the reason, and the largest number of
+--     crafts that still makes a profit (also at the highest prices) as a
+--     plan the player may buy for anyway.
 --   * The auction house says nothing about how much sells, so every profit
 --     is an estimate; the number of listings of the product shows the
 --     competition.
@@ -36,13 +46,13 @@ E.CraftProfit = CP
 local floor, ceil, max, min = math.floor, math.ceil, math.max, math.min
 local HUGE = math.huge
 
-CP.DEFAULTS = { minMargin = 20, minGold = 1, maxCrafts = 5, ownFree = false }
+CP.DEFAULTS = { minMargin = 20, minCopper = 2000, maxCrafts = 5, ownUse = true, ownFree = false }
 -- The house's cut when the house is unknown (the Sniper's Cut does the same).
 CP.UNKNOWN_CUT = 0.15
 local COPPER_PER_GOLD = 10000
 
 -- Rank of each state in the list: good plans first.
-local ORDER = { good = 1, unprofitable = 2, short = 3, noprice = 4, soulbound = 5 }
+local ORDER = { good = 1, unprofitable = 2, short = 3, unchecked = 4, noprice = 5, soulbound = 6 }
 
 local function Copy(t)
 	local out = {}
@@ -100,7 +110,7 @@ end
 function CP.Value(info)
 	local value
 	local lowest = info.rows and info.rows[1] and info.rows[1].unit
-	for _, price in ipairs({ lowest or false, info.usual or false, info.vendor or false }) do
+	for _, price in ipairs({ lowest or false, info.lowest or false, info.usual or false, info.vendor or false }) do
 		if price and price > 0 and (not value or price < value) then value = price end
 	end
 	return value
@@ -109,7 +119,11 @@ end
 ---------------------------------------------------------------------------
 -- One material of a plan
 ---------------------------------------------------------------------------
--- ctx.info(itemID) -> { rows, usual, vendor, have, name }; ctx.smelt(itemID)
+-- ctx.info(itemID) -> { rows (what can be bought), lowest (the lowest of
+-- all other sellers' listings), usual, vendor, have, bags and mail (of have:
+-- in the bags and in the mail, the rest in the bank), name, vendorMarked,
+-- unchecked (not searched in this check) };
+-- ctx.smelt(itemID)
 -- -> a learned recipe that makes it, or nil. `used` counts what the plan
 -- already took: used[itemID] of your stock, used["rows" .. itemID] units of
 -- the listings (two lines of one item never buy the same listing).
@@ -118,14 +132,31 @@ end
 --     source = "stock" | "ah" | "vendor" | "smelt", cost (all of it, your
 --     stock at its value included), buyCost, quantity and maxUnit (ah: units
 --     to buy and the highest unit price), sub (smelt: the ore lines), crafts,
---     recipe, short (no way to get it all), available (ah units there) }
+--     recipe, short (no way to get it all), available (ah units there),
+--     fromBags and fromBank (your stock used: the bags first, then the bank),
+--     spare (smelt: units made beyond the need),
+--     marked (the player buys it at a vendor), estimated (marked, but no
+--     vendor price known: the auction price stands in), unpriced }
 function CP.Material(ctx, itemID, need, depth, used)
 	local info = ctx.info(itemID) or {}
-	local line = { id = itemID, need = need, have = 0, haveValue = 0, buy = 0, buyCost = 0, cost = 0, name = info.name }
-	local stock = max(0, (info.have or 0) - (used[itemID] or 0))
+	local line = { id = itemID, need = need, have = 0, haveValue = 0, buy = 0, buyCost = 0, cost = 0, name = info.name,
+		unchecked = info.unchecked }
+	-- ownUse off: the plan counts as if you had none of it.
+	local stock = ctx.settings.ownUse == false and 0 or max(0, (info.have or 0) - (used[itemID] or 0))
 	local have = min(stock, need)
 	used[itemID] = (used[itemID] or 0) + have
 	line.have = have
+	-- The bags first, then the bank, then what is in the mail (bought and
+	-- not taken yet), in the order the plan uses them.
+	local bags = info.bags or info.have or 0
+	local mail = info.mail or 0
+	local bank = max(0, (info.have or 0) - bags - mail)
+	local bagsUsed, bankUsed = used["bags" .. itemID] or 0, used["bank" .. itemID] or 0
+	line.fromBags = max(0, min(have, bags - bagsUsed))
+	line.fromBank = max(0, min(have - line.fromBags, bank - bankUsed))
+	line.fromMail = have - line.fromBags - line.fromBank
+	used["bags" .. itemID] = bagsUsed + line.fromBags
+	used["bank" .. itemID] = bankUsed + line.fromBank
 	if have > 0 and not ctx.settings.ownFree then
 		local value = CP.Value(info)
 		line.haveValue = have * (value or 0)
@@ -135,6 +166,20 @@ function CP.Material(ctx, itemID, need, depth, used)
 	line.buy = rest
 	if rest <= 0 then
 		line.source, line.cost = "stock", line.haveValue
+		return line
+	end
+	if info.vendorMarked then
+		-- The player buys it at a vendor: never from the auction house.
+		local unit, estimated = info.vendor, false
+		if not (unit and unit > 0) then
+			local lowest = info.rows and info.rows[1] and info.rows[1].unit
+			unit = lowest and info.usual and min(lowest, info.usual) or lowest or info.usual
+			estimated = true
+		end
+		line.source, line.marked, line.estimated, line.unpriced = "vendor", true, estimated, unit == nil
+		line.vendorUnit = unit and ceil(unit) or nil
+		line.buyCost = (line.vendorUnit or 0) * rest
+		line.cost = line.haveValue + line.buyCost
 		return line
 	end
 	local best
@@ -156,7 +201,8 @@ function CP.Material(ctx, itemID, need, depth, used)
 			if sub.short then whole = false end
 		end
 		if whole and #subs > 0 and (not best or cost < best.cost) then
-			best = { source = "smelt", cost = cost, sub = subs, crafts = crafts, recipe = recipe, used = subUsed }
+			best = { source = "smelt", cost = cost, sub = subs, crafts = crafts, recipe = recipe, used = subUsed,
+				spare = crafts * recipe.count - rest }
 		end
 	end
 	if not best then
@@ -165,7 +211,7 @@ function CP.Material(ctx, itemID, need, depth, used)
 	end
 	line.source, line.buyCost, line.cost = best.source, best.cost, line.haveValue + best.cost
 	line.quantity, line.maxUnit, line.vendorUnit = best.quantity, best.maxUnit, best.unit
-	line.sub, line.crafts, line.recipe = best.sub, best.crafts, best.recipe
+	line.sub, line.crafts, line.recipe, line.spare = best.sub, best.crafts, best.recipe, best.spare
 	if best.used then
 		for key, value in pairs(best.used) do used[key] = value end
 	elseif best.source == "ah" then
@@ -190,12 +236,16 @@ end
 ---------------------------------------------------------------------------
 -- What one unit of the product brings: the lower of the current lowest
 -- price after the undercut (ctx.undercut, Quick Sell's rule) and the usual
--- price, less the cut and the deposit (ctx.deposit, per unit). Nil when it
--- has no price at all. offers/units: other sellers' listings now (nil when
+-- price, less the cut. deposit (ctx.deposit, per unit) comes back with the
+-- sale and is only at risk when the auction runs out. Nil when it has no
+-- price at all. offers/units: other sellers' listings now (nil when
 -- the product was not searched).
 function CP.Revenue(ctx, itemID)
 	local info = ctx.info(itemID) or {}
 	local lowest = info.rows and info.rows[1] and info.rows[1].unit
+	-- info.lowest: the lowest of all other sellers' listings, also those no
+	-- one can buy as a material (an item stack): they still undercut a sale.
+	if info.lowest and (not lowest or info.lowest < lowest) then lowest = info.lowest end
 	local quick = lowest and ctx.undercut and ctx.undercut(floor(lowest), itemID) or (lowest and floor(lowest)) or nil
 	local usual = info.usual and info.usual > 0 and info.usual or nil
 	local price
@@ -203,8 +253,8 @@ function CP.Revenue(ctx, itemID)
 	if not price or price <= 0 then return nil end
 	local cut = ctx.cut or CP.UNKNOWN_CUT
 	local deposit = ctx.deposit and ctx.deposit(itemID) or 0
-	return { price = price, quick = quick, usual = usual, cut = cut, deposit = deposit,
-		net = floor(price * (1 - cut)) - deposit, offers = info.offers, units = info.units }
+	return { price = price, quick = quick, usual = usual, cut = cut, deposit = deposit, unchecked = info.unchecked,
+		net = floor(price * (1 - cut)), offers = info.offers, units = info.units }
 end
 
 ---------------------------------------------------------------------------
@@ -222,6 +272,14 @@ function CP.Plan(ctx, recipe, crafts, revenue)
 		plan.cost = plan.cost + line.cost
 		auction = auction + AuctionCost(line)
 		if line.short then plan.short = true end
+		-- A vendor item without any price (cost 0) or your own stock without
+		-- any price (valued at 0): the plan's profit is not sure.
+		local function Flags(entry)
+			if entry.unpriced then plan.unpriced = true end
+			if entry.unvalued then plan.unvalued = true end
+			for _, sub in ipairs(entry.sub or {}) do Flags(sub) end
+		end
+		Flags(line)
 	end
 	plan.revenue = floor(plan.units * revenue.net)
 	plan.profit = plan.revenue - plan.cost
@@ -231,6 +289,11 @@ function CP.Plan(ctx, recipe, crafts, revenue)
 		plan.margin = plan.profit > 0 and HUGE or 0
 	end
 	plan.perUnit = plan.units > 0 and plan.profit / plan.units or 0
+	-- The deposit of one round: lost only when nothing sells. A warning when
+	-- one such round eats half the profit per item or more.
+	plan.deposit = revenue.deposit or 0
+	plan.depositRisk = plan.deposit * plan.units
+	plan.depositWarn = plan.deposit > 0 and plan.deposit >= 0.5 * max(plan.perUnit, 0)
 	-- The worst case: every unit on the buy list at its order's maxUnit (the
 	-- highest unit price planned for that item over all its lines).
 	local _, total = CP.Orders(plan)
@@ -241,53 +304,112 @@ end
 
 -- Both thresholds, and still a profit at the buy list's highest prices.
 function CP.Good(plan, settings)
-	if plan.short or plan.profit <= 0 or plan.worstProfit <= 0 then return false end
+	if plan.short or plan.unpriced or plan.profit <= 0 or plan.worstProfit <= 0 then return false end
 	if plan.margin < (settings.minMargin or 0) then return false end
-	return plan.perUnit >= (settings.minGold or 0) * COPPER_PER_GOLD
+	return plan.perUnit >= (settings.minCopper or 0)
+end
+
+-- Why a plan is not good, in one word: "short" (materials missing), "loss"
+-- (no profit), "risk" (a loss if every purchase costs its highest price),
+-- "margin" (under the least margin), "gold" (under the least profit per
+-- item). Nil for a good plan. The margin goes first when both miss.
+function CP.Reason(plan, settings)
+	if plan.short then return "short" end
+	if plan.unpriced then return "vendorprice" end
+	if plan.profit <= 0 then return "loss" end
+	if plan.worstProfit <= 0 then return "risk" end
+	if plan.margin < (settings.minMargin or 0) then return "margin" end
+	if plan.perUnit < (settings.minCopper or 0) then return "gold" end
+end
+
+-- A plan the player may buy for although it misses a threshold: it has
+-- every material, a profit, and a profit at the buy list's highest prices.
+function CP.Profitable(plan)
+	return not plan.short and not plan.unpriced and plan.profit > 0 and plan.worstProfit > 0
 end
 
 -- One recipe: { recipe, status = "good" | "unprofitable" | "short" |
--- "noprice" | "soulbound", plan (the chosen crafts, or one craft to show
--- why not), revenue, offers, limit = "max" | "material" | "price" (what
--- kept the number of crafts down) }.
+-- "noprice" | "soulbound", plan (the chosen crafts; otherwise the anyway
+-- plan, or one craft to show why not), revenue, offers, limit = "max" |
+-- "material" | "price" (what kept the number of crafts down), reason
+-- (CP.Reason of one craft, or the status: why it is not good), anyway (an
+-- unprofitable recipe's largest plan up to the most crafts that is still
+-- CP.Profitable, nil when none), plans = { [crafts] = plan } (every number
+-- of crafts counted, up to the first one with materials missing) }.
 function CP.Evaluate(ctx, recipe)
 	local settings = ctx.settings
 	local result = { recipe = recipe }
 	if ctx.bound and ctx.bound(recipe.result) then
-		result.status = "soulbound"
+		result.status, result.reason = "soulbound", "soulbound"
 		return result
 	end
 	local revenue = CP.Revenue(ctx, recipe.result)
 	result.revenue = revenue
 	if not revenue then
-		result.status = "noprice"
+		result.status, result.reason = "noprice", "noprice"
 		return result
 	end
 	result.offers = revenue.offers
-	local best, first, why = nil, nil, {}
+	local best, first, why, anyway = nil, nil, {}, nil
+	result.plans = {}
 	for crafts = 1, settings.maxCrafts do
 		local plan = CP.Plan(ctx, recipe, crafts, revenue)
+		result.plans[crafts] = plan
 		first = first or plan
 		if plan.short then
 			why[crafts] = "material"
 			break
 		end
 		if CP.Good(plan, settings) then best = plan else why[crafts] = "price" end
+		if CP.Profitable(plan) then anyway = plan end
+	end
+	if revenue.unchecked then
+		-- The product's price was not searched in this check (the search
+		-- failed or was skipped): shown, never bought for.
+		result.status, result.reason, result.plan = "unchecked", "unchecked", best or anyway or first
+		return result
 	end
 	if best then
 		result.status, result.plan = "good", best
 		result.limit = best.crafts >= settings.maxCrafts and "max" or why[best.crafts + 1] or "price"
 	else
-		result.plan = first
 		result.status = first.short and "short" or "unprofitable"
+		result.reason = CP.Reason(first, settings)
+		result.anyway = anyway
+		result.plan = anyway or first
 	end
 	return result
+end
+
+-- The plan for a number of crafts the player picked, and whether it is
+-- "good" (both thresholds) or "anyway" (a profit, also at the highest
+-- prices, every material there). Nil when that number may not be bought.
+function CP.Choice(result, crafts, settings)
+	local plan = result and result.plans and result.plans[crafts]
+	if not plan or plan.short then return end
+	if result.status ~= "good" and result.status ~= "unprofitable" then return end
+	if CP.Good(plan, settings) then return plan, "good" end
+	if CP.Profitable(plan) then return plan, "anyway" end
+end
+
+-- The most crafts the picker offers: the largest number with a choice.
+function CP.MostChoice(result, settings)
+	local most = 0
+	for crafts in pairs(result and result.plans or {}) do
+		if crafts > most and CP.Choice(result, crafts, settings) then most = crafts end
+	end
+	return most
 end
 
 -- Every recipe, good plans first (largest profit first), then the rest.
 function CP.Rank(ctx, recipes)
 	local list = {}
 	for _, recipe in ipairs(recipes or {}) do list[#list + 1] = CP.Evaluate(ctx, recipe) end
+	return CP.Sort(list)
+end
+
+-- The ranking's order (in place): good plans first, largest profit first.
+function CP.Sort(list)
 	table.sort(list, function(a, b)
 		if a.status ~= b.status then return ORDER[a.status] < ORDER[b.status] end
 		local pa, pb = a.plan and a.plan.profit or -HUGE, b.plan and b.plan.profit or -HUGE
