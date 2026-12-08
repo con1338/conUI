@@ -11,7 +11,7 @@ Nothing on this tab buys, posts or cancels anything. Its searches start only wit
 3. Click **Check profit**. Each product and material of your recipes is searched once, one after another (every 2 seconds to start). The line next to the button shows the progress; the same button cancels. Closing the auction house stops the check too.
 4. Read the ranking: recipes that pay come first, with the number of crafts, cost, revenue, profit, margin and how many auctions of the product other players list right now. Click a recipe to see its materials below: what you have, what to buy, what to buy at a vendor and what to smelt.
 5. Click **Make buy list**. The materials to buy at the auction house go to the Sniper's buy list. If the Sniper's session gold is too small for it, the tab says so and offers **Raise limit**, which raises *Sniper gold per session* just enough for this buy list. **Pin in the planner** pins the recipe with its number of crafts in the Profession Planner, so its tracker shows what is still missing.
-6. Buy at a vendor what the tab says to buy at a vendor (flux, coal).
+6. Buy at a vendor what the tab says to buy at a vendor (flux, coal). Right-click a material and pick **Buy at a vendor** to mark it for good (see below).
 7. Press the **Sniper key** (*Sniper: confirm, buy or scan*, Key Bindings > AddOns), or click **To the Sniper** and use its large button: each press searches, buys or confirms one step of the buy list.
 8. Smelt and craft in the profession window, then post on **Quick Sell**.
 
@@ -23,6 +23,8 @@ Nothing on this tab buys, posts or cancels anything. Its searches start only wit
 
 **Vendor materials** cost what a vendor asked for them (conUI remembers vendor prices when you visit a vendor). They are marked *buy at a vendor* and are not on the Sniper's buy list.
 
+**Buy at a vendor, marked**: right-click a material in the list below the ranking and pick **Buy at a vendor** (pick **Buy at the auction house** to take it back). A marked item is never bought at the auction house or smelted: it costs the vendor's price, or, while conUI knows no vendor price for it yet, the auction price as an estimate (*estimated*; *price unknown* when there is none at all). If it is on the crafting buy list, it leaves the list at once. The Sniper tab's menu on a buy list order has the same entry. The marks are saved for your account (`EldoUIDB.auction.vendorItems`). conUI has no list of vendor goods of its own (its loot data keeps only some vendor items, not flux, coal, thread or vials), so nothing is marked to start.
+
 **Smelting**: when a material is made by a recipe you know (a bar from ore by a Mining smelting recipe), the tab also prices buying the ore and smelting it. The cheaper way wins and shows as *smelt*; then the ore goes on the buy list instead of the bars.
 
 **Revenue** is counted on the safe side: the lower of the cheapest current listing after Quick Sell's undercut and the item's usual price (the middle of the daily lows of your searches), less the house's cut (5 % at your faction's house, 15 % at a neutral or unknown one) and the deposit. The deposit of a commodity is the game's own; for other items it is an estimate from the vendor price (15 % per 12 hours of the default duration), marked *about* in the tooltip. Soulbound products and products without any price are left out of the ranking's top and shown as *Soulbound* and *No sale price*.
@@ -30,9 +32,13 @@ Nothing on this tab buys, posts or cancels anything. Its searches start only wit
 **A good plan** reaches both thresholds of the options page:
 
 - **Least margin** (20 % to start): the profit is at least this share of what the materials cost.
-- **Least gold per item** (1 gold to start): each crafted item earns at least this much.
+- **Least profit per item** (20 silver to start, in steps of 1 silver; the slider goes to 10 gold, the box takes up to 1000 gold): each crafted item earns at least this much. A *Least gold per item* you set before moves over in silver (2 gold become 200 silver, 0 stays 0).
 
 It must also still make a profit if every unit on the buy list costs its highest planned price (see below).
+
+**Why not**: a recipe that does not pay shows the reason in the *Crafts* column instead of a number: *under 20s each*, *margin under 20 %*, *no profit*, *loss at top prices* (a profit only while not every purchase costs its highest price), *materials missing*, *soulbound* or *no price*. When both thresholds miss, the margin is named. The tooltip has the long text.
+
+**Make buy list anyway**: a recipe that misses a threshold but still makes a profit, also when every purchase costs its highest price, and has every material, can still get a buy list. The button then reads *Make buy list anyway*, the summary names the reason, and the plan is the largest number of crafts up to the most crafts that still makes that profit. *Pin in the planner* follows the same rule. At a loss or with materials missing both stay grey.
 
 **How many**: the tab counts 1, 2, … up to **Most crafts per recipe** (5 to start) and keeps the largest number that is still good. Fewer crafts show when the listings run out (*More would run out of listed materials*) or when the next craft would have to buy dearer listings and miss a threshold.
 
@@ -48,8 +54,8 @@ The auction house says nothing about how much of an item sells, so every profit 
 
 ## Options
 
-Auction House options page, section *Crafting Profit*: Least margin, Least gold per item, Most crafts per recipe, Count your own materials as free and Profit check interval (seconds between two searches, at least 2). *Forget recipes* (section *Crafting*) also forgets which recipes your characters know.
+Auction House options page, section *Crafting Profit*: Least margin, Least profit per item, Most crafts per recipe, Count your own materials as free and Profit check interval (seconds between two searches, at least 2). *Forget recipes* (section *Crafting*) also forgets which recipes your characters know.
 
 ## Saved data
 
-The recipes each character knows are saved in `EldoUIDB.auction.known[character][profession]`. The listings of a check, the ranking and the buy list live only while the auction house is open (the buy list until you replace it or reload).
+The recipes each character knows are saved in `EldoUIDB.auction.known[character][profession]`, the items you buy at a vendor in `EldoUIDB.auction.vendorItems`. The listings of a check, the ranking and the buy list live only while the auction house is open (the buy list until you replace it or reload).

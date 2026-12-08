@@ -29,6 +29,14 @@ While a price or a purchase is on its way, a press does nothing. A press never d
 
 The **Buy** button on a row of the Hits list buys that hit (after the same lock).
 
+## Taking items off
+
+- **A watched item**: right-click it for **Take out of the Sniper** (Snipe off; its target price stays on the watch list), **Edit the limit** or **Delete from the watch list**. The **x** on its row deletes it from the watch list.
+- **A buy list order**: the **x** on its row or **Remove from the buy list** in its right-click menu takes it off the list. **Buy at a vendor** in the same menu also marks the item for the [Crafting Profit](crafting-profit.md) tab, so it does not come back on a buy list.
+- **Clear buy list** (next to *Hits*, shown while a buy list is there) takes every order off.
+
+Each of these is one click that buys nothing. The item's hit goes with it. A price the auction house is still checking for it, or one that waits for your confirming press, is canceled; a purchase already sent runs to its end and is counted.
+
 ## Limits
 
 - **Price limit** per item: a fixed price, or a percentage (1 to 100) of the item's usual price. The usual price is the middle of the daily lows of your searches and scans; it needs prices from at least 3 days. Until then a percentage limit has no price, and the item is not searched.
