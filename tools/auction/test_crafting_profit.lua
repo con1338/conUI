@@ -1609,6 +1609,10 @@ do
 	w.house = "Unknown"
 	Check("house: an unknown house teaches nothing", w.M:LearnDeposit(AXE, 3, 5, 33744) == nil)
 	w.house = "Horde"
+	w.store.depositRates[2], w.store.depositRates[3] = 0.15, 0.6   -- the form before the houses
+	w.M:LearnDeposit(AXE, 3, 5, 33744)
+	Check("house: the old global shares are cleared", w.store.depositRates[2] == nil and w.store.depositRates[3] == nil
+		and type(w.store.depositRates.Horde) == "table")
 	Check("house: the link's vendor price (an upgraded axe)", w.M:LearnDeposit(AXE, 3, 1, 13498, "item:3855:upgraded") == 0.6,
 		w.M:LearnDeposit(AXE, 3, 1, 13498, "item:3855:upgraded"))
 	w.env.C_Item.GetItemInfo = GetItemInfo
@@ -1757,21 +1761,37 @@ do
 end
 
 do
-	-- 8: an unlearned profession's recipes go; nothing when the game names none.
+	-- 8: a profession goes only when the last read named it and this one does not.
 	local s = ScanWorld()
-	s.store.known = { ["Tester - Realm"] = { Blacksmithing = { recipes = {} }, Mining = { recipes = {} }, ["?"] = { recipes = {} } },
-		["Other - Realm"] = { Mining = { recipes = {} } } }
-	local prune = s.M.PruneKnown
-	Check("prune: exists", type(prune) == "function")
-	if type(prune) == "function" then
-		Check("prune: nothing when the game names no profession", s.M:PruneKnown() == nil
-			and s.store.known["Tester - Realm"].Mining ~= nil)
+	local function Known()
+		s.store.known = { ["Tester - Realm"] = { Blacksmithing = { recipes = {} }, Mining = { recipes = {} },
+			["First Aid"] = { recipes = {} }, ["?"] = { recipes = {} } }, ["Other - Realm"] = { Mining = { recipes = {} } } }
+		return s.store.known["Tester - Realm"]
+	end
+	local mine = Known()
+	Check("prune: exists", type(s.M.PruneKnown) == "function")
+	if type(s.M.PruneKnown) == "function" then
+		-- The game's names never match the window's: nothing goes.
+		s.slots[1], s.names[7] = 7, "Classic Blacksmithing"
+		s.slots[2], s.names[9] = 9, "Classic Mining"
+		s.M:PruneKnown()
+		s.slots[2] = nil
+		s.M:PruneKnown()
+		Check("prune: names that never match remove nothing", mine.Blacksmithing and mine.Mining and mine["First Aid"] and mine["?"])
+		-- Matching names: First Aid never listed stays; Mining listed, then gone, goes.
+		s = ScanWorld()
+		mine = Known()
 		s.slots[1], s.names[7] = 7, "Blacksmithing"
-		s.slots[3] = nil
-		Check("prune: Mining unlearned goes", s.M:PruneKnown() == 1 and s.store.known["Tester - Realm"].Mining == nil
-			and s.store.known["Tester - Realm"].Blacksmithing ~= nil)
-		Check("prune: an unnamed entry and other characters stay", s.store.known["Tester - Realm"]["?"] ~= nil
-			and s.store.known["Other - Realm"].Mining ~= nil)
+		s.slots[2], s.names[9] = 9, "Mining"
+		Check("prune: the first read removes nothing", s.M:PruneKnown() == 0 and mine.Mining ~= nil)
+		-- A read without any name: no change, the kept names stay.
+		s.slots[1], s.slots[2] = nil, nil
+		Check("prune: an empty read changes nothing", s.M:PruneKnown() == nil and mine.Mining ~= nil
+			and ((s.store.profs or {})["Tester - Realm"] or {}).Mining == true)
+		s.slots[1] = 7
+		Check("prune: Mining named before and missing now goes", s.M:PruneKnown() == 1 and mine.Mining == nil and mine.Blacksmithing ~= nil)
+		Check("prune: First Aid, never named, stays", mine["First Aid"] ~= nil and mine["?"] ~= nil)
+		Check("prune: other characters stay", s.store.known["Other - Realm"].Mining ~= nil)
 	end
 end
 

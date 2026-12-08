@@ -980,9 +980,12 @@ function M:ScanRecipes()
 end
 
 -- A profession this character no longer has (unlearned): its recipes go
--- from known. Only when the game names at least one profession of the
--- character (an early read at login can give none), compared by the names
--- the profession window gives (ProfessionOf). Returns how many went.
+-- from known. The names the game gives (GetProfessionInfo) are kept per
+-- character (EldoUIDB.auction.profs[character]); a profession of known
+-- goes only when the last kept read named it and this read does not. A
+-- name that never matches the profession window's (ProfessionOf: another
+-- spelling, a profession GetProfessions does not list) is never removed.
+-- A read without any name changes nothing. Returns how many went.
 function M:PruneKnown()
 	if type(GetProfessions) ~= "function" or type(GetProfessionInfo) ~= "function" or not E.charKey then return end
 	local have, any = {}, false
@@ -995,13 +998,15 @@ function M:PruneKnown()
 		end
 	end
 	if not any then return end
-	local known = Store().known
-	local mine = type(known) == "table" and known[E.charKey]
-	if type(mine) ~= "table" then return end
+	local store = Store()
+	store.profs = type(store.profs) == "table" and store.profs or {}
+	local before = type(store.profs[E.charKey]) == "table" and store.profs[E.charKey] or {}
+	store.profs[E.charKey] = have
+	local mine = type(store.known) == "table" and store.known[E.charKey]
+	if type(mine) ~= "table" then return 0 end
 	local removed = 0
 	for profession in pairs(mine) do
-		-- "?": the window gave no name; that entry can't be matched, it stays.
-		if not have[profession] and profession ~= "?" then
+		if before[profession] and not have[profession] then
 			mine[profession] = nil
 			removed = removed + 1
 		end
@@ -6769,6 +6774,10 @@ do -- the Crafting Profit page's own locals end with its page
 		local rate = floor(deposit / (sell * quantity) * 10000 + 0.5) / 10000
 		local store = Store()
 		store.depositRates = type(store.depositRates) == "table" and store.depositRates or {}
+		-- The form before the houses: one share per duration, no longer read.
+		for old in pairs(DURATION_HOURS) do
+			if type(store.depositRates[old]) ~= "table" then store.depositRates[old] = nil end
+		end
 		store.depositRates[house] = type(store.depositRates[house]) == "table" and store.depositRates[house] or {}
 		store.depositRates[house][duration] = rate
 		return rate
