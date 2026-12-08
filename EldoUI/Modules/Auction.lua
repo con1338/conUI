@@ -5674,7 +5674,7 @@ do -- the Sniper's own locals end with its page
 		self:Refresh()
 	end
 
-	-- An item dropped on "Drop an item to snipe" (or the button clicked with
+	-- An item dropped on the name box (or the box clicked with
 	-- an item on the cursor).
 	function Sniper:AddCursor()
 		if not self:Live() then return end

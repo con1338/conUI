@@ -2241,7 +2241,6 @@ E:RegisterLocale("deDE", function() return {
 	["Drink, mana potion, health potion and healthstone, potions first."] = "Trinken, Manatrank, Heiltrank und Gesundheitsstein, Tränke zuerst.",
 	["Drop an item here, or set a target price on the Shopping List's watch list."] = "Legt hier einen Gegenstand ab oder setzt einen Zielpreis in der Beobachtungsliste der Einkaufsliste.",
 	["Drop an item on the section's title in the bag window."] = "Legt einen Gegenstand auf dem Titel des Abschnitts im Taschenfenster ab.",
-	["Drop an item to snipe"] = "Gegenstand zum Snipen ablegen",
 	["Drop an item to watch"] = "Gegenstand zum Beobachten ablegen",
 	["Drop the EldoUI positions saved for Edit Mode layouts; the current positions stay."] = "Verwirft die für Layouts des Bearbeitungsmodus gespeicherten EldoUI-Positionen; die aktuellen Positionen bleiben.",
 	["Drop your faction's banners against the other faction; four in a row wins."] = "Werft die Banner Eurer Fraktion gegen die andere Fraktion ein; vier in einer Reihe gewinnen.",
