@@ -110,7 +110,7 @@ end
 function CP.Value(info)
 	local value
 	local lowest = info.rows and info.rows[1] and info.rows[1].unit
-	for _, price in ipairs({ lowest or false, info.usual or false, info.vendor or false }) do
+	for _, price in ipairs({ lowest or false, info.lowest or false, info.usual or false, info.vendor or false }) do
 		if price and price > 0 and (not value or price < value) then value = price end
 	end
 	return value
@@ -119,7 +119,8 @@ end
 ---------------------------------------------------------------------------
 -- One material of a plan
 ---------------------------------------------------------------------------
--- ctx.info(itemID) -> { rows, usual, vendor, have, bags and mail (of have:
+-- ctx.info(itemID) -> { rows (what can be bought), lowest (the lowest of
+-- all other sellers' listings), usual, vendor, have, bags and mail (of have:
 -- in the bags and in the mail, the rest in the bank), name, vendorMarked,
 -- unchecked (not searched in this check) };
 -- ctx.smelt(itemID)
@@ -242,6 +243,9 @@ end
 function CP.Revenue(ctx, itemID)
 	local info = ctx.info(itemID) or {}
 	local lowest = info.rows and info.rows[1] and info.rows[1].unit
+	-- info.lowest: the lowest of all other sellers' listings, also those no
+	-- one can buy as a material (an item stack): they still undercut a sale.
+	if info.lowest and (not lowest or info.lowest < lowest) then lowest = info.lowest end
 	local quick = lowest and ctx.undercut and ctx.undercut(floor(lowest), itemID) or (lowest and floor(lowest)) or nil
 	local usual = info.usual and info.usual > 0 and info.usual or nil
 	local price

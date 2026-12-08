@@ -287,6 +287,7 @@ return {
 ]]
 	local chunk = assert(loadstring(SEARCH .. "\n" .. CORE .. "\n" .. HELPERS .. EXPORT, "@EldoUI/Modules/Auction.lua (sniper)"))
 	setfenv(chunk, env)
+	w.env = env
 	w.api = chunk()
 	SAME_ITEM_KEY = w.api.SameItemKey
 	-- The answer to the last search, as the game's events bring it.
@@ -1281,6 +1282,54 @@ do
 	w.Sniper:Stop()
 end
 
+do
+	-- A purchase that ran out (counted) gets a late failure after a second
+	-- purchase was sent: the late answer is the first one's (in order).
+	local w = MageweaveWorld()
+	Hit(w)
+	w.Sniper:Step()
+	w.Sniper:OnPriceUpdated(733, 11000)
+	w.Sniper:Step()
+	Check("late: A sent", #w.Calls("ConfirmCommoditiesPurchase") == 1 and w.Sniper.spent == 11000)
+	w.Advance(31)
+	Check("late: A ran out, counted as bought", w.Sniper.spent == 11000 and w.Sniper.purchase == nil)
+	w.commodityRows[MAGEWEAVE] = { Row(700, 10), Row(801, 100) }   -- B: 10 units for 7000
+	for _ = 1, 20 do
+		w.Advance(0.5)
+		w.Answer()
+		if w.Sniper.hits[MAGEWEAVE] then break end
+	end
+	w.Advance(0.6)
+	w.Sniper:Step()
+	w.Sniper:OnPriceUpdated(700, 7000)
+	w.Sniper:Step()
+	Check("late: B sent", #w.Calls("ConfirmCommoditiesPurchase") == 2 and w.Sniper.spent == 18000, w.Sniper.spent)
+	w.Sniper:OnPurchaseFailed(true)    -- A's late failure
+	Check("late: A's failure gives A back", w.Sniper.spent == 7000, w.Sniper.spent)
+	w.Sniper:OnPurchased(true)         -- B's answer
+	Check("late: B counted, the sum is B's", w.Sniper.spent == 7000 and w.Sniper.bought[MAGEWEAVE].qty == 10
+		and #w.Sniper.sent == 0, w.Sniper.bought[MAGEWEAVE] and w.Sniper.bought[MAGEWEAVE].qty)
+	Check("late: B in the mail, not A", #w.Sniper.inMail == 1 and w.Sniper.inMail[1].quantity == 10, #w.Sniper.inMail)
+	-- A late success changes nothing; after 2 minutes no late answer is taken.
+	w = MageweaveWorld()
+	Hit(w)
+	w.Sniper:Step()
+	w.Sniper:OnPriceUpdated(733, 11000)
+	w.Sniper:Step()
+	w.Advance(31)
+	w.Sniper:OnPurchased(true)
+	Check("late: a late success leaves it counted once", w.Sniper.spent == 11000 and #w.Sniper.sent == 0 and #w.Sniper.inMail == 1)
+	w = MageweaveWorld()
+	Hit(w)
+	w.Sniper:Step()
+	w.Sniper:OnPriceUpdated(733, 11000)
+	w.Sniper:Step()
+	w.Advance(31 + 121)
+	w.Sniper:OnPurchaseFailed(true)
+	Check("late: after 2 minutes it is gone from the line", #w.Sniper.sent == 0 and w.Sniper.spent == 11000)
+	w.Sniper:Stop()
+end
+
 -- 2. A price that is not the answer to the Sniper's quote is never taken.
 do
 	-- Quote 1 runs out; quote 2 waits a moment; a late answer to quote 1
@@ -1394,6 +1443,29 @@ do
 	w.Advance(31)
 	Check("error: no answer counts as spent", w.Sniper.spent == 30000 and w.Sniper.purchase == nil)
 	w.Sniper:Stop()
+end
+
+-- 5b. The codes by name from the game's Enum.AuctionHouseError (numbers only
+-- without it); SelfFound is a bid error.
+do
+	local function Fails(code, enum)
+		local w = NewWorld()
+		w.env.Enum = enum
+		w.store.watch[SWORD] = { p = 40000, snipe = true }
+		w.itemRows[SWORD] = { ItemRow(30000, 12) }
+		w.Sniper:Start()
+		w.Answer()
+		w.Advance(0.6)
+		w.Sniper:Step()
+		w.Sniper:OnPurchaseFailed(false, code)
+		local failed = w.Sniper.purchase == nil and w.Sniper.spent == 0
+		w.Sniper:Stop()
+		return failed
+	end
+	Check("codes: SelfFound (27) without the enum", Fails(27, nil))
+	Check("codes: HigherBid by the enum's value", Fails(41, { AuctionHouseError = { HigherBid = 41 } }))
+	Check("codes: the fallback number does not count beside the enum", not Fails(1, { AuctionHouseError = { HigherBid = 41 } }))
+	Check("codes: a name the enum lacks is no bid error", not Fails(27, { AuctionHouseError = { HigherBid = 1 } }))
 end
 
 -- 6. Items: the buyout of an auction is per item; a stack is not bought,

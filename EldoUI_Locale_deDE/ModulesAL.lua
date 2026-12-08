@@ -523,6 +523,7 @@ E:RegisterLocale("deDE", function() return {
 	["A plan is good only when its profit is at least this share of what its materials cost."] = "Ein Plan gilt nur als gut, wenn sein Gewinn mindestens dieser Anteil dessen ist, was seine Materialien kosten.",
 	["A potion"] = "Ein Trank",
 	["A profession skill rises"] = "Eine Berufsfertigkeit steigt",
+	["A purchase that got no answer failed after all: its price no longer counts as spent."] = "Ein Kauf ohne Antwort ist doch fehlgeschlagen: Sein Preis zählt nicht mehr als ausgegeben.",
 	["A quest is ready to turn in"] = "Eine Quest ist bereit zur Abgabe",
 	["A quest link's tooltip says which of your characters have the quest, are ready to turn it in or completed it."] = "Der Tooltip eines Questlinks zeigt, welche Eurer Charaktere die Quest haben, sie abgeben können oder sie abgeschlossen haben.",
 	["A quest objective is done"] = "Ein Questziel ist erfüllt",

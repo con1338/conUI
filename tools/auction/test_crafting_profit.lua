@@ -1362,11 +1362,31 @@ do
 end
 
 do
-	-- An item auction's buyout is per item: a stack of 5 at 100 costs 500.
+	-- An item stack (5 units in one auction) is no material: the Sniper
+	-- never buys it. Its buyout per item still undercuts a sale.
 	local w = NewWorld()
-	local listings = w.Crafting.Listings({ { price = 100, quantity = 5 }, { price = 90, quantity = 1, own = true } }, false)
-	Check("listings: an item stack, per item and whole", #listings.rows == 1 and listings.rows[1].unit == 100 and listings.rows[1].price == 500
-		and listings.rows[1].whole == true, listings.rows[1] and listings.rows[1].price)
+	local listings = w.Crafting.Listings({ { price = 100, quantity = 5 }, { price = 90, quantity = 1, own = true },
+		{ price = 130, quantity = 1 } }, false)
+	Check("listings: an item stack is not to buy", #listings.rows == 1 and listings.rows[1].unit == 130 and listings.rows[1].price == 130
+		and listings.rows[1].whole == true, #listings.rows)
+	Check("listings: its buyout per item is the others' lowest", listings.lowest == 100 and listings.offers == 2, listings.lowest)
+	-- A material only as a stack of 5: no good plan, no buy list.
+	w = NewWorld()
+	Market(w)
+	w.commodity[BAR], w.commodity[ORE] = false, false
+	w.itemRows[BAR] = { { buyoutAmount = GOLD, quantity = 5, auctionID = 11, itemKey = { itemID = BAR, itemLevel = 0 } } }
+	w.itemRows[ORE] = {}
+	w.Crafting:Check()
+	w.Run(40)
+	local helm
+	for _, entry in ipairs(w.Crafting.list or {}) do if entry.recipe.id == 9001 then helm = entry end end
+	w.Crafting.selected = helm
+	local lists = #w.buyLists
+	w.Crafting:MakeBuyList(helm)
+	Check("stack: a material only as a stack is missing", helm and helm.status == "short" and #w.buyLists == lists, helm and helm.status)
+	-- The product as a stack of 3 at 5g each undercuts the sale price.
+	local ctx = NewCtx({ [HELM] = { rows = {}, lowest = 5 * GOLD, usual = 6 * GOLD } })
+	Check("stack: the product's stack undercuts per item", CP.Revenue(ctx, HELM).quick == 5 * GOLD - 1, CP.Revenue(ctx, HELM).quick)
 end
 
 ---------------------------------------------------------------------------

@@ -70,7 +70,7 @@ If a press would buy something else than the hit shows (after *Reset limits*, mo
 
 Item auctions of more than one item are left out: their buyout is per item, and what the game charges for the whole stack is not sure. Posting again gives the price per item, as Blizzard's sell screen does.
 
-The **Cancel** button next to the Buy button drops an open price offer. A price that does not arrive within 10 seconds is dropped too. A purchase that gets no answer within 30 seconds counts as spent, so your limits hold.
+The **Cancel** button next to the Buy button drops an open price offer. A price that does not arrive within 10 seconds is dropped too. A purchase that gets no answer within 30 seconds counts as spent, so your limits hold. Its answer may still come for two more minutes: a late failure then gives the gold back, a late success changes nothing, and neither is taken for a purchase sent after it. A failed bid is recognized by the error the game names for it (not enough money, a higher bid, the auction gone, Self-found and the like); other errors leave the purchase waiting for its answer or its time.
 
 ## Posting again
 

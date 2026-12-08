@@ -4632,16 +4632,29 @@ do -- the Sniper's own locals end with its page
 	local SNIPE_MIN_INTERVAL = 2      -- seconds; the game allows 100 searches a minute
 	local SNIPE_TIMEOUT = 10          -- seconds a price quote may take to answer
 	local SNIPE_BUY_WAIT = 30         -- seconds a purchase may take to answer
+	local SNIPE_LATE = 120            -- seconds a purchase that ran out still takes its late answer
 	local SNIPE_QUOTE_WAIT = 60       -- seconds a checked price waits for its confirming press
 	local SNIPE_PET = 82800           -- the item ID of every caged battle pet
 	local SNIPE_LOCK_MAX = 5          -- seconds; the longest key lock for new hits
 	local SNIPE_QUIET = 3             -- seconds after a quote ended (canceled, ran out, another one started) before the next
-	-- AUCTION_HOUSE_SHOW_ERROR codes about a bid (Enum.AuctionHouseError): only
-	-- these end an item purchase on its way as failed. NotEnoughMoney,
-	-- HigherBid, BidIncrement, BidOwn, ItemNotFound, RestrictedAccountTrial,
-	-- HasRestriction, MinBid, DoubleBid, ItemNotAvailable.
-	local SNIPE_BID_ERRORS = { [0] = true, [1] = true, [2] = true, [3] = true, [4] = true, [5] = true, [6] = true,
-		[11] = true, [23] = true, [25] = true }
+	-- AUCTION_HOUSE_SHOW_ERROR codes about a bid: only these end an item
+	-- purchase on its way as failed (SnipeBidError). Looked up by name in
+	-- the game's Enum.AuctionHouseError; the numbers (Blizzard's, live) only
+	-- when this client has no such enum. A name the enum lacks is no bid
+	-- error here: the purchase then waits for its answer or its time.
+	local SNIPE_BID_ERRORS = { NotEnoughMoney = 0, HigherBid = 1, BidIncrement = 2, BidOwn = 3, ItemNotFound = 4,
+		RestrictedAccountTrial = 5, HasRestriction = 6, MinBid = 11, DoubleBid = 23, ItemNotAvailable = 25, SelfFound = 27 }
+	local function SnipeBidError(code)
+		code = tonumber(E.Plain(code))
+		if not code then return false end
+		local enum = type(Enum) == "table" and Enum.AuctionHouseError
+		for name, fallback in pairs(SNIPE_BID_ERRORS) do
+			local value = fallback
+			if type(enum) == "table" then value = tonumber(enum[name]) end
+			if value == code then return true end
+		end
+		return false
+	end
 
 	-- store.watch[key]: a number is a target price in copper (the watch
 	-- list's own form); a table { p = copper, pct = percent of the usual
@@ -5167,18 +5180,24 @@ do -- the Sniper's own locals end with its page
 		end
 	end
 
-	-- A purchase on its way is settled: bought (it stays counted), or failed
-	-- (its reservation is given back).
-	function Sniper:Settle(purchase, bought)
+	function Sniper:Unsend(purchase)
 		for index, entry in ipairs(self.sent) do
-			if entry == purchase then table.remove(self.sent, index) break end
+			if entry == purchase then table.remove(self.sent, index) return true end
 		end
+	end
+
+	-- A purchase on its way is settled: bought (it stays counted), or failed
+	-- (its reservation is given back). keep: it stays in Sniper.sent (it ran
+	-- out and may still get its late answer).
+	function Sniper:Settle(purchase, bought, keep)
+		if not keep then self:Unsend(purchase) end
 		if self.purchase == purchase then self.purchase = nil end
 		if not bought then self:Reserve(purchase, -1) return end
 		-- Bought: on its way in the mail until the mailbox is looked at.
 		-- (The character store's clock: the time of its last mailbox look.)
 		local now = GetServerTime and GetServerTime() or time()
-		self.inMail[#self.inMail + 1] = { itemID = purchase.itemID, quantity = purchase.quantity, at = now }
+		purchase.mail = { itemID = purchase.itemID, quantity = purchase.quantity, at = now }
+		self.inMail[#self.inMail + 1] = purchase.mail
 		local order = purchase.hit.order
 		if order and order.bought >= order.quantity then self:OrderDone(order) end
 	end
@@ -5192,8 +5211,12 @@ do -- the Sniper's own locals end with its page
 			if purchase.state ~= state then return end
 			if state == "buying" then
 				if purchase.settled or not Sniper:IsSent(purchase) then return end
-				purchase.settled = true
-				Sniper:Settle(purchase, true)
+				-- Counted as bought, and still first in line for a late answer
+				-- (Sniper.sent is in the order sent), so that answer can't be
+				-- taken for a later purchase's.
+				purchase.settled, purchase.expired = true, true
+				Sniper:Settle(purchase, true, true)
+				C_Timer.After(SNIPE_LATE, function() Sniper:Unsend(purchase) end)
 				M:SetStatus(L["The purchase got no answer. Its price counts as spent so your limits hold."])
 				return Sniper:Refresh()
 			end
@@ -5420,14 +5443,30 @@ do -- the Sniper's own locals end with its page
 		if commodity then
 			local purchase = self.purchase
 			if purchase and purchase.commodity and purchase.state ~= "buying" then return self:OnQuoteFailed() end
-		elseif not SNIPE_BID_ERRORS[E.Plain(code)] then
+		elseif not SnipeBidError(code) then
 			return
 		end
 		local purchase = self:SentFor(commodity)
 		if not purchase then return end
+		if purchase.expired then return self:LateAnswer(purchase, false) end
 		self:Settle(purchase, false)
 		self.hits[purchase.id] = nil
 		M:SetStatus(L["The purchase failed. Nothing was bought."])
+		self:Refresh()
+	end
+
+	-- The late answer to a purchase that ran out (counted as bought): it
+	-- leaves Sniper.sent. Bought: nothing changes. Failed: its reservation
+	-- and its mail note are given back.
+	function Sniper:LateAnswer(purchase, bought)
+		self:Unsend(purchase)
+		purchase.expired = nil
+		if bought then return end
+		self:Reserve(purchase, -1)
+		for index, entry in ipairs(self.inMail) do
+			if entry == purchase.mail then table.remove(self.inMail, index) break end
+		end
+		M:SetStatus(L["A purchase that got no answer failed after all: its price no longer counts as spent."])
 		self:Refresh()
 	end
 
@@ -5436,6 +5475,7 @@ do -- the Sniper's own locals end with its page
 	function Sniper:OnPurchased(commodity, auctionID)
 		local purchase = self:SentFor(commodity, not commodity and auctionID or nil)
 		if not purchase or (not commodity and purchase.auctionID ~= auctionID) then return end
+		if purchase.expired then return self:LateAnswer(purchase, true) end
 		purchase.settled = true
 		self:Settle(purchase, true)
 		self.hits[purchase.id] = nil
@@ -6525,21 +6565,24 @@ do -- the Crafting Profit page's own locals end with its page
 
 	-- Others' listings of one search as CraftProfit rows, cheapest first.
 	function Crafting.Listings(list, commodity)
-		local rows, offers, units = {}, 0, 0
+		local rows, offers, units, lowest = {}, 0, 0, nil
 		for _, entry in ipairs(list or {}) do
 			local quantity = OthersUnits(entry)
 			if IsPrice(entry.price) and Deals.Whole(quantity, 1) then
 				if commodity then
 					rows[#rows + 1] = { unit = entry.price, quantity = quantity }
-				else
-					-- An item auction's buyout is per item; the whole auction costs it times its units.
-					rows[#rows + 1] = { unit = entry.price, quantity = quantity, whole = true, price = entry.price * quantity }
+				elseif quantity == 1 then
+					rows[#rows + 1] = { unit = entry.price, quantity = 1, whole = true, price = entry.price }
 				end
+				-- An item auction of several units (a stack): the Sniper never
+				-- buys it, so it is no material to buy; its buyout (per item)
+				-- still undercuts a sale.
+				if not lowest or entry.price < lowest then lowest = entry.price end
 				offers, units = offers + 1, units + quantity
 			end
 		end
 		table.sort(rows, function(a, b) return a.unit < b.unit end)
-		return { rows = rows, offers = offers, units = units }
+		return { rows = rows, offers = offers, units = units, lowest = lowest }
 	end
 
 	function Crafting.Interval()
@@ -6783,6 +6826,7 @@ do -- the Crafting Profit page's own locals end with its page
 			local have, bags, mail = self.Have(itemID)
 			entry = {
 				rows = rows, offers = found and found.offers, units = found and found.units, usual = usual,
+				lowest = found and found.lowest,
 				vendor = self.VendorBuy(itemID), have = have, bags = bags, mail = mail, vendorMarked = M:IsVendorItem(itemID),
 				-- Not searched in this check (failed, skipped): its price is not
 				-- sure; with the ranking not current, every price is an estimate.
