@@ -172,7 +172,7 @@ local function Resolve(entry, rankContext)
 	elseif kind == "mount" then
 		local name, spellID, icon, collected = MountInfo(tonumber(value))
 		if not name or not spellID then return nil end
-		a.type, a.spell = "spell", spellID
+		a.type, a.spell = "spell", E.MountCastSpell(spellID)
 		info.icon, info.label, info.available = icon, name, collected and true or false
 	elseif kind == "raidmarker" then
 		local marker = tonumber(value) or 0

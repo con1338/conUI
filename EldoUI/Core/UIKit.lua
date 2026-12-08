@@ -3179,9 +3179,13 @@ function Kit.CreateList(parent, opts)
 		return height or Kit.ROW_HEIGHT
 	end
 
+	-- Whole rows that fit. The game reports a height a hair short of what was
+	-- set (a picker sized for two 34-pixel rows measures 67.99998), so half
+	-- a pixel counts as a full one; the last row needs no gap below it.
 	function list:Visible()
 		local height = self:GetHeight() or 0
-		return math.max(math.floor(height / (self:RowHeight() + (self.opts.gap or 0))), 1)
+		local gap = self.opts.gap or 0
+		return math.max(math.floor((height + gap + 0.5) / math.max(self:RowHeight() + gap, 1)), 1)
 	end
 
 	function list:SetEmpty(title, text, icon, buttons)

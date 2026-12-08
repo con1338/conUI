@@ -1216,6 +1216,45 @@ gehalten (nur F29s Finder-Teil doppelt) und alle 386 neuen deutschen Texte geles
   | `Later` ist nicht eigens getestet | wie oben |
 - **Im Spiel prüfen:** siehe Tabelle unten.
 
+### F34 – Das Schlachtross auf der Verbrauchsgüterleiste kommt nicht (mittel, im Spiel gefunden)
+- **Gefunden:** 08.12.2026: Der Reittier-Knopf der Verbrauchsgüterleiste zeigt das Schlachtross des Paladins, ein
+  Druck auf seine Taste beschwört es aber nicht. Im Auswahlfenster (Rechtsklick) steht nur „Automatische Wahl“. Im
+  Fehlerlog steht dazu nichts. Eingestellt: Reittier an, automatische Wahl (kein `mountID`).
+- **Vorgehen:** im laufenden Spiel, mit Befehlen im Chat (`/run`, `/click`, `/cast`):
+  - Der Knopf (`EldoUI_ConsumableButton8`): `*type1` = `spell`, `spell` = 1279399 („Schlachtross beschwören“, aus der
+    Reittiersammlung, Reittier 2923); F9 liegt auf ihm, auch mit Override-Bindungen. Der Zauber ist bekannt
+    (`IsPlayerSpell`) und benutzbar; den alten Klassenzauber 13819 kennt der Charakter nicht.
+  - Ein Mitschreiber an `PreClick` und an `UNIT_SPELLCAST_SENT/START/SUCCEEDED`, `UI_ERROR_MESSAGE`,
+    `ADDON_ACTION_BLOCKED`: F9 kommt als Drücken und Loslassen am Knopf an, danach kein Ereignis.
+  - `/cast Schlachtross beschwören` wirkt denselben Zauber 1279399 sofort (alle drei Ereignisse).
+  - Gegenprobe an einem frischen `SecureActionButtonTemplate`-Knopf (`useOnKeyDown` aus, `/click`): mit `spell` =
+    1279399 nichts, mit dem Namen aus `C_Spell.GetSpellName(1279399)` beschwört er das Reittier.
+  - Das Auswahlfenster: `M:PickerItems("mount")` liefert zwei Einträge (Automatik und Schlachtross), das Fenster ist
+    für zwei Zeilen bemessen. Die Liste ist aber 67,99998 hoch statt 68, eine Zeile 34; `list:Visible()` gibt 1, der
+    Scrollbalken ist an.
+- **Stelle:** `Modules/ConsumableBar.lua` (`M:ApplySecure`), dieselbe ID bei `Modules/Finder/Finder.lua`
+  (Reittiere) und `Modules/Quickdraw.lua` (`Resolve`, Art „mount“); `Core/UIKit.lua` (`list:Visible` in
+  `Kit.CreateList`)
+- **Ursache:** zwei Fehler, beide aus EldoUI:
+  - Für ein Reittier aus der Sammlung bekam der sichere Knopf die Zauber-ID. Blizzards Knopf wirkt eine Zahl mit
+    `CastSpellByID`. Das tut auf WoW: Forever für ein Sammlungs-Reittier nichts, ohne Fehler; `CastSpellByName`
+    desselben Zaubers wirkt. Finder und Quickdraw gaben ihren Reittier-Einträgen dieselbe ID.
+  - Das Spiel meldet die gesetzte Höhe eines Rahmens einen Hauch zu klein. `list:Visible()` rundete 1,99999 Zeilen
+    auf 1 ab: Die letzte Zeile jeder genau bemessenen Liste lag versteckt unter einem Scrollbalken. Im
+    Auswahlfenster war das das Schlachtross.
+- **Umsetzung:**
+  - Neu ist `E.MountCastSpell(spellID)` (`Core/Safe.lua`): der Name des Zaubers, die ID nur, solange das Spiel keinen
+    Namen kennt. Verbrauchsgüterleiste, Finder und Quickdraw setzen damit das Attribut `spell` ihrer
+    Reittier-Knöpfe. Tooltip, Abklingzeit und Auswahl arbeiten weiter mit der ID.
+  - `list:Visible()` lässt einen halben Pixel Spielraum und rechnet für die letzte Zeile keinen Abstand darunter.
+- **Test:** `tools/consumablebar/test_modifier_clicks.lua` (jetzt 128 Prüfungen) nimmt das echte
+  `E.MountCastSpell` aus `Core/Safe.lua`: Der Reittier-Knopf findet bei jeder Zusatztaste den Namen
+  „Schlachtross beschwören“, ein Zauber ohne Namen behält die ID. Neu ist `tools/consumablebar/test_picker_rows.lua`
+  (7 Prüfungen) mit dem echten `list:Visible`: 67,99998 Pixel für zwei 34er-Zeilen geben 2, acht Zeilen 8, mehr als
+  ein halber Pixel zu wenig eine Zeile weniger, Zeilen mit Abstand ohne Abstand unter der letzten. Beide in
+  `check_all.sh`. Mit dem alten Code schlagen 6 bzw. 3 Prüfungen fehl.
+- **Im Spiel prüfen:** siehe Tabelle unten.
+
 ## Sonstiges
 
 - **Toter Code:** rund 25 ungenutzte lokale Funktionen und ungenutzte Variablen (luacheck W211). Reste von
@@ -1277,6 +1316,9 @@ Paladin Stufe 24, allein). „Keine Abweichung gemeldet“: Der Schritt war dran
 | F33 | mit viel Post (gern über 50 Briefe, etwa vom Auktionshaus) „Alle öffnen“ drücken und warten | der Lauf holt alles in einem Durchgang, ohne „Angehalten: Das Spiel hat einen Postfehler gemeldet.“; am Ende eine Zeile mit dem entnommenen Gold; liegen bleiben nur Nachnahme- und Blizzard-Post und leere Briefe mit Text | offen |
 | F33 | mit einem einzigartigen Gegenstand in den Taschen einen Brief mit demselben Gegenstand und weitere Post, „Alle öffnen“ | das Spiel meldet einmal seinen Fehler, der Brief bleibt liegen, der Rest wird geholt; am Ende die Zeile „Etwas Gold oder einige Gegenstände sind im Briefkasten geblieben …“ | offen |
 | F33 | einige Briefe anhaken, darunter Auktionsbriefe, „Öffnen (n)“ | nur die angehakten Briefe werden geleert, die Nachbarn behalten ihr Gold | offen |
+| F34 | Verbrauchsgüterleiste mit Reittier, automatische Wahl, das Schlachtross in der Sammlung: `/reload`, die Taste des Reittier-Knopfs drücken, auch einmal klicken | das Schlachtross kommt; `/run print(EldoUI_ConsumableButton8:GetAttribute("spell"))` zeigt `Schlachtross beschwören` | offen |
+| F34 | Rechtsklick auf den Reittier-Knopf | zwei Zeilen, „Automatische Wahl“ und „Schlachtross beschwören“, kein Scrollbalken; ein Klick auf das Schlachtross wählt es, die Taste beschwört es weiter | offen |
+| F34 | im Finder (`/eui find`) „Schlachtross“ suchen und wählen; in Quickdraw ein Menü mit dem Schlachtross als Eintrag | beides beschwört das Reittier | offen |
 | F17 | Persönliche Ressourcenanzeige (falls genutzt) | Leisten mit EldoUI-Textur | offen |
 | F17 | Blizzard-Raidframes mit „Improve“ und Click-Casting an; im Kampf jemanden in die Gruppe einladen oder einen Raid bilden lassen, nach dem Kampf mit einer Click-Cast-Bindung auf den neuen Frame klicken | Bindung wirkt sofort nach dem Kampf, nicht erst nach der nächsten Gruppenänderung | offen (Gruppe) |
 | F17 | Nameplates im EldoUI-Modus, an einer Gruppe Gegner vorbeilaufen | wie vorher; keine Lua-Fehler beim ersten Erscheinen der Plates | keine Abweichung gemeldet, keine Lua-Fehler im Log |

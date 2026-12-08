@@ -500,7 +500,7 @@ E:RegisterFinderProvider("mount", function()
 	for _, mountID in ipairs(journal.GetMountIDs() or {}) do
 		local name, spellID, icon, _, _, _, _, _, _, hideOnChar, collected = journal.GetMountInfoByID(mountID)
 		if collected and not hideOnChar and type(name) == "string" and spellID then
-			list[#list + 1] = { id = "mount:" .. mountID, text = name, icon = icon, secure = { type = "spell", spell = spellID } }
+			list[#list + 1] = { id = "mount:" .. mountID, text = name, icon = icon, secure = { type = "spell", spell = E.MountCastSpell(spellID) } }
 		end
 	end
 	return list

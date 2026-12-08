@@ -112,8 +112,10 @@ check_tests() {
 	lua5.1 tools/character/test_gear_after_combat.lua || bad+=("$name")
 	name="Quest Item Bar: the quest items you can use, out of combat only"; step "$name"
 	lua5.1 tools/questbar/test_quest_bar.lua || bad+=("$name")
-	name="Consumable Bar: buttons work with Shift, Ctrl or Alt held"; step "$name"
+	name="Consumable Bar: buttons work with Shift, Ctrl or Alt held, a collection mount by its name"; step "$name"
 	lua5.1 tools/consumablebar/test_modifier_clicks.lua || bad+=("$name")
+	name="Lists show every row they are sized for (the Consumable Bar's picker)"; step "$name"
+	lua5.1 tools/consumablebar/test_picker_rows.lua || bad+=("$name")
 	name="Bar Snapshots: which action bars are on"; step "$name"
 	lua5.1 tools/snapshots/test_bar_toggles.lua | tail -n 1
 	[ "${PIPESTATUS[0]}" -eq 0 ] || bad+=("$name")

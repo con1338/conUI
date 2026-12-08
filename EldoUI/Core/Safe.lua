@@ -93,6 +93,17 @@ function E.PlainCall(fn, ...)
 	return value
 end
 
+-- The "spell" attribute for a secure button that casts a mount from the
+-- mount collection. On WoW: Forever such a button with the spell ID does
+-- nothing, without a cast or an error (Paladin's Summon Warhorse 1279399,
+-- tried in game 2026-12-08); the same spell by name mounts you. So the
+-- button gets the name, and the ID only while the game has no name for it.
+function E.MountCastSpell(spellID)
+	local name = C_Spell and E.PlainCall(C_Spell.GetSpellName, spellID)
+	if type(name) == "string" and name ~= "" then return name end
+	return spellID
+end
+
 -- Several results at once. select("#") keeps nils in the middle and at
 -- the end, so a caller reading the 3rd value gets the 3rd value.
 local function Packed(ok, ...)
