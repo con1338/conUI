@@ -1130,5 +1130,61 @@ do
 	Check("done: a part bought stays on the list", #w.Sniper.lists.crafting == 1 and list[1].bought == 4 and not list[1].removed)
 end
 
+---------------------------------------------------------------------------
+-- Typing an item's name: suggestions
+---------------------------------------------------------------------------
+do
+	local text = Between(AUCTION, "-- Item suggest: begin", "-- Item suggest: end", "item suggest")
+	local typing = Between(AUCTION, "-- Item suggest: begin", "local function CreateSniperEditor", "typing")
+	local Sniper = {}
+	local chunk = assert(loadstring("local Sniper = ...\n" .. text, "@EldoUI/Modules/Auction.lua (suggest)"))
+	chunk(Sniper)
+	local index = Sniper.NameIndex({
+		{ id = 4306, name = "Seidenstoff", quality = 1 }, { id = 4305, name = "Seidenstoffballen", quality = 1 },
+		{ id = 2996, name = "Leinenstoffballen", quality = 1 }, { id = 3577, name = "Goldbarren", quality = 2 },
+		{ id = 7, name = "Feiner Seidenstoff", quality = 1 }, { id = 8, name = "Grüner Edelstein", quality = 2 },
+		{ id = 9, name = "Großer Stein", quality = 1 }, { id = 4306, name = "Seidenstoff (doppelt)", quality = 1 },
+	})
+	local function Names(list)
+		local out = {}
+		for _, entry in ipairs(list) do out[#out + 1] = entry.name end
+		return table.concat(out, ", ")
+	end
+	local got = Sniper.Suggest(index, "Seidenst")
+	Check("suggest: names that start with it first", Names(got) == "Seidenstoff, Seidenstoffballen, Feiner Seidenstoff", Names(got))
+	Check("suggest: upper and lower case alike", Names(Sniper.Suggest(index, "SEIDENST")) == Names(got))
+	Check("suggest: umlauts alike (grun finds Grüner)", Names(Sniper.Suggest(index, "grun")) == "Grüner Edelstein", Names(Sniper.Suggest(index, "grun")))
+	Check("suggest: ß as ss (gross finds Großer)", Names(Sniper.Suggest(index, "gross")) == "Großer Stein")
+	Check("suggest: an umlaut typed finds it too", Names(Sniper.Suggest(index, "Grün")) == "Grüner Edelstein")
+	Check("suggest: under 3 letters nothing", #Sniper.Suggest(index, "Se") == 0 and #Sniper.Suggest(index, "Gr") == 0)
+	Check("suggest: 3 letters with an umlaut count as 3", #Sniper.Suggest(index, "grü") == 1)
+	Check("suggest: an item once", #Sniper.Suggest(index, "seidenstoff (") == 0)
+	Check("suggest: inside the name too", Names(Sniper.Suggest(index, "stoffballen")) == "Leinenstoffballen, Seidenstoffballen")
+	local many = {}
+	for i = 1, 40 do many[#many + 1] = { id = 1000 + i, name = ("Kupfer %02d"):format(i) } end
+	Check("suggest: at most 12", #Sniper.Suggest(Sniper.NameIndex(many), "kupfer") == 12)
+	Check("suggest: at most what is asked", #Sniper.Suggest(Sniper.NameIndex(many), "kupfer", 5) == 5)
+	-- Cost of one key press: 20000 names, a 3-letter text (Lua 5.1 here, not the game).
+	local big = {}
+	for i = 1, 20000 do big[i] = { id = i, name = ("Gegenstand Nummer %05d"):format(i) } end
+	local started = os.clock()
+	local bigIndex = Sniper.NameIndex(big)
+	local built = os.clock() - started
+	started = os.clock()
+	for _ = 1, 20 do Sniper.Suggest(bigIndex, "num") end
+	local perKey = (os.clock() - started) / 20
+	print(("suggest timing (offline estimate): index of 20000 names %.1f ms, one key %.2f ms"):format(built * 1000, perKey * 1000))
+	Check("suggest: one key stays well under a frame (offline)", perKey < 0.016, perKey)
+	-- No auction house request while typing.
+	for _, call in ipairs({ "AH%.", "SearchItem", "SendBrowseQuery", "SendSearchQuery", "Scan%(" }) do
+		Check("suggest: typing never calls " .. call, not typing:find(call), call)
+	end
+	Check("suggest: a pick opens the editor", typing:find("if entry then self:AddItem(entry.id) end", 1, true) ~= nil
+		and AUCTION:find("self:Edit({ key = DBKeyFromLink(link, itemID), itemID = itemID, link = link })", 1, true) ~= nil)
+	Check("suggest: Enter picks the marked one", AUCTION:find("Sniper:PickSuggestion(list.entries and list.entries[list.selected or 1])", 1, true) ~= nil)
+	Check("suggest: the arrow keys move", AUCTION:find('if key == "UP" then Sniper:MoveSuggest(-1) elseif key == "DOWN" then Sniper:MoveSuggest(1) end', 1, true) ~= nil)
+	Check("suggest: a drop on the box still adds", AUCTION:find('add:SetScript("OnReceiveDrag", function() Sniper:AddCursor() end)', 1, true) ~= nil)
+end
+
 print(("Auction sniper: %d passed, %d failed"):format(passed, failed))
 if failed > 0 then os.exit(1) end

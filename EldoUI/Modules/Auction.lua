@@ -5690,6 +5690,198 @@ do -- the Sniper's own locals end with its page
 		self:Edit({ key = key, itemID = id, link = link })
 	end
 
+	-- One item for the Sniper (a drop or a pick from the suggestions): the
+	-- editor opens with the item's limit, as for a drop.
+	function Sniper:AddItem(itemID, link)
+		if not self:Live() or not Deals.Whole(itemID, 1) or itemID == SNIPE_PET then return end
+		self:Edit({ key = DBKeyFromLink(link, itemID), itemID = itemID, link = link })
+	end
+
+	---------------------------------------------------------------------------
+	-- Typing an item's name: suggestions from what EldoUI already knows (the
+	-- saved prices, the watch list, the known recipes and their materials,
+	-- your bags, and on an English client the loot data's names). Nothing is
+	-- asked of the auction house while typing. The index is built when the
+	-- box gets focus (at most once a minute), not on each key.
+	---------------------------------------------------------------------------
+	-- Item suggest: begin
+	local SUGGEST_MIN, SUGGEST_MAX = 3, 12
+	local FOLD = { ["\195\164"] = "a", ["\195\132"] = "a", ["\195\182"] = "o", ["\195\150"] = "o",
+		["\195\188"] = "u", ["\195\156"] = "u", ["\195\159"] = "ss" }
+
+	-- A name for comparing: lower case, umlauts as plain letters, ß as ss.
+	function Sniper.Fold(text)
+		text = tostring(text or ""):gsub("\195[\132\150\156\164\182\188\159]", FOLD)
+		return (text:lower():gsub("^%s+", ""):gsub("%s+$", ""))
+	end
+
+	-- Letters (not bytes) of a text.
+	local function Letters(text)
+		return select(2, text:gsub("[^\128-\191]", ""))
+	end
+
+	-- entries = { { id, name, quality } } -> the index (each with its folded name).
+	function Sniper.NameIndex(entries)
+		local index, seen = {}, {}
+		for _, entry in ipairs(entries) do
+			if entry.id and type(entry.name) == "string" and entry.name ~= "" and not seen[entry.id] then
+				seen[entry.id] = true
+				index[#index + 1] = { id = entry.id, name = entry.name, quality = entry.quality, fold = Sniper.Fold(entry.name) }
+			end
+		end
+		table.sort(index, function(a, b) return a.fold < b.fold end)
+		return index
+	end
+
+	-- Up to `most` items for a text of at least 3 letters: names that start
+	-- with it first, then names that hold it, each in name order.
+	function Sniper.Suggest(index, text, most)
+		local query = Sniper.Fold(text)
+		if Letters(query) < SUGGEST_MIN then return {} end
+		most = most or SUGGEST_MAX
+		local first, inside = {}, {}
+		for _, entry in ipairs(index or {}) do
+			local at = entry.fold:find(query, 1, true)
+			if at == 1 then
+				first[#first + 1] = entry
+				if #first >= most then break end
+			elseif at and #inside < most then
+				inside[#inside + 1] = entry
+			end
+		end
+		for _, entry in ipairs(inside) do
+			if #first >= most then break end
+			first[#first + 1] = entry
+		end
+		return first
+	end
+	-- Item suggest: end
+
+	-- The items EldoUI knows by name now; names the game has not loaded
+	-- yet are asked for (a few hundred at most) and come with the next build.
+	function Sniper:Names()
+		local now = GetTime()
+		if self.names and now - (self.namesAt or 0) < 60 then return self.names end
+		local ids, seen, asked = {}, {}, 0
+		local function Add(id)
+			if Deals.Whole(id, 1) and not seen[id] then seen[id] = true; ids[#ids + 1] = id end
+		end
+		for key in pairs(PriceDB() or {}) do Add(key) end
+		for key in pairs(Deals:WatchTargets() or {}) do Add(key) end
+		for _, professions in pairs(type(Store().known) == "table" and Store().known or {}) do
+			for _, profession in pairs(type(professions) == "table" and professions or {}) do
+				for _, recipe in pairs(type(profession.recipes) == "table" and profession.recipes or {}) do
+					Add(recipe.out)
+					for _, reagent in ipairs(recipe.r or {}) do Add(reagent.id) end
+				end
+			end
+		end
+		for bag = 0, NUM_BAG_SLOTS or 4 do
+			for slot = 1, Get(C_Container.GetContainerNumSlots, bag) or 0 do
+				local info = Get(C_Container.GetContainerItemInfo, bag, slot)
+				if type(info) == "table" then Add(E.Plain(info.itemID)) end
+			end
+		end
+		local entries = {}
+		for _, id in ipairs(ids) do
+			local name = Get(C_Item.GetItemNameByID, id)
+			if name then
+				entries[#entries + 1] = { id = id, name = name, quality = Get(C_Item.GetItemQualityByID, id) }
+			elseif asked < 300 then
+				asked = asked + 1
+				Call(C_Item.RequestLoadItemDataByID, id)
+			end
+		end
+		-- The loot data's names are English: only on an English client.
+		local LD = rawget(_G, "EldoUI_LootData")
+		local locale = E.PlainCall(GetLocale) or ""
+		if locale:sub(1, 2) == "en" and LD and type(LD.items) == "table" then
+			for id, packed in pairs(LD.items) do
+				if not seen[id] and type(packed) == "string" then
+					local name, quality = packed:match("^([^|]*)|(%d*)")
+					if name and name ~= "" then entries[#entries + 1] = { id = id, name = name, quality = tonumber(quality) } end
+				end
+			end
+		end
+		self.names, self.namesAt = Sniper.NameIndex(entries), now
+		return self.names
+	end
+
+	-- The suggestion list under the box: icon, name in its quality color;
+	-- the arrow keys move, Enter or a click picks.
+	local function CreateSuggest(frame, box)
+		local list = CreateFrame("Frame", nil, frame)
+		list:SetFrameLevel(frame:GetFrameLevel() + 20)
+		list:SetPoint("TOPLEFT", box, "BOTTOMLEFT", 0, -2)
+		list:SetWidth(300)
+		E:SetPanelTemplate(list)
+		list:EnableMouse(true)
+		list:Hide()
+		list.rows = {}
+		for index = 1, SUGGEST_MAX do
+			local row = CreateFrame("Button", nil, list)
+			row:SetHeight(18)
+			row:SetPoint("TOPLEFT", 4, -4 - (index - 1) * 18)
+			row:SetPoint("TOPRIGHT", -4, -4 - (index - 1) * 18)
+			row.icon = row:CreateTexture(nil, "ARTWORK")
+			row.icon:SetSize(16, 16)
+			row.icon:SetPoint("LEFT")
+			E:TrimIcon(row.icon)
+			row.text = Text(row, 12, "LEFT")
+			row.text:SetPoint("LEFT", row.icon, "RIGHT", 4, 0)
+			row.text:SetPoint("RIGHT")
+			row.mark = row:CreateTexture(nil, "BACKGROUND")
+			row.mark:SetAllPoints()
+			AccentTexture(row.mark, E.tokens.pressed)
+			row:SetScript("OnClick", function() if row.entry then Sniper:PickSuggestion(row.entry) end end)
+			row:SetScript("OnEnter", function() list.selected = index; Sniper:PaintSuggest() end)
+			list.rows[index] = row
+		end
+		return list
+	end
+
+	function Sniper:PaintSuggest()
+		local list = self.suggest
+		for index, row in ipairs(list.rows) do
+			local entry = list.entries and list.entries[index]
+			row.entry = entry
+			if entry then
+				row.icon:SetTexture(Get(C_Item.GetItemIconByID, entry.id))
+				row.text:SetText(entry.name)
+				row.text:SetTextColor(QualityColor(entry.quality))
+				row.mark:SetShown(index == list.selected)
+				row:Show()
+			else
+				row:Hide()
+			end
+		end
+	end
+
+	-- The box's text changed: the suggestions for it (none under 3 letters).
+	function Sniper:UpdateSuggest(text)
+		local list = self.suggest
+		list.entries = Sniper.Suggest(self:Names(), text, SUGGEST_MAX)
+		list.selected = list.entries[1] and 1 or nil
+		list:SetHeight(8 + #list.entries * 18)
+		list:SetShown(#list.entries > 0)
+		self:PaintSuggest()
+	end
+
+	function Sniper:MoveSuggest(step)
+		local list = self.suggest
+		local count = #(list.entries or {})
+		if count == 0 then return end
+		list.selected = ((list.selected or 0) - 1 + step) % count + 1
+		self:PaintSuggest()
+	end
+
+	function Sniper:PickSuggestion(entry)
+		self.suggest:Hide()
+		self.search:SetText("")
+		self.search:ClearFocus()
+		if entry then self:AddItem(entry.id) end
+	end
+
 	local function CreateSniperEditor(frame)
 		local editor = CreateFrame("Frame", nil, frame)
 		editor:SetSize(380, 214)
@@ -5763,12 +5955,26 @@ do -- the Sniper's own locals end with its page
 		Tooltip(start, L["Start sniper"], L["Searches your items with Snipe on, one after another, while the auction house stays open. It never buys by itself: each purchase step is a click or a key press of yours."])
 		E:BindOptionsLink(start, { page = "module:Auction" })
 		self.start = start
-		-- These buttons are as wide as their label (in every language and
-		-- text size), so none is cut off.
-		local add = Kit.Button(frame, { text = L["Drop an item to snipe"], minWidth = 120, size = E.tokens.size.body })
-		add:SetPoint("LEFT", start, "RIGHT", 4, 0)
-		add:SetScript("OnClick", function() Sniper:AddCursor() end)
+		-- Type an item's name (suggestions under the box) or drop an item on it.
+		local add = Kit.Input(frame, { width = 210, hint = L["Item name, or drop an item"] })
+		add:SetPoint("LEFT", start, "RIGHT", 8, 0)
 		add:SetScript("OnReceiveDrag", function() Sniper:AddCursor() end)
+		add:HookScript("OnMouseDown", function() if E.PlainCall(GetCursorInfo) == "item" then Sniper:AddCursor() end end)
+		add:HookScript("OnTextChanged", function(box, userInput) if userInput then Sniper:UpdateSuggest(box:GetText()) end end)
+		add:SetScript("OnArrowPressed", function(_, key)
+			if key == "UP" then Sniper:MoveSuggest(-1) elseif key == "DOWN" then Sniper:MoveSuggest(1) end
+		end)
+		add:SetScript("OnEnterPressed", function()
+			local list = Sniper.suggest
+			Sniper:PickSuggestion(list.entries and list.entries[list.selected or 1])
+		end)
+		add:SetScript("OnEscapePressed", function(box) Sniper.suggest:Hide(); box:ClearFocus() end)
+		add:HookScript("OnEditFocusLost", function()
+			C_Timer.After(0.2, function() if Sniper.suggest and not Sniper.search:HasFocus() then Sniper.suggest:Hide() end end)
+		end)
+		Tooltip(add, L["Add an item"], L["Type at least 3 letters of an item's name and pick it from the list (arrow keys and Enter, or a click), or drop an item from your bags here. The names come from your saved prices, the watch list, your recipes and your bags; nothing is asked of the auction house while you type."])
+		self.search = add
+		self.suggest = CreateSuggest(frame, add)
 		self.state = Grey(Text(frame, 12, "LEFT"))
 		self.state:SetPoint("LEFT", add, "RIGHT", 10, 0)
 		local reset = Kit.Button(frame, { text = L["Reset limits"], minWidth = 90, size = E.tokens.size.body })

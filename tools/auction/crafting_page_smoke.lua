@@ -113,6 +113,21 @@ C_Timer.After(0, function()
 			if enter then enter(row) end
 		end
 	end
+	-- The name box: suggestions from the known names, a pick opens the editor.
+	local edited
+	local live, edit = Sniper.Live, Sniper.Edit
+	Sniper.Live = function() return true end
+	Sniper.Edit = function(_, row) edited = row end
+	Sniper.names, Sniper.namesAt = Sniper.NameIndex({ { id = ORE, name = "Iron Ore", quality = 1 }, { id = BAR, name = "Iron Bar", quality = 1 } }), GetTime()
+	Sniper.search:SetText("iron")
+	Sniper:UpdateSuggest("iron")
+	if #(Sniper.suggest.entries or {}) ~= 2 then Fail("no suggestions for iron") end
+	Sniper:MoveSuggest(1)
+	Sniper:PickSuggestion(Sniper.suggest.entries[Sniper.suggest.selected])
+	if not (edited and edited.itemID == ORE) then Fail("a pick did not open the editor") end
+	Sniper.Live, Sniper.Edit = live, edit
+	Sniper.names = nil
+	Sniper:Names()
 	Sniper:ClearLists()
 	if M:GetBuyList("crafting") then Fail("Clear buy list left the list") end
 	-- The bottom tabs' fit runs (the window's size is unknown here: the
