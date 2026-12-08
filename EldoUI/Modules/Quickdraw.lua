@@ -149,7 +149,10 @@ local function Resolve(entry, rankContext)
 			if rankContext and not rankContext.scan and ranks.RankScan then rankContext.scan = ranks:RankScan() end
 			id = ranks:HighestKnownRank(id, rankContext and rankContext.scan) or id
 		end
-		a.type, a.spell = "spell", id
+		-- A collection mount dragged from the spellbook casts by name, like
+		-- the mount entries below (E.MountCastSpell, Core/Safe.lua).
+		local mount = C_MountJournal and E.PlainCall(C_MountJournal.GetMountFromSpell, id)
+		a.type, a.spell = "spell", mount and E.MountCastSpell(id) or id
 		info.icon = C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(id)
 		info.label = C_Spell.GetSpellName and C_Spell.GetSpellName(id) or L["Spell %s"]:format(id)
 		info.available = SpellKnown(id)
@@ -172,7 +175,7 @@ local function Resolve(entry, rankContext)
 	elseif kind == "mount" then
 		local name, spellID, icon, collected = MountInfo(tonumber(value))
 		if not name or not spellID then return nil end
-		a.type, a.spell = "spell", spellID
+		a.type, a.spell = "spell", E.MountCastSpell(spellID)
 		info.icon, info.label, info.available = icon, name, collected and true or false
 	elseif kind == "raidmarker" then
 		local marker = tonumber(value) or 0

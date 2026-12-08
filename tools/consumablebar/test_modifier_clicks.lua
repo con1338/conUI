@@ -11,6 +11,9 @@
 -- Checked: after CreateButton and after ApplySecure (items and a mount spell) the left button finds its action and
 -- its item or spell with no modifier, Shift, Ctrl, Alt and all three; the right button finds none (it opens the
 -- picker); no plain "type1" is left that would win over "*type1" without a modifier.
+-- A collection mount is cast by its name (E.MountCastSpell, cut from EldoUI/Core/Safe.lua): on WoW: Forever the
+-- button did nothing with the spell ID (Paladin's Summon Warhorse 1279399). The ID stays only while the game has
+-- no name for the spell.
 local ROOT = (arg and arg[0] or ""):match("^(.-)tools/consumablebar/") or "./"
 
 local function ReadFile(path)
@@ -71,15 +74,26 @@ function E:SkinHudButton() end -- the shared HUD look (Core/Skin.lua), not teste
 function E:MasqueReSkin() end
 function E:ApplyMover() end
 
+-- The real E.PlainCall and E.MountCastSpell, with a stand-in for the game's spell names.
+local SPELL_NAMES = { [1279399] = "Schlachtross beschwören" }
+local safe = ReadFile("EldoUI/Core/Safe.lua")
+assert(loadstring(table.concat({
+	"local E, C_Spell = ...",
+	"local issecret = function() return false end",
+	Between(safe, "function E.PlainCall(fn, ...)", "-- Several results at once.", "Safe.lua"),
+}, "\n"), "=Safe.lua parts"))(E, { GetSpellName = function(id) return SPELL_NAMES[id] end })
+Check(type(E.MountCastSpell) == "function", "Safe.lua defines E.MountCastSpell")
+
 local consumable = ReadFile("EldoUI/Modules/ConsumableBar.lua")
 local chunk = assert(loadstring(table.concat({
 	"local E, M, CreateFrame, GameTooltip_Hide = ...",
 	"local ShowTooltip = function() end",
 	"local MASQUE_GROUP = 'Consumable Bar'",
 	"local max = math.max",
-	"local function Signature() return 'applied' end",
+	Between(consumable, "local function Signature(chosen)", "-- Item, count and cooldown on every button", "ConsumableBar.lua"),
 	Between(consumable, "function M:CreateButton(category, index)", "function M:BuildBar()", "ConsumableBar.lua"),
 	Between(consumable, "local shapeRequest = 0", "-- Events and lifecycle", "ConsumableBar.lua"),
+	"return Signature",
 }, "\n"), "=ConsumableBar.lua parts"))
 
 local CATEGORIES = {
@@ -93,7 +107,7 @@ local M = {
 }
 function M.ForClass() return true end
 function M:OrderedButtons() return self.buttons end
-chunk(E, M, CreateFrame, function() end)
+local Signature = chunk(E, M, CreateFrame, function() end)
 
 -- What the game would do for this click: the action and the value of `what` (item or spell), or nil.
 local function Resolve(button, name, prefix, suffix)
@@ -123,10 +137,10 @@ end
 ---------------------------------------------------------------------------
 -- After ApplySecure: items and a mount spell
 ---------------------------------------------------------------------------
-M.chosen = { food = { id = 117 }, drink = { id = 159 }, healthPotion = { id = 118 }, mount = { spell = 458 } }
+M.chosen = { food = { id = 117 }, drink = { id = 159 }, healthPotion = { id = 118 }, mount = { spell = 1279399 } }
 M:ApplySecure()
 local expect = { food = { "item", "item", "item:117" }, drink = { "item", "item", "item:159" }, healthPotion = { "item", "item", "item:118" },
-	mount = { "spell", "spell", 458 } }
+	mount = { "spell", "spell", "Schlachtross beschwören" } }
 for _, button in ipairs(M.buttons) do
 	local e = expect[button.key]
 	for _, prefix in ipairs(MODIFIERS) do
@@ -142,6 +156,20 @@ local healthstone
 for _, button in ipairs(M.buttons) do if button.key == "healthstone" then healthstone = button end end
 Check(healthstone and not healthstone.shown and Resolve(healthstone, "item", "ctrl-", "1") == nil,
 	"a button with nothing to use is hidden and has no item, also with a modifier")
+
+-- A mount spell the game has no name for yet keeps its ID. M:Update skips ApplySecure after a bag or item event
+-- while Signature(chosen) equals the applied one: once the name arrives the signature must change, so the button
+-- gets the name with the next event instead of keeping the ID that does nothing.
+M.chosen = { mount = { spell = 458 } }
+M:ApplySecure()
+local mount
+for _, button in ipairs(M.buttons) do if button.key == "mount" then mount = button end end
+Check(mount and Resolve(mount, "spell", "", "1") == 458, "a mount spell without a name keeps its spell ID")
+Check(M.appliedSignature == Signature(M.chosen), "right after ApplySecure the signature matches (no needless re-apply)")
+SPELL_NAMES[458] = "Brauner Hengst"
+Check(Signature(M.chosen) ~= M.appliedSignature, "once the game has the mount's name, the signature changes (the next event re-applies)")
+M:ApplySecure()
+Check(mount and Resolve(mount, "spell", "", "1") == "Brauner Hengst", "after that the button casts the mount by its name")
 
 print(("%d checks passed, %d failed"):format(passed, failed))
 if failed > 0 then os.exit(1) end

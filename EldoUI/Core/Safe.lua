@@ -20,6 +20,8 @@
 --                                  missing, errors or any result is secret
 --   E.PlainCallEach(fn, ...)       fn(...) in a pcall: every result, each secret one as nil;
 --                                  nothing when fn is missing or errors
+--   E.MountCastSpell(spellID)      the "spell" attribute for a secure button that casts a
+--                                  collection mount: its name, the ID while the game has none
 --   E.FrameCheck(frame, method)    frame:IsForbidden(), :IsProtected() or
 --                                  :IsAnchoringRestricted() as plain true or false; a secret
 --                                  or failed answer counts as true (the frame is left alone)
@@ -91,6 +93,17 @@ function E.PlainCall(fn, ...)
 	local ok, value = pcall(fn, ...)
 	if not ok or issecret(value) then return nil end
 	return value
+end
+
+-- The "spell" attribute for a secure button that casts a mount from the
+-- mount collection. On WoW: Forever such a button with the spell ID does
+-- nothing, without a cast or an error (Paladin's Summon Warhorse 1279399,
+-- tried in game 2026-12-08); the same spell by name mounts you. So the
+-- button gets the name, and the ID only while the game has no name for it.
+function E.MountCastSpell(spellID)
+	local name = C_Spell and E.PlainCall(C_Spell.GetSpellName, spellID)
+	if type(name) == "string" and name ~= "" then return name end
+	return spellID
 end
 
 -- Several results at once. select("#") keeps nils in the middle and at

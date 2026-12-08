@@ -678,11 +678,13 @@ function M:FightMouse(fight)
 end
 
 -- What the secure attributes depend on: the chosen item or spell per button.
+-- A mount counts by the value the button casts (E.MountCastSpell): one set
+-- by spell ID while the game had no name yet is set again once it has one.
 local function Signature(chosen)
 	local parts = {}
 	for _, button in ipairs(M.buttons or {}) do
 		local pick = chosen[button.key]
-		parts[#parts + 1] = pick and (pick.spell and ("s" .. tostring(pick.spell)) or ("i" .. tostring(pick.id))) or "-"
+		parts[#parts + 1] = pick and (pick.spell and ("s" .. tostring(E.MountCastSpell(pick.spell))) or ("i" .. tostring(pick.id))) or "-"
 	end
 	return table.concat(parts, ",")
 end
@@ -763,8 +765,9 @@ function M:ApplySecure()
 	for _, button in ipairs(self:OrderedButtons()) do
 		local pick = chosen[button.key]
 		if pick and pick.spell then
+			-- A collection mount casts by name (E.MountCastSpell, Core/Safe.lua).
 			button:SetAttribute("*type1", "spell")
-			button:SetAttribute("spell", pick.spell)
+			button:SetAttribute("spell", E.MountCastSpell(pick.spell))
 			button:SetAttribute("item", nil)
 		else
 			button:SetAttribute("*type1", "item")
