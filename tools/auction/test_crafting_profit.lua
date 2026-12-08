@@ -234,14 +234,14 @@ do
 	ctx.deposit = function() return 100 end
 	local revenue = CP.Revenue(ctx, HELM)
 	Check("revenue: the usual price when it is lower", revenue.price == 9000 and revenue.quick == 9999, revenue.price)
-	Check("revenue: less the cut and the deposit", revenue.net == math.floor(9000 * 0.95) - 100, revenue.net)
+	Check("revenue: less the cut; the deposit comes back with the sale", revenue.net == math.floor(9000 * 0.95) and revenue.deposit == 100, revenue.net)
 	info[HELM].usual = 12000
 	revenue = CP.Revenue(ctx, HELM)
 	Check("revenue: the undercut listing when it is lower", revenue.price == 9999, revenue.price)
 	info[HELM].usual = nil
 	ctx.cut = nil
 	revenue = CP.Revenue(ctx, HELM)
-	Check("revenue: an unknown house keeps 15 %", revenue.cut == 0.15 and revenue.net == math.floor(9999 * 0.85) - 100, revenue.net)
+	Check("revenue: an unknown house keeps 15 %", revenue.cut == 0.15 and revenue.net == math.floor(9999 * 0.85), revenue.net)
 	Check("revenue: the listings of others show the competition", revenue.offers == 2 and revenue.units == 2)
 	info[HELM] = { rows = {}, usual = nil }
 	Check("revenue: no listing and no usual price, no price", CP.Revenue(ctx, HELM) == nil)
@@ -597,6 +597,7 @@ return {
 	-- The core's own locals are inside the page's do-block: wrap it the same way.
 	local chunk = assert(loadstring(SEARCH .. "\ndo\n" .. CORE .. "\nend\n" .. EXPORT, "@EldoUI/Modules/Auction.lua (crafting)"))
 	setfenv(chunk, env)
+	w.env = env
 	w.api = chunk()
 	function w.Answer()
 		local last = w.searches[#w.searches]
@@ -964,7 +965,7 @@ do
 	local german = {
 		{ full = "Einkaufsliste", short = "Einkauf" }, { full = "Schnellverkauf", short = "Schnellverkauf" },
 		{ full = "Unterbotene abbrechen", short = "Unterboten" }, { full = "Sniper", short = "Sniper" },
-		{ full = "Herstellgewinn", short = "Handwerk" },
+		{ full = "Herstellgewinn", short = "Herstellen" },
 	}
 	local function Fits(plan, items)
 		for index, item in ipairs(items) do
@@ -1190,6 +1191,111 @@ do
 	Check("axe: with 20 gold bars the list is 25 ore, 10 stone, 10 flux, 10 leather, no gold", not plan.short and bought[ORE] == 25
 		and bought[STONE_ITEM] == 10 and bought[FLUX] == 10 and bought[LEATHER] == 10 and bought[GOLDBAR] == nil,
 		("%s/%s/%s/%s/%s"):format(tostring(bought[ORE]), tostring(bought[STONE_ITEM]), tostring(bought[FLUX]), tostring(bought[LEATHER]), tostring(bought[GOLDBAR])))
+end
+
+---------------------------------------------------------------------------
+-- The deposit: calibrated, learned, for the picked duration, given back
+-- with the sale
+---------------------------------------------------------------------------
+do
+	local AXE = 3855
+	local w = NewWorld()
+	local rate, learned = w.Crafting.DepositRate(3)
+	Check("deposit: 24 h is 60 % of the vendor price (measured)", math.abs(rate - 0.6) < 1e-9 and not learned, rate)
+	Check("deposit: 8 h is 20 %, 2 h 5 % (in a straight line)", math.abs(w.Crafting.DepositRate(2) - 0.2) < 1e-9
+		and math.abs(w.Crafting.DepositRate(1) - 0.05) < 1e-9)
+	-- The Massive Iron Axe: vendor price 11248; 5 for 24 h cost 33744 in the game.
+	w.sell = { [AXE] = 11248 }
+	local GetItemInfo = w.env.C_Item.GetItemInfo
+	w.env.C_Item.GetItemInfo = function(itemID)
+		if w.sell[itemID] then return "Axe", nil, nil, nil, nil, nil, nil, 1, nil, nil, w.sell[itemID], nil, nil, 0 end
+		return GetItemInfo(itemID)
+	end
+	w.commodity[AXE] = false
+	w.Crafting:SetDuration(3)
+	Check("deposit: the tab's duration is Quick Sell's", w.M.selectedDuration == 3 and w.Crafting.Duration() == 3)
+	local deposit, estimated = w.Crafting.Deposit(AXE)
+	Check("deposit: the axe at 24 h, 67s49 each, an estimate", deposit == 6749 and estimated == true, deposit)
+	w.Crafting:SetDuration(2)
+	Check("deposit: at 8 h a third of it", w.Crafting.Deposit(AXE) == 2250, w.Crafting.Deposit(AXE))
+	-- The game's own deposit teaches the share.
+	Check("learn: from the game's deposit for 5 axes at 24 h", w.M:LearnDeposit(AXE, 3, 5, 33744) == 0.6)
+	w.M:LearnDeposit(AXE, 2, 1, 1687)
+	local r8, l8 = w.Crafting.DepositRate(2)
+	Check("learn: a learned share beats the estimate", l8 == true and math.abs(r8 - 0.15) < 1e-4, r8)
+	w.M.selectedDuration = 2
+	local d8, e8 = w.Crafting.Deposit(AXE)
+	Check("learn: the deposit uses it and is no longer an estimate", d8 == 1688 and e8 == false, d8)
+	Check("learn: saved for the account", w.store.depositRates[2] == 0.15 and w.store.depositRates[3] == 0.6)
+	Check("learn: nonsense is ignored", w.M:LearnDeposit(AXE, 9, 1, 100) == nil and w.M:LearnDeposit(AXE, 3, 1, 0) == nil
+		and w.M:LearnDeposit("x", 3, 1, 100) == nil)
+	w.env.C_Item.GetItemInfo = GetItemInfo
+	Check("static: Quick Sell's price check teaches the share", AUCTION:find("M:LearnDeposit(sell.entry.itemID, self:Duration(), quantity, deposit)", 1, true) ~= nil)
+	Check("static: Blizzard's sell screen teaches it too, read only", AUCTION:find('hooksecurefunc(frame, "UpdateDeposit"', 1, true) ~= nil)
+end
+
+do
+	-- The player's axe: sold at 2g88s69, cost 1g81s20 each, 24 h, 5 % cut.
+	local info = { [3855] = { rows = Rows({ { 28870, 3 } }) }, [BAR] = { vendor = 18120 } }
+	local ctx = NewCtx(info, { minMargin = 0, minCopper = 0 })
+	ctx.deposit = function() return 6749 end
+	local axe = { id = 3498, name = "Massive Iron Axe", result = 3855, count = 1, reagents = { { id = BAR, count = 1 } } }
+	local revenue = CP.Revenue(ctx, 3855)
+	local plan = CP.Plan(ctx, axe, 1, revenue)
+	Check("axe: sells at 2g88s69, 2g74s25 after the cut", revenue.price == 28869 and revenue.net == 27425, revenue.net)
+	Check("axe: 93s05 profit, the deposit comes back", plan.profit == 9305, plan.profit)
+	Check("axe: 67s49 deposit at risk", plan.deposit == 6749 and plan.depositRisk == 6749)
+	Check("axe: the deposit is 73 % of the profit: a warning", plan.depositWarn == true)
+	Check("axe: thresholds on the profit of a sale (margin 51 %)", math.floor(plan.margin) == 51, plan.margin)
+	ctx.deposit = function() return 4652 end
+	Check("warning: just under half the profit, none", CP.Plan(ctx, axe, 1, CP.Revenue(ctx, 3855)).depositWarn == false)
+	ctx.deposit = function() return 4653 end
+	Check("warning: half the profit or more", CP.Plan(ctx, axe, 1, CP.Revenue(ctx, 3855)).depositWarn == true)
+end
+
+---------------------------------------------------------------------------
+-- Use your own materials: on (bags and bank), off (as if you had none)
+---------------------------------------------------------------------------
+do
+	local info = { [BAR] = { rows = Rows({ { 120, 50 } }), have = 3, bags = 1 } }
+	local on = CP.Material(NewCtx(info), BAR, 5, 0, {})
+	Check("own: on, the stock is used", on.have == 3 and on.quantity == 2)
+	local off = CP.Material(NewCtx(info, { ownUse = false }), BAR, 5, 0, {})
+	Check("own: off, everything is bought", off.have == 0 and off.quantity == 5 and off.fromBank == 0)
+	Check("own: on to start", CP.DEFAULTS.ownUse == true and AUCTION:find("craftOwnUse = true,", 1, true) ~= nil)
+	local w = NewWorld()
+	w.M.db.craftOwnUse, w.M.db.craftOwnFree = false, true
+	local settings = w.Crafting.Settings()
+	Check("own: free only while they count", settings.ownUse == false and settings.ownFree == false)
+	w.M.db.craftOwnUse = true
+	Check("own: free again when they count", w.Crafting.Settings().ownFree == true)
+	Check("option: free depends on use", AUCTION:find('key = "craftOwnFree", label = "Count your own materials as free", dependsOn = "craftOwnUse"', 1, true) ~= nil)
+	Check("page: free greyed while off", PAGE:find("self.own:SetEnabledLook(ownUse)", 1, true) ~= nil)
+	-- The buy list without the stock: all of it.
+	Market(w)
+	w.have[ORE] = 40
+	w.M.db.craftOwnUse = false
+	w.Crafting:Check()
+	w.Run(30)
+	local helm
+	for _, entry in ipairs(w.Crafting.list) do if entry.recipe.id == 9001 then helm = entry end end
+	w.Crafting.selected = helm
+	w.Crafting:MakeBuyList(helm)
+	local orders = w.buyLists[#w.buyLists].orders
+	Check("own: off, the 40 ore in the bags are bought anyway", orders[1].itemID == ORE and orders[1].quantity == 4, orders[1].quantity)
+end
+
+do
+	-- The player's gold: 17 bars and 3 gold ore in the bank, Smelt Gold
+	-- learned, no gold listed: 20 bars for 5 axes, nothing to buy.
+	local GOLDBAR, GOLDORE = 3577, 2776
+	local info = { [GOLDBAR] = { rows = {}, have = 17, bags = 0 }, [GOLDORE] = { rows = {}, have = 3, bags = 0 } }
+	local ctx = NewCtx(info)
+	ctx.smeltMap[GOLDBAR] = { id = 3308, name = "Smelt Gold", result = GOLDBAR, count = 1, reagents = { { id = GOLDORE, count = 1 } }, profession = "Mining" }
+	local line = CP.Material(ctx, GOLDBAR, 20, 0, {})
+	Check("gold: 17 bars and 3 own ore smelted make 20", not line.short and line.have == 17 and line.source == "smelt" and line.sub[1].have == 3)
+	Check("gold: nothing on the buy list", #CP.Orders({ materials = { line } }) == 0)
+	Check("gold: the steps say bank and smelt", line.fromBank == 17 and line.sub[1].fromBank == 3)
 end
 
 print(("Crafting profit: %d passed, %d failed"):format(passed, failed))

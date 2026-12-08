@@ -85,6 +85,7 @@ local M = E:NewModule("Auction", {
 		craftMinMargin = 20,        -- a good plan earns at least this percent of what it costs
 		craftMinSilver = 20,        -- and at least this much silver per crafted item
 		craftMaxCrafts = 5,         -- the most crafts one plan counts with
+		craftOwnUse = true,         -- your bags and bank count (off: the plan counts as if you had nothing)
 		craftOwnFree = false,       -- your own materials cost nothing (off: their market value)
 		craftInterval = 2,          -- seconds between two searches of a profit check (at least 2)
 		underprice = 40,
@@ -1842,7 +1843,7 @@ local TAB_TEXT, TAB_TEXT_MIN, TAB_FULL_MIN = 13, 9, 12
 -- Shorter names for a narrow row (a long language, large text); the full
 -- name then shows in the tab's tooltip.
 local TAB_SHORT = E:TranslateValues({ Shopping = E.Key("Shopping"), Selling = E.Key("Quick Sell"), Cancelling = E.Key("Undercuts"),
-	Sniper = E.Key("Sniper"), Crafting = E.Key("Crafting") })
+	Sniper = E.Key("Sniper"), Crafting = E.Key("Make") })
 
 -- Tab fit: begin
 -- The plan for one row: items = { { full = text, short = text } }, room in
@@ -2111,6 +2112,15 @@ do
 				warning:SetTextColor(E:TokenColor("warn"))
 				native[frame] = warning
 				hooksecurefunc(frame, "UpdatePostState", function() UpdateWarning(frame, warning) end)
+				-- The deposit Blizzard's own sell screen shows teaches Crafting
+				-- Profit the deposit's share (items only; read, never posted).
+				if field == "ItemSellFrame" and type(frame.UpdateDeposit) == "function" then
+					hooksecurefunc(frame, "UpdateDeposit", function(self)
+						local location = Get(self.GetItem, self)
+						local itemID = location and Get(C_Item.GetItemID, location)
+						M:LearnDeposit(itemID, Get(self.GetDuration, self), Get(self.GetQuantity, self) or 1, Get(self.GetDepositAmount, self))
+					end)
+				end
 				frame:HookScript("OnShow", function() UpdateWarning(frame, warning) end)
 				frame:HookScript("OnHide", function() warning:SetText("") end)
 				UpdateWarning(frame, warning)
@@ -3971,6 +3981,8 @@ function Selling:Deposit(quantity)
 		deposit = Get(AH.CalculateCommodityDeposit, sell.entry.itemID, self:Duration(), quantity)
 	else
 		deposit = Get(AH.CalculateItemDeposit, sell.location, self:Duration(), quantity)
+		-- Crafting Profit learns the deposit's share of the vendor price.
+		if deposit and sell.entry then M:LearnDeposit(sell.entry.itemID, self:Duration(), quantity, deposit) end
 	end
 	return deposit or 0
 end
@@ -6043,7 +6055,12 @@ do -- the Crafting Profit page's own locals end with its page
 	local CRAFT_MIN_INTERVAL = 2      -- seconds between two searches of a check
 	local CRAFT_ITEM_WAIT = 10        -- ticks an item the game doesn't know yet may wait before it is skipped
 	local BIND_ON_PICKUP, BIND_QUEST = 1, 4
-	local DEPOSIT_SHARE = 0.15        -- estimate: 15 % of the vendor price per 12 hours
+	-- The deposit of an item (not a commodity), as a share of its vendor
+	-- price per hour of the auction: measured on Forever, 24 hours = 60 %
+	-- (5 Massive Iron Axes, 11248 copper each: 33744 copper). 2 and 8 hours
+	-- follow it in a straight line (5 % and 20 %), an estimate until a
+	-- deposit the game computes teaches the real share (M:LearnDeposit).
+	local DEPOSIT_PER_HOUR = 0.025
 
 	Crafting.results = {}   -- [itemID] = { rows, offers, units }: this visit's searches
 	Crafting.list = nil     -- the ranking (CraftProfit.Rank), nil before the first look
@@ -6233,11 +6250,51 @@ do -- the Crafting Profit page's own locals end with its page
 		return count, max(0, min(count, bags))
 	end
 
-	-- The deposit of one unit: the game's own for a commodity, else an
-	-- estimate from the vendor price (the game computes an item's deposit
-	-- only for an item in your bags).
+	-- The auction duration the sums use: Quick Sell's (the one picked this
+	-- visit, else its default), so what is counted is what is posted.
+	function Crafting.Duration()
+		return M.selectedDuration or M.db.duration or 2
+	end
+
+	-- The tab's 2 / 8 / 24 h buttons pick Quick Sell's duration for this
+	-- visit too (the default stays on the options page).
+	function Crafting:SetDuration(index)
+		if not DURATION_HOURS[index] then return end
+		M.selectedDuration = index
+		if self.list then self:Evaluate() else self:Refresh() end
+	end
+
+	-- The deposit's share of the vendor price for a duration: the share the
+	-- game showed (learned, EldoUIDB.auction.depositRates[duration]) or the
+	-- estimate. The second value is true for a learned share.
+	function Crafting.DepositRate(duration)
+		local rates = Store().depositRates
+		local learned = type(rates) == "table" and tonumber(rates[duration])
+		if learned and learned >= 0 and learned < 100 then return learned, true end
+		return DEPOSIT_PER_HOUR * (DURATION_HOURS[duration] or 8), false
+	end
+
+	-- A deposit the game computed for an item to post (Quick Sell's price
+	-- check, Blizzard's sell screen): its share of the vendor price is kept
+	-- for that duration. Only read, never posts. Returns the share.
+	function M:LearnDeposit(itemID, duration, quantity, deposit)
+		if not (Deals.Whole(itemID, 1) and DURATION_HOURS[duration] and Deals.Whole(quantity, 1)) then return end
+		if type(deposit) ~= "number" or deposit <= 0 or deposit >= math.huge then return end
+		local sell = tonumber((select(11, E.PlainCallEach(C_Item.GetItemInfo, itemID))))
+		if not sell or sell <= 0 then return end
+		local rate = floor(deposit / (sell * quantity) * 10000 + 0.5) / 10000
+		local store = Store()
+		store.depositRates = type(store.depositRates) == "table" and store.depositRates or {}
+		store.depositRates[duration] = rate
+		return rate
+	end
+
+	-- The deposit of one unit: the game's own for a commodity, else the
+	-- vendor price times the share (learned or estimated: the game computes
+	-- an item's deposit only for an item in your bags). Second value: true
+	-- for an estimate.
 	function Crafting.Deposit(itemID)
-		local duration = M.db.duration or 2
+		local duration = Crafting.Duration()
 		local target = M.SearchTargetFor(itemID)
 		if target and target.commodity then
 			local deposit = Get(AH.CalculateCommodityDeposit, itemID, duration, 1)
@@ -6246,13 +6303,15 @@ do -- the Crafting Profit page's own locals end with its page
 		-- select() of an item the game doesn't know yet gives nothing at all.
 		local sell = select(11, E.PlainCallEach(C_Item.GetItemInfo, itemID))
 		sell = tonumber(sell) or 0
-		return math.ceil(sell * DEPOSIT_SHARE * (DURATION_HOURS[duration] or 8) / 12), true
+		local rate, learned = Crafting.DepositRate(duration)
+		return math.ceil(sell * rate), not learned
 	end
 
 	function Crafting.Settings()
 		local db = M.db
 		local silver = tonumber(db.craftMinSilver) or 20
-		return CP.Settings({ minMargin = db.craftMinMargin, minCopper = max(0, silver) * 100, maxCrafts = db.craftMaxCrafts, ownFree = db.craftOwnFree })
+		return CP.Settings({ minMargin = db.craftMinMargin, minCopper = max(0, silver) * 100, maxCrafts = db.craftMaxCrafts,
+			ownUse = db.craftOwnUse ~= false, ownFree = db.craftOwnUse ~= false and db.craftOwnFree or false })
 	end
 
 	-- What CraftProfit reads: this visit's listings, the saved usual prices,
@@ -6547,13 +6606,21 @@ do -- the Crafting Profit page's own locals end with its page
 		self.state:SetHeight(28)
 		self.state:SetWordWrap(true)
 		if self.state.SetMaxLines then self.state:SetMaxLines(2) end
+		local use = Kit.Check(frame, L["Use your own materials"],
+			L["On: what this character has in its bags and bank is used first (your other characters don't count). Off: the plan counts as if you had nothing, so everything goes on the buy list or to the vendor."],
+			function(on)
+				M.db.craftOwnUse = on
+				if Crafting.list then Crafting:Evaluate() else Crafting:Refresh() end
+			end)
+		use:SetPoint("TOPRIGHT", -200, -2)
+		self.use = use
 		local own = Kit.Check(frame, L["Count your own materials as free"],
 			L["Off: materials in your bags and bank cost what they would sell for. On: they cost nothing, so the profit looks higher than it is."],
 			function(on)
 				M.db.craftOwnFree = on
 				if Crafting.list then Crafting:Evaluate() end
 			end)
-		own:SetPoint("TOPRIGHT", -250, -2)
+		own:SetPoint("TOPRIGHT", use, "TOPLEFT", -210, 0)
 		self.own = own
 		self.state:SetPoint("RIGHT", own, "LEFT", -8, 0)
 
@@ -6618,6 +6685,20 @@ do -- the Crafting Profit page's own locals end with its page
 
 		self.title = Text(frame, 13, "LEFT", true)
 		self.title:SetPoint("TOPLEFT", 0, -186)
+		-- The auction duration the deposit is counted for (Quick Sell's).
+		self.durationButtons = {}
+		local previous
+		for index = #DURATION_HOURS, 1, -1 do
+			local button = Button(frame, L["%d h"]:format(DURATION_HOURS[index]), 44)
+			if previous then button:SetPoint("RIGHT", previous, "LEFT", -4, 0) else button:SetPoint("TOPRIGHT", 0, -182) end
+			button:SetScript("OnClick", function() Crafting:SetDuration(index) end)
+			Tooltip(button, L["Auction duration"], L["The deposit is counted for this duration. It is Quick Sell's duration for this visit too."])
+			self.durationButtons[index] = button
+			previous = button
+		end
+		self.durationLabel = Grey(Text(frame, 12, "RIGHT"))
+		self.durationLabel:SetPoint("RIGHT", previous, "LEFT", -6, 0)
+		self.title:SetPoint("RIGHT", self.durationLabel, "LEFT", -8, 0)
 		self.title:SetPoint("RIGHT", 0, 0)
 		self.materials = CreateListView(frame, {
 			header = true, itemKind = "crafting",
@@ -6746,8 +6827,13 @@ do -- the Crafting Profit page's own locals end with its page
 			GameTooltip:AddLine(L["Sells at %s each: the lower of the cheapest listing after your undercut (%s) and the usual price (%s)."]:format(
 				Money(revenue.price), revenue.quick and Money(revenue.quick) or "-", revenue.usual and Money(revenue.usual) or "-"), unpack(grey))
 			local _, estimated = self.Deposit(entry.recipe.result)
-			GameTooltip:AddLine((estimated and L["Less the house's cut (%d %%) and a deposit of about %s each."]
-				or L["Less the house's cut (%d %%) and a deposit of %s each."]):format(floor(revenue.cut * 100 + 0.5), Money(revenue.deposit)), unpack(grey))
+			GameTooltip:AddLine(L["Less the house's cut (%d %%)."]:format(floor(revenue.cut * 100 + 0.5)), unpack(grey))
+			GameTooltip:AddLine((estimated and L["Deposit about %s each for %d h: back with the sale, lost when the auction runs out."]
+				or L["Deposit %s each for %d h: back with the sale, lost when the auction runs out."]):format(Money(revenue.deposit),
+				DURATION_HOURS[self.Duration()] or 0), unpack(grey))
+			if entry.plan and entry.plan.depositWarn then
+				GameTooltip:AddLine(L["One round without a sale eats most of the profit."], E:TokenColor("warn"))
+			end
 			if revenue.offers then
 				GameTooltip:AddLine(L["Listed now by others: %d auctions, %d items."]:format(revenue.offers, revenue.units or 0), unpack(grey))
 			else
@@ -6799,7 +6885,12 @@ do -- the Crafting Profit page's own locals end with its page
 			state = L["Not checked in this visit."]
 		end
 		self.state:SetText(state)
-		self.own:SetChecked(M.db.craftOwnFree and true or false)
+		local ownUse = M.db.craftOwnUse ~= false
+		self.use:SetChecked(ownUse)
+		self.own:SetChecked(ownUse and M.db.craftOwnFree and true or false)
+		self.own:SetEnabledLook(ownUse)
+		self.note:SetText(L["Profits are estimates: the auction house doesn't say how much sells."] .. " "
+			.. (ownUse and L["Your bags and bank count, your other characters don't."] or L["Your own materials don't count."]))
 		if not self.frame:IsVisible() then return end
 		self.ranking:SetItems(self.list or {})
 		local entry = self.selected
@@ -6820,6 +6911,10 @@ do -- the Crafting Profit page's own locals end with its page
 			self.steps:SetText("")
 		end
 		self.count:SetText(tostring(crafts))
+		local duration = self.Duration()
+		for index, button in pairs(self.durationButtons) do Kit.SetButtonSelected(button, index == duration) end
+		local _, learned = self.DepositRate(duration)
+		self.durationLabel:SetText((learned and L["Deposit for %d h:"] or L["Deposit for %d h (estimated):"]):format(DURATION_HOURS[duration] or 0))
 		self.fewer:SetEnabled(entry ~= nil and crafts > 1)
 		self.more:SetEnabled(entry ~= nil and crafts < most)
 		-- How far it pays, then the buy list's sums or why there is none.
@@ -6834,6 +6929,9 @@ do -- the Crafting Profit page's own locals end with its page
 			if kind == "anyway" then parts[#parts + 1] = L["misses your thresholds: %s"]:format(self.ReasonText(entry) or CP.Reason(chosen, settings) or "") end
 			parts[#parts + 1] = L["buy list: %d items, at most %s"]:format(#orders, Money(total))
 			if #vendor > 0 then parts[#parts + 1] = L["%d at a vendor"]:format(#vendor) end
+			if chosen.deposit > 0 then
+				parts[#parts + 1] = (chosen.depositWarn and L["deposit at risk %s each (most of the profit)"] or L["deposit at risk %s each"]):format(Money(chosen.deposit))
+			end
 		elseif entry and self.stale then
 			parts[#parts + 1] = L["check profit first"]
 		elseif entry then
@@ -7339,10 +7437,24 @@ M.options = {
 		desc = "A plan is good only when each crafted item earns at least this much silver after the house's cut and the deposit (100 silver = 1 gold). The box takes up to 1000 gold." },
 	{ type = "range", key = "craftMaxCrafts", label = "Most crafts per recipe", min = 1, max = 100, step = 1,
 		desc = "The most crafts one plan counts with. Fewer when the listed materials run out or dearer listings would miss the two minimums." },
-	{ type = "toggle", key = "craftOwnFree", label = "Count your own materials as free",
+	{ type = "toggle", key = "craftOwnUse", label = "Use your own materials",
+		desc = "On: what this character has in its bags and bank is used first (your other characters don't count). Off: the plan counts as if you had nothing, so everything goes on the buy list or to the vendor." },
+	{ type = "toggle", key = "craftOwnFree", label = "Count your own materials as free", dependsOn = "craftOwnUse",
 		desc = "Off: materials in your bags and bank cost what they would sell for. On: they cost nothing, so the profit looks higher than it is." },
 	{ type = "range", key = "craftInterval", label = "Profit check interval", unit = "s", min = 2, max = 30, step = 1,
 		desc = "Seconds between two searches of a profit check. Each search also waits for the game's auction house throttle." },
+	{ type = "description", label = function()
+		local count = 0
+		for _ in pairs(Store().vendorItems) do count = count + 1 end
+		return L["Materials marked buy at a vendor: %d."]:format(count)
+	end },
+	{ type = "execute", confirm = true, label = "Reset vendor marks", desc = "Every material you marked buy at a vendor goes back to the auction house.",
+		func = function()
+			local count = 0
+			for _ in pairs(Store().vendorItems) do count = count + 1 end
+			wipe(Store().vendorItems)
+			M:Print(L["%d vendor marks reset."]:format(count))
+		end },
 	{ type = "header", label = "Tooltip" },
 	{ type = "toggle", key = "tooltip", label = "Auction price line",
 		disabled = function()

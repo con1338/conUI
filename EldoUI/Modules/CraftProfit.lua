@@ -13,14 +13,18 @@
 --   * Materials are bought from the listings that are there, row by row
 --     from the cheapest, never at an average. Vendor materials (flux, coal)
 --     cost the vendor price and are marked "buy at a vendor".
---   * Your own stock (bags and bank) is used first but costs its market
+--   * Your own stock (bags and bank; "Use your own materials", on to start)
+--     is used first but costs its market
 --     value (the lowest of the current price, the usual price and a vendor's
 --     price), unless the player ticks "Count your own materials as free".
 --   * A material a learned recipe makes (a bar from ore) is smelted when
 --     buying the ore and smelting it costs less than buying the bars.
 --   * The product sells at the lower of the current lowest price after
 --     Quick Sell's undercut and the usual price, less the house's cut
---     (unknown house: 15 %, as the Sniper counts) and the deposit.
+--     (unknown house: 15 %, as the Sniper counts). The deposit comes back
+--     with a sale (the game's sold-auction mail pays bid + deposit - cut),
+--     so it is not taken off the profit; it is the risk of a round without
+--     a sale, shown per item, with a warning when it eats half the profit.
 --   * Materials the player marked "buy at a vendor" never go on the buy
 --     list: they cost the vendor's price, or an estimate from the auction
 --     house when no vendor price is known yet.
@@ -42,7 +46,7 @@ E.CraftProfit = CP
 local floor, ceil, max, min = math.floor, math.ceil, math.max, math.min
 local HUGE = math.huge
 
-CP.DEFAULTS = { minMargin = 20, minCopper = 2000, maxCrafts = 5, ownFree = false }
+CP.DEFAULTS = { minMargin = 20, minCopper = 2000, maxCrafts = 5, ownUse = true, ownFree = false }
 -- The house's cut when the house is unknown (the Sniper's Cut does the same).
 CP.UNKNOWN_CUT = 0.15
 local COPPER_PER_GOLD = 10000
@@ -134,7 +138,8 @@ end
 function CP.Material(ctx, itemID, need, depth, used)
 	local info = ctx.info(itemID) or {}
 	local line = { id = itemID, need = need, have = 0, haveValue = 0, buy = 0, buyCost = 0, cost = 0, name = info.name }
-	local stock = max(0, (info.have or 0) - (used[itemID] or 0))
+	-- ownUse off: the plan counts as if you had none of it.
+	local stock = ctx.settings.ownUse == false and 0 or max(0, (info.have or 0) - (used[itemID] or 0))
 	local have = min(stock, need)
 	used[itemID] = (used[itemID] or 0) + have
 	line.have = have
@@ -223,8 +228,9 @@ end
 ---------------------------------------------------------------------------
 -- What one unit of the product brings: the lower of the current lowest
 -- price after the undercut (ctx.undercut, Quick Sell's rule) and the usual
--- price, less the cut and the deposit (ctx.deposit, per unit). Nil when it
--- has no price at all. offers/units: other sellers' listings now (nil when
+-- price, less the cut. deposit (ctx.deposit, per unit) comes back with the
+-- sale and is only at risk when the auction runs out. Nil when it has no
+-- price at all. offers/units: other sellers' listings now (nil when
 -- the product was not searched).
 function CP.Revenue(ctx, itemID)
 	local info = ctx.info(itemID) or {}
@@ -237,7 +243,7 @@ function CP.Revenue(ctx, itemID)
 	local cut = ctx.cut or CP.UNKNOWN_CUT
 	local deposit = ctx.deposit and ctx.deposit(itemID) or 0
 	return { price = price, quick = quick, usual = usual, cut = cut, deposit = deposit,
-		net = floor(price * (1 - cut)) - deposit, offers = info.offers, units = info.units }
+		net = floor(price * (1 - cut)), offers = info.offers, units = info.units }
 end
 
 ---------------------------------------------------------------------------
@@ -264,6 +270,11 @@ function CP.Plan(ctx, recipe, crafts, revenue)
 		plan.margin = plan.profit > 0 and HUGE or 0
 	end
 	plan.perUnit = plan.units > 0 and plan.profit / plan.units or 0
+	-- The deposit of one round: lost only when nothing sells. A warning when
+	-- one such round eats half the profit per item or more.
+	plan.deposit = revenue.deposit or 0
+	plan.depositRisk = plan.deposit * plan.units
+	plan.depositWarn = plan.deposit > 0 and plan.deposit >= 0.5 * max(plan.perUnit, 0)
 	-- The worst case: every unit on the buy list at its order's maxUnit (the
 	-- highest unit price planned for that item over all its lines).
 	local _, total = CP.Orders(plan)
