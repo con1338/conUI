@@ -1298,5 +1298,57 @@ do
 	Check("gold: the steps say bank and smelt", line.fromBank == 17 and line.sub[1].fromBank == 3)
 end
 
+---------------------------------------------------------------------------
+-- The crafts picked, kept per recipe; many recipes counted over frames
+---------------------------------------------------------------------------
+do
+	local w = NewWorld()
+	Market(w)
+	w.M.db.craftMinMargin = 0
+	w.Crafting:Check()
+	w.Run(30)
+	local helm, smelt
+	for _, entry in ipairs(w.Crafting.list) do
+		if entry.recipe.id == 9001 then helm = entry elseif entry.recipe.id == 3307 then smelt = entry end
+	end
+	w.Crafting.selected = helm
+	w.Crafting:SetCrafts(3)
+	Check("picked: 3 crafts of the helm", w.Crafting:Crafts() == 3)
+	w.Crafting.selected = smelt
+	Check("picked: another recipe starts with 1", w.Crafting:Crafts() == 1)
+	w.Crafting:SetCrafts(2)
+	w.Crafting.selected = helm
+	Check("picked: back on the helm, its 3 again", w.Crafting:Crafts() == 3)
+	w.Crafting:Evaluate()
+	Check("picked: kept through a new ranking", w.Crafting.selected.recipe.id == 9001 and w.Crafting:Crafts() == 3)
+	Check("picked: in memory only", w.store.picked == nil and AUCTION:find("Crafting.picked = {}", 1, true) ~= nil)
+end
+
+do
+	-- 80 recipes: counted 25 per frame, the ranking when all are done.
+	local w = NewWorld()
+	local recipes = {}
+	for i = 1, 80 do recipes[10000 + i] = { name = ("Thing %02d"):format(i), out = 20000 + i, n = 1, r = { { id = BAR, count = 1 } } } end
+	w.store.known["Tester - Realm"].Many = { recipes = recipes }
+	w.Crafting:Evaluate()
+	Check("frames: not all at once", w.Crafting.list == nil and w.Crafting.evaluating ~= nil)
+	w.Advance(0.1)
+	Check("frames: done after a few frames", w.Crafting.list and #w.Crafting.list == 83 and w.Crafting.evaluating == nil,
+		w.Crafting.list and #w.Crafting.list)
+	-- A newer count wins over one still running.
+	local ranked, Ranked = 0, w.Crafting.Ranked
+	w.Crafting.Ranked = function(self, list) ranked = ranked + 1; return Ranked(self, list) end
+	w.Crafting:Evaluate()
+	local first = w.Crafting.evaluating
+	w.Crafting:Evaluate()
+	Check("frames: a newer count replaces the running one", w.Crafting.evaluating ~= first)
+	w.Advance(0.1)
+	Check("frames: one ranking in the end, the older count dropped", #w.Crafting.list == 83 and ranked == 1, ranked)
+	-- Few recipes: at once.
+	local few = NewWorld()
+	few.Crafting:Evaluate()
+	Check("frames: a few recipes at once", few.Crafting.list and #few.Crafting.list == 3)
+end
+
 print(("Crafting profit: %d passed, %d failed"):format(passed, failed))
 os.exit(failed == 0 and 0 or 1)

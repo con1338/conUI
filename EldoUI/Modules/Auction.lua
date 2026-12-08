@@ -6556,17 +6556,42 @@ do -- the Crafting Profit page's own locals end with its page
 		return ctx
 	end
 
-	-- The ranking from the listings read so far.
+	-- The ranking from the listings read so far. Up to EVALUATE_STEP
+	-- recipes are counted at once; more are counted EVALUATE_STEP per frame,
+	-- so opening the tab with many recipes never stalls the game (the old
+	-- ranking stays until the new one is done).
+	local EVALUATE_STEP = 25
 	function Crafting:Evaluate()
 		local recipes = self:Recipes()
+		local ctx = self:Context(recipes)
+		local token = {}
+		self.evaluating = token
+		local list, index = {}, 0
+		local function Step()
+			if self.evaluating ~= token then return end
+			for _ = 1, EVALUATE_STEP do
+				index = index + 1
+				local recipe = recipes[index]
+				if not recipe then
+					self.evaluating = nil
+					return self:Ranked(CP.Sort(list))
+				end
+				list[#list + 1] = CP.Evaluate(ctx, recipe)
+			end
+			C_Timer.After(0, Step)
+		end
+		Step()
+	end
+
+	-- A new ranking: the selected recipe stays selected.
+	function Crafting:Ranked(list)
 		local selected = self.selected and self.selected.recipe.id
-		self.list = CP.Rank(self:Context(recipes), recipes)
+		self.list = list
 		self.selected = nil
-		for _, entry in ipairs(self.list) do
+		for _, entry in ipairs(list) do
 			if entry.recipe.id == selected then self.selected = entry end
 		end
-		self.selected = self.selected or (self.list[1] and self.list[1].status == "good" and self.list[1]) or nil
-		if not self.selected or self.selected.recipe.id ~= selected then self.crafts = 1 end
+		self.selected = self.selected or (list[1] and list[1].status == "good" and list[1]) or nil
 		self:SetCrafts(self:Crafts())
 	end
 
@@ -6580,16 +6605,20 @@ do -- the Crafting Profit page's own locals end with its page
 		return CP.Budget(left, M:SniperRoom())
 	end
 
-	-- The number of crafts picked for the selected recipe (1 to start).
+	-- The number of crafts picked for the selected recipe: kept per recipe
+	-- for the session (in memory only), 1 for a recipe not picked yet.
+	Crafting.picked = {}
 	function Crafting:Crafts()
-		return self.crafts or 1
+		local recipe = self.selected and self.selected.recipe.id
+		return recipe and self.picked[recipe] or 1
 	end
 
 	-- Picks a number of crafts: 1 up to the most a buy list may have
 	-- (CraftProfit.MostChoice), 1 when none may.
 	function Crafting:SetCrafts(crafts)
 		local most = max(1, CP.MostChoice(self.selected, self.Settings()))
-		self.crafts = min(most, max(1, floor(tonumber(crafts) or 1)))
+		local recipe = self.selected and self.selected.recipe.id
+		if recipe then self.picked[recipe] = min(most, max(1, floor(tonumber(crafts) or 1))) end
 		self:Refresh()
 	end
 
@@ -6877,7 +6906,6 @@ do -- the Crafting Profit page's own locals end with its page
 					sort = function(entry) return entry.offers or -1 end },
 			},
 			onClick = function(entry)
-				if Crafting.selected ~= entry then Crafting.crafts = 1 end
 				Crafting.selected = entry
 				Crafting:SetCrafts(Crafting:Crafts())
 			end,

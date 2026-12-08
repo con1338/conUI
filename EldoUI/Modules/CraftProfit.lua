@@ -379,6 +379,11 @@ end
 function CP.Rank(ctx, recipes)
 	local list = {}
 	for _, recipe in ipairs(recipes or {}) do list[#list + 1] = CP.Evaluate(ctx, recipe) end
+	return CP.Sort(list)
+end
+
+-- The ranking's order (in place): good plans first, largest profit first.
+function CP.Sort(list)
 	table.sort(list, function(a, b)
 		if a.status ~= b.status then return ORDER[a.status] < ORDER[b.status] end
 		local pa, pb = a.plan and a.plan.profit or -HUGE, b.plan and b.plan.profit or -HUGE
