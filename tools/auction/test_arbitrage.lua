@@ -101,8 +101,8 @@ do
 	Check("static: the page searches in one place only", searches == 1, searches)
 	Check("static: the page hands purchases only to the arbitrage buy list",
 		select(2, PAGE_CODE:gsub('M:SetBuyList%("arbitrage"', "")) == 1 and select(2, PAGE_CODE:gsub("SetBuyList", "")) == 1)
-	Check("static: the page's full scan only from a click", select(2, PAGE_CODE:gsub("M:FullScan%(", "")) == 1
-		and PAGE_CODE:find('scan:SetScript("OnClick", function() M:FullScan() end)', 1, true) ~= nil)
+	Check("static: the page's full scan is the shared button (a click)", select(2, PAGE_CODE:gsub("M:FullScan%(", "")) == 0
+		and select(2, PAGE_CODE:gsub("M:FullScanButton%(frame", "")) == 1)
 	-- The page's actions only from a click: each call stands in the handler
 	-- of the last SetScript before it, an OnClick (or a list's onClick).
 	for _, action in ipairs({ "Check", "MakeBuyList", "RaiseLimit", "OpenSell", "RemoveBought", "TogglePick" }) do

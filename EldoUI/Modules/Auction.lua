@@ -1684,10 +1684,10 @@ local function SameItemKey(searched, got)
 	return true
 end
 
--- A search of the player's own is on its way or waits for the throttle:
--- the Sniper lets it go first.
+-- A search of the player's own is on its way or waits for the throttle,
+-- or a full scan is asked for or read: the Sniper lets it go first.
 local function SearchBusy()
-	return itemSearch ~= nil or waiter ~= nil
+	return itemSearch ~= nil or waiter ~= nil or (M.FullScanBusy ~= nil and M:FullScanBusy() == true)
 end
 
 ---------------------------------------------------------------------------
@@ -2128,6 +2128,7 @@ function M:ShowPage(name)
 	if name ~= "Selling" then self:ClearStatus("selling") end
 	self:UpdateMoney()
 	self:UpdateTabStates()
+	self:UpdateScanButton()
 	if pages[name].OnShow then pages[name]:OnShow() end
 end
 
@@ -2542,6 +2543,11 @@ end
 local FULL_SCAN_COOLDOWN = 15 * 60
 local fullScan -- { requested = true } or { index, count, batch } while reading
 
+-- A full scan is asked for or read: the Sniper and the profit checks wait.
+function M:FullScanBusy()
+	return fullScan ~= nil
+end
+
 local function LastFullScan()
 	local store = Store()
 	store.fullScan = store.fullScan or {}
@@ -2564,6 +2570,12 @@ end
 
 function M:FullScan()
 	if not ScanSupported() then return end
+	-- A Sniper purchase step still open (a price to confirm, a purchase
+	-- without its answer): the scan waits for the player's next click.
+	if Sniper:PurchaseOpen() then
+		self:SetStatus(L["A Sniper purchase is still open: buy or cancel it first, then click Full scan again."])
+		return
+	end
 	local market = RealmKey()
 	if not market then
 		self:SetStatus(L["The full scan isn't available right now."])
@@ -2578,8 +2590,11 @@ function M:FullScan()
 	fullScan = requested
 	WhenReady(function()
 		if fullScan ~= requested then return end
-		if requested.market ~= RealmKey() then
+		if requested.market ~= RealmKey() or Sniper:PurchaseOpen() then
 			fullScan = nil
+			if requested.market == RealmKey() then
+				M:SetStatus(L["A Sniper purchase is still open: buy or cancel it first, then click Full scan again."])
+			end
 			M:UpdateScanButton()
 			return
 		end
@@ -2679,7 +2694,10 @@ local function ReadReplicate()
 	if scan.index >= scan.count then
 		local items = FinishScan(scan)
 		fullScan = nil
-		M:SetStatus(L["Full scan done: %s listings, prices for %s items saved."]:format(Abbreviate(scan.count), Abbreviate(items)))
+		local text = L["Full scan done: %s listings, prices for %s items saved."]:format(Abbreviate(scan.count), Abbreviate(items))
+		-- On the Sniper tab: its limits in percent of the usual price follow.
+		if M.current == "Sniper" then text = text .. " " .. L["The usual prices and the Sniper's percent limits include it now."] end
+		M:SetStatus(text)
 		M:UpdateScanButton()
 		return
 	end
@@ -2722,10 +2740,59 @@ function M:StopFullScan()
 	self:UpdateScanButton()
 end
 
+-- The full scan buttons of the Shopping List, Sniper and AH Comparison
+-- tabs: one click is one M:FullScan. The label shows the minutes left of
+-- the 15-minute lock; while a scan is asked for or read the buttons are
+-- grey. A slow ticker updates the minutes while the window is open (it
+-- only redraws the labels and asks the auction house for nothing).
+do -- the full scan buttons' own locals
+local scanButtons, scanTicker = {}, nil
+
+function M:FullScanButton(parent, width)
+	local button = Button(parent, L["Full scan"], width or 100)
+	button:SetScript("OnClick", function() M:FullScan() end)
+	button:HookScript("OnEnter", function(b)
+		GameTooltip:SetOwner(b, "ANCHOR_TOP")
+		GameTooltip:AddLine(L["Full scan"])
+		GameTooltip:AddLine(L["Asks the auction house once for every listing and saves the lowest price of each item. Blizzard allows one full scan every 15 minutes."], Kit.TEXT[1], Kit.TEXT[2], Kit.TEXT[3], true)
+		GameTooltip:AddLine(L["Not the Sniper's scan, which searches only the items you watch."], E:TokenColor("secondary", true))
+		local wait = M:FullScanWait()
+		if wait > 0 then GameTooltip:AddLine(L["Possible again in %d min."]:format(math.ceil(wait / 60)), E:TokenColor("warn")) end
+		if fullScan then GameTooltip:AddLine(L["A full scan is under way."], E:TokenColor("warn")) end
+		local last = M:LastFullScanInfo()
+		if last and last.partial then
+			GameTooltip:AddLine(L["The last full scan stopped when the auction house closed. The prices read until then are saved."], E:TokenColor("secondary", true))
+		end
+		GameTooltip:Show()
+	end)
+	button:HookScript("OnLeave", GameTooltip_Hide)
+	scanButtons[#scanButtons + 1] = button
+	self:UpdateScanButton()
+	return button
+end
+
+-- "Full scan", or "Full scan (12 min)" while the lock lasts.
+function M:FullScanLabel()
+	local wait = self:FullScanWait()
+	if wait > 0 then return L["Full scan (%d min)"]:format(math.ceil(wait / 60)) end
+	return L["Full scan"]
+end
+
 function M:UpdateScanButton()
-	local button = Shopping.scanButton
-	if not button then return end
-	button:SetEnabled(ScanSupported() and true or false)
+	local label, enabled = self:FullScanLabel(), ScanSupported() and true or false
+	for _, button in ipairs(scanButtons) do
+		button:SetText(label)
+		button:SetEnabled(enabled)
+	end
+	local frame = AuctionHouseFrame
+	local open = frame ~= nil and E.PlainCall(frame.IsShown, frame) == true
+	if open and #scanButtons > 0 and self:FullScanWait() > 0 then
+		if not scanTicker then scanTicker = C_Timer.NewTicker(20, function() M:UpdateScanButton() end) end
+	elseif scanTicker then
+		scanTicker:Cancel()
+		scanTicker = nil
+	end
+end
 end
 
 ---------------------------------------------------------------------------
@@ -3447,22 +3514,8 @@ function Shopping:Create(frame)
 	add:SetPoint("LEFT", search, "RIGHT", 4, 0)
 	add:SetScript("OnClick", function() Shopping:AddTerm(box:GetText()) end)
 	Tooltip(add, L["Add to list"], L["Adds the search term to the selected shopping list."])
-	local scan = Button(frame, L["Full scan"], 90)
+	local scan = M:FullScanButton(frame, 130)
 	scan:SetPoint("LEFT", add, "RIGHT", 4, 0)
-	scan:SetScript("OnClick", function() M:FullScan() end)
-	scan:HookScript("OnEnter", function(b)
-		GameTooltip:SetOwner(b, "ANCHOR_TOP")
-		GameTooltip:AddLine(L["Full scan"])
-		GameTooltip:AddLine(L["Asks the auction house once for every listing and saves the lowest price of each item. Blizzard allows one full scan every 15 minutes."], Kit.TEXT[1], Kit.TEXT[2], Kit.TEXT[3], true)
-		local wait = M:FullScanWait()
-		if wait > 0 then GameTooltip:AddLine(L["Possible again in %d min."]:format(math.ceil(wait / 60)), E:TokenColor("warn")) end
-		local last = M:LastFullScanInfo()
-		if last and last.partial then
-			GameTooltip:AddLine(L["The last full scan stopped when the auction house closed. The prices read until then are saved."], E:TokenColor("secondary", true))
-		end
-		GameTooltip:Show()
-	end)
-	scan:HookScript("OnLeave", GameTooltip_Hide)
 	self.scanButton = scan
 
 	-- Side: lists / recent
@@ -4993,6 +5046,17 @@ do -- the Sniper's own locals end with its page
 			and not E:StandsBack(M, "tabs")
 	end
 
+	-- A purchase step is open: a price to confirm, or a purchase sent and
+	-- still without its answer (one that ran out no longer counts). A full
+	-- scan doesn't start meanwhile.
+	function Sniper:PurchaseOpen()
+		if self.purchase then return true end
+		for _, purchase in ipairs(self.sent) do
+			if not purchase.expired then return true end
+		end
+		return false
+	end
+
 	-- Start (a click): searches begin with the next tick.
 	function Sniper:Start()
 		if self.running or not self:Usable() then return end
@@ -6284,8 +6348,14 @@ do -- the Sniper's own locals end with its page
 		reset:SetPoint("TOPRIGHT", 0, -2)
 		reset:SetScript("OnClick", function() Sniper:ResetLimits() end)
 		Tooltip(reset, L["Reset limits"], L["Starts the session's spending and each item's most units and gold from zero. A reload does the same."])
+		-- The full scan (all listings, every 15 minutes) next to the Sniper's
+		-- own buttons; its label says "Full scan", the Sniper's key scans
+		-- only the watched items.
+		local scanAll = M:FullScanButton(frame, 130)
+		scanAll:SetPoint("RIGHT", reset, "LEFT", -6, 0)
+		self.fullScan = scanAll
 		self.session = Text(frame, 12, "RIGHT")
-		self.session:SetPoint("RIGHT", reset, "LEFT", -8, 0)
+		self.session:SetPoint("RIGHT", scanAll, "LEFT", -8, 0)
 
 		self.targets = CreateListView(frame, {
 			header = true,
@@ -8161,13 +8231,6 @@ do -- the AH Comparison page's own locals end with its page
 		return lines
 	end
 
-	-- The full scan button's line: when the next full scan is allowed.
-	function Compare.ScanWaitText()
-		local wait = M:FullScanWait()
-		if wait > 0 then return L["Full scan again in %d min"]:format(math.ceil(wait / 60)) end
-		return L["Full scan ready"]
-	end
-
 	function Compare:OnShow()
 		if self.running then return self:Refresh() end
 		self:Evaluate()
@@ -8216,16 +8279,13 @@ do -- the AH Comparison page's own locals end with its page
 		end)
 		Tooltip(check, L["Check now"], L["Searches the most promising items of the ranking once each, one after another, while the auction house stays open. It never buys: a buy list goes to the Sniper, where each purchase is a press of yours."])
 		self.check = check
-		local scan = Button(frame, L["Full scan"], 100)
+		-- The full scan's listings count as this visit's for the comparison.
+		local scan = M:FullScanButton(frame, 130)
 		scan:SetPoint("LEFT", check, "RIGHT", 6, 0)
-		scan:SetScript("OnClick", function() M:FullScan() end)
-		Tooltip(scan, L["Full scan"], L["Asks the auction house for every listing at once (allowed once every 15 minutes). Its listings count as this visit's for the comparison."])
 		self.scan = scan
-		self.scanWait = Grey(Text(frame, 12, "LEFT"))
-		self.scanWait:SetPoint("LEFT", scan, "RIGHT", 8, 0)
 		self.state = Grey(Text(frame, 12, "RIGHT"))
 		self.state:SetPoint("TOPRIGHT", 0, -8)
-		self.state:SetPoint("LEFT", self.scanWait, "RIGHT", 10, 0)
+		self.state:SetPoint("LEFT", scan, "RIGHT", 10, 0)
 		self.state:SetWordWrap(false)
 
 		self.overviewText = Text(frame, 12, "LEFT")
@@ -8448,8 +8508,7 @@ do -- the AH Comparison page's own locals end with its page
 		self.check:SetText(self.running and L["Cancel"] or L["Check now"])
 		Kit.SetButtonKind(self.check, self.running and "danger" or "primary")
 		self.check:SetEnabled(self.running or (M:TabsUsable() and not self.evaluating and self.candidates ~= nil and #self.candidates > 0))
-		self.scan:SetEnabled(M:CanFullScan() and M:FullScanWait() == 0 and not self.running)
-		self.scanWait:SetText(self.ScanWaitText())
+		M:UpdateScanButton()
 		local state
 		local list = self.list
 		if self.running then
@@ -9088,7 +9147,7 @@ M.options = {
 		Store().known = nil
 		M:Print(L["Recipes forgotten."])
 	end },
-	{ type = "description", label = "Full scan (Shopping List tab) asks the auction house for every listing at once. The game allows it once every 15 minutes." },
+	{ type = "description", label = "Full scan (Shopping List, Sniper and AH Comparison tabs) asks the auction house for every listing at once. The game allows it once every 15 minutes, and it waits while a Sniper purchase is open." },
 	{ type = "header", label = "Look" },
 	{ type = "range", unit = "px", key = "rowHeight", label = "Row height", min = 16, max = 28, step = 1, desc = "Height of every list row." },
 	{ type = "range", unit = "px", key = "iconSize", label = "Bag icon size (Quick Sell)", min = 26, max = 48, step = 1, desc = "Size of the item icons in the Quick Sell tab." },

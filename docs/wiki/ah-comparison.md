@@ -10,7 +10,7 @@ Yes. conUI already keeps the prices of every auction house apart: each house has
 
 ## In the game
 
-1. **Scan both houses once.** At your faction's auctioneer click **Full scan** (on this tab or the Shopping List tab), then do the same at a neutral auctioneer, or the other way round. The game allows a full scan once every 15 minutes; the tab shows when the next one is possible. A usual price needs prices from at least 3 days, so scan on a few days.
+1. **Scan both houses once.** At your faction's auctioneer click **Full scan** (on this tab, the Shopping List tab or the Sniper tab), then do the same at a neutral auctioneer, or the other way round. The game allows a full scan once every 15 minutes; the tab shows when the next one is possible. A usual price needs prices from at least 3 days, so scan on a few days.
 2. Open the **AH Comparison** tab. The overview at the top shows both houses: how many items have a price, how old the newest price is and when the last full scan ran, then what to do next (*Scan once there*, *The prices there are older than 24 h*, *Click Check now*).
 3. The ranking **Buy here, sell there** starts at once from the saved prices, marked *not current*: no buy list comes from saved prices.
 4. Click **Check now**. The most promising items (40 to start) are searched once each, one after another, at most one every 2 seconds, while the auction house stays open; the same button cancels, and closing the auction house stops the check. A **full scan in this visit** works as well: its listings count as this visit's. Whichever of the two came last is the source.
