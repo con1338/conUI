@@ -1721,10 +1721,29 @@ local RAIL_PAD = 2
 -- The status line at the panel's foot. owner names who wrote it ("selling"
 -- for the price check of the item in the sell slot), so that part can take
 -- its own text away again without wiping a scan or a post message.
+-- The whole status line as a tooltip of `tip` (the frame over it) while
+-- the line is cut; else no tooltip of its own. A field, not a local: the
+-- file's main chunk is at Lua's limit of 200 locals.
+function M.StatusTip(tip)
+	local text = M.panel and M.panel.status
+	if not text then return end
+	if not (text.IsTruncated and E.PlainCall(text.IsTruncated, text) == true) then
+		if GameTooltip:IsOwned(tip) then GameTooltip:Hide() end
+		return
+	end
+	GameTooltip:SetOwner(tip, "ANCHOR_TOP")
+	GameTooltip:AddLine(text:GetText(), Kit.TEXT[1], Kit.TEXT[2], Kit.TEXT[3], true)
+	GameTooltip:Show()
+end
+
 function M:SetStatus(text, owner)
 	if not self.panel then return end
 	self.panel.status:SetText(text or "")
 	self.statusOwner = text and text ~= "" and owner or nil
+	-- The pointer rests on the line: its tooltip follows the new text
+	-- (the full scan's percent changes while you read it).
+	local tip = self.panel.statusTip
+	if tip and tip:IsVisible() and tip:IsMouseOver() then M.StatusTip(tip) end
 end
 
 function M:ClearStatus(owner)
@@ -1872,13 +1891,7 @@ function M:CreatePanel()
 	statusTip:SetAllPoints(panel.status)
 	statusTip:SetMouseMotionEnabled(true)
 	if statusTip.SetMouseClickEnabled then statusTip:SetMouseClickEnabled(false) end
-	statusTip:SetScript("OnEnter", function(tip)
-		local text = panel.status
-		if not (text.IsTruncated and E.PlainCall(text.IsTruncated, text) == true) then return end
-		GameTooltip:SetOwner(tip, "ANCHOR_TOP")
-		GameTooltip:AddLine(text:GetText(), Kit.TEXT[1], Kit.TEXT[2], Kit.TEXT[3], true)
-		GameTooltip:Show()
-	end)
+	statusTip:SetScript("OnEnter", M.StatusTip)
 	statusTip:SetScript("OnLeave", GameTooltip_Hide)
 	panel.statusTip = statusTip
 
@@ -6541,6 +6554,7 @@ do -- the Sniper's own locals end with its page
 		self.state:SetWordWrap(false)
 		self.state:SetPoint("LEFT", hitsTitle, "RIGHT", 12, 0)
 		self.state:SetPoint("RIGHT", self.session, "LEFT", -12, 0)
+		self.sessionBeside = nil
 		self:PlaceSession()
 		self.hitList = CreateListView(frame, {
 			header = true,
