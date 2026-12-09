@@ -285,8 +285,10 @@ end
 -- true) as Sniper orders { itemID, quantity, maxUnit, name }, largest
 -- profit first, until the list's most gold (each order counted at maxUnit
 -- x quantity): an order that no longer fits whole gets fewer units, or is
--- left out. Returns orders, total, left out (rows that didn't fit).
-function AR.Orders(list, settings, picked)
+-- left out. already[key]: units of the item bought for this route in this
+-- visit (earlier buy lists): the most units per item counts them. Returns
+-- orders, total, left out (rows that didn't fit, whole or in part).
+function AR.Orders(list, settings, picked, already)
 	local any = picked and next(picked) ~= nil
 	local rows = {}
 	for _, result in ipairs(list or {}) do
@@ -299,12 +301,14 @@ function AR.Orders(list, settings, picked)
 	local orders, total, skipped = {}, 0, 0
 	for _, result in ipairs(rows) do
 		local room = settings.maxListCopper - total
-		local quantity = min(result.quantity, floor(room / result.maxUnit))
+		local left = max(0, settings.maxQty - (already and already[result.item.key] or 0))
+		local want = min(result.quantity, left)
+		local quantity = min(want, floor(room / result.maxUnit))
 		if quantity >= 1 then
 			orders[#orders + 1] = { itemID = result.item.itemID, quantity = quantity, maxUnit = result.maxUnit, name = result.item.name }
 			total = total + quantity * result.maxUnit
 		end
-		if quantity < result.quantity then skipped = skipped + 1 end
+		if quantity < want then skipped = skipped + 1 end
 	end
 	return orders, total, skipped
 end
@@ -312,37 +316,49 @@ end
 ---------------------------------------------------------------------------
 -- What was bought for the other house
 ---------------------------------------------------------------------------
--- entries = { { i = itemID, q = units, c = unit cost (copper), f = market
--- bought at, to = market to sell at, t = time } }. Adds a purchase (merged
--- with an entry of the same item, from and to: units added, the cost
--- averaged). Returns the entry.
-function AR.AddBought(entries, itemID, quantity, unitCost, from, to, now)
+-- entries = { { i = itemID, q = units, s = what they cost in all (copper),
+-- c = unit cost (s / q, rounded), f = market bought at, to = market to sell
+-- at, t = time } }. Adds a purchase of `quantity` units for `total` copper
+-- (merged with an entry of the same item, from and to). Returns the entry.
+function AR.AddBought(entries, itemID, quantity, total, from, to, now)
 	for _, entry in ipairs(entries) do
 		if entry.i == itemID and entry.f == from and entry.to == to then
-			local units = entry.q + quantity
-			entry.c = floor((entry.c * entry.q + unitCost * quantity) / units + 0.5)
-			entry.q, entry.t = units, now
+			entry.s = (entry.s or entry.c * entry.q) + total
+			entry.q, entry.t = entry.q + quantity, now
+			entry.c = floor(entry.s / entry.q + 0.5)
 			return entry
 		end
 	end
-	local entry = { i = itemID, q = quantity, c = floor(unitCost + 0.5), f = from, to = to, t = now }
+	local entry = { i = itemID, q = quantity, s = total, c = floor(total / quantity + 0.5), f = from, to = to, t = now }
 	entries[#entries + 1] = entry
 	return entry
 end
 
--- Takes `quantity` units of an item off the entries for market `to` (a
--- post there, or a purchase that failed after all); an entry with none
--- left goes. from: only that market's entries (nil: any). Returns the
--- units taken off.
-function AR.TakeBought(entries, itemID, quantity, to, from)
+-- Takes `quantity` units of an item off the entries for market `to`. A
+-- purchase that failed after all gives its own `total` (copper) back; a
+-- post there takes the units at the entry's average cost (total nil). An
+-- entry with none left goes. from: only that market's entries (nil: any).
+-- Returns the units taken off.
+function AR.TakeBought(entries, itemID, quantity, to, from, total)
 	local left = quantity
 	for index = #entries, 1, -1 do
 		local entry = entries[index]
 		if left <= 0 then break end
 		if entry.i == itemID and entry.to == to and (from == nil or entry.f == from) then
 			local take = min(left, entry.q)
+			local sum = entry.s or entry.c * entry.q
+			if total then
+				sum = sum - floor(total * take / quantity + 0.5)
+			else
+				sum = sum - floor(sum * take / entry.q + 0.5)
+			end
 			entry.q, left = entry.q - take, left - take
-			if entry.q <= 0 then table.remove(entries, index) end
+			if entry.q <= 0 then
+				table.remove(entries, index)
+			else
+				entry.s = max(0, sum)
+				entry.c = floor(entry.s / entry.q + 0.5)
+			end
 		end
 	end
 	return quantity - left

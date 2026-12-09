@@ -171,9 +171,10 @@ local function NewWorld()
 		UnitName = function() return "Me" end,
 		floor = math.floor, max = math.max, min = math.min,
 		time = function() return w.clock + math.floor(w.now) end,
+		wipe = function(t) for key in pairs(t) do t[key] = nil end return t end,
 		GetTime = function() return w.now end,
 	}, { __index = _G })
-	local chunk = assert(loadstring(SEARCH .. "\n" .. SCAN .. "\nreturn { Busy = function() return SearchBusy() end }",
+	local chunk = assert(loadstring(SEARCH .. "\n" .. SCAN .. "\nreturn { Busy = function() return SearchBusy() end, WhenReady = WhenReady }",
 		"@EldoUI/Modules/Auction.lua (full scan)"))
 	setfenv(chunk, env)
 	w.api = chunk()
@@ -266,6 +267,48 @@ do
 	w.shown = false
 	M:UpdateScanButton()
 	Check("closed: no ticker while the window is closed", w.Tickers() == 0)
+end
+
+-- Another click while the scan waits for the throttle (Quick Sell, a
+-- Shopping search): neither is dropped, both go in the order of the clicks,
+-- one per ready signal.
+do
+	local w = NewWorld()
+	local button = w.M:FullScanButton({}, 130)
+	w.ready = false
+	button:Click()
+	local other = 0
+	w.api.WhenReady(function() other = other + 1 end)
+	w.ready = true
+	w.Advance(0.5)
+	Check("queue: the scan, clicked first, goes first", w.replicate == 1 and other == 0, other)
+	w.Advance(0.5)
+	Check("queue: the other request is not dropped", other == 1)
+	Answer(w)
+	Check("queue: done, nothing waits", not w.api.Busy() and button.enabled)
+end
+
+-- The deadline counts from the click: a scan that never gets sent (the
+-- auction house stays busy) ends, so the Sniper and the buttons go on.
+do
+	local w = NewWorld()
+	local button = w.M:FullScanButton({}, 130)
+	w.ready = false
+	button:Click()
+	w.Advance(119)
+	Check("deadline: still waiting before it", w.api.Busy() and not button.enabled)
+	w.Advance(2)
+	Check("deadline: ended after 120 s from the click", not w.api.Busy() and button.enabled and w.replicate == 0, w.status)
+	Check("deadline: the reason", w.status:find("could not be sent", 1, true) ~= nil, w.status)
+	-- The game turns ready later: the old request sends nothing.
+	w.ready = true
+	w.Advance(1)
+	Check("deadline: the old request sends nothing later", w.replicate == 0)
+	-- Sent, no answer: also 120 s from the click.
+	button:Click()
+	Check("deadline: a new click sends", w.replicate == 1 and w.M:FullScanPending())
+	w.Advance(121)
+	Check("deadline: no answer, ended", not w.api.Busy() and not w.M:FullScanPending() and w.status:find("got no answer", 1, true) ~= nil, w.status)
 end
 
 -- The competition a scan saves: other sellers' units, your own left out.

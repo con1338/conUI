@@ -13,7 +13,7 @@ Yes. conUI already keeps the prices of every auction house apart: each house has
 1. **Scan both houses once.** At your faction's auctioneer click **Full scan** (on this tab, the Shopping List tab or the Sniper tab), then do the same at a neutral auctioneer, or the other way round. The game allows a full scan once every 15 minutes; the tab shows when the next one is possible. A usual price needs prices from at least 3 days, so scan on a few days.
 2. Open the **AH Comparison** tab. The overview at the top shows both houses: how many items have a price, how old the newest price is and when the last full scan ran, then what to do next (*Scan once there*, *The prices there are older than 24 h*, *Click Check now*).
 3. The ranking **Buy here, sell there** starts at once from the saved prices, marked *not current*: no buy list comes from saved prices.
-4. Click **Check now**. The most promising items (40 to start) are searched once each, one after another, at most one every 2 seconds, while the auction house stays open; the same button cancels, and closing the auction house stops the check. A **full scan in this visit** works as well: its listings count as this visit's. Whichever of the two came last is the source.
+4. Click **Check now**. The most promising items (40 to start) are searched once each, one after another, at most one every 2 seconds, while the auction house stays open; the same button cancels, and closing the auction house stops the check. A **full scan in this visit** works as well: its listings count as this visit's. Each item takes the newer of the two: its search in the check, or the full scan (an item the scan did not see has nothing listed). An item that neither read stays on saved prices.
 5. Read the ranking: rows that pay come first, with the units to buy, the price per unit here, what a unit brings there after that house's cut, the profit per unit and in all, the margin, and the selling side's data (how old the price there is, on how many days it had a price, how many units others listed there). A row that does not pay says why. Hover a row for the sums.
 6. Click rows that pay to **pick** them (optional). Click **Make buy list**: the picked rows, or every row that pays, go to the Sniper's buy list with the source *AH Comparison*. If the Sniper's session gold is too small, the tab says so and offers **Raise limit**.
 7. Press the **Sniper key** (*Sniper: confirm, buy or scan*, Key Bindings > AddOns) or click **To the Sniper**: each press searches, buys or confirms one step. The Sniper buys only at or under each row's highest price (see below).
@@ -45,7 +45,11 @@ Worked example: 30 units at 1 gold each at the neutral house; at the Horde house
 
 The last two of the reasons about the data can be let through with *Also without a sure sale price* (off to start); unchecked rows and old prices never.
 
-**No buy list** while a check runs, while the ranking is counted again, from saved prices only, from a ranking of an earlier visit or after the auction house closed: the ranking carries that flag itself, and *Make buy list* stays grey.
+**No buy list** while a check runs, while the ranking is counted again, from saved prices only, from a ranking of an earlier visit, after the auction house closed, or when the options changed since the ranking was counted (on the options page or with another profile; the tab then counts it again): the ranking carries that flag itself, and *Make buy list* stays grey.
+
+**The buy list holds only at this house in this visit.** When the auction window closes it ends, and a line in chat says how much of it was bought (*AH Comparison buy list ended: 12 of 20 bought.*). The Sniper never searches or buys it at another house or in a later visit: at the house you sell at, a listing under the buy list's price would only mean that the market there has dropped.
+
+**Most units per item counts what was bought in this visit.** A second *Make buy list* from the same ranking asks only for the rest (12 bought of 20: 8 more).
 
 ## Options
 
@@ -65,7 +69,7 @@ The *Thresholds* button on the tab opens this page; the line next to it shows th
 ## Saved data
 
 - `EldoUIDB.auction.prices[house][item].n`: other sellers' units listed with the last price (from a full scan or a search of the item), the competition column. A price saved without it (a search in the game's Buy tab) clears it, so it always belongs to the price's time. It is packed with the other house's prices. For a synthetic full scan of 50,000 listings (11,583 items) it adds about 157 KB to the plain list (1,280 → 1,437 KB with one day of lows) and about 17 KB to a packed house (223 → 240 KB); with 14 days of lows 4,353 → 4,509 KB plain and 1,062 → 1,085 KB packed.
-- `EldoUIDB.auction.arbitrage.bought`: what the Sniper bought from this tab's buy lists: `{ i = item, q = units, c = price per unit in copper, f = house bought at, to = house to sell at, t = time }`, one entry per item and route (units added, the price averaged).
+- `EldoUIDB.auction.arbitrage.bought[character]`: what the Sniper bought from this tab's buy lists, for each character (another character has other bags, and its posts don't take your entries off): `{ i = item, q = units, s = what they cost in all, c = price per unit in copper, f = house bought at, to = house to sell at, t = time }`, one entry per item and route. A purchase that fails after all takes its own units and copper off; a post takes units at the average price. The list of the first version, one for the whole account, goes to the first character that opens the tab.
 - A full scan's listings of the items with a price at the other house stay in memory for the visit only (at most two numbers per listing) and are gone when the auction house closes.
 
 ## What it cannot know

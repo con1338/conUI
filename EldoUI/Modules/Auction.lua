@@ -1496,37 +1496,45 @@ function ListView:SetEmptyText(text)
 end
 
 ---------------------------------------------------------------------------
--- Throttle: one request waits for the game's "ready" signal. A newer
--- click replaces an older waiting request; nothing repeats on its own.
+-- Throttle: requests wait for the game's "ready" signal in the order of
+-- the clicks, one per signal (or per half-second check). None is dropped:
+-- a request a newer click made pointless checks that itself when its turn
+-- comes (a newer item search, a closed visit) and sends nothing. Nothing
+-- repeats on its own.
 ---------------------------------------------------------------------------
-local waiter, poll
+local waiter, poll = {}, nil -- waiter: the waiting requests, oldest first
 
 local function RunWaiter()
-	if waiter and AHReady() then
-		local fn = waiter
-		waiter = nil
+	if waiter[1] and AHReady() then
+		local fn = table.remove(waiter, 1)
 		fn()
 	end
-	if not waiter and poll then
+	if not waiter[1] and poll then
 		poll:Cancel()
 		poll = nil
 	end
 end
 
 local function WhenReady(fn)
-	if AHReady() then
-		waiter = nil
+	if not waiter[1] and AHReady() then
 		fn()
 		return
 	end
-	waiter = fn
+	waiter[#waiter + 1] = fn
 	M:SetStatus(L["Waiting for the auction house..."])
 	-- The ready event is the main signal; a slow check covers a missed one.
 	if not poll then poll = C_Timer.NewTicker(0.5, RunWaiter) end
 end
 
-local function ClearWaiter()
-	waiter = nil
+-- Takes every waiting request out, or only `fn` (its deadline passed).
+local function ClearWaiter(fn)
+	if fn then
+		for index, waiting in ipairs(waiter) do
+			if waiting == fn then table.remove(waiter, index) break end
+		end
+		if waiter[1] then return end
+	end
+	wipe(waiter)
 	if poll then poll:Cancel(); poll = nil end
 end
 
@@ -1687,7 +1695,7 @@ end
 -- A search of the player's own is on its way or waits for the throttle,
 -- or a full scan is asked for or read: the Sniper lets it go first.
 local function SearchBusy()
-	return itemSearch ~= nil or waiter ~= nil or (M.FullScanBusy ~= nil and M:FullScanBusy() == true)
+	return itemSearch ~= nil or waiter[1] ~= nil or (M.FullScanBusy ~= nil and M:FullScanBusy() == true)
 end
 
 ---------------------------------------------------------------------------
@@ -2543,9 +2551,18 @@ end
 local FULL_SCAN_COOLDOWN = 15 * 60
 local fullScan -- { requested = true } or { index, count, batch } while reading
 
+local FULL_SCAN_ANSWER_WAIT = 120 -- seconds from the click until a request without an answer ends
+
 -- A full scan is asked for or read: the Sniper and the profit checks wait.
 function M:FullScanBusy()
 	return fullScan ~= nil
+end
+
+-- A full scan is asked for and has no answer yet (at most until its
+-- deadline): the Sniper starts no purchase step meanwhile. Reading the
+-- answer is local; buying may go on then.
+function M:FullScanPending()
+	return fullScan ~= nil and fullScan.requested == true
 end
 
 local function LastFullScan()
@@ -2588,7 +2605,18 @@ function M:FullScan()
 	end
 	local requested = { requested = true, market = market }
 	fullScan = requested
-	WhenReady(function()
+	-- The deadline counts from the click: a request still waiting for the
+	-- throttle or for its answer then ends, so nothing (the buttons, the
+	-- Sniper, the checks) waits for it any longer.
+	local send
+	C_Timer.After(FULL_SCAN_ANSWER_WAIT, function()
+		if fullScan ~= requested then return end
+		fullScan = nil
+		ClearWaiter(send)
+		M:SetStatus(requested.sent and L["The full scan got no answer."] or L["The full scan could not be sent: the auction house stayed busy."])
+		M:UpdateScanButton()
+	end)
+	send = function()
 		if fullScan ~= requested then return end
 		if requested.market ~= RealmKey() or Sniper:PurchaseOpen() then
 			fullScan = nil
@@ -2599,24 +2627,18 @@ function M:FullScan()
 			return
 		end
 		if Call(AH.ReplicateItems) then
+			requested.sent = true
 			local store = Store()
 			store.fullScan = store.fullScan or {}
 			store.fullScan[requested.market] = time()
 			M:SetStatus(L["Full scan requested. The auction house sends every listing; this can take a moment."])
-			-- No answer: give the button back.
-			C_Timer.After(120, function()
-				if fullScan == requested then
-					fullScan = nil
-					M:SetStatus(L["The full scan got no answer."])
-					M:UpdateScanButton()
-				end
-			end)
 		else
 			fullScan = nil
 			M:SetStatus(L["The full scan isn't available right now."])
 		end
 		M:UpdateScanButton()
-	end)
+	end
+	WhenReady(send)
 	self:UpdateScanButton()
 end
 
@@ -2665,7 +2687,12 @@ local function ReadReplicate()
 				scan.batch[key] = unit
 			end
 			-- Other sellers' units (the competition) and, for the AH
-			-- Comparison's candidates, their listings of this visit.
+			-- Comparison's candidates, their listings of this visit. The
+			-- owner can be nil for a row the game has not filled yet (and
+			-- may carry a realm suffix): such a row of yours then counts as
+			-- another seller's. That only makes the competition look a
+			-- little larger; the Sniper never buys your own listings (its
+			-- live search marks them), so no gold is at stake.
 			local own = scan.me ~= nil and E.Plain(owner) == scan.me
 			if not own and unit > 0 then
 				scan.units[key] = (scan.units[key] or 0) + count
@@ -4885,6 +4912,7 @@ do -- the Sniper's own locals end with its page
 		local order = target.order
 		if order then
 			if order.removed or self.lists[order.source] ~= order.list or order.bought >= order.quantity then return end
+			if not self.InScope(order.list) then return end
 			return order.maxUnit, order.quantity - order.bought, self:SessionCopper()
 		end
 		local rule = Deals.Rule(target.key)
@@ -4924,6 +4952,14 @@ do -- the Sniper's own locals end with its page
 		return target
 	end
 
+	-- A buy list holds here: it has no scope, or its scope is this auction
+	-- house and this visit.
+	function Sniper.InScope(list)
+		local scope = list and list.scope
+		if not scope then return true end
+		return scope.market == RealmKey() and scope.visit == M.Visit()
+	end
+
 	-- What the Sniper searches, in a fixed order: the watched items with
 	-- Snipe on ({ key }), then the open orders of the buy lists ({ order }).
 	function Sniper:Targets()
@@ -4939,7 +4975,7 @@ do -- the Sniper's own locals end with its page
 		table.sort(sources)
 		for _, source in ipairs(sources) do
 			for _, order in ipairs(self.lists[source]) do
-				if order.bought < order.quantity then list[#list + 1] = { order = order } end
+				if order.bought < order.quantity and self.InScope(order.list) then list[#list + 1] = { order = order } end
 			end
 		end
 		return list
@@ -4962,7 +4998,10 @@ do -- the Sniper's own locals end with its page
 	-- orders = { { itemID, quantity, maxUnit (copper), name (optional) }, ... };
 	-- it replaces the source's list, nil or {} clears it. Invalid orders are
 	-- left out. Returns the orders kept, each with .bought (units bought).
-	function Sniper:SetList(source, orders)
+	-- scope (optional) = { market, visit }: the list holds only at that
+	-- auction house in that visit (the AH Comparison's); elsewhere its orders
+	-- are neither searched nor bought.
+	function Sniper:SetList(source, orders, scope)
 		if type(source) ~= "string" or source == "" then return end
 		local prefix = "o:" .. source .. ":"
 		for id in pairs(self.hits) do
@@ -4983,6 +5022,7 @@ do -- the Sniper's own locals end with its page
 				}
 			end
 		end
+		if type(scope) == "table" then list.scope = { market = scope.market, visit = scope.visit } end
 		self.lists[source] = #list > 0 and list or nil
 		self:Refresh()
 		return self.lists[source]
@@ -5432,6 +5472,11 @@ do -- the Sniper's own locals end with its page
 		end
 		if not AHReady() then
 			M:SetStatus(L["The auction house is busy. Press again in a moment."])
+			return
+		end
+		-- A full scan waits for its answer: no new quote or bid meanwhile.
+		if M.FullScanPending and M:FullScanPending() then
+			M:SetStatus(L["Full scan under way: press again when it has its answer."])
 			return
 		end
 		local name = Deals:Name(fresh)
@@ -6531,8 +6576,8 @@ do -- the Sniper's own locals end with its page
 	-- replaces that source's list (nil or {} clears it) and returns the orders
 	-- kept; each order's .bought and .spent grow as the player buys. The
 	-- session's gold limit, the lock and the price check apply as for hits.
-	function M:SetBuyList(source, orders)
-		return Sniper:SetList(source, orders)
+	function M:SetBuyList(source, orders, scope)
+		return Sniper:SetList(source, orders, scope)
 	end
 
 	function M:GetBuyList(source)
@@ -6941,6 +6986,15 @@ do -- the Crafting Profit page's own locals end with its page
 			ownUse = db.craftOwnUse ~= false, ownFree = db.craftOwnUse ~= false and db.craftOwnFree or false })
 	end
 
+	-- What a ranking was counted with: the plans (their crafts, your own
+	-- stock) follow the most crafts and the two own-materials switches,
+	-- which the options page can change without the tab. A ranking counted
+	-- with others makes no buy list and is counted again.
+	function Crafting.SettingsKey(settings)
+		settings = settings or Crafting.Settings()
+		return table.concat({ settings.maxCrafts, settings.ownUse and 1 or 0, settings.ownFree and 1 or 0 }, ":")
+	end
+
 	-- What CraftProfit reads: this visit's listings, the saved usual prices,
 	-- vendor prices, your stock and the learned recipes for smelting.
 	function Crafting:Context(recipes)
@@ -7001,6 +7055,7 @@ do -- the Crafting Profit page's own locals end with its page
 				if not recipe then
 					self.evaluating = nil
 					list.stale = stale
+					list.settingsKey = self.SettingsKey()
 					return self:Ranked(CP.Sort(list))
 				end
 				list[#list + 1] = CP.Evaluate(ctx, recipe)
@@ -7058,6 +7113,7 @@ do -- the Crafting Profit page's own locals end with its page
 		-- from a ranking made from saved prices or an earlier visit (the flag
 		-- is the list's own: a check that starts does not make it current).
 		if not entry or self.stale or self.running or self.evaluating or not self.list or self.list.stale then return end
+		if self.list.settingsKey ~= self.SettingsKey() then return end
 		return CP.Choice(entry, self:Crafts(), self.Settings())
 	end
 
@@ -7543,6 +7599,11 @@ do -- the Crafting Profit page's own locals end with its page
 
 	function Crafting:Refresh()
 		if not self.frame then return end
+		-- Options changed since the ranking was counted: counted again.
+		if self.list and not self.evaluating and not self.running and self.frame:IsVisible()
+			and self.list.settingsKey ~= self.SettingsKey() then
+			return self:Evaluate()
+		end
 		self.check:SetText(self.running and L["Cancel"] or L["Check profit"])
 		Kit.SetButtonKind(self.check, self.running and "danger" or "primary")
 		self.check:SetEnabled(self.running or M:TabsUsable())
@@ -7694,6 +7755,24 @@ do -- the AH Comparison page's own locals end with its page
 		})
 	end
 
+	-- What a ranking was counted with: a ranking counted with other options
+	-- (changed on the options page, another profile) makes no buy list and
+	-- is counted again.
+	function Compare.SettingsKey(settings)
+		settings = settings or Compare.Settings()
+		return table.concat({ settings.minMargin, settings.minCopper, settings.maxQty, settings.maxListCopper, settings.maxAge,
+			settings.allowUnsure and 1 or 0, settings.candidates }, ":")
+	end
+
+	-- A saved price list of a house for the comparison. The neutral house's,
+	-- unpacked while the player is at another house, is packed again when
+	-- the auction window closes.
+	function Compare.DB(market)
+		local db = PriceDB(market)
+		if type(market) == "string" and market ~= RealmKey() and market:match(" %- Neutral$") then Compare.unpackedNeutral = market end
+		return db
+	end
+
 	function Compare.Interval()
 		local seconds = M.db.compareInterval
 		if type(seconds) ~= "number" or seconds ~= seconds then seconds = COMPARE_MIN_INTERVAL end
@@ -7765,7 +7844,7 @@ do -- the AH Comparison page's own locals end with its page
 	function Compare:DepthKeys(market)
 		local markets = self.Markets()
 		if not markets or market ~= markets.here then return end
-		return PriceDB(markets.there)
+		return self.DB(markets.there)
 	end
 
 	-- A whole full scan of this visit was read.
@@ -7777,27 +7856,38 @@ do -- the AH Comparison page's own locals end with its page
 		if self.frame then self:Evaluate() end
 	end
 
-	-- Where this house's listings come from now: "check" (this visit's
-	-- check, started after any scan), "scan" (a full scan of this visit,
-	-- newer than any check) or nil (saved prices only).
-	function Compare:Source(market)
+	-- This visit's full scan at this house, or nil.
+	function Compare:ScanHere(market)
 		local depth = self.depth
-		local scan = depth and depth.visit == M.Visit() and depth.market == market and depth.at or nil
-		local check = self.checkVisit == M.Visit() and self.checkMarket == market and self.checkStarted or nil
-		if check and (not scan or check >= scan) then return "check" end
-		if scan then return "scan" end
+		if depth and depth.visit == M.Visit() and depth.market == market then return depth end
+	end
+
+	-- This visit's check at this house: its start, or nil.
+	function Compare:CheckHere(market)
+		if self.checkVisit == M.Visit() and self.checkMarket == market then return self.checkStarted end
+	end
+
+	-- What this visit has read at this house, for the status line: "check"
+	-- (a check, newer than any scan), "scan" or nil (saved prices only).
+	function Compare:Source(market)
+		local depth, check = self:ScanHere(market), self:CheckHere(market)
+		if check and (not depth or check >= depth.at) then return "check" end
+		if depth then return "scan" end
 	end
 
 	-- This house's side of one item: { rows, lowest, offers, units, checked }.
-	function Compare:Here(itemID, source, saved)
-		if source == "check" then
-			local found = self.results[itemID]
-			if found then
-				return { rows = found.rows, lowest = found.lowest, offers = found.offers, units = found.units, checked = true }
-			end
-		elseif source == "scan" then
+	-- Each item takes the newer of this visit's listings at this house: its
+	-- search in the check, or the full scan (where an item the scan did not
+	-- see has nothing listed). An item neither read stays on saved prices.
+	function Compare:Here(itemID, market, saved)
+		local depth = self:ScanHere(market)
+		local found = self:CheckHere(market) and self.results[itemID] or nil
+		if found and depth and (found.at or 0) < depth.at then found = nil end
+		if not found and depth then
 			local target = M.SearchTargetFor(itemID)
-			local found = self.DepthListings(self.depth.rows[itemID], target and target.commodity)
+			found = self.DepthListings(depth.rows[itemID], target and target.commodity)
+		end
+		if found then
 			return { rows = found.rows, lowest = found.lowest, offers = found.offers, units = found.units, checked = true }
 		end
 		-- Not read in this visit (or its search failed): the saved lowest
@@ -7817,12 +7907,12 @@ do -- the AH Comparison page's own locals end with its page
 			self.evaluating, self.list, self.reverse, self.overview = nil, nil, nil, nil
 			return self:Refresh()
 		end
-		local hereDB, thereDB = PriceDB(markets.here), PriceDB(markets.there)
-		if markets.thereKind == "Neutral" then self.unpackedNeutral = markets.there end
+		local hereDB, thereDB = self.DB(markets.here), self.DB(markets.there)
 		local settings = self.Settings()
 		local sellThere, sellHere = self:Context(markets.thereKind), self:Context(markets.hereKind)
 		local source = self:Source(markets.here)
 		local stale = self.stale and true or false
+		local visit = M.Visit()
 		local token = {}
 		self.evaluating = token
 		local keys, seen = {}, {}
@@ -7856,14 +7946,15 @@ do -- the AH Comparison page's own locals end with its page
 				added[itemID] = true
 				local saved = self.Info(hereDB, itemID)
 				items[#items + 1] = { key = itemID, itemID = itemID, name = self.Name(itemID), variants = self.Variants(itemID),
-					here = self:Here(itemID, source, saved), there = self.Info(thereDB, itemID) }
+					here = self:Here(itemID, markets.here, saved), there = self.Info(thereDB, itemID) }
 			end
 			for _, itemID in ipairs(self.candidates) do Add(itemID) end
 			-- A check's items stay in the list also when the saved prices
 			-- no longer make them a candidate.
-			if source == "check" then for itemID in pairs(self.results) do Add(itemID) end end
+			if self:CheckHere(markets.here) then for itemID in pairs(self.results) do Add(itemID) end end
 			local list = AR.Rank(sellThere, items)
-			list.stale, list.visit, list.market, list.there, list.source = stale, M.Visit(), markets.here, markets.there, source
+			list.stale, list.visit, list.market, list.there, list.source = stale, visit, markets.here, markets.there, source
+			list.settingsKey = self.SettingsKey(settings)
 			local reverse = {}
 			for _, itemID in ipairs(Top(backward)) do
 				local saved = self.Info(thereDB, itemID)
@@ -7960,8 +8051,19 @@ do -- the AH Comparison page's own locals end with its page
 	function Compare:OnClosed()
 		self.stale = true
 		self:Stop(L["Check stopped: the auction house closed."])
+		-- A ranking being counted ends here (its listings are gone).
+		self.evaluating = nil
 		if self.list then self.list.stale = true end
 		self.depth = nil
+		-- The buy list holds only at this house in this visit: it ends now,
+		-- so the Sniper never buys it at another house or a later visit.
+		local orders = M:GetBuyList("arbitrage")
+		if orders then
+			local bought, wanted = 0, 0
+			for _, order in ipairs(orders) do bought, wanted = bought + order.bought, wanted + order.quantity end
+			M:SetBuyList("arbitrage", nil)
+			M:Print(L["AH Comparison buy list ended: %d of %d bought."]:format(bought, wanted))
+		end
 		local neutral = self.unpackedNeutral
 		self.unpackedNeutral = nil
 		if neutral and neutral ~= RealmKey() then ScheduleNeutralPack(neutral) end
@@ -8000,7 +8102,9 @@ do -- the AH Comparison page's own locals end with its page
 		if self.searching == target then self.searching = nil end
 		if not self.running or not self:Open() then return end
 		if list then
-			self.results[target.itemID] = Crafting.Listings(list, target.commodity)
+			local found = Crafting.Listings(list, target.commodity)
+			found.at = time()
+			self.results[target.itemID] = found
 		elseif not self.retried[target.itemID] then
 			-- No answer, or a search of the player's own took its turn: once more at the end.
 			self.retried[target.itemID] = true
@@ -8015,6 +8119,16 @@ do -- the AH Comparison page's own locals end with its page
 		local list = self.list
 		return list ~= nil and not list.stale and not self.stale and not self.running and not self.evaluating
 			and list.source ~= nil and list.visit == M.Visit() and list.market == RealmKey()
+			and list.settingsKey == self.SettingsKey()
+	end
+
+	-- Units of each item the Sniper bought from this tab's buy lists in this
+	-- visit at this house: a new buy list counts them against the most
+	-- units per item.
+	function Compare:Already(market)
+		local done = self.visitBought
+		if done and done.visit == M.Visit() and done.market == market then return done.units end
+		return {}
 	end
 
 	-- Picks a good row for the buy list, or takes the pick back (a click).
@@ -8039,7 +8153,7 @@ do -- the AH Comparison page's own locals end with its page
 	function Compare:MakeBuyList()
 		if not self:Usable() then return end
 		local list = self.list
-		local orders, total, skipped = AR.Orders(list, self.Settings(), self.picked)
+		local orders, total, skipped = AR.Orders(list, self.Settings(), self.picked, self:Already(list.market))
 		if #orders == 0 then
 			M:SetStatus(L["No row pays at your thresholds: no buy list."])
 			return self:Refresh()
@@ -8047,7 +8161,7 @@ do -- the AH Comparison page's own locals end with its page
 		for _, order in ipairs(orders) do
 			self.planned[order.itemID] = { from = list.market, to = list.there }
 		end
-		M:SetBuyList("arbitrage", orders)
+		M:SetBuyList("arbitrage", orders, { market = list.market, visit = M.Visit() })
 		local budget = self:Budget()
 		if budget and budget.sessionShort > 0 then
 			M:SetStatus(L["The buy list may cost up to %s, more than the Sniper's session limit still allows (%s short)."]:format(
@@ -8072,11 +8186,30 @@ do -- the AH Comparison page's own locals end with its page
 	-- What was bought for another house (EldoUIDB.auction.arbitrage.bought):
 	-- { { i = itemID, q = units, c = unit cost, f = market bought at, to =
 	-- market to sell at, t = time } }.
+	-- Kept per character (bought[charKey]): another character's purchases
+	-- are not in its bags and are not its to post. The list of the first
+	-- version (one for the whole account) goes to the character that logs
+	-- in first: it was made on one character in the days before, and that
+	-- one most likely plays on.
 	function Compare.Bought()
 		local store = Store()
 		store.arbitrage = type(store.arbitrage) == "table" and store.arbitrage or {}
-		store.arbitrage.bought = type(store.arbitrage.bought) == "table" and store.arbitrage.bought or {}
-		return store.arbitrage.bought
+		local all = type(store.arbitrage.bought) == "table" and store.arbitrage.bought or {}
+		store.arbitrage.bought = all
+		if all[1] ~= nil then
+			local old = {}
+			for index = #all, 1, -1 do
+				if type(all[index]) == "table" then table.insert(old, 1, all[index]) end
+				all[index] = nil
+			end
+			if type(all[E.charKey]) ~= "table" then all[E.charKey] = old end
+		end
+		local mine = type(all[E.charKey]) == "table" and all[E.charKey] or {}
+		all[E.charKey] = mine
+		for _, entry in ipairs(mine) do
+			if type(entry.s) ~= "number" then entry.s = (tonumber(entry.c) or 0) * (tonumber(entry.q) or 0) end
+		end
+		return mine
 	end
 
 	-- The Sniper bought (or, a late answer, did not buy after all) units of
@@ -8086,10 +8219,20 @@ do -- the AH Comparison page's own locals end with its page
 		local plan = Compare.planned[order.itemID]
 		if not plan or not Deals.Whole(purchase.quantity, 1) then return end
 		local entries = Compare.Bought()
+		local total = purchase.total or 0
+		-- This visit's purchases count against the most units per item.
+		local done = Compare.visitBought
+		if not (done and done.visit == M.Visit() and done.market == plan.from) then
+			done = { visit = M.Visit(), market = plan.from, units = {} }
+			Compare.visitBought = done
+		end
 		if bought then
-			AR.AddBought(entries, order.itemID, purchase.quantity, (purchase.total or 0) / purchase.quantity, plan.from, plan.to, time())
+			AR.AddBought(entries, order.itemID, purchase.quantity, total, plan.from, plan.to, time())
+			done.units[order.itemID] = (done.units[order.itemID] or 0) + purchase.quantity
 		else
-			AR.TakeBought(entries, order.itemID, purchase.quantity, plan.to, plan.from)
+			-- A purchase that failed after all: its own units and copper go.
+			AR.TakeBought(entries, order.itemID, purchase.quantity, plan.to, plan.from, total)
+			done.units[order.itemID] = max(0, (done.units[order.itemID] or 0) - purchase.quantity)
 		end
 		Compare:Refresh()
 	end
@@ -8099,8 +8242,8 @@ do -- the AH Comparison page's own locals end with its page
 	function Compare:OnPosted(market, key, quantity)
 		if not market or type(key) ~= "number" or not Deals.Whole(quantity, 1) then return end
 		local store = Store().arbitrage
-		if not (type(store) == "table" and type(store.bought) == "table" and #store.bought > 0) then return end
-		if AR.TakeBought(store.bought, key, quantity, market) > 0 then self:Refresh() end
+		if not (type(store) == "table" and type(store.bought) == "table") then return end
+		if AR.TakeBought(self.Bought(), key, quantity, market) > 0 then self:Refresh() end
 	end
 
 	-- Remove (a click): an entry leaves the list (sold, kept, or posted elsewhere).
@@ -8121,7 +8264,7 @@ do -- the AH Comparison page's own locals end with its page
 		local markets = self.Markets()
 		for _, entry in ipairs(Compare.Bought()) do
 			local kind = type(entry.to) == "string" and entry.to:match(" %- (%a+)$")
-			local sale = kind and AR.Sale(self:Context(kind), entry.i, self.Info(PriceDB(entry.to), entry.i))
+			local sale = kind and AR.Sale(self:Context(kind), entry.i, self.Info(self.DB(entry.to), entry.i))
 			local have, bags, mail = Crafting.Have(entry.i)
 			rows[#rows + 1] = { entry = entry, sale = sale, plan = AR.Planned(entry, sale), here = entry.to == here,
 				kind = kind, bags = bags, bank = max(0, have - bags - mail), mail = mail, name = self.Name(entry.i),
@@ -8505,6 +8648,12 @@ do -- the AH Comparison page's own locals end with its page
 
 	function Compare:Refresh()
 		if not self.frame then return end
+		-- Options changed since the ranking was counted (the options page, a
+		-- profile): it is counted again; until then it makes no buy list.
+		if self.list and not self.evaluating and not self.running and self.frame:IsVisible()
+			and self.list.settingsKey ~= self.SettingsKey() then
+			return self:Evaluate()
+		end
 		self.check:SetText(self.running and L["Cancel"] or L["Check now"])
 		Kit.SetButtonKind(self.check, self.running and "danger" or "primary")
 		self.check:SetEnabled(self.running or (M:TabsUsable() and not self.evaluating and self.candidates ~= nil and #self.candidates > 0))
@@ -8570,7 +8719,7 @@ do -- the AH Comparison page's own locals end with its page
 		if self.view == "reverse" then
 			parts[#parts + 1] = L["From the saved prices of both houses: buy these at the other house."]
 		elseif usable then
-			local orders, total, skipped = AR.Orders(list, settings, self.picked)
+			local orders, total, skipped = AR.Orders(list, settings, self.picked, self:Already(list.market))
 			if #orders > 0 then
 				parts[#parts + 1] = (next(self.picked) and L["buy list of the picked rows: %d items, at most %s"] or L["buy list: %d items, at most %s"]):format(#orders, Money(total))
 				if skipped > 0 then parts[#parts + 1] = L["%d over your most gold per list"]:format(skipped) end
@@ -8589,7 +8738,7 @@ do -- the AH Comparison page's own locals end with its page
 		end
 		self.summary:SetText(table.concat(parts, " · "))
 		self.note:SetText(L["Profits are estimates: the auction house doesn't say how much sells. Purchases come by mail; carry them to the other house."])
-		local orders = usable and self.view == "buy" and AR.Orders(list, settings, self.picked) or {}
+		local orders = usable and self.view == "buy" and AR.Orders(list, settings, self.picked, self:Already(list.market)) or {}
 		self.make:SetEnabled(usable and self.view == "buy" and #orders > 0 and M:TabsUsable() or false)
 	end
 end
@@ -9003,6 +9152,9 @@ function M:OnProfileChanged()
 		Selling:UpdateDetails()
 	end
 	Sniper:Refresh()
+	-- Rankings counted with the other profile's options: counted again.
+	Crafting:Refresh()
+	Compare:Refresh()
 	if self.current then self:UpdateMoney() end
 	self:ApplyBlizzard()
 	self:UpdateShown()

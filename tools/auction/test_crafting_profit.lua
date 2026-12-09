@@ -1795,5 +1795,29 @@ do
 	end
 end
 
+-- Options changed on the options page after the count (most crafts, your
+-- own materials): no buy list from the old plans until counted again.
+do
+	local w = NewWorld()
+	Market(w)
+	w.Crafting:Check()
+	w.Run(30)
+	local helm = FindRecipe(w.Crafting.list, 9001)
+	w.Crafting.selected = helm
+	Check("options: a plan to buy for", w.Crafting:Chosen(helm) ~= nil)
+	w.M.db.craftMaxCrafts = 2
+	Check("options: most crafts changed: no plan", w.Crafting:Chosen(helm) == nil)
+	w.M.db.craftMaxCrafts = 5
+	w.M.db.craftOwnUse = false
+	Check("options: own materials changed: no plan", w.Crafting:Chosen(helm) == nil)
+	w.Crafting:Evaluate()
+	for _ = 1, 10 do w.Advance(0.01) end
+	helm = FindRecipe(w.Crafting.list, 9001)
+	Check("options: counted again, a plan again", w.Crafting:Chosen(helm) ~= nil)
+	-- The thresholds alone need no new count (the choice applies them).
+	w.M.db.craftMinMargin = 21
+	Check("options: a threshold needs no new count", w.Crafting:Chosen(helm) ~= nil)
+end
+
 print(("Crafting profit: %d passed, %d failed"):format(passed, failed))
 os.exit(failed == 0 and 0 or 1)

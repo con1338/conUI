@@ -100,7 +100,8 @@ do
 	for _ in PAGE_CODE:gmatch("M:SearchItem%(") do searches = searches + 1 end
 	Check("static: the page searches in one place only", searches == 1, searches)
 	Check("static: the page hands purchases only to the arbitrage buy list",
-		select(2, PAGE_CODE:gsub('M:SetBuyList%("arbitrage"', "")) == 1 and select(2, PAGE_CODE:gsub("SetBuyList", "")) == 1)
+		select(2, PAGE_CODE:gsub('M:SetBuyList%("arbitrage", orders, { market = list.market, visit = M.Visit%(%) }%)', "")) == 1
+		and select(2, PAGE_CODE:gsub('M:SetBuyList%("arbitrage", nil%)', "")) == 1 and select(2, PAGE_CODE:gsub("SetBuyList", "")) == 2)
 	Check("static: the page's full scan is the shared button (a click)", select(2, PAGE_CODE:gsub("M:FullScan%(", "")) == 0
 		and select(2, PAGE_CODE:gsub("M:FullScanButton%(frame", "")) == 1)
 	-- The page's actions only from a click: each call stands in the handler
@@ -305,16 +306,39 @@ end
 -- What was bought: merged per item and route, averaged, taken off by posts.
 do
 	local entries = {}
-	AR.AddBought(entries, ITEM, 10, 10000, "R - Neutral", "R - Horde", 1)
-	AR.AddBought(entries, ITEM, 10, 12000, "R - Neutral", "R - Horde", 2)
-	AR.AddBought(entries, OTHER, 5, 500, "R - Neutral", "R - Horde", 3)
-	Check("bought: merged per item", #entries == 2 and entries[1].q == 20 and entries[1].c == 11000, entries[1].c)
+	AR.AddBought(entries, ITEM, 10, 10 * 10000, "R - Neutral", "R - Horde", 1)
+	AR.AddBought(entries, ITEM, 10, 10 * 12000, "R - Neutral", "R - Horde", 2)
+	AR.AddBought(entries, OTHER, 5, 5 * 500, "R - Neutral", "R - Horde", 3)
+	Check("bought: merged per item", #entries == 2 and entries[1].q == 20 and entries[1].c == 11000 and entries[1].s == 220000, entries[1].c)
 	Check("bought: taken off by a post there", AR.TakeBought(entries, ITEM, 15, "R - Horde") == 15 and entries[1].q == 5)
 	Check("bought: a post elsewhere takes nothing", AR.TakeBought(entries, ITEM, 5, "R - Alliance") == 0)
 	AR.TakeBought(entries, ITEM, 9, "R - Horde")
 	Check("bought: an empty entry goes", #entries == 1 and entries[1].i == OTHER)
 	local plan = AR.Planned({ q = 5, c = 500 }, { price = 1000, net = 950 })
 	Check("bought: the plan's profit", plan.perUnit == 450 and plan.profit == 2250)
+	-- A purchase that failed after all gives its own copper back: 10 at 1g
+	-- and 10 at 5g, the 5g ones fail late: 10 at 1g stay (not "at 3g").
+	entries = {}
+	AR.AddBought(entries, ITEM, 10, 10 * GOLD, "R - Neutral", "R - Horde", 1)
+	AR.AddBought(entries, ITEM, 10, 10 * 5 * GOLD, "R - Neutral", "R - Horde", 2)
+	Check("bought: 20 at 3g on average", entries[1].c == 3 * GOLD)
+	AR.TakeBought(entries, ITEM, 10, "R - Horde", "R - Neutral", 10 * 5 * GOLD)
+	Check("bought: a late failure takes its own cost", entries[1].q == 10 and entries[1].c == GOLD and entries[1].s == 10 * GOLD, entries[1].c)
+	-- A post takes units at the average.
+	AR.TakeBought(entries, ITEM, 4, "R - Horde")
+	Check("bought: a post at the average cost", entries[1].q == 6 and entries[1].c == GOLD and entries[1].s == 6 * GOLD, entries[1].s)
+end
+
+-- Already bought in this visit counts against the most units per item.
+do
+	local ctx = Ctx({ maxQty = 20 })
+	local item = { key = ITEM, itemID = ITEM, name = "Ore", here = { checked = true, rows = { { unit = 10000, quantity = 30 } } },
+		there = { lowest = 16000, usual = 15000, days = 7, at = ctx.now } }
+	local list = AR.Rank(ctx, { item })
+	local orders = AR.Orders(list, ctx.settings, nil, { [ITEM] = 12 })
+	Check("already: 12 bought, 8 more", orders[1] and orders[1].quantity == 8, orders[1] and orders[1].quantity)
+	orders = AR.Orders(list, ctx.settings, nil, { [ITEM] = 20 })
+	Check("already: all 20 bought, none more", #orders == 0)
 end
 
 -- Candidates from saved prices: the most promising first, item IDs only.
@@ -404,8 +428,10 @@ local function NewWorld()
 		target.commodity = w.commodity[itemID]
 		return target
 	end
-	function M.SetBuyList(_, source, orders)
-		w.buyLists[#w.buyLists + 1] = { source = source, orders = orders }
+	w.prints = {}
+	function M.Print(_, text) w.prints[#w.prints + 1] = text end
+	function M.SetBuyList(_, source, orders, scope)
+		w.buyLists[#w.buyLists + 1] = { source = source, orders = orders, scope = scope }
 		if not orders or #orders == 0 then w.list = nil return end
 		w.list = {}
 		for _, order in ipairs(orders) do
@@ -637,7 +663,7 @@ do
 	Check("visit: the same visit again", C:Usable())
 	-- The Sniper bought 12 at 1g: kept for the Horde house.
 	w.M:OnBuyListBought(w.list[1], { quantity = 12, total = 12 * GOLD }, true)
-	local bought = w.store.arbitrage.bought
+	local bought = w.store.arbitrage.bought["Tester - Realm"]
 	Check("bought: kept for the other house", #bought == 1 and bought[1].i == ORE and bought[1].q == 12 and bought[1].c == GOLD
 		and bought[1].f == HERE and bought[1].to == THERE)
 	w.M:OnBuyListBought({ source = "crafting", itemID = ORE }, { quantity = 3, total = 3 }, true)
@@ -790,7 +816,24 @@ do
 	Check("scan: a check after it is the source", C:Source(HERE) == "check")
 	C:Stop("canceled")
 	w.Evaluate()
-	Check("scan: the canceled check's unsearched items are not bought", Find(C.list, ORE).reason == "unchecked", Find(C.list, ORE).reason)
+	Check("scan: an item the check did not search keeps the scan's listings", Find(C.list, ORE).status == "good"
+		and Find(C.list, ORE).quantity == 20, Find(C.list, ORE).reason)
+	-- An item the check did search takes the newer listings: 3 ore at 1g.
+	w.commodityRows[ORE] = { Row(GOLD, 3) }
+	w.now = w.now + 5
+	C:Check()
+	w.Answer()
+	C:Stop("canceled")
+	w.Evaluate()
+	Check("scan: the newer search of an item wins", Find(C.list, ORE).quantity == 3, Find(C.list, ORE).quantity)
+	-- Closing while the ranking is counted: no error, the count ends.
+	for id = 100000, 100999 do w.Price(HERE, id, 50000, nil, 1, 0) end
+	C:Evaluate()
+	Check("close: a count is under way", C.evaluating ~= nil)
+	C:OnClosed()
+	local ok, err = pcall(w.Advance, 1)
+	Check("close: the count ends without an error", ok and C.evaluating == nil, err)
+	Check("close: the count made no new ranking (the old one stays, not current)", C.list.stale == true)
 	-- Another visit: the scan no longer counts.
 	w.visit = 5
 	Check("scan: only this visit", C:Source(HERE) == nil)
@@ -827,6 +870,92 @@ do
 	handed = w.buyLists[#w.buyLists]
 	Check("most gold: fewer units", #handed.orders == 1 and handed.orders[1].quantity == 2, handed.orders[1] and handed.orders[1].quantity)
 	Check("most gold: the status says what did not fit", w.status:find("did not fit", 1, true) ~= nil, w.status)
+end
+
+-- The review's cases: the buy list ends with the visit, options changed
+-- after the count, what was bought counts, packing again, per character.
+do
+	local w = NewWorld()
+	Market(w)
+	w.Evaluate()
+	local C = w.Compare
+	C:Check()
+	w.Run(20)
+	w.Evaluate()
+	C:MakeBuyList()
+	local handed = w.buyLists[#w.buyLists]
+	Check("scope: the buy list holds at this house in this visit", handed.scope and handed.scope.market == HERE and handed.scope.visit == 1)
+	-- 12 bought; a new buy list in the same visit asks for the other 8.
+	w.M:OnBuyListBought(w.list[1], { quantity = 12, total = 12 * GOLD }, true)
+	C:MakeBuyList()
+	handed = w.buyLists[#w.buyLists]
+	Check("already: the second buy list asks for 8", handed.orders and handed.orders[1].quantity == 8, handed.orders and handed.orders[1].quantity)
+	-- A late failure gives the units back to the most.
+	w.M:OnBuyListBought(w.list[1], { quantity = 2, total = 2 * GOLD }, false)
+	C:MakeBuyList()
+	handed = w.buyLists[#w.buyLists]
+	Check("already: after a late failure 10", handed.orders[1].quantity == 10, handed.orders[1].quantity)
+	-- Options changed after the count: no buy list until counted again.
+	w.M.db.compareMaxQty = 5
+	Check("options: a changed most units stops the buy list", not C:Usable())
+	local made = #w.buyLists
+	C:MakeBuyList()
+	Check("options: Make buy list does nothing", #w.buyLists == made)
+	w.Evaluate()
+	C:MakeBuyList()
+	handed = w.buyLists[#w.buyLists]
+	Check("options: counted again, the new most (5, of which 10 bought: none)", #w.buyLists == made and w.status:find("No row pays", 1, true) ~= nil,
+		handed.orders and handed.orders[1] and handed.orders[1].quantity)
+	w.M.db.compareMaxQty = 20
+	w.M.db.compareUnsure = true
+	Check("options: allowing unsure rows stops the buy list too", not C:Usable())
+	w.Evaluate()
+	C:MakeBuyList()
+	handed = w.buyLists[#w.buyLists]
+	local ids = {}
+	for _, order in ipairs(handed.orders or {}) do ids[order.itemID] = true end
+	Check("options: counted again, the helm may go now", ids[HELM] == true)
+	w.M.db.compareUnsure = false
+	Check("options: and back", not C:Usable())
+	w.Evaluate()
+	-- The window closes: the buy list ends, with a line in chat.
+	C:MakeBuyList()
+	w.shown = false
+	C:OnClosed()
+	Check("close: the buy list ends", w.list == nil and w.buyLists[#w.buyLists].orders == nil)
+	Check("close: a line says how much was bought", w.prints[#w.prints] and w.prints[#w.prints]:find("ended", 1, true) ~= nil, w.prints[#w.prints])
+	-- Per character: another character sees none of it.
+	local mine = C.Bought()
+	Check("char: this character's purchases", #mine == 1 and mine[1].q == 10)
+	w.env.E.charKey = "Twink - Realm"
+	Check("char: another character has none", #C.Bought() == 0)
+	C:OnPosted(THERE, ORE, 5)
+	w.env.E.charKey = "Tester - Realm"
+	Check("char: its posts take nothing of this character's", C.Bought()[1].q == 10)
+end
+
+-- The first version's list for the whole account goes to the character on hand.
+do
+	local w = NewWorld()
+	w.store.arbitrage = { bought = { { i = ORE, q = 4, c = GOLD, f = HERE, to = THERE, t = 1 } } }
+	local mine = w.Compare.Bought()
+	Check("char: the old list moves to this character", #mine == 1 and mine[1].q == 4 and mine[1].s == 4 * GOLD
+		and w.store.arbitrage.bought[1] == nil)
+end
+
+-- At the faction house a full scan unpacks the neutral house: packed again on close.
+do
+	local w = NewWorld()
+	w.houses, w.house = { "Horde", "Neutral" }, "faction"
+	local C = w.Compare
+	Check("pack: the scan's keys of the neutral house", C:DepthKeys(THERE) == w.store.prices[HERE])
+	C:OnClosed()
+	Check("pack: packed again on close", w.packs[1] == HERE, w.packs[1])
+	-- The Sell here list reads the neutral house too.
+	w.store.arbitrage = { bought = { ["Tester - Realm"] = { { i = ORE, q = 1, s = GOLD, c = GOLD, f = THERE, to = HERE, t = 1 } } } }
+	C.unpackedNeutral = nil
+	C:SellRows()
+	Check("pack: the Sell here list marks it as well", C.unpackedNeutral == HERE)
 end
 
 print(("AH comparison: %d passed, %d failed"):format(passed, failed))
