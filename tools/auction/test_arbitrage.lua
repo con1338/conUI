@@ -22,12 +22,18 @@
 --     mixed commodity rows
 --   * no buy list from saved prices, while a check runs, while the ranking
 --     is counted again or after the window closed; searches that failed
---     or were not made are not bought
+--     or were not made are not bought unless picked
+--   * the check is kept: the next visit and a reload rank with it until it
+--     is older than the check age; a full scan's listings as long; what was
+--     bought from them counts until the next check
+--   * picks of rows that don't pay: not sure rows up to maxUnit, rows
+--     under the thresholds only at their own cheapest price, never a loss,
+--     nothing to buy, no sale price or a row of the other house
 --   * the check: each candidate searched once, never two searches closer
 --     than 2 s, only while the window is open, stop on Cancel and on close
 --   * the buy list: source "arbitrage", maxUnit, the most gold per list,
 --     picked rows; the Sniper's limit hint and the raise
---   * a full scan of this visit as the source of the listings
+--   * a full scan as the source of the listings
 --   * what the Sniper bought is kept for the other house, a post there takes
 --     it off, Open in Quick Sell only picks the item
 --   * nothing in the calculator or the page buys, bids, confirms, posts or
@@ -300,7 +306,35 @@ do
 	orders = AR.Orders(list, ctx.settings, { [1] = true })
 	Check("orders: only the picked row", #orders == 1 and orders[1].itemID == 1 and orders[1].quantity == 10)
 	orders = AR.Orders(list, ctx.settings, { [3] = true })
-	Check("orders: a picked unchecked row stays out", #orders == 0)
+	Check("orders: a picked unchecked row goes (the player's pick), at maxUnit", #orders == 1 and orders[1].itemID == 3
+		and orders[1].quantity == 10 and orders[1].maxUnit == 11875, #orders)
+	-- Item 4 (1.4g here) misses the margin: a pick buys only at its own price.
+	local four = list[4].item.key == 4 and list[4] or list[3]
+	Check("pick: a row under the margin can be picked", four.reason == "margin" and AR.Pickable(four), four.reason)
+	orders = AR.Orders(list, ctx.settings, { [4] = true })
+	Check("pick: at most its own price, not more", #orders == 1 and orders[1].maxUnit == 14000 and orders[1].quantity == 10, orders[1] and orders[1].quantity)
+	-- Picked and good rows together: only the picked ones.
+	orders = AR.Orders(list, ctx.settings, { [4] = true, [2] = true })
+	Check("pick: only the picked rows, the good one first", #orders == 2 and orders[1].itemID == 2 and orders[2].itemID == 4)
+	-- A loss, nothing to buy, no sale price: never.
+	local loss = AR.Evaluate(ctx, { key = 5, itemID = 5, here = { checked = true, rows = { { unit = 20000, quantity = 3 } } },
+		there = { lowest = 16000, usual = 15000, days = 7, at = ctx.now } })
+	Check("pick: never at a loss", loss.reason == "loss" and not AR.Pickable(loss))
+	local none = AR.Evaluate(ctx, { key = 6, itemID = 6, here = { checked = true, rows = {} }, there = { lowest = 16000, usual = 15000, days = 7, at = ctx.now } })
+	Check("pick: never with nothing to buy", none.reason == "nostock" and not AR.Pickable(none))
+	local noprice = AR.Evaluate(ctx, { key = 7, itemID = 7, here = { checked = true, rows = { { unit = 100, quantity = 3 } } } })
+	Check("pick: never without a sale price", noprice.reason == "noprice" and not AR.Pickable(noprice))
+	local elsewhere = AR.Evaluate(ctx, { key = 8, itemID = 8, elsewhere = true, here = { rows = { { unit = 100, quantity = 3 } } },
+		there = { lowest = 16000, usual = 15000, days = 7, at = ctx.now } })
+	Check("pick: never a row of the other house", elsewhere.reason == "elsewhere" and not AR.Pickable(elsewhere))
+	local elsewhereMargin = AR.Evaluate(ctx, { key = 10, itemID = 10, elsewhere = true, here = { rows = { { unit = 14000, quantity = 3 } } },
+		there = { lowest = 16000, usual = 15000, days = 7, at = ctx.now } })
+	Check("pick: nor one of the other house under the margin", elsewhereMargin.reason == "margin" and not AR.Pickable(elsewhereMargin))
+	-- Under the margin with rows above its cheapest price: only those at it.
+	local steps = AR.Evaluate(ctx, { key = 9, itemID = 9, here = { checked = true, rows = { { unit = 13000, quantity = 4 },
+		{ unit = 13000, quantity = 2 }, { unit = 13500, quantity = 10 } } }, there = { lowest = 16000, usual = 15000, days = 7, at = ctx.now } })
+	Check("pick: the units at its cheapest price only", steps.reason == "margin" and steps.pick.quantity == 6 and steps.pick.maxUnit == 13000
+		and steps.pick.cost == 6 * 13000, steps.pick and steps.pick.quantity)
 end
 
 -- What was bought: merged per item and route, averaged, taken off by posts.
@@ -680,7 +714,17 @@ do
 	Check("close: not current", C.list.stale == true and not C:Usable())
 	w.visit, w.shown = 2, true
 	w.Evaluate()
-	Check("close: a new visit's ranking is not current until a check", not C:Usable())
+	Check("close: the next visit counts with the saved check", C:Usable() and Find(C.list, ORE).status == "good" and C:Source(HERE) == "check")
+	local saved = w.store.arbitrage.checks[HERE].items[ORE]
+	Check("close: the saved check keeps the rows and the competition", saved.units == 80 and #saved.rows == 3 and saved.rows[1].unit == GOLD)
+	-- Saved small: the cheapest rows up to 1000 units, at most 200 rows.
+	local many = { rows = {}, offers = 300, units = 1500, lowest = 1, at = 5 }
+	for index = 1, 15 do many.rows[index] = { unit = index, quantity = 100, price = index } end
+	local kept = C.Kept(many)
+	Check("saved: up to 1000 units", #kept.rows == 10 and kept.units == 1500 and kept.offers == 300 and kept.rows[1].price == nil, #kept.rows)
+	for index = 1, 1500 do many.rows[index] = { unit = index, quantity = 1, whole = true } end
+	kept = C.Kept(many)
+	Check("saved: item auctions up to 1000 units too", #kept.rows == 1000 and kept.rows[1].whole == true, #kept.rows)
 	Check("close: no neutral house to pack here", #w.packs == 0)
 
 	-- Open in Quick Sell only in the house the entry goes to.
@@ -834,9 +878,12 @@ do
 	local ok, err = pcall(w.Advance, 1)
 	Check("close: the count ends without an error", ok and C.evaluating == nil, err)
 	Check("close: the count made no new ranking (the old one stays, not current)", C.list.stale == true)
-	-- Another visit: the scan no longer counts.
+	-- Another visit: the scan still counts while it is current (its
+	-- listings stay in memory), not after the check age (60 min).
 	w.visit = 5
-	Check("scan: only this visit", C:Source(HERE) == nil)
+	Check("scan: kept after the window closed", C:ScanHere(HERE) ~= nil)
+	w.now = w.now + 61 * 60
+	Check("scan: not after the check age", C:ScanHere(HERE) == nil and C:Source(HERE) == nil)
 	Check("scan: nothing bought by the page", #w.protected == 0)
 end
 
@@ -854,10 +901,14 @@ do
 	w.Evaluate()
 	C:TogglePick(Find(C.list, BAR))
 	C:TogglePick(Find(C.list, HELM))
-	Check("pick: only good rows can be picked", C.picked[BAR] and not C.picked[HELM])
+	Check("pick: a good row and a row not sure (armor) can be picked", C.picked[BAR] and C.picked[HELM])
+	Check("pick: the unsure pick says what the buy list takes", w.status:find("picked", 1, true) ~= nil, w.status)
 	C:MakeBuyList()
 	local handed = w.buyLists[#w.buyLists]
-	Check("pick: the buy list of the picked row", #handed.orders == 1 and handed.orders[1].itemID == BAR)
+	Check("pick: the buy list of the picked rows", #handed.orders == 2 and handed.orders[1].itemID == BAR and handed.orders[2].itemID == HELM,
+		#handed.orders)
+	C:TogglePick(Find(C.list, HELM))
+	Check("pick: a second click takes it back", not C.picked[HELM])
 	-- Most gold per list: 1g at 11875 a unit leaves 8 of the ore.
 	C:TogglePick(Find(C.list, BAR))
 	w.M.db.compareMaxGold = 1
@@ -870,6 +921,180 @@ do
 	handed = w.buyLists[#w.buyLists]
 	Check("most gold: fewer units", #handed.orders == 1 and handed.orders[1].quantity == 2, handed.orders[1] and handed.orders[1].quantity)
 	Check("most gold: the status says what did not fit", w.status:find("did not fit", 1, true) ~= nil, w.status)
+end
+
+-- Rows under the thresholds and at a loss after a check.
+do
+	local w = NewWorld()
+	local MARGIN, LOSS = 9998, 9999
+	w.commodity[MARGIN], w.commodity[LOSS] = true, true
+	-- Both look good at the saved prices; the check finds 1.3g (9.6 %) and 3g.
+	w.Price(HERE, MARGIN, GOLD, nil, 7, 0, 10)
+	w.Price(THERE, MARGIN, 16000, 15000, 7, HOUR)
+	w.Price(HERE, LOSS, GOLD, nil, 7, 0, 10)
+	w.Price(THERE, LOSS, 16000, 15000, 7, HOUR)
+	w.commodityRows[MARGIN] = { Row(13000, 4), Row(14000, 10) }
+	w.commodityRows[LOSS] = { Row(3 * GOLD, 5) }
+	w.Evaluate()
+	local C = w.Compare
+	C:Check()
+	w.Run(20)
+	w.Evaluate()
+	local margin, loss = Find(C.list, MARGIN), Find(C.list, LOSS)
+	Check("margin: the row misses the margin", margin.reason == "margin" and margin.unit == 13000, margin.reason)
+	C:TogglePick(loss)
+	Check("loss: a row at a loss is not picked", not C.picked[LOSS])
+	Check("loss: the status says why", w.status:find("can't go on a buy list", 1, true) ~= nil, w.status)
+	C:TogglePick(margin)
+	Check("margin: picked anyway", C.picked[MARGIN] == true)
+	Check("margin: the status names its price", w.status:find("13000c", 1, true) ~= nil, w.status)
+	Check("margin: a buy list from the pick", C:Usable())
+	C:MakeBuyList()
+	local handed = w.buyLists[#w.buyLists]
+	Check("margin: 4 at most 1.3g, never the 1.4g ones", handed and #handed.orders == 1 and handed.orders[1].itemID == MARGIN
+		and handed.orders[1].quantity == 4 and handed.orders[1].maxUnit == 13000, handed and handed.orders[1] and handed.orders[1].quantity)
+	-- Counted again: the pick stays while the row can be bought.
+	w.Evaluate()
+	Check("margin: the pick stays when counted again", C.picked[MARGIN] == true)
+	Check("margin: nothing bought by the page", #w.protected == 0)
+end
+
+-- The check is kept: after the window closed, after a reload, until it is too old.
+do
+	local w = NewWorld()
+	Market(w)
+	w.Evaluate()
+	local C = w.Compare
+	C:Check()
+	w.Run(20)
+	w.Evaluate()
+	Check("kept: the check is saved for this house", w.store.arbitrage.checks[HERE] and w.store.arbitrage.checks[HERE].complete == true)
+	C:MakeBuyList()
+	w.M:OnBuyListBought(w.list[1], { quantity = 12, total = 12 * GOLD }, true)
+	-- The window closes and opens again 10 minutes later.
+	w.shown = false
+	C:OnClosed()
+	w.now = w.now + 600
+	w.visit, w.shown = 3, true
+	w.Evaluate()
+	Check("kept: the next visit's ranking pays from the check", C:Usable() and Find(C.list, ORE).status == "good")
+	C:MakeBuyList()
+	local handed = w.buyLists[#w.buyLists]
+	Check("kept: what was bought from it still counts (8 more)", handed.orders and handed.orders[1].quantity == 8,
+		handed.orders and handed.orders[1] and handed.orders[1].quantity)
+	-- A reload: a new page with the same saved data.
+	local again = NewWorld()
+	Market(again)
+	again.store = w.store
+	again.now, again.visit = w.now, 1
+	again.Evaluate()
+	local R = again.Compare
+	Check("reload: the saved check counts", R:Source(HERE) == "check" and R:Usable() and Find(R.list, ORE).status == "good")
+	R:MakeBuyList()
+	handed = again.buyLists[#again.buyLists]
+	Check("reload: and what was bought from it (8 more)", handed and handed.orders and handed.orders[1].quantity == 8)
+	-- 61 minutes after the check started: too old.
+	again.now = again.now + 61 * 60
+	Check("old check: no buy list from it", not R:Usable() and R:Source(HERE) == nil)
+	again.Evaluate()
+	Check("old check: the rows are on saved prices again", Find(R.list, ORE).reason == "unchecked" and R:CheckOf(HERE, true) ~= nil)
+	-- Raised to two hours: it counts again.
+	again.M.db.compareCheckAge = 120
+	again.Evaluate()
+	Check("check age: the option decides", R:Usable() and Find(R.list, ORE).status == "good")
+	-- A new check: the units bought before count no more once its search
+	-- of the item answered (until then its rows are the older listings').
+	R:Check()
+	Check("new check: what was bought counts until the item is searched", R:Already(HERE)[ORE] == 12)
+	again.Run(20)
+	Check("new check: after its search it counts no more", R:Already(HERE)[ORE] == nil)
+	again.Evaluate()
+	R:MakeBuyList()
+	handed = again.buyLists[#again.buyLists]
+	Check("new check: 20 again", handed and handed.orders and handed.orders[1].quantity == 20)
+	Check("kept: nothing bought by the page", #w.protected == 0 and #again.protected == 0)
+end
+
+-- Most units per item is never bought twice: a check started over the
+-- listings the purchases came from, or canceled before its first search.
+do
+	local w = NewWorld()
+	Market(w)
+	w.Evaluate()
+	local C = w.Compare
+	-- From a full scan: 20 ore bought, the most.
+	C:OnScanDepth(HERE, { [ORE] = { GOLD, 30 }, [HELM] = { 5 * GOLD, 1 } })
+	w.Evaluate()
+	C:MakeBuyList()
+	w.M:OnBuyListBought(w.list[1], { quantity = 20, total = 20 * GOLD }, true)
+	local made = #w.buyLists
+	C:MakeBuyList()
+	Check("twice: the scan's ore is bought out", #w.buyLists == made, #w.buyLists)
+	-- A check that is canceled before the ore's answer: the ore stays on
+	-- the scan's listings, and what was bought from them still counts.
+	C:Check()
+	Check("twice: the check asks for the ore", #w.searches == 1 and w.searches[1].itemID == ORE)
+	C:Stop("canceled")
+	w.Evaluate()
+	Check("twice: the ore is still from the scan", Find(C.list, ORE).status == "good" and C:Usable())
+	C:MakeBuyList()
+	Check("twice: no second 20 from the same listings", #w.buyLists == made and w.status:find("No row pays", 1, true) ~= nil, w.status)
+	-- Canceled before anything was searched: the ranking is counted again.
+	w.ready = false
+	local before = C.list
+	C:Check()
+	C:Stop("canceled")
+	Check("twice: a check without a search counts the ranking again", C.list ~= before and #w.searches == 1)
+	w.ready = true
+	w.Evaluate()
+	C:MakeBuyList()
+	Check("twice: still no second 20", #w.buyLists == made, #w.buyLists)
+end
+
+-- A ranking is current only while every listing it took is: a full scan
+-- behind a newer, partial check grows too old.
+do
+	local w = NewWorld()
+	Market(w)
+	w.Evaluate()
+	local C = w.Compare
+	C:OnScanDepth(HERE, { [ORE] = { GOLD, 30 }, [HELM] = { 5 * GOLD, 1 } })
+	w.now = w.now + 50 * 60
+	C:Check()
+	C:Stop("canceled")
+	w.Evaluate()
+	Check("age: the ore from the scan, the check is newer", Find(C.list, ORE).status == "good" and C:Source(HERE) == "check" and C:Usable())
+	w.now = w.now + 15 * 60
+	Check("age: the scan is 65 min old: no buy list", C:Source(HERE) == "check" and not C:Usable())
+	w.Evaluate()
+	Check("age: counted again, the ore is on saved prices", Find(C.list, ORE).reason == "unchecked")
+end
+
+-- Picks belong to the house and its current listings.
+do
+	local w = NewWorld()
+	Market(w)
+	w.Evaluate()
+	local C = w.Compare
+	C:Check()
+	w.Run(20)
+	w.Evaluate()
+	C:TogglePick(Find(C.list, HELM))
+	Check("picks: the helm picked", C.picked[HELM] == true)
+	w.Evaluate()
+	Check("picks: kept while the listings are current", C.picked[HELM] == true)
+	-- At the other house the ranking starts without picks.
+	w.houses, w.house, w.visit = { "Horde", "Neutral" }, "faction", 4
+	w.Price(THERE, HELM, 5 * GOLD, nil, 7, 0, 1)
+	w.Price(HERE, HELM, 9 * GOLD, 9 * GOLD, 7, 0)
+	w.Evaluate()
+	Check("picks: none at the other house", next(C.picked) == nil)
+	-- Back here two hours later: the check is too old, no picks.
+	w.houses, w.house, w.visit = { "Neutral", "Horde" }, "Neutral", 6
+	C.picked[HELM] = true
+	w.now = w.now + 2 * 3600
+	w.Evaluate()
+	Check("picks: none without current listings", next(C.picked) == nil)
 end
 
 -- The review's cases: the buy list ends with the visit, options changed

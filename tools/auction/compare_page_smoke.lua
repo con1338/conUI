@@ -3,13 +3,14 @@
 --   lua5.1 tools/harness/load_eldoui.lua --extra tools/auction/compare_page_smoke.lua
 -- After the start it builds the page at the neutral auction house with
 -- saved prices of both houses, counts the ranking, takes a full scan of
--- this visit as its listings, draws the rows and their tooltips, makes the
--- buy list, keeps a purchase for the other house and shows the Sell here
--- list there. Any error is the harness's error (exit code 1). It can't tell
+-- this visit as its listings, draws the rows and their tooltips, picks a
+-- row under the margin, makes the buy list, keeps a purchase for the other
+-- house, shows a saved check that is too old and the Sell here list there. Any error is the harness's error (exit code 1). It can't tell
 -- whether the game would draw it right.
 local _, E = ...
+local L = E.L
 
-local ORE, BAR, HELM = 2772, 3575, 7914
+local ORE, BAR, HELM, COPPER = 2772, 3575, 7914, 2840
 local GOLD = 10000
 
 local function Fail(text) error("AH Comparison page smoke: " .. text, 0) end
@@ -36,11 +37,13 @@ C_Timer.After(0, function()
 		[ORE] = { l = GOLD, t = time(), d = Days(GOLD), m = GOLD, n = 30 },
 		[BAR] = { l = 3 * GOLD, t = time(), d = Days(3 * GOLD), m = 3 * GOLD },
 		[HELM] = { l = 5 * GOLD, t = time(), d = Days(5 * GOLD), m = 5 * GOLD, n = 1 },
+		[COPPER] = { l = GOLD, t = time(), d = Days(GOLD), m = GOLD, n = 1 },
 	}
 	store.prices[markets.there] = {
 		[ORE] = { l = 16000, t = time() - 3600, d = Days(15000), m = 15000, n = 120 },
 		[BAR] = { l = 2 * GOLD, t = time() - 3600, d = Days(2 * GOLD), m = 2 * GOLD },
 		[HELM] = { l = 9 * GOLD, t = time() - 3600, d = Days(9 * GOLD), m = 9 * GOLD },
+		[COPPER] = { l = 16000, t = time() - 3600, d = Days(15000), m = 15000, n = 50 },
 	}
 	store.fullScanInfo = { [markets.there] = { at = time() - 7200, items = 3 } }
 	local frame = CreateFrame("Frame", nil, UIParent)
@@ -64,7 +67,8 @@ C_Timer.After(0, function()
 		if target and itemID == ORE then target.commodity = true end
 		return target
 	end
-	Compare:OnScanDepth(markets.here, { [ORE] = { GOLD, 30 }, [HELM] = { 5 * GOLD, 1 } })
+	-- Copper: one at 1.3g, under the 20 % margin (1.425g net there).
+	Compare:OnScanDepth(markets.here, { [ORE] = { GOLD, 30 }, [HELM] = { 5 * GOLD, 1 }, [COPPER] = { 13000, 1 } })
 	if Compare:Source(markets.here) ~= "scan" then Fail("the scan is not the source") end
 	local ore
 	for _, result in ipairs(Compare.list) do if result.item.itemID == ORE then ore = result end end
@@ -95,6 +99,25 @@ C_Timer.After(0, function()
 	if Plain(oreRow.cells[4].text:GetText()) ~= "1g 43s" then Fail("Sells net is not short: " .. Plain(oreRow.cells[4].text:GetText())) end
 	if Plain(oreRow.cells[3].text:GetText()) ~= "1g" then Fail("Buy each is not short: " .. Plain(oreRow.cells[3].text:GetText())) end
 	if not (Compare.ranking.lines and Compare.ranking.lines[2] and Compare.ranking.lines[2]:IsShown()) then Fail("no column lines") end
+	if not tostring(Compare.state:GetText()):find("full scan of", 1, true) then Fail("the state names no full scan: " .. tostring(Compare.state:GetText())) end
+	-- A row under the margin: picked anyway, its note says so.
+	wipe(Compare.picked)
+	local copper, copperRow
+	for _, result in ipairs(Compare.list) do if result.item.itemID == COPPER then copper = result end end
+	if not (copper and copper.reason == "margin") then Fail("the copper is not under the margin: " .. tostring(copper and copper.reason)) end
+	Compare:Refresh()
+	for _, row in ipairs(Compare.ranking.rows) do if row.item == copper then copperRow = row end end
+	if not copperRow then Fail("the copper has no row") end
+	copperRow:GetScript("OnClick")(copperRow, "LeftButton")
+	if not Compare.picked[COPPER] then Fail("a click did not pick the copper") end
+	if Plain(copperRow.cells[9].text:GetText()) ~= L["picked"] then Fail("the note is not picked: " .. Plain(copperRow.cells[9].text:GetText())) end
+	if Plain(copperRow.cells[2].text:GetText()) ~= "1" then Fail("Qty does not show the pick's unit: " .. Plain(copperRow.cells[2].text:GetText())) end
+	if Plain(copperRow.cells[6].text:GetText()) ~= "12s 50c" then Fail("Profit is not the pick's: " .. Plain(copperRow.cells[6].text:GetText())) end
+	Compare:RowTooltip(copper, frame)
+	local orders = E.Arbitrage.Orders(Compare.list, Compare.Settings(), Compare.picked, Compare:Already(markets.here))
+	if not (#orders == 1 and orders[1].itemID == COPPER and orders[1].maxUnit == 13000) then Fail("the pick's order is not 1.3g at most") end
+	copperRow:GetScript("OnClick")(copperRow, "LeftButton")
+	if Compare.picked[COPPER] then Fail("a second click did not take the pick back") end
 	-- Thresholds (a plain click): its panel on the tab, not the options window.
 	local options = Compare.options
 	options:GetScript("OnClick")(options, "LeftButton")
@@ -103,6 +126,7 @@ C_Timer.After(0, function()
 	Compare:ThresholdsTooltip(GameTooltip)
 	local boxes = panel.boxes
 	if boxes.compareMaxQty:GetText() ~= tostring(M.db.compareMaxQty) then Fail("the panel does not show the most units") end
+	if boxes.compareCheckAge:GetText() ~= "60" then Fail("the panel does not show the check age: " .. tostring(boxes.compareCheckAge:GetText())) end
 	-- A box without a whole number saves nothing and keeps the panel open.
 	boxes.compareMaxQty:SetText("")
 	Compare:SaveThresholds()
@@ -139,6 +163,34 @@ C_Timer.After(0, function()
 	else
 		Fail("the ore does not pay: " .. tostring(ore.reason))
 	end
+	-- A saved check two hours old, no scan: shown as too old, no buy list.
+	local scanned = Compare.depth
+	Compare.depth = nil
+	local arb = Compare.Arb()
+	arb.checks = arb.checks or {}
+	arb.checks[markets.here] = { at = time() - 7200, done = time() - 7100, complete = true, items = { [ORE] = { rows = { { unit = GOLD, quantity = 30 } }, units = 30, offers = 1, lowest = GOLD, at = time() - 7200 } } }
+	Compare:Evaluate()
+	for _ = 1, 20 do if Compare.evaluating then Compare:Evaluate() end end
+	Compare:Refresh()
+	if Compare:Usable() then Fail("a buy list from a check two hours old") end
+	if not tostring(Compare.state:GetText()):find("older than 60 min", 1, true) then Fail("the state does not say the check is too old: " .. tostring(Compare.state:GetText())) end
+	-- Ten minutes old: it counts.
+	arb.checks[markets.here].at = time() - 600
+	Compare:Evaluate()
+	for _ = 1, 20 do if Compare.evaluating then Compare:Evaluate() end end
+	Compare:Refresh()
+	if not Compare:Usable() then Fail("no buy list from a check ten minutes old") end
+	if not tostring(Compare.state:GetText()):find("check of", 1, true) then Fail("the state names no check: " .. tostring(Compare.state:GetText())) end
+	-- It grows too old while the tab is open: the next Refresh counts again.
+	arb.checks[markets.here].at = time() - 3601
+	local shown = Compare.list
+	Compare:Refresh()
+	for _ = 1, 20 do if Compare.evaluating then Compare:Evaluate() end end
+	Compare:Refresh()
+	if Compare.list == shown or Compare:Usable() then Fail("a ranking whose check grew too old was not counted again") end
+	if not tostring(Compare.state:GetText()):find("older than 60 min", 1, true) then Fail("the state does not say the check grew too old: " .. tostring(Compare.state:GetText())) end
+	arb.checks[markets.here] = nil
+	Compare.depth = scanned
 	-- At the other house: Sell here.
 	M.SetHouse(faction)
 	Compare.view = "sell"

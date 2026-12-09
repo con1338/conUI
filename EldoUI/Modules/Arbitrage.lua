@@ -26,13 +26,17 @@
 --     hold: (net - maxUnit) * 100 >= minMargin * maxUnit and net - maxUnit
 --     >= minCopper. The Sniper buys only at or under it.
 --   * A row is good only when it has a profit at both thresholds and its
---     data is sure: this house's listings were read in this check (or a full
---     scan of this visit), the other house's price is no older than maxAge
---     hours, there is a usual price there (MIN_USUAL_DAYS days) and the
---     price key stands for one item (weapons and armor share one key for
---     every suffix and level, so their price there is not sure). Every
---     other row shows its reason and goes on no buy list ("allowUnsure"
---     lets the last two through, off to start).
+--     data is sure: this house's listings were read in a current check (or
+--     full scan), the other house's price is no older than maxAge hours,
+--     there is a usual price there (MIN_USUAL_DAYS days) and the price key
+--     stands for one item (weapons and armor share one key for every
+--     suffix and level, so their price there is not sure). Every other row
+--     shows its reason and goes on a buy list only when the player picks
+--     it ("allowUnsure" lets the last two through, off to start).
+--   * A picked row that is not good (AR.Pick): with data that is not sure,
+--     its units under maxUnit; with a profit under the thresholds, only
+--     the units at or under its own cheapest price. Never a row at a loss,
+--     without anything to buy or without a sale price.
 --   * Both directions use the same sums: which way pays follows from the
 --     prices and the two cuts, nothing prefers a house.
 local _, E = ...
@@ -210,12 +214,48 @@ function AR.Evaluate(ctx, item)
 	else
 		result.status = "unsure"
 	end
+	result.pick = AR.Pick(result, rows, settings)
 	return result
 end
 
--- A row a buy list may take: good, and nothing else.
+-- What a buy list takes of a row the player picked: { quantity, maxUnit,
+-- cost, profit }, nil when it can't be bought. A good row, and a row whose
+-- data is not sure (not checked, old or unsure prices there): its units
+-- under maxUnit, as when it were good. A row that has a profit but misses
+-- the thresholds (margin, gold): the units at or under its own cheapest
+-- price, never higher, so the Sniper pays at most what the row shows.
+-- Never a row at a loss, without anything to buy or without a sale price,
+-- nor one bought at the other house.
+function AR.Pick(result, rows, settings)
+	local reason, sale = result.reason, result.sale
+	if not sale or reason == "elsewhere" or result.item.elsewhere then return end
+	local quantity, cost, maxUnit = result.quantity, result.cost, result.maxUnit
+	if reason == "margin" or reason == "gold" then
+		maxUnit = result.unit or 0
+		quantity, cost = 0, 0
+		for _, row in ipairs(rows or {}) do
+			if quantity >= settings.maxQty or not row.unit or row.unit > maxUnit then break end
+			local units = row.quantity or 0
+			if units > 0 and row.unit > 0 and not (row.whole and units > 1) then
+				local take = min(units, settings.maxQty - quantity)
+				quantity, cost = quantity + take, cost + take * row.unit
+			end
+		end
+	elseif ECONOMIC[reason] then
+		return
+	end
+	if quantity <= 0 or maxUnit <= 0 then return end
+	return { quantity = quantity, maxUnit = maxUnit, cost = cost, profit = quantity * sale.net - cost }
+end
+
+-- A row a buy list takes without a pick: good, and nothing else.
 function AR.Buyable(result)
 	return result ~= nil and result.status == "good" and result.quantity > 0 and result.maxUnit > 0
+end
+
+-- A row the player may pick for a buy list (AR.Pick).
+function AR.Pickable(result)
+	return result ~= nil and result.pick ~= nil
 end
 
 -- Is the reason only that the data is not sure (no usual price there, a
@@ -281,32 +321,38 @@ end
 ---------------------------------------------------------------------------
 -- The buy list
 ---------------------------------------------------------------------------
--- The good rows (only the picked ones when picked has any: picked[key] =
--- true) as Sniper orders { itemID, quantity, maxUnit, name }, largest
--- profit first, until the list's most gold (each order counted at maxUnit
--- x quantity): an order that no longer fits whole gets fewer units, or is
--- left out. already[key]: units of the item bought for this route in this
--- visit (earlier buy lists): the most units per item counts them. Returns
--- orders, total, left out (rows that didn't fit, whole or in part).
+-- The good rows as Sniper orders { itemID, quantity, maxUnit, name }; when
+-- picked has any (picked[key] = true), the picked rows instead, good or
+-- not, each as AR.Pick takes it. Largest profit first, until the list's
+-- most gold (each order counted at maxUnit x quantity): an order that no
+-- longer fits whole gets fewer units, or is left out. already[key]: units
+-- of the item bought from buy lists of the same listings (earlier buy
+-- lists): the most units per item counts them. Returns orders, total,
+-- left out (rows that didn't fit, whole or in part).
 function AR.Orders(list, settings, picked, already)
 	local any = picked and next(picked) ~= nil
 	local rows = {}
 	for _, result in ipairs(list or {}) do
-		if AR.Buyable(result) and (not any or picked[result.item.key]) then rows[#rows + 1] = result end
+		if any then
+			if picked[result.item.key] and AR.Pickable(result) then rows[#rows + 1] = result end
+		elseif AR.Buyable(result) then
+			rows[#rows + 1] = result
+		end
 	end
 	table.sort(rows, function(a, b)
-		if a.profit ~= b.profit then return a.profit > b.profit end
+		if a.pick.profit ~= b.pick.profit then return a.pick.profit > b.pick.profit end
 		return a.item.key < b.item.key
 	end)
 	local orders, total, skipped = {}, 0, 0
 	for _, result in ipairs(rows) do
+		local pick = result.pick
 		local room = settings.maxListCopper - total
 		local left = max(0, settings.maxQty - (already and already[result.item.key] or 0))
-		local want = min(result.quantity, left)
-		local quantity = min(want, floor(room / result.maxUnit))
+		local want = min(pick.quantity, left)
+		local quantity = min(want, floor(room / pick.maxUnit))
 		if quantity >= 1 then
-			orders[#orders + 1] = { itemID = result.item.itemID, quantity = quantity, maxUnit = result.maxUnit, name = result.item.name }
-			total = total + quantity * result.maxUnit
+			orders[#orders + 1] = { itemID = result.item.itemID, quantity = quantity, maxUnit = pick.maxUnit, name = result.item.name }
+			total = total + quantity * pick.maxUnit
 		end
 		if quantity < want then skipped = skipped + 1 end
 	end
