@@ -359,12 +359,21 @@ end
 local function RealmKey() return MarketOf() end
 
 -- A visit needs a readable auctioneer faction. Away from the auction
--- house the player's faction still selects the saved market.
+-- house the player's faction still selects the saved market. The goblin
+-- auctioneers of the neutral houses (Booty Bay, Gadgetzan, Everlook)
+-- belong to no faction group: the game answers a plain nil for them, not
+-- "Neutral". Read as "Unknown", the neutral house had no market, so the
+-- full scan said it wasn't available and no price was saved there (seen
+-- in the game on 09.12.2026). Only a failed call or a secret answer stays
+-- "Unknown".
 local NEUTRAL_CUT, FACTION_CUT = 0.15, 0.05
 local function ReadHouse()
 	if E.PlainCall(UnitExists, "npc") ~= true then return "Unknown" end
-	local faction = E.PlainCall(UnitFactionGroup, "npc")
-	if faction == "Alliance" or faction == "Horde" or faction == "Neutral" then return faction end
+	if type(UnitFactionGroup) ~= "function" then return "Unknown" end
+	local ok, faction = pcall(UnitFactionGroup, "npc")
+	if not ok or IsSecret(faction) then return "Unknown" end
+	if faction == nil or faction == "Neutral" then return "Neutral" end
+	if faction == "Alliance" or faction == "Horde" then return faction end
 	return "Unknown"
 end
 M.ReadHouse = ReadHouse
