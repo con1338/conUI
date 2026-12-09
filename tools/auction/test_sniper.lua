@@ -1519,5 +1519,48 @@ do
 	Check("relist: an item stack's buyout per item", w.Sniper.RelistPrice(item) == 899, w.Sniper.RelistPrice(item))
 end
 
+-- A buy list with a scope (the AH Comparison's) holds only at its auction
+-- house in its visit: elsewhere it is neither searched nor bought.
+do
+	local w = NewWorld()
+	local ORE = 2772
+	w.commodity[ORE] = true
+	w.commodityRows[ORE] = { Row(1200, 8) }
+	local list = w.Sniper:SetList("arbitrage", { { itemID = ORE, quantity = 8, maxUnit = 1500 } },
+		{ market = "Realm - Horde", visit = 1 })
+	local order = list[1]
+	Check("scope: searched at its house in its visit", #w.Sniper:Targets() == 1 and w.Sniper:Limits({ order = order }) == 1500)
+	w.visit = 2
+	Check("scope: not in another visit", #w.Sniper:Targets() == 0 and w.Sniper:Limits({ order = order }) == nil)
+	w.visit = 1
+	w.env.RealmKey = function() return "Realm - Neutral" end
+	Check("scope: not at another house", #w.Sniper:Targets() == 0 and w.Sniper:Limits({ order = order }) == nil)
+	w.env.RealmKey = function() return "Realm - Horde" end
+	-- A hit found before, then the visit changed: a press buys nothing.
+	Press(w)
+	w.Answer()
+	w.Advance(0.6)
+	w.visit = 3
+	local calls = Press(w)
+	Check("scope: a press elsewhere buys nothing", calls == 0 and #w.Calls("StartCommoditiesPurchase") == 0)
+	-- A list without a scope holds everywhere, as before.
+	local plain = w.Sniper:SetList("crafting", { { itemID = ORE, quantity = 8, maxUnit = 1500 } })
+	Check("scope: a list without one holds everywhere", w.Sniper:Limits({ order = plain[1] }) == 1500)
+end
+
+-- A full scan waits for its answer: no new quote or bid meanwhile.
+do
+	local w = MageweaveWorld()
+	local hit = Hit(w)
+	Check("scan: a hit to buy", hit ~= nil)
+	w.M.FullScanPending = function() return true end
+	w.Sniper:Press()
+	Check("scan: no quote while a full scan waits for its answer", #w.Calls("StartCommoditiesPurchase") == 0
+		and w.status:find("Full scan under way", 1, true) ~= nil, w.status)
+	w.M.FullScanPending = function() return false end
+	w.Sniper:Press()
+	Check("scan: after it, the press asks the price", #w.Calls("StartCommoditiesPurchase") == 1)
+end
+
 print(("Auction sniper: %d passed, %d failed"):format(passed, failed))
 if failed > 0 then os.exit(1) end

@@ -122,6 +122,7 @@ local function NewWorld()
 	function M.ClearStatus() end
 	function M.UpdateMoney() end
 	function M.UpdateTabStates() end
+	function M.UpdateScanButton() end
 	world.M = M
 	local pages = {}
 	for _, name in ipairs({ "Shopping", "Selling", "Cancelling" }) do pages[name] = { frame = NewFrame(name .. "Page") } end

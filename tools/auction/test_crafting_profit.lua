@@ -52,7 +52,7 @@ local CRAFTPROFIT = ReadFile("EldoUI/Modules/CraftProfit.lua")
 local CRAFTPROFIT_CODE = CRAFTPROFIT:gsub("%-%-[^\n]*", "")
 local SEARCH = Between(AUCTION, "local waiter, poll", "-- Panel on top of Blizzard's auction window", "Auction.lua search")
 local CORE = Between(AUCTION, "-- Crafting profit core: begin", "-- Crafting profit core: end", "Auction.lua crafting core")
-local PAGE = Between(AUCTION, "-- Crafting profit core: begin", "---------------------------------------------------------------------------\n-- Events", "Auction.lua crafting page")
+local PAGE = Between(AUCTION, "-- Crafting profit core: begin", "---------------------------------------------------------------------------\n-- AH Comparison:", "Auction.lua crafting page")
 
 local passed, failed = 0, 0
 local function Check(name, ok, detail)
@@ -116,7 +116,7 @@ do
 		Between(AUCTION, "function M:OnAuctionHouseClosed()", "local AH_EVENTS", "close"):find("Crafting:OnClosed()", 1, true) ~= nil)
 	Check("static: the module going off stops the check",
 		Between(AUCTION, "function M:OnDisable()", "function M:OnProfileChanged()", "disable"):find("Crafting:Stop()", 1, true) ~= nil)
-	Check("static: the tab is one of EldoUI's auction tabs", AUCTION:find('local TABS = { "Shopping", "Selling", "Cancelling", "Sniper", "Crafting" }', 1, true) ~= nil)
+	Check("static: the tab is one of EldoUI's auction tabs", AUCTION:find('local TABS = { "Shopping", "Selling", "Cancelling", "Sniper", "Crafting", "Compare" }', 1, true) ~= nil)
 	Check("static: CraftProfit.lua loads before Auction.lua",
 		ReadFile("EldoUI/EldoUI.toc"):find("Modules\\CraftProfit.lua\nModules\\Auction.lua", 1, true) ~= nil)
 end
@@ -1793,6 +1793,30 @@ do
 		Check("prune: First Aid, never named, stays", mine["First Aid"] ~= nil and mine["?"] ~= nil)
 		Check("prune: other characters stay", s.store.known["Other - Realm"].Mining ~= nil)
 	end
+end
+
+-- Options changed on the options page after the count (most crafts, your
+-- own materials): no buy list from the old plans until counted again.
+do
+	local w = NewWorld()
+	Market(w)
+	w.Crafting:Check()
+	w.Run(30)
+	local helm = FindRecipe(w.Crafting.list, 9001)
+	w.Crafting.selected = helm
+	Check("options: a plan to buy for", w.Crafting:Chosen(helm) ~= nil)
+	w.M.db.craftMaxCrafts = 2
+	Check("options: most crafts changed: no plan", w.Crafting:Chosen(helm) == nil)
+	w.M.db.craftMaxCrafts = 5
+	w.M.db.craftOwnUse = false
+	Check("options: own materials changed: no plan", w.Crafting:Chosen(helm) == nil)
+	w.Crafting:Evaluate()
+	for _ = 1, 10 do w.Advance(0.01) end
+	helm = FindRecipe(w.Crafting.list, 9001)
+	Check("options: counted again, a plan again", w.Crafting:Chosen(helm) ~= nil)
+	-- The thresholds alone need no new count (the choice applies them).
+	w.M.db.craftMinMargin = 21
+	Check("options: a threshold needs no new count", w.Crafting:Chosen(helm) ~= nil)
 end
 
 print(("Crafting profit: %d passed, %d failed"):format(passed, failed))

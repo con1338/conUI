@@ -54,6 +54,17 @@ For a commodity the Sniper takes the cheapest units, row by row, the way the auc
 - Each search also waits for the game's auction house throttle, and a search of your own (Quick Sell's price check, Cancel Undercut's scan) always goes first.
 - The Sniper stops when you click Stop, when the auction house closes, or when the module is switched off. It does not start again by itself.
 
+## Full scan from the Sniper tab
+
+The **Full scan** button at the top right of the Sniper tab (next to *Reset limits*) is the same button as on the Shopping List and AH Comparison tabs: one click asks the auction house once for every listing and saves the lowest price of each item. It is not the Sniper's own *scan* (the key *Sniper: confirm, buy or scan*), which searches only your watched items.
+
+- The game allows one full scan every 15 minutes. While that lasts the button says *Full scan (12 min)*; a click then only says when it is possible again. The minutes follow while the auction window is open.
+- While a full scan is asked for or read, the buttons are grey, and the Sniper (and the profit checks) wait with their searches until it is done.
+- A full scan does not start while a Sniper purchase step is open: a price that waits for your confirming press, or a purchase that waits for the auction house's answer. The status line says so; buy or cancel first, then click again. This is checked again when the game's throttle lets the scan go.
+- While a full scan waits for its answer, a press of the Sniper key starts no new price quote or purchase (*Full scan under way*); once the answer is being read, buying goes on.
+- A full scan that gets no answer, or cannot be sent because the auction house stays busy, ends 2 minutes after the click, so nothing waits for it any longer.
+- When the scan is done on the Sniper tab, the status line says that the usual prices, and with them the limits in percent of the usual price, include it now. The deal list stays on the Shopping List tab.
+
 ## The purchase, step by step
 
 | Press | Item | Commodity |
@@ -99,6 +110,7 @@ auction:GetBuyList("crafting")
 An order needs a whole `itemID`, `quantity` and `maxUnit` of at least 1; others are left out. Battle pets are not supported on buy lists. Lists live until you change them or reload.
 
 The [Crafting Profit](crafting-profit.md) tab uses the source `"crafting"`: *Make buy list* puts a profitable recipe's materials there, each with the highest unit price its plan counted with.
+The [AH Comparison](ah-comparison.md) tab uses the source `"arbitrage"` (shown as *AH Comparison*): each order is an item cheaper here than it sells for at the other auction house, at most at the highest unit price that still meets its thresholds. What the Sniper buys from it is kept for the other house. Its list holds only at the auction house and in the visit it was made in (`SetBuyList(source, orders, { market = ..., visit = ... })`): elsewhere its orders are neither searched nor bought, and it ends when the auction window closes.
 
 ## Saved data
 
