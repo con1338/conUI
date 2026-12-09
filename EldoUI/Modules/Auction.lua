@@ -1859,9 +1859,28 @@ function M:CreatePanel()
 
 	panel.money = Text(content, 13, "LEFT")
 	panel.money:SetPoint("BOTTOMLEFT", PAD + 2, 8)
+	-- The status line ends at your gold: a long message is cut with "..."
+	-- instead of running out of the window over the gold (seen in the game
+	-- on 09.12.2026 with the full scan's message in German). Pointing at a
+	-- cut message shows all of it; clicks go through to what lies under it.
 	panel.status = Text(content, 13, "RIGHT")
 	panel.status:SetPoint("BOTTOMRIGHT", -PAD - 2, 8)
+	panel.status:SetPoint("BOTTOMLEFT", panel.money, "BOTTOMRIGHT", 12, 0)
+	panel.status:SetWordWrap(false)
 	Grey(panel.status)
+	local statusTip = CreateFrame("Frame", nil, content)
+	statusTip:SetAllPoints(panel.status)
+	statusTip:SetMouseMotionEnabled(true)
+	if statusTip.SetMouseClickEnabled then statusTip:SetMouseClickEnabled(false) end
+	statusTip:SetScript("OnEnter", function(tip)
+		local text = panel.status
+		if not (text.IsTruncated and E.PlainCall(text.IsTruncated, text) == true) then return end
+		GameTooltip:SetOwner(tip, "ANCHOR_TOP")
+		GameTooltip:AddLine(text:GetText(), Kit.TEXT[1], Kit.TEXT[2], Kit.TEXT[3], true)
+		GameTooltip:Show()
+	end)
+	statusTip:SetScript("OnLeave", GameTooltip_Hide)
+	panel.statusTip = statusTip
 
 	-- Page area between header and footer.
 	panel.body = CreateFrame("Frame", nil, content)
@@ -5934,6 +5953,23 @@ do -- the Sniper's own locals end with its page
 		return table.concat(parts, " / ")
 	end
 
+	-- The spending on the Hits line: at its right end, or left of Clear
+	-- buy list while that shows. Vertically it follows that button either
+	-- way, so the line doesn't jump.
+	function Sniper:PlaceSession()
+		local session, clear = self.session, self.clear
+		if not (session and clear) then return end
+		local shown = clear:IsShown() and true or false
+		if self.sessionBeside == shown then return end
+		self.sessionBeside = shown
+		session:ClearAllPoints()
+		if shown then
+			session:SetPoint("RIGHT", clear, "LEFT", -10, 0)
+		else
+			session:SetPoint("RIGHT", clear, "RIGHT", 0, 0)
+		end
+	end
+
 	function Sniper:Refresh()
 		if not self.frame then return end
 		self.start:SetText(self.running and L["Stop sniper"] or L["Start sniper"])
@@ -5954,6 +5990,7 @@ do -- the Sniper's own locals end with its page
 		if not self.frame:IsVisible() then return end
 		self.targets:SetItems(self:TargetRows())
 		self.clear:SetShown(next(self.lists) ~= nil)
+		self:PlaceSession()
 		self.hitList:SetItems(self:HitList())
 		-- The big button: what the next press (of it or the key) does.
 		local action, what = self:NextAction()
@@ -6411,8 +6448,6 @@ do -- the Sniper's own locals end with its page
 		Tooltip(add, L["Add an item"], L["Type at least 3 letters of an item's name and pick it from the list (arrow keys and Enter, or a click), or drop an item from your bags here. The names come from your saved prices, the watch list, your recipes and your bags; nothing is asked of the auction house while you type."])
 		self.search = add
 		self.suggest = CreateSuggest(frame, add)
-		self.state = Grey(Text(frame, 12, "LEFT"))
-		self.state:SetPoint("LEFT", add, "RIGHT", 10, 0)
 		local reset = Kit.Button(frame, { text = L["Reset limits"], minWidth = 90, size = E.tokens.size.body })
 		reset:SetPoint("TOPRIGHT", 0, -2)
 		reset:SetScript("OnClick", function() Sniper:ResetLimits() end)
@@ -6423,8 +6458,6 @@ do -- the Sniper's own locals end with its page
 		local scanAll = M:FullScanButton(frame, 130)
 		scanAll:SetPoint("RIGHT", reset, "LEFT", -6, 0)
 		self.fullScan = scanAll
-		self.session = Text(frame, 12, "RIGHT")
-		self.session:SetPoint("RIGHT", scanAll, "LEFT", -8, 0)
 
 		self.targets = CreateListView(frame, {
 			header = true,
@@ -6495,6 +6528,20 @@ do -- the Sniper's own locals end with its page
 		Tooltip(clear, L["Clear buy list"], L["Takes every order of the buy lists off the Sniper (Crafting Profit's too). An open price check of one is canceled; nothing is bought."])
 		clear:Hide()
 		self.clear = clear
+		-- The Sniper's state and the session's spending sit on the Hits
+		-- line, which has room for them. In the top line, between the
+		-- item box and the full scan button, the German texts didn't fit
+		-- and lay over the box and over each other (seen in the game on
+		-- 09.12.2026). The state is cut with "..." rather than run into
+		-- the spending; the spending moves left of Clear buy list while
+		-- that shows (Sniper:PlaceSession).
+		self.session = Text(frame, 12, "RIGHT")
+		self.session:SetWordWrap(false)
+		self.state = Grey(Text(frame, 12, "LEFT"))
+		self.state:SetWordWrap(false)
+		self.state:SetPoint("LEFT", hitsTitle, "RIGHT", 12, 0)
+		self.state:SetPoint("RIGHT", self.session, "LEFT", -12, 0)
+		self:PlaceSession()
 		self.hitList = CreateListView(frame, {
 			header = true,
 			columns = {
