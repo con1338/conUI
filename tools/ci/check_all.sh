@@ -127,6 +127,8 @@ check_tests() {
 	lua5.1 tools/auction/test_sniper.lua || bad+=("$name")
 	name="Auction House: Crafting Profit (row-by-row costs, own stock, smelting, vendor, sale price, thresholds, buy list, session limit, no auction action)"; step "$name"
 	lua5.1 tools/auction/test_crafting_profit.lua || bad+=("$name")
+	name="Auction House: AH Comparison (both houses' prices, careful sale price, maxUnit, not-current data, check and stop, buy list, bought for the other house, no auction action)"; step "$name"
+	lua5.1 tools/auction/test_arbitrage.lua || bad+=("$name")
 	name="Bags: EldoUI's bag window never runs the game's bag code (F24)"; step "$name"
 	lua5.1 tools/bags/test_game_bag_code.lua || bad+=("$name")
 	name="Bags: the bag window's box in Combat mode, under the other boxes"; step "$name"
@@ -198,6 +200,9 @@ check_load() {
 	lua5.1 tools/harness/load_eldoui.lua --locale deDE || result=1
 	step "Auction House: the Crafting Profit tab drawn offline (ranking, materials, tooltips, buy list)"
 	lua5.1 tools/harness/load_eldoui.lua --extra tools/auction/crafting_page_smoke.lua | tail -n 1
+	[ "${PIPESTATUS[0]}" -eq 0 ] || result=1
+	step "Auction House: the AH Comparison tab drawn offline (overview, ranking, scan, buy list, Sell here)"
+	lua5.1 tools/harness/load_eldoui.lua --extra tools/auction/compare_page_smoke.lua | grep "page smoke"
 	[ "${PIPESTATUS[0]}" -eq 0 ] || result=1
 	step "The offline start catches a broken module"
 	lua5.1 tools/harness/test_harness.lua || result=1

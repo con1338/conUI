@@ -1,0 +1,833 @@
+-- Offline test for the AH Comparison tab: the sums in
+-- EldoUI/Modules/Arbitrage.lua and the check, buy list and "Sell here"
+-- list in EldoUI/Modules/Auction.lua. Run from the repository root:
+--   lua5.1 tools/auction/test_arbitrage.lua
+-- Arbitrage.lua is loaded as it is. From Auction.lua the real code is cut
+-- out between fixed markers (a renamed part makes the test fail instead of
+-- testing a stale copy): the throttle and the item price search ("local
+-- waiter, poll" up to the panel), Crafting Profit's core (its listings,
+-- deposit and stock helpers) and the AH Comparison's core ("-- AH
+-- comparison core: begin" / "-- AH comparison core: end"). The auction
+-- house is the same kind of model of C_AuctionHouse as in
+-- test_crafting_profit.lua: searches answer when the test says so, and
+-- every protected call is recorded.
+-- Checked:
+--   * the worked example: 30 units at 1g in the neutral house, 1.6g lowest
+--     and 1.5g usual at the faction house (5 % cut): price, net, maxUnit,
+--     profit, margin and the reasons when the data is not sure
+--   * maxUnit is the highest unit price that meets both thresholds
+--   * both directions from the same sums: the cuts decide which way pays
+--   * rows from the cheapest up to maxUnit and the most units; item stacks
+--     never bought but counted as competition; your own units taken out of
+--     mixed commodity rows
+--   * no buy list from saved prices, while a check runs, while the ranking
+--     is counted again or after the window closed; searches that failed
+--     or were not made are not bought
+--   * the check: each candidate searched once, never two searches closer
+--     than 2 s, only while the window is open, stop on Cancel and on close
+--   * the buy list: source "arbitrage", maxUnit, the most gold per list,
+--     picked rows; the Sniper's limit hint and the raise
+--   * a full scan of this visit as the source of the listings
+--   * what the Sniper bought is kept for the other house, a post there takes
+--     it off, Open in Quick Sell only picks the item
+--   * nothing in the calculator or the page buys, bids, confirms, posts or
+--     cancels; the page reaches its actions only from clicks
+local ROOT = (arg and arg[0] or ""):match("^(.-)tools/auction/") or "./"
+
+local function ReadFile(path)
+	local file = assert(io.open(ROOT .. path, "rb"), "can't open " .. path)
+	local text = file:read("*a")
+	file:close()
+	return (text:gsub("\r\n", "\n"))
+end
+
+local function Between(text, first, last, where)
+	local from = text:find(first, 1, true)
+	assert(from, where .. ": marker not found: " .. first)
+	local to = text:find(last, from + #first, true)
+	assert(to, where .. ": end marker not found after " .. first .. ": " .. last)
+	return text:sub(from, to - 1)
+end
+
+local AUCTION = ReadFile("EldoUI/Modules/Auction.lua")
+local ARBITRAGE = ReadFile("EldoUI/Modules/Arbitrage.lua")
+local CRAFTPROFIT = ReadFile("EldoUI/Modules/CraftProfit.lua")
+local ARBITRAGE_CODE = ARBITRAGE:gsub("%-%-[^\n]*", "")
+local SEARCH = Between(AUCTION, "local waiter, poll", "-- Panel on top of Blizzard's auction window", "Auction.lua search")
+local CRAFT_CORE = Between(AUCTION, "-- Crafting profit core: begin", "-- Crafting profit core: end", "Auction.lua crafting core")
+local CORE = Between(AUCTION, "-- AH comparison core: begin", "-- AH comparison core: end", "Auction.lua comparison core")
+local PAGE = Between(AUCTION, "-- AH comparison core: begin", "---------------------------------------------------------------------------\n-- Events", "Auction.lua comparison page")
+local PAGE_CODE = PAGE:gsub("%-%-[^\n]*", "")
+
+local passed, failed = 0, 0
+local function Check(name, ok, detail)
+	if ok then
+		passed = passed + 1
+	else
+		failed = failed + 1
+		print("FAIL " .. name .. (detail ~= nil and (": " .. tostring(detail)) or ""))
+	end
+end
+
+local function Load(text, name, key)
+	local E = {}
+	local chunk = assert(loadstring(text, name))
+	chunk("EldoUI", E)
+	return E[key]
+end
+local AR = Load(ARBITRAGE, "@EldoUI/Modules/Arbitrage.lua", "Arbitrage")
+local CP = Load(CRAFTPROFIT, "@EldoUI/Modules/CraftProfit.lua", "CraftProfit")
+
+local GOLD, SILVER, HOUR = 10000, 100, 3600
+
+---------------------------------------------------------------------------
+-- Static checks
+---------------------------------------------------------------------------
+do
+	local actions = { "PlaceBid", "StartCommoditiesPurchase", "ConfirmCommoditiesPurchase", "PostCommodity", "PostItem",
+		"CancelAuction", "CancelCommoditiesPurchase", "CancelSell", "ReplicateItems", "SendBrowseQuery", "SendSearchQuery" }
+	for _, api in ipairs(actions) do
+		Check("static: Arbitrage.lua never names " .. api, not ARBITRAGE_CODE:find(api, 1, true))
+		Check("static: the AH Comparison page never names " .. api, not PAGE_CODE:find(api, 1, true))
+	end
+	Check("static: Arbitrage.lua never touches the game", not ARBITRAGE_CODE:find("C_AuctionHouse", 1, true)
+		and not ARBITRAGE_CODE:find("AH%.") and not ARBITRAGE_CODE:find("SearchItem") and not ARBITRAGE_CODE:find("SetBuyList")
+		and not ARBITRAGE_CODE:find("C_Item") and not ARBITRAGE_CODE:find("E%.modules") and not ARBITRAGE_CODE:find("C_Timer"))
+	for _, call in ipairs({ "Sniper:%w+%(", "Sniper%.%w+%(", "SnipeBinding", ":Press%(", ":Step%(", ":Buy%(", ":Confirm%(", ":Post%(" }) do
+		Check("static: the AH Comparison page never calls " .. call, not PAGE_CODE:find(call))
+	end
+	local searches = 0
+	for _ in PAGE_CODE:gmatch("M:SearchItem%(") do searches = searches + 1 end
+	Check("static: the page searches in one place only", searches == 1, searches)
+	Check("static: the page hands purchases only to the arbitrage buy list",
+		select(2, PAGE_CODE:gsub('M:SetBuyList%("arbitrage"', "")) == 1 and select(2, PAGE_CODE:gsub("SetBuyList", "")) == 1)
+	Check("static: the page's full scan only from a click", select(2, PAGE_CODE:gsub("M:FullScan%(", "")) == 1
+		and PAGE_CODE:find('scan:SetScript("OnClick", function() M:FullScan() end)', 1, true) ~= nil)
+	-- The page's actions only from a click: each call stands in the handler
+	-- of the last SetScript before it, an OnClick (or a list's onClick).
+	for _, action in ipairs({ "Check", "MakeBuyList", "RaiseLimit", "OpenSell", "RemoveBought", "TogglePick" }) do
+		local count, handler = 0, nil
+		for line in (AUCTION .. "\n"):gmatch("([^\n]*)\n") do
+			handler = line:match(':SetScript%("(%w+)"') or (line:match("^%s*onClick = function") and "onClick")
+				or (line:match("^%s*function ") and "function") or handler
+			if line:find("Compare:" .. action .. "(", 1, true) and not line:match("^%s*function ") then
+				count = count + 1
+				Check("static: Compare:" .. action .. " only from a click", handler == "OnClick" or handler == "onClick", line)
+			end
+		end
+		Check("static: Compare:" .. action .. " has its button", count == 1, count)
+	end
+	Check("static: closing the window stops the check",
+		Between(AUCTION, "function M:OnAuctionHouseClosed()", "local AH_EVENTS", "close"):find("Compare:OnClosed()", 1, true) ~= nil)
+	Check("static: the module going off stops the check",
+		Between(AUCTION, "function M:OnDisable()", "function M:OnProfileChanged()", "disable"):find("Compare:Stop()", 1, true) ~= nil)
+	Check("static: the tab is one of EldoUI's auction tabs",
+		AUCTION:find('local TABS = { "Shopping", "Selling", "Cancelling", "Sniper", "Crafting", "Compare" }', 1, true) ~= nil)
+	Check("static: Arbitrage.lua loads before Auction.lua",
+		ReadFile("EldoUI/EldoUI.toc"):find("Modules\\Arbitrage.lua\nModules\\CraftProfit.lua\nModules\\Auction.lua", 1, true) ~= nil)
+	local settle = Between(AUCTION, "function Sniper:Settle(", "function Sniper:Expire(", "settle")
+	Check("static: a settled purchase reaches the AH Comparison", settle:find("M:OnBuyListBought(order, purchase, true)", 1, true) ~= nil)
+	local late = Between(AUCTION, "function Sniper:LateAnswer(", "function Sniper:OnPurchased(", "late answer")
+	Check("static: a late failure takes it back", late:find("M:OnBuyListBought(order, purchase, false)", 1, true) ~= nil)
+	local post = Between(AUCTION, "function Selling:Post()", "function Selling:Skip()", "post")
+	Check("static: a Quick Sell post reaches the AH Comparison", post:find("Compare:OnPosted(market, sell.dbKey, quantity)", 1, true) ~= nil)
+	local replicate = Between(AUCTION, "local function ReadReplicate()", "function M:OnReplicateList()", "replicate")
+	Check("static: a full scan counts other sellers' units", replicate:find("scan.units[key] = (scan.units[key] or 0) + count", 1, true) ~= nil
+		and replicate:find("if not own and unit > 0 then", 1, true) ~= nil)
+	Check("static: a full scan's listings go to the comparison only when whole",
+		Between(AUCTION, "local function FinishScan(", "local function ReadReplicate()", "finish"):find(
+			"if not partial then", 1, true) ~= nil)
+	-- The interval's floor.
+	Check("static: the check's interval is at least 2 s", CORE:find("local COMPARE_MIN_INTERVAL = 2", 1, true) ~= nil
+		and CORE:find("return max(COMPARE_MIN_INTERVAL, seconds)", 1, true) ~= nil)
+end
+
+---------------------------------------------------------------------------
+-- The calculator
+---------------------------------------------------------------------------
+local ITEM, OTHER, SWORD = 2772, 3575, 7914
+
+local function Ctx(settings, cut, now)
+	return {
+		now = now or 1000 * HOUR, settings = AR.Settings(settings), cut = cut or 0.05,
+		undercut = function(price) return price - 1 end,
+		deposit = function() return 30 end,
+	}
+end
+
+-- The worked example of the task: neutral buy 30 at 1g, the faction house
+-- lowest 1.6g, usual 1.5g, 5 % cut, undercut by 1 copper.
+do
+	local ctx = Ctx({ maxQty = 30 }, AR.Cut("Alliance"))
+	Check("cut: faction 5 %", AR.Cut("Alliance") == 0.05 and AR.Cut("Horde") == 0.05)
+	Check("cut: neutral 15 %", AR.Cut("Neutral") == 0.15)
+	local there = { lowest = 16000, usual = 15000, days = 7, at = ctx.now - 2 * HOUR, units = 120 }
+	local item = { key = ITEM, itemID = ITEM, name = "Iron Ore",
+		here = { rows = { { unit = 10000, quantity = 30 } }, checked = true, offers = 1, units = 30 }, there = there }
+	local result = AR.Evaluate(ctx, item)
+	local sale = result.sale
+	Check("example: sells at the usual price (lower than 1.6g undercut)", sale.price == 15000 and sale.quick == 15999, sale.price)
+	Check("example: net after the 5 % cut", sale.net == 14250, sale.net)
+	Check("example: maxUnit is the highest price for 20 % and 20s", result.maxUnit == 11875, result.maxUnit)
+	Check("example: maxUnit meets both thresholds", AR.Meets(14250, 11875, ctx.settings))
+	Check("example: one copper more does not", not AR.Meets(14250, 11876, ctx.settings))
+	Check("example: all 30 units", result.quantity == 30 and result.cost == 300000, result.quantity)
+	Check("example: profit 30 x 4250", result.profit == 127500 and result.perUnit == 4250, result.profit)
+	Check("example: margin 42.5 %", math.abs(result.margin - 42.5) < 1e-9, result.margin)
+	Check("example: good, no reason", result.status == "good" and result.reason == nil, result.reason)
+	Check("example: deposit there shown, not taken off", sale.deposit == 30 and result.profit == 127500)
+	Check("example: data there 2 h old, 7 days, 120 listed", sale.age == 2 * HOUR and sale.days == 7 and sale.units == 120)
+	-- The most units: 20 to start.
+	result = AR.Evaluate(Ctx(nil, 0.05, ctx.now), item)
+	Check("example: 20 units at the default most", result.quantity == 20 and result.profit == 20 * 4250, result.quantity)
+	-- Not sure: each reason, and no buy list.
+	local function With(change, settings)
+		local copy = { key = ITEM, itemID = ITEM, name = "Iron Ore", here = {}, there = {} }
+		for k, v in pairs(item.here) do copy.here[k] = v end
+		for k, v in pairs(there) do copy.there[k] = v end
+		change(copy)
+		return AR.Evaluate(Ctx(settings or { maxQty = 30 }, 0.05, ctx.now), copy)
+	end
+	local r = With(function(c) c.there.usual, c.there.days = nil, 2 end)
+	Check("example: no usual price there: not sure", r.reason == "nobasis" and r.status == "unsure" and not AR.Buyable(r), r.reason)
+	Check("example: without the usual price the undercut lowest stands", r.sale.price == 15999, r.sale.price)
+	r = With(function(c) c.there.at = ctx.now - 25 * HOUR end)
+	Check("example: data there older than 24 h: not current", r.reason == "stale" and not AR.Buyable(r), r.reason)
+	r = With(function(c) c.there.at = ctx.now - 23 * HOUR end)
+	Check("example: 23 h is current", r.reason == nil, r.reason)
+	r = With(function(c) c.there.at = ctx.now - 3 * HOUR end, { maxQty = 30, maxAge = 2 * HOUR })
+	Check("example: the most age is a setting", r.reason == "stale", r.reason)
+	r = With(function(c) c.there.at = nil end)
+	Check("example: a price without a time is not current", r.reason == "stale", r.reason)
+	r = With(function(c) c.here.checked = false end)
+	Check("example: not checked here: not bought", r.reason == "unchecked" and not AR.Buyable(r), r.reason)
+	r = With(function(c) c.variants = true end)
+	Check("example: weapon or armor: not sure", r.reason == "variants" and not AR.Buyable(r), r.reason)
+	r = With(function(c) c.variants = true; c.there.usual = nil end, { maxQty = 30, allowUnsure = true })
+	Check("example: allowUnsure lets not-sure rows through", r.reason == nil and AR.Buyable(r), r.reason)
+	r = With(function(c) c.here.checked = false end, { maxQty = 30, allowUnsure = true })
+	Check("example: allowUnsure never lets unchecked through", r.reason == "unchecked", r.reason)
+	r = With(function(c) c.there.at = ctx.now - 30 * HOUR end, { maxQty = 30, allowUnsure = true })
+	Check("example: allowUnsure never lets old data through", r.reason == "stale", r.reason)
+	r = With(function(c) c.there = nil end)
+	Check("example: no price there", r.status == "noprice" and r.reason == "noprice", r.reason)
+	r = With(function(c) c.here.rows = { { unit = 13000, quantity = 30 } } end)
+	Check("example: 1.3g each: margin under 20 %", r.reason == "margin" and r.quantity == 0 and r.unit == 13000, r.reason)
+	r = With(function(c) c.here.rows = { { unit = 14250, quantity = 30 } } end)
+	Check("example: 1.425g each: no profit", r.reason == "loss", r.reason)
+	r = With(function(c) c.here.rows = { { unit = 1000, quantity = 30 } }; c.there.usual = 2200; c.there.lowest = 2300 end, { maxQty = 30, minMargin = 0 })
+	Check("example: 10s profit each: under 20s", r.reason == "gold", r.reason)
+	r = With(function(c) c.here.rows = {} end)
+	Check("example: nothing listed here", r.reason == "nostock", r.reason)
+	-- An economic reason goes first: a loss stays a loss with old data.
+	r = With(function(c) c.here.rows = { { unit = 20000, quantity = 3 } }; c.there.at = ctx.now - 30 * HOUR end)
+	Check("example: no profit before old data", r.reason == "loss", r.reason)
+end
+
+-- maxUnit: the highest unit price that meets both thresholds, for many sales.
+do
+	local bad
+	for _, settings in ipairs({ AR.Settings({}), AR.Settings({ minMargin = 0, minCopper = 0 }), AR.Settings({ minMargin = 33, minCopper = 1 }),
+		AR.Settings({ minMargin = 150, minCopper = 5000 }) }) do
+		for net = 1, 60000, 37 do
+			local unit = AR.MaxUnit(net, settings)
+			if unit > 0 and not AR.Meets(net, unit, settings) then bad = ("net %d unit %d"):format(net, unit) end
+			if AR.Meets(net, unit + 1, settings) then bad = ("net %d unit+1 %d"):format(net, unit + 1) end
+		end
+	end
+	Check("maxUnit: meets both, one copper more misses (every sale)", bad == nil, bad)
+	Check("maxUnit: nothing for a sale of 0", AR.MaxUnit(0, AR.Settings({})) == 0)
+end
+
+-- Both directions from the same sums: the same 1g in both houses pays
+-- neither way; a gap pays only where the cut leaves enough.
+do
+	local now = 1000 * HOUR
+	local function Way(buy, sell, cutThere)
+		local item = { key = ITEM, itemID = ITEM, here = { rows = { { unit = buy, quantity = 10 } }, checked = true },
+			there = { lowest = sell, usual = sell, days = 7, at = now } }
+		return AR.Evaluate(Ctx({ minMargin = 10, minCopper = 0 }, cutThere, now), item)
+	end
+	-- Neutral 1g, faction 1.3g.
+	local toFaction = Way(10000, 13000, AR.Cut("Horde"))
+	local toNeutral = Way(13000, 10000, AR.Cut("Neutral"))
+	Check("ways: neutral -> faction pays", toFaction.status == "good", toFaction.reason)
+	Check("ways: faction -> neutral does not", toNeutral.reason == "loss", toNeutral.reason)
+	-- Faction 1g, neutral 1.3g: the 15 % cut eats the gap to 10.5 %.
+	local fromFaction = Way(10000, 13000, AR.Cut("Neutral"))
+	Check("ways: faction -> neutral counts the 15 % cut (12999 x 0.85)", fromFaction.net == 11049 and fromFaction.reason == nil, fromFaction.net)
+	local thin = Way(10000, 12500, AR.Cut("Neutral"))
+	Check("ways: a smaller gap misses the margin there", thin.reason == "margin", thin.reason)
+	local same = Way(10000, 12500, AR.Cut("Alliance"))
+	Check("ways: the same gap pays into a faction house", same.status == "good", same.reason)
+end
+
+-- Rows: cheapest first up to maxUnit and the most units; item stacks are never bought.
+do
+	local ctx = Ctx({ maxQty = 12 })
+	local item = { key = ITEM, itemID = ITEM, here = { checked = true, rows = {
+		{ unit = 9000, quantity = 5 }, { unit = 10000, quantity = 5 }, { unit = 11000, quantity = 5 }, { unit = 12000, quantity = 50 },
+	} }, there = { lowest = 16000, usual = 15000, days = 7, at = ctx.now } }
+	local r = AR.Evaluate(ctx, item)
+	Check("rows: up to the most units", r.quantity == 12 and r.cost == 5 * 9000 + 5 * 10000 + 2 * 11000 and r.highest == 11000, r.cost)
+	r = AR.Evaluate(Ctx({ maxQty = 5 }), item)
+	Check("rows: the dearest unit taken stops at the most units", r.quantity == 5 and r.highest == 9000, r.highest)
+	ctx = Ctx({ maxQty = 100 })
+	r = AR.Evaluate(ctx, item)
+	Check("rows: never over maxUnit (12000 > 11875)", r.quantity == 15 and r.highest == 11000, r.quantity)
+	local stacks = { key = SWORD, itemID = SWORD, here = { checked = true, rows = {
+		{ unit = 5000, quantity = 4, whole = true, price = 5000 }, { unit = 9000, quantity = 1, whole = true, price = 9000 },
+	} }, there = { lowest = 16000, usual = 15000, days = 7, at = ctx.now } }
+	r = AR.Evaluate(ctx, stacks)
+	Check("rows: an item stack of 4 is not bought", r.quantity == 1 and r.cost == 9000, r.quantity)
+end
+
+-- The buy list: only good rows, the picked ones, the most gold.
+do
+	local ctx = Ctx({ maxQty = 10, maxListCopper = 15 * GOLD })
+	local function Item(id, buy, quantity, checked)
+		return { key = id, itemID = id, name = "Item " .. id, here = { checked = checked ~= false, rows = { { unit = buy, quantity = quantity } } },
+			there = { lowest = 16000, usual = 15000, days = 7, at = ctx.now } }
+	end
+	local list = AR.Rank(ctx, { Item(1, 10000, 10), Item(2, 9000, 10), Item(3, 10000, 10, false), Item(4, 14000, 10) })
+	Check("rank: good rows first, largest profit first", list[1].item.key == 2 and list[2].item.key == 1 and list[3].status ~= "good")
+	local orders, total, skipped = AR.Orders(list, ctx.settings)
+	Check("orders: the first fits whole at maxUnit", orders[1].itemID == 2 and orders[1].quantity == 10 and orders[1].maxUnit == 11875)
+	Check("orders: the second only partly (15g at most)", orders[2].itemID == 1 and orders[2].quantity == 2
+		and total == 12 * 11875 and skipped == 1, orders[2] and orders[2].quantity)
+	Check("orders: unchecked and unprofitable rows never", #orders == 2)
+	orders = AR.Orders(list, ctx.settings, { [1] = true })
+	Check("orders: only the picked row", #orders == 1 and orders[1].itemID == 1 and orders[1].quantity == 10)
+	orders = AR.Orders(list, ctx.settings, { [3] = true })
+	Check("orders: a picked unchecked row stays out", #orders == 0)
+end
+
+-- What was bought: merged per item and route, averaged, taken off by posts.
+do
+	local entries = {}
+	AR.AddBought(entries, ITEM, 10, 10000, "R - Neutral", "R - Horde", 1)
+	AR.AddBought(entries, ITEM, 10, 12000, "R - Neutral", "R - Horde", 2)
+	AR.AddBought(entries, OTHER, 5, 500, "R - Neutral", "R - Horde", 3)
+	Check("bought: merged per item", #entries == 2 and entries[1].q == 20 and entries[1].c == 11000, entries[1].c)
+	Check("bought: taken off by a post there", AR.TakeBought(entries, ITEM, 15, "R - Horde") == 15 and entries[1].q == 5)
+	Check("bought: a post elsewhere takes nothing", AR.TakeBought(entries, ITEM, 5, "R - Alliance") == 0)
+	AR.TakeBought(entries, ITEM, 9, "R - Horde")
+	Check("bought: an empty entry goes", #entries == 1 and entries[1].i == OTHER)
+	local plan = AR.Planned({ q = 5, c = 500 }, { price = 1000, net = 950 })
+	Check("bought: the plan's profit", plan.perUnit == 450 and plan.profit == 2250)
+end
+
+-- Candidates from saved prices: the most promising first, item IDs only.
+do
+	local ctx = Ctx({ candidates = 3 })
+	local here = { [1] = { lowest = 10000, units = 5 }, [2] = { lowest = 10000, units = 50 }, [3] = { lowest = 20000 }, p77 = { lowest = 1, units = 50 } }
+	local there = { [1] = { lowest = 16000, usual = 15000, at = ctx.now }, [2] = { lowest = 16000, usual = 15000, at = ctx.now },
+		[3] = { lowest = 16000, usual = 15000, at = ctx.now }, p77 = { lowest = 16000, usual = 15000, at = ctx.now } }
+	local list = AR.Candidates(ctx, { 1, 2, 3, "p77" }, function(k) return here[k] end, function(k) return there[k] end)
+	Check("candidates: more units first, no loss, no pets", #list == 2 and list[1] == 2 and list[2] == 1, table.concat(list, ","))
+	Check("candidates: no score at a loss", AR.Score(ctx, 3, here[3], there[3]) == nil)
+	list = AR.Candidates(Ctx({ candidates = 1 }), { 1, 2, 3 }, function(k) return here[k] end, function(k) return there[k] end)
+	Check("candidates: at most the setting's number", #list == 1 and list[1] == 2)
+end
+
+---------------------------------------------------------------------------
+-- The page's core with a model of the auction house
+---------------------------------------------------------------------------
+local HERE, THERE = "Realm - Neutral", "Realm - Horde"
+local ORE, BAR, HELM, PET = 2772, 3575, 7914, 8500
+
+local function NewWorld()
+	local w = {
+		now = 100, timers = {}, protected = {}, searches = {}, ready = true, money = 1000 * GOLD, visit = 1, shown = true,
+		commodity = { [ORE] = true, [BAR] = true, [HELM] = false, [PET] = false }, commodityRows = {}, itemRows = {},
+		buyLists = {}, statuses = {}, spent = 0, sessionGold = 100, houses = { "Neutral", "Horde" }, house = "Neutral",
+		class = { [HELM] = 4 }, packs = {}, bags = {},
+	}
+	w.store = { prices = { [HERE] = {}, [THERE] = {} }, fullScanInfo = {} }
+	local function Protected(name)
+		return function(...) w.protected[#w.protected + 1] = { name = name, args = { ... } }; return false end
+	end
+	local AH = {
+		IsThrottledMessageSystemReady = function() return w.ready end,
+		SendSearchQuery = function(itemKey) w.searches[#w.searches + 1] = { at = w.now, itemID = itemKey.itemID } end,
+		SendSellSearchQuery = function(itemKey) w.searches[#w.searches + 1] = { at = w.now, itemID = itemKey.itemID } end,
+		GetNumCommoditySearchResults = function(itemID) return #(w.commodityRows[itemID] or {}) end,
+		GetCommoditySearchResultInfo = function(itemID, index) return w.commodityRows[itemID][index] end,
+		GetNumItemSearchResults = function(itemKey) return #(w.itemRows[itemKey.itemID] or {}) end,
+		GetItemSearchResultInfo = function(itemKey, index) return w.itemRows[itemKey.itemID][index] end,
+		CalculateCommodityDeposit = function() return 15 end,
+	}
+	for _, name in ipairs({ "PlaceBid", "StartCommoditiesPurchase", "ConfirmCommoditiesPurchase", "PostCommodity", "PostItem",
+		"CancelAuction", "CancelCommoditiesPurchase", "CancelSell", "ReplicateItems" }) do
+		AH[name] = Protected(name)
+	end
+	local function Timer(seconds, fn, repeating)
+		local timer = { at = w.now + seconds, every = repeating and seconds, fn = fn }
+		function timer.Cancel(self) self.cancelled = true end
+		w.timers[#w.timers + 1] = timer
+		return timer
+	end
+	local C_Timer = {
+		After = function(seconds, fn) Timer(seconds, fn, false) end,
+		NewTicker = function(seconds, fn) return Timer(seconds, fn, true) end,
+	}
+	function w.Advance(seconds)
+		local stop = w.now + seconds
+		while true do
+			local due
+			for _, timer in ipairs(w.timers) do
+				if not timer.cancelled and timer.at <= stop and (not due or timer.at < due.at) then due = timer end
+			end
+			if not due then break end
+			w.now = math.max(w.now, due.at)
+			if due.every then due.at = due.at + due.every else due.cancelled = true end
+			due.fn()
+		end
+		w.now = stop
+	end
+	local function Whole(value, lowest)
+		return type(value) == "number" and value >= lowest and value < math.huge and math.floor(value) == value
+	end
+	local M = { active = true, db = { compareMinMargin = 20, compareMinSilver = 20, compareMaxQty = 20, compareMaxGold = 100,
+		compareMaxAge = 24, compareUnsure = false, compareCandidates = 40, compareInterval = 2, duration = 2 } }
+	function M.SetStatus(_, text) w.status = text; w.statuses[#w.statuses + 1] = text end
+	function M.Visit() return w.visit end
+	function M.Houses() if w.houses then return w.houses[1], w.houses[2] end end
+	function M.MarketOf(kind) return "Realm - " .. kind end
+	function M.House() return w.house end
+	function M.TabsUsable() return w.shown end
+	function M.CanFullScan() return true end
+	function M.FullScanWait() return w.scanWait or 0 end
+	function M.InMail() return 0 end
+	function M.SearchTargetFor(itemID)
+		local target = { itemID = itemID, key = itemID, itemKey = { itemID = itemID, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 } }
+		target.commodity = w.commodity[itemID]
+		return target
+	end
+	function M.SetBuyList(_, source, orders)
+		w.buyLists[#w.buyLists + 1] = { source = source, orders = orders }
+		if not orders or #orders == 0 then w.list = nil return end
+		w.list = {}
+		for _, order in ipairs(orders) do
+			w.list[#w.list + 1] = { source = source, itemID = order.itemID, quantity = order.quantity, maxUnit = order.maxUnit, bought = 0, spent = 0 }
+		end
+		return w.list
+	end
+	function M.GetBuyList(_, source) return source == "arbitrage" and w.list or nil end
+	function M.SniperRoom() return { left = math.max(0, w.sessionGold * GOLD - w.spent), spent = w.spent, money = w.money } end
+	function M.RaiseSniperLimit(_, gold)
+		w.raised = gold
+		if gold > w.sessionGold then w.sessionGold = gold end
+		return w.sessionGold
+	end
+	function M.ShowPage(_, name) w.page = name; M.current = name end
+	w.M = M
+	local Compare = { refreshes = 0 }
+	function Compare.Refresh(self) self.refreshes = self.refreshes + 1 end
+	w.Compare = Compare
+	local Crafting = { Refresh = function() end }
+	w.Crafting = Crafting
+	local sell = { order = {}, byKey = {} }
+	local Selling = {}
+	function Selling.RebuildGrid()
+		sell.order, sell.byKey = {}, {}
+		for itemID, count in pairs(w.bags) do
+			local entry = { key = "i" .. itemID, itemID = itemID, count = count }
+			sell.order[#sell.order + 1] = entry
+			sell.byKey[entry.key] = entry
+		end
+	end
+	function Selling.SelectEntry(_, entry) w.selected = entry end
+	w.sell = sell
+	local function Get(fn, ...)
+		if type(fn) ~= "function" then return nil end
+		local results = { pcall(fn, ...) }
+		if results[1] then return unpack(results, 2) end
+	end
+	local E = {
+		charKey = "Tester - Realm", CraftProfit = CP, Arbitrage = AR,
+		Plain = function(value) return value end,
+		PlainCall = function(fn, ...) if type(fn) == "function" then return (fn(...)) end end,
+		PlainCallEach = function(fn, ...) if type(fn) == "function" then return fn(...) end end,
+		Key = function(text) return text end,
+		ProfessionPlanner = { Have = function(_, itemID) local n = w.bags[itemID] or 0; return n, n, {} end },
+	}
+	local C_Item = {
+		GetItemInfo = function(itemID)
+			return "Item " .. itemID, nil, nil, nil, nil, nil, nil, 20, nil, nil, 2000, nil, nil, 0
+		end,
+		GetItemInfoInstant = function(itemID) return itemID, nil, nil, nil, nil, w.class[itemID] or 7 end,
+		GetItemNameByID = function(itemID) return "Item " .. itemID end,
+		RequestLoadItemDataByID = function() end,
+		GetItemCount = function(itemID) return w.bags[itemID] or 0 end,
+	}
+	local env = setmetatable({
+		M = M, Compare = Compare, Crafting = Crafting, Selling = Selling, sell = sell, AH = AH, C_Timer = C_Timer, C_Item = C_Item, E = E,
+		Deals = { Whole = Whole, ReadableTable = function(value) return type(value) == "table" end },
+		L = setmetatable({}, { __index = function(_, key) return key end }),
+		floor = math.floor, max = math.max, min = math.min,
+		GetTime = function() return w.now end,
+		time = function() return 1700000000 + math.floor(w.now) end,
+		AuctionHouseFrame = { IsShown = function() return w.shown end },
+		AHReady = function() return w.ready end,
+		IsPrice = function(price) return type(price) == "number" and price > 0 and price < math.huge end,
+		IsSecret = function() return false end,
+		Money = function(copper) return ("%dc"):format(copper or 0) end,
+		Get = Get,
+		Call = function(fn, ...) if type(fn) ~= "function" then return false end return pcall(fn, ...) end,
+		Store = function() return w.store end,
+		PriceDB = function(market) w.store.prices[market] = w.store.prices[market] or {}; return w.store.prices[market] end,
+		-- The saved record's usual price and days as the test sets them.
+		PriceHistory = function(record) return { usual = record.u, count = record.days or 0 } end,
+		RealmKey = function() return w.houses and ("Realm - " .. w.houses[1]) or nil end,
+		ScheduleNeutralPack = function(key) w.packs[#w.packs + 1] = key end,
+		SavePrice = function() end, SaveBatch = function() end,
+		DBKey = function(itemID) return itemID end,
+		DBKeyFromItemKey = function(itemKey) return itemKey.itemID end,
+		PriceSorts = function() return {} end,
+		Undercut = function(price) return price - 1 end,
+		DURATION_HOURS = { 2, 8, 24 },
+		MIN_USUAL_DAYS = 3,
+		EldoUIDB = {},
+		wipe = function(t) for key in pairs(t) do t[key] = nil end return t end,
+	}, { __index = _G })
+	local EXPORT = [[
+
+return {
+	Deliver = function(itemID)
+		if not (itemSearch and itemSearch.sent and itemSearch.itemID == itemID) then return false end
+		if itemSearch.commodity then FinishItemSearch(CollectCommodity(itemID))
+		else FinishItemSearch(CollectItems(itemSearch.itemKey)) end
+		return true
+	end,
+	Busy = function() return SearchBusy() end,
+	Hold = function() itemSearch = { itemID = -1, done = function() end } end,
+	Release = function() itemSearch = nil end,
+}
+]]
+	local chunk = assert(loadstring(SEARCH .. "\ndo\n" .. CRAFT_CORE .. "\nend\ndo\n" .. CORE .. "\nend\n" .. EXPORT,
+		"@EldoUI/Modules/Auction.lua (comparison)"))
+	setfenv(chunk, env)
+	w.env = env
+	w.api = chunk()
+	function w.Answer()
+		local last = w.searches[#w.searches]
+		return last and w.api.Deliver(last.itemID)
+	end
+	function w.Run(seconds)
+		for _ = 1, seconds * 2 do
+			w.Advance(0.5)
+			w.Answer()
+		end
+	end
+	-- Saved prices: here (the neutral house) and there (Horde).
+	function w.Price(market, itemID, lowest, usual, days, age, units)
+		w.store.prices[market][itemID] = { l = lowest, t = 1700000000 + math.floor(w.now) - (age or 0), u = usual, days = days or 7, n = units }
+	end
+	-- Counts the rankings (a frame a step) until they are done.
+	function w.Evaluate()
+		w.Compare:Evaluate()
+		for _ = 1, 50 do
+			if not w.Compare.evaluating then break end
+			w.Advance(0.01)
+		end
+	end
+	return w
+end
+
+local function Row(price, quantity, owned)
+	return { unitPrice = price, quantity = quantity, numOwnerItems = owned or 0, containsOwnerItem = (owned or 0) > 0, auctionID = price * 100 + quantity }
+end
+
+local function ItemRow(buyout, quantity, auctionID, own)
+	return { buyoutAmount = buyout, quantity = quantity, containsOwnerItem = own or false, auctionID = auctionID, itemKey = { itemID = HELM, itemLevel = 20 } }
+end
+
+local function Find(list, itemID)
+	for _, result in ipairs(list or {}) do if result.item.itemID == itemID then return result end end
+end
+
+-- The market of the example: ore 1g here (neutral), 1.6g lowest and 1.5g
+-- usual at the Horde house; bars at a loss; a helm (armor) that would pay.
+local function Market(w)
+	w.Price(HERE, ORE, GOLD, nil, 7, 0, 30)
+	w.Price(THERE, ORE, 16000, 15000, 7, 2 * HOUR, 120)
+	w.Price(HERE, BAR, 20000, nil, 7, 0, 10)
+	w.Price(THERE, BAR, 21000, 21000, 7, 2 * HOUR)
+	w.Price(HERE, HELM, 5 * GOLD, nil, 7, 0, 2)
+	w.Price(THERE, HELM, 9 * GOLD, 9 * GOLD, 7, 2 * HOUR)
+	w.commodityRows[ORE] = { Row(GOLD, 25), Row(GOLD, 10, 5), Row(GOLD + 5000, 50) }
+	w.commodityRows[BAR] = { Row(20000, 10) }
+	w.itemRows[HELM] = { ItemRow(5 * GOLD, 1, 1), ItemRow(4 * GOLD, 5, 2) }
+	-- A caged pet (its own price key): never a candidate.
+	w.store.prices[HERE]["p77"] = { l = 100, t = 1700000000, u = 100, days = 7, n = 5 }
+	w.store.prices[THERE]["p77"] = { l = 90 * GOLD, t = 1700000000 - 10 * HOUR, u = 90 * GOLD, days = 7 }
+end
+
+do
+	local w = NewWorld()
+	Market(w)
+	w.Evaluate()
+	local C = w.Compare
+	Check("saved: candidates from the saved prices", #C.candidates == 2 and C.candidates[1] == ORE and C.candidates[2] == HELM,
+		table.concat(C.candidates, ","))
+	Check("saved: a ranking at once", C.list and #C.list == 2)
+	Check("saved: from saved prices, not checked", Find(C.list, ORE).reason == "unchecked")
+	Check("saved: no buy list from saved prices", not C:Usable())
+	C:MakeBuyList()
+	Check("saved: Make buy list does nothing", #w.buyLists == 0)
+	Check("overview: both houses counted", C.overview.here.items == 4 and C.overview.there.items == 4)
+	Check("overview: the newest price there", C.overview.there.newest == 1700000000 + 100 - 2 * HOUR)
+	Check("reverse: the other direction from saved prices", C.reverse and #C.reverse == 0, C.reverse and #C.reverse)
+
+	-- Check now: each candidate once, 2 s apart.
+	C:Check()
+	Check("check: the first search at once", #w.searches == 1 and w.searches[1].itemID == ORE)
+	-- While it runs: no buy list, also from a ranking counted meanwhile.
+	C:MakeBuyList()
+	Check("check: no buy list while it runs", #w.buyLists == 0)
+	w.Run(20)
+	Check("check: each candidate once", #w.searches == 2 and w.searches[2].itemID == HELM, #w.searches)
+	Check("check: never two searches closer than 2 s", w.searches[2].at - w.searches[1].at >= 2, w.searches[2].at - w.searches[1].at)
+	Check("check: done", not C.running and C.checked == true)
+	w.Evaluate()
+	local ore = Find(C.list, ORE)
+	Check("check: the ore pays", ore.status == "good", ore.reason)
+	Check("check: your own 5 units in the mixed row are taken out", ore.quantity == 20 and C.results[ORE].units == 80, C.results[ORE].units)
+	Check("check: rows of the check", ore.item.here.checked == true and ore.cost == 20 * GOLD, ore.cost)
+	local helm = Find(C.list, HELM)
+	Check("check: the helm (armor) is not sure", helm.reason == "variants", helm.reason)
+	Check("check: the helm stack of 5 is competition, not bought", helm.quantity == 1 and helm.offers == 2 and helm.units == 6, helm.offers)
+	Check("check: a buy list now", C:Usable())
+	-- Evaluating again: no buy list until it is done (1000 more saved
+	-- prices: counted over several frames).
+	for id = 100000, 100999 do w.Price(HERE, id, 50000, nil, 1, 0) end
+	C:Evaluate()
+	Check("check: no buy list while counted again", C.evaluating ~= nil and not C:Usable())
+	C:MakeBuyList()
+	Check("check: Make buy list does nothing while counted again", #w.buyLists == 0)
+	for _ = 1, 10 do w.Advance(0.01) end
+	C:MakeBuyList()
+	local handed = w.buyLists[#w.buyLists]
+	Check("buy list: handed to the Sniper as \"arbitrage\"", handed and handed.source == "arbitrage")
+	Check("buy list: the ore, 20 at most 11875", handed and #handed.orders == 1 and handed.orders[1].itemID == ORE
+		and handed.orders[1].quantity == 20 and handed.orders[1].maxUnit == 11875)
+	Check("buy list: it fits the session", w.status:find("Buy list for the Sniper", 1, true) ~= nil, w.status)
+	Check("buy list: planned for the Horde house", C.planned[ORE].from == HERE and C.planned[ORE].to == THERE)
+	Check("buy list: nothing bought by the page", #w.protected == 0)
+	-- The session limit: 20 x 11875 = 23.75g > 1g left.
+	w.spent = 99 * GOLD
+	C:MakeBuyList()
+	Check("session: the hint names the gold short", w.status:find("session limit", 1, true) ~= nil, w.status)
+	C:RaiseLimit()
+	Check("session: raised to what the list needs", w.raised == 123, w.raised)
+
+	-- A new check: no buy list while it runs, also from the last one.
+	local made = #w.buyLists
+	C:Check()
+	Check("again: no buy list while a new check runs", C.running and not C:Usable())
+	C:MakeBuyList()
+	Check("again: Make buy list does nothing", #w.buyLists == made)
+	w.Run(20)
+	w.Evaluate()
+	-- A ranking of another visit (a close the page missed): no buy list.
+	w.visit = 7
+	Check("visit: no buy list from another visit", not C:Usable())
+	w.visit = 1
+	Check("visit: the same visit again", C:Usable())
+	-- The Sniper bought 12 at 1g: kept for the Horde house.
+	w.M:OnBuyListBought(w.list[1], { quantity = 12, total = 12 * GOLD }, true)
+	local bought = w.store.arbitrage.bought
+	Check("bought: kept for the other house", #bought == 1 and bought[1].i == ORE and bought[1].q == 12 and bought[1].c == GOLD
+		and bought[1].f == HERE and bought[1].to == THERE)
+	w.M:OnBuyListBought({ source = "crafting", itemID = ORE }, { quantity = 3, total = 3 }, true)
+	Check("bought: other buy lists are not kept", bought[1].q == 12)
+	w.M:OnBuyListBought(w.list[1], { quantity = 2, total = 2 * GOLD }, false)
+	Check("bought: a late failure takes it back", bought[1].q == 10)
+	-- A post here (the neutral house) does not take it off.
+	C:OnPosted(HERE, ORE, 4)
+	Check("bought: a post in the house it came from takes nothing", bought[1].q == 10)
+
+	-- The window closes: the ranking stays, not current, no buy list.
+	w.shown = false
+	C:OnClosed()
+	Check("close: not current", C.list.stale == true and not C:Usable())
+	w.visit, w.shown = 2, true
+	w.Evaluate()
+	Check("close: a new visit's ranking is not current until a check", not C:Usable())
+	Check("close: no neutral house to pack here", #w.packs == 0)
+
+	-- Open in Quick Sell only in the house the entry goes to.
+	C:OpenSell(C:SellRows()[1])
+	Check("sell: not in the house it came from", w.page == nil and w.selected == nil)
+	-- At the Horde house: the list of what to sell here.
+	w.houses, w.house, w.visit = { "Horde", "Neutral" }, "faction", 3
+	w.bags[ORE] = 6
+	local rows = C:SellRows()
+	Check("sell: the ore for this house", #rows == 1 and rows[1].here and rows[1].plan.price == 15000 and rows[1].plan.net == 14250)
+	Check("sell: its planned profit", rows[1].plan.perUnit == 4250 and rows[1].plan.profit == 42500)
+	C:OpenSell(rows[1])
+	Check("sell: Open in Quick Sell picks the item", w.page == "Selling" and w.selected and w.selected.itemID == ORE)
+	Check("sell: and posts nothing", #w.protected == 0)
+	C:OnPosted(THERE, ORE, 6)
+	Check("sell: a post here takes it off", bought[1].q == 4)
+	C:RemoveBought(bought[1])
+	Check("sell: Remove takes the rest off", #bought == 0)
+	-- At the faction house the other house is neutral: packed again on close.
+	w.Evaluate()
+	C:OnClosed()
+	Check("close: the neutral house unpacked for the comparison is packed again", w.packs[1] == HERE, w.packs[1])
+end
+
+-- A failed search: that candidate is not bought, the rest are.
+do
+	local w = NewWorld()
+	Market(w)
+	w.Price(HERE, BAR, GOLD, nil, 7, 0, 10)
+	w.Price(THERE, BAR, 16000, 15000, 7, HOUR)
+	w.commodityRows[BAR] = { Row(GOLD, 10) }
+	w.Evaluate()
+	local C = w.Compare
+	C:Check()
+	for _ = 1, 80 do
+		w.Advance(0.5)
+		local last = w.searches[#w.searches]
+		if last and last.itemID ~= BAR then w.api.Deliver(last.itemID) end
+	end
+	Check("failed: the check ends", not C.running)
+	Check("failed: the bar was asked twice (once more at the end)", (function()
+		local n = 0
+		for _, search in ipairs(w.searches) do if search.itemID == BAR then n = n + 1 end end
+		return n == 2
+	end)())
+	w.Evaluate()
+	local bar = Find(C.list, BAR)
+	Check("failed: the bar is not checked", bar and bar.reason == "unchecked", bar and bar.reason)
+	C:MakeBuyList()
+	local handed = w.buyLists[#w.buyLists]
+	local ids = {}
+	for _, order in ipairs(handed and handed.orders or {}) do ids[order.itemID] = true end
+	Check("failed: the buy list has the ore, not the bar", ids[ORE] and not ids[BAR])
+end
+
+-- The check stops on Cancel and when the window closes; waits for the throttle and a search of the player's own.
+do
+	local w = NewWorld()
+	Market(w)
+	w.Evaluate()
+	local C = w.Compare
+	w.ready = false
+	C:Check()
+	Check("throttle: no search while the game is busy", #w.searches == 0)
+	w.ready = true
+	w.api.Hold()
+	w.Advance(1)
+	Check("throttle: a search of the player's own goes first", #w.searches == 0)
+	w.api.Release()
+	w.Advance(0.5)
+	Check("throttle: then the check's", #w.searches == 1)
+	C:Stop("canceled")
+	w.Run(10)
+	Check("cancel: no more searches", #w.searches == 1 and not C.running)
+	C:Check()
+	w.Answer()
+	w.shown = false
+	w.Run(10)
+	Check("close: the check stops when the window closes", not C.running and #w.searches == 2, #w.searches)
+	-- Not at the auction house: nothing starts.
+	w.shown = false
+	C:Check()
+	Check("closed: no check without the window", not C.running and #w.searches == 2)
+	w.shown = true
+	w.houses = nil
+	C:Check()
+	Check("closed: no check when the house is unknown", not C.running)
+	Check("throttle: nothing bought, posted or canceled", #w.protected == 0)
+end
+
+-- Old prices there: shown, never bought.
+do
+	local w = NewWorld()
+	Market(w)
+	w.Price(THERE, ORE, 16000, 15000, 7, 30 * HOUR)
+	w.Evaluate()
+	local C = w.Compare
+	C:Check()
+	w.Run(20)
+	w.Evaluate()
+	Check("old: the ore's price there is too old", Find(C.list, ORE).reason == "stale")
+	C:MakeBuyList()
+	Check("old: no buy list", #w.buyLists == 0 and w.status:find("No row pays", 1, true) ~= nil, w.status)
+	-- No usual price there (2 days): not sure.
+	w.Price(THERE, ORE, 16000, nil, 2, HOUR)
+	w.Evaluate()
+	Check("nobasis: no usual price there", Find(C.list, ORE).reason == "nobasis")
+	w.M.db.compareUnsure = true
+	w.Evaluate()
+	Check("nobasis: allowed by the option", Find(C.list, ORE).status == "good")
+end
+
+-- A full scan of this visit as the source of the listings.
+do
+	local w = NewWorld()
+	Market(w)
+	w.Evaluate()
+	local C = w.Compare
+	local keys = C:DepthKeys(HERE)
+	Check("scan: the keys of the other house", keys == w.store.prices[THERE])
+	Check("scan: nothing for another market", C:DepthKeys(THERE) == nil)
+	-- Ore: 30 at 1g from others; helm: one of 5g, a stack of 4.
+	C:OnScanDepth(HERE, { [ORE] = { GOLD, 30, GOLD + 5000, 10 }, [HELM] = { 5 * GOLD, 1, 4 * GOLD, 4 } })
+	w.Evaluate()
+	Check("scan: the source", C:Source(HERE) == "scan")
+	local ore = Find(C.list, ORE)
+	Check("scan: the ore pays from the scan's listings", ore.status == "good" and ore.quantity == 20 and ore.item.here.checked)
+	Check("scan: a buy list from it", C:Usable())
+	local helm = Find(C.list, HELM)
+	Check("scan: the helm stack is competition", helm.offers == 2 and helm.quantity == 1)
+	-- A check after the scan wins: its failed searches are not bought.
+	C:Check()
+	Check("scan: a check after it is the source", C:Source(HERE) == "check")
+	C:Stop("canceled")
+	w.Evaluate()
+	Check("scan: the canceled check's unsearched items are not bought", Find(C.list, ORE).reason == "unchecked", Find(C.list, ORE).reason)
+	-- Another visit: the scan no longer counts.
+	w.visit = 5
+	Check("scan: only this visit", C:Source(HERE) == nil)
+	Check("scan: nothing bought by the page", #w.protected == 0)
+end
+
+-- Picked rows.
+do
+	local w = NewWorld()
+	Market(w)
+	w.Price(HERE, BAR, GOLD, nil, 7, 0, 10)
+	w.Price(THERE, BAR, 16000, 15000, 7, HOUR)
+	w.commodityRows[BAR] = { Row(GOLD, 10) }
+	w.Evaluate()
+	local C = w.Compare
+	C:Check()
+	w.Run(20)
+	w.Evaluate()
+	C:TogglePick(Find(C.list, BAR))
+	C:TogglePick(Find(C.list, HELM))
+	Check("pick: only good rows can be picked", C.picked[BAR] and not C.picked[HELM])
+	C:MakeBuyList()
+	local handed = w.buyLists[#w.buyLists]
+	Check("pick: the buy list of the picked row", #handed.orders == 1 and handed.orders[1].itemID == BAR)
+	-- Most gold per list: 1g at 11875 a unit leaves 8 of the ore.
+	C:TogglePick(Find(C.list, BAR))
+	w.M.db.compareMaxGold = 1
+	w.Evaluate()
+	C:MakeBuyList()
+	Check("most gold: no order fits 1g", #w.buyLists == 1 and w.status:find("No row pays", 1, true) ~= nil, w.status)
+	w.M.db.compareMaxGold = 3
+	w.Evaluate()
+	C:MakeBuyList()
+	handed = w.buyLists[#w.buyLists]
+	Check("most gold: fewer units", #handed.orders == 1 and handed.orders[1].quantity == 2, handed.orders[1] and handed.orders[1].quantity)
+	Check("most gold: the status says what did not fit", w.status:find("did not fit", 1, true) ~= nil, w.status)
+end
+
+print(("AH comparison: %d passed, %d failed"):format(passed, failed))
+os.exit(failed == 0 and 0 or 1)

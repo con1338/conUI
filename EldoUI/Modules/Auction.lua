@@ -88,9 +88,18 @@ local M = E:NewModule("Auction", {
 		craftOwnUse = true,         -- your bags and bank count (off: the plan counts as if you had nothing)
 		craftOwnFree = false,       -- your own materials cost nothing (off: their market value)
 		craftInterval = 2,          -- seconds between two searches of a profit check (at least 2)
+		-- AH Comparison tab
+		compareMinMargin = 20,      -- a good row earns at least this percent of what it costs
+		compareMinSilver = 20,      -- and at least this much silver per unit
+		compareMaxQty = 20,         -- the most units of one item on a buy list
+		compareMaxGold = 100,       -- the most gold one buy list may cost (at its highest prices)
+		compareMaxAge = 24,         -- hours: older prices of the other house are not current
+		compareUnsure = false,      -- buy also without a usual price there, and weapons and armor
+		compareCandidates = 40,     -- the most items one check searches
+		compareInterval = 2,        -- seconds between two searches of a check (at least 2)
 		underprice = 40,
 		rememberPrice = true,       -- use your last posted price when nobody else sells the item
-		defaultTab = "none",        -- open on this EldoUI tab, stored as: none, Shopping, Selling, Cancelling, Sniper, Crafting (spelling: ok)
+		defaultTab = "none",        -- open on this EldoUI tab, stored as: none, Shopping, Selling, Cancelling, Sniper, Crafting, Compare (spelling: ok)
 		tooltip = true,
 		tooltipUsual = true,
 		tooltipTrend = true,
@@ -128,11 +137,11 @@ end)()
 -- Duration index (what the API takes) -> hours, for the labels.
 local DURATION_HOURS = IS_FOREVER and { 2, 8, 24 } or { 12, 24, 48 }
 
-local TABS = { "Shopping", "Selling", "Cancelling", "Sniper", "Crafting" }
+local TABS = { "Shopping", "Selling", "Cancelling", "Sniper", "Crafting", "Compare" }
 -- Names that say what each tab adds next to Blizzard's Buy, Sell and
 -- Auctions tabs; the keys stay the stored ones.
 local TAB_TITLES = E:TranslateValues({ Shopping = E.Key("Shopping List"), Selling = E.Key("Quick Sell"), Cancelling = E.Key("Cancel Undercut"),
-	Sniper = E.Key("Sniper"), Crafting = E.Key("Crafting Profit") })
+	Sniper = E.Key("Sniper"), Crafting = E.Key("Crafting Profit"), Compare = E.Key("AH Comparison") })
 
 
 ---------------------------------------------------------------------------
@@ -319,7 +328,9 @@ M.Store = Store
 -- Continue using the existing regional and named-market keys. Only a
 -- confirmed ruleset or a readable legacy realm can own saved prices.
 local legacySource, legacyRealm, house
-local function RealmKey()
+-- The market of a house kind ("Alliance", "Horde", "Neutral"); nil: the
+-- house of this visit, else the player's faction.
+local function MarketOf(kind)
 	local normalized = E.PlainCall(GetNormalizedRealmName)
 	local realm = type(normalized) == "string" and normalized ~= "" and normalized or E:ReadableRealmName()
 	if E.PlainCall(RegionalUniqueNamesEnabled) == true or (E:IsForeverClient() and not realm) then
@@ -341,10 +352,11 @@ local function RealmKey()
 		end
 		realm = legacyRealm
 	end
-	local faction = house or E.PlainCall(UnitFactionGroup, "player")
+	local faction = kind or house or E.PlainCall(UnitFactionGroup, "player")
 	if faction ~= "Alliance" and faction ~= "Horde" and faction ~= "Neutral" then return end
 	return ("%s - %s"):format(realm, faction)
 end
+local function RealmKey() return MarketOf() end
 
 -- A visit needs a readable auctioneer faction. Away from the auction
 -- house the player's faction still selects the saved market.
@@ -368,6 +380,18 @@ function M.HouseCut()
 	if house == "Unknown" then return end
 	return house == "Neutral" and NEUTRAL_CUT or FACTION_CUT
 end
+-- The two houses of a visit (AH Comparison): this one and the other one,
+-- as house kinds ("Alliance", "Horde" or "Neutral"). The other house of a
+-- neutral one is the player's faction's. Nil away from the auction house
+-- or when the auctioneer's faction can't be read.
+function M.Houses()
+	if house ~= "Alliance" and house ~= "Horde" and house ~= "Neutral" then return end
+	if house ~= "Neutral" then return house, "Neutral" end
+	local faction = E.PlainCall(UnitFactionGroup, "player")
+	if faction ~= "Alliance" and faction ~= "Horde" then return end
+	return house, faction
+end
+M.MarketOf = MarketOf
 
 ---------------------------------------------------------------------------
 -- Other auction houses, packed. Only the auction house of the character
@@ -579,7 +603,11 @@ function M:RegisterPriceListener(owner, callback)
 	if owner ~= nil then self.priceListeners[owner] = type(callback) == "function" and callback or nil end
 end
 
-local function SavePrice(key, price, market)
+-- units: other sellers' units listed with this price (a full scan or a
+-- search of the item), for the AH Comparison's competition column. A price
+-- saved without them (a Buy tab search) clears the old count, so a count
+-- always belongs to the time t.
+local function SavePrice(key, price, market, units)
 	if not key or not IsPrice(price) then return end
 	local db = PriceDB(market)
 	if not db then return end
@@ -587,6 +615,7 @@ local function SavePrice(key, price, market)
 	db[key] = record
 	local today = Today()
 	record.l, record.t = price, time()
+	record.n = type(units) == "number" and units >= 0 and units < math.huge and floor(units) or nil
 	if type(record.d) ~= "table" then record.d = {} end
 	local current = record.d[today]
 	if not IsPrice(current) or price < current then record.d[today] = price end
@@ -649,7 +678,7 @@ local function SaveSome(limit)
 			table.remove(saveQueue, 1)
 			saveKey = nil
 		else
-			SavePrice(key, price, queued.market)
+			SavePrice(key, price, queued.market, queued.units and queued.units[key])
 			saveKey = key
 			limit = limit - 1
 		end
@@ -668,10 +697,11 @@ local function SaveStep()
 	end
 end
 
--- Takes the table over: nothing may change it afterwards.
-local function QueueBatch(batch, market)
+-- Takes the tables over: nothing may change them afterwards. units[key]:
+-- other sellers' units of the item (optional).
+local function QueueBatch(batch, market, units)
 	if not market or not next(batch) then return end
-	saveQueue[#saveQueue + 1] = { batch = batch, market = market }
+	saveQueue[#saveQueue + 1] = { batch = batch, market = market, units = units }
 	if not saveNext then
 		saveNext = true
 		C_Timer.After(0, SaveStep)
@@ -1529,7 +1559,9 @@ local function FinishItemSearch(list)
 		local key = request.dbKey
 		othersLowest[key] = nil
 		if request.market and request.market == RealmKey() then
-			if list[1] then SavePrice(key, list[1].price, request.market) end
+			local units = 0
+			for _, entry in ipairs(list) do units = units + OthersUnits(entry) end
+			if list[1] then SavePrice(key, list[1].price, request.market, units) end
 			for _, entry in ipairs(list) do
 				if OthersUnits(entry) > 0 then
 					othersLowest[key] = { market = request.market, price = entry.price }
@@ -1661,9 +1693,9 @@ end
 ---------------------------------------------------------------------------
 -- Panel on top of Blizzard's auction window
 ---------------------------------------------------------------------------
-local Shopping, Selling, Cancelling, Sniper, Crafting = {}, {}, {}, {}, {}
+local Shopping, Selling, Cancelling, Sniper, Crafting, Compare = {}, {}, {}, {}, {}, {}
 Shopping.deals = Deals
-local pages = { Shopping = Shopping, Selling = Selling, Cancelling = Cancelling, Sniper = Sniper, Crafting = Crafting }
+local pages = { Shopping = Shopping, Selling = Selling, Cancelling = Cancelling, Sniper = Sniper, Crafting = Crafting, Compare = Compare }
 M.pages = pages
 local HEADER, FOOTER, PAD = 28, 26, 8
 -- The dark rail behind the window's bottom tabs reaches this far past them.
@@ -1916,7 +1948,7 @@ local TAB_TEXT, TAB_TEXT_MIN, TAB_FULL_MIN = 13, 9, 12
 -- Shorter names for a narrow row (a long language, large text); the full
 -- name then shows in the tab's tooltip.
 local TAB_SHORT = E:TranslateValues({ Shopping = E.Key("Shopping"), Selling = E.Key("Quick Sell"), Cancelling = E.Key("Undercuts"),
-	Sniper = E.Key("Sniper"), Crafting = E.Key("Make") })
+	Sniper = E.Key("Sniper"), Crafting = E.Key("Make"), Compare = E.Key("Compare") })
 
 -- Tab fit: begin
 -- The plan for one row: items = { { full = text, short = text } }, room in
@@ -2583,11 +2615,15 @@ end
 -- Saves what a scan read (all of it, or the part read so far).
 local function FinishScan(scan, partial)
 	local items = scan.items or 0
-	QueueBatch(scan.batch, scan.results.market)
+	QueueBatch(scan.batch, scan.results.market, scan.units)
 	local store = Store()
 	store.fullScanInfo = store.fullScanInfo or {}
 	store.fullScanInfo[scan.results.market] = { at = time(), items = items, partial = partial or nil }
-	if not partial then Deals:FinishResults(scan.results, "scan") end
+	if not partial then
+		Deals:FinishResults(scan.results, "scan")
+		-- The listings of this visit for the AH Comparison (a whole scan only).
+		if scan.depth then Compare:OnScanDepth(scan.results.market, scan.depth) end
+	end
 	return items
 end
 
@@ -2601,7 +2637,7 @@ local function ReadReplicate()
 	end
 	local last = min(scan.count - 1, scan.index + 499)
 	for index = scan.index, last do
-		local name, icon, count, quality, usable, _, _, _, _, buyout, _, _, _, _, _, _, itemID =
+		local name, icon, count, quality, usable, _, _, _, _, buyout, _, _, _, owner, _, _, itemID =
 			Get(AH.GetReplicateItemInfo, index)
 		if Deals.Whole(itemID, 1) and Deals.Whole(buyout, 1) and Deals.Whole(count, 1) then
 			local link
@@ -2612,6 +2648,19 @@ local function ReadReplicate()
 			if unit > 0 and (not known or unit < known) then
 				if not known then scan.items = scan.items + 1 end
 				scan.batch[key] = unit
+			end
+			-- Other sellers' units (the competition) and, for the AH
+			-- Comparison's candidates, their listings of this visit.
+			local own = scan.me ~= nil and E.Plain(owner) == scan.me
+			if not own and unit > 0 then
+				scan.units[key] = (scan.units[key] or 0) + count
+				local depth = scan.depth
+				if depth and scan.depthKeys[key] then
+					local flat = depth[key]
+					if not flat then flat = {}; depth[key] = flat end
+					flat[#flat + 1] = unit
+					flat[#flat + 1] = count
+				end
 			end
 			-- Neither the deal list nor the watch alert needs items that
 			-- haven't been priced before or added to the watch list.
@@ -2649,7 +2698,10 @@ function M:OnReplicateList()
 	if not Deals.Whole(count, 0) then count = 0 end
 	local results = Deals:NewResults()
 	results.market = fullScan.market
-	fullScan = { index = 0, count = count, batch = {}, items = 0, results = results,
+	local depthKeys = Compare:DepthKeys(results.market)
+	local me = E.PlainCall(UnitName, "player")
+	fullScan = { index = 0, count = count, batch = {}, items = 0, results = results, units = {},
+		me = type(me) == "string" and me or nil, depthKeys = depthKeys, depth = depthKeys and {} or nil,
 		baseline = PriceDB(results.market), targets = Deals:WatchTargets() or {} }
 	if count == 0 then
 		fullScan = nil
@@ -4151,6 +4203,8 @@ function Selling:Post()
 		return
 	end
 	RememberPost(market, sell.dbKey, price, quantity)
+	-- Posted in the house an AH Comparison purchase was for: it leaves that list.
+	Compare:OnPosted(market, sell.dbKey, quantity)
 	self.post:Disable()
 	self:ClearItem()
 	M:SetStatus(L["Posted %d x %s at %s each."]:format(quantity, entry.name, Money(price)))
@@ -5204,6 +5258,8 @@ do -- the Sniper's own locals end with its page
 		purchase.mail = { itemID = purchase.itemID, quantity = purchase.quantity, at = now }
 		self.inMail[#self.inMail + 1] = purchase.mail
 		local order = purchase.hit.order
+		-- The AH Comparison keeps what its buy list bought, for the other house.
+		if order and M.OnBuyListBought then M:OnBuyListBought(order, purchase, true) end
 		if order and order.bought >= order.quantity then self:OrderDone(order) end
 	end
 
@@ -5471,6 +5527,8 @@ do -- the Sniper's own locals end with its page
 		for index, entry in ipairs(self.inMail) do
 			if entry == purchase.mail then table.remove(self.inMail, index) break end
 		end
+		local order = purchase.hit.order
+		if order and M.OnBuyListBought then M:OnBuyListBought(order, purchase, false) end
 		M:SetStatus(L["A purchase that got no answer failed after all: its price no longer counts as spent."])
 		self:Refresh()
 	end
@@ -5691,7 +5749,7 @@ do -- the Sniper's own locals end with its page
 	end
 
 	-- A buy list's source as the player reads it.
-	local SOURCE_NAMES = { crafting = E.Key("Crafting Profit") }
+	local SOURCE_NAMES = { crafting = E.Key("Crafting Profit"), arbitrage = E.Key("AH Comparison") }
 	local function SourceName(source)
 		return SOURCE_NAMES[source] and L[SOURCE_NAMES[source]] or source
 	end
@@ -6458,11 +6516,15 @@ do -- the Sniper's own locals end with its page
 	function M:BuyListDone(source)
 		if source == "crafting" then
 			self:Print(L["Buy list done: now get your materials from the bank, smelt or make what comes first, and craft."])
+		elseif source == "arbitrage" then
+			self:Print(L["Buy list done: your purchases come by mail. Carry them to the other auction house and sell them from the AH Comparison tab."])
 		else
 			self:Print(L["Buy list done."])
 		end
 		local page = self.pages and self.pages.Crafting
 		if page and page.frame then page:Refresh() end
+		local compare = self.pages and self.pages.Compare
+		if compare and compare.frame then compare:Refresh() end
 	end
 
 	-- Takes every order of one item off a source's buy list (a click that
@@ -6751,9 +6813,10 @@ do -- the Crafting Profit page's own locals end with its page
 	-- auction house (your faction's or a neutral one): the share the game
 	-- showed there (learned, EldoUIDB.auction.depositRates[house][duration])
 	-- or the estimate. The second value is true for a learned share.
-	function Crafting.DepositRate(duration)
+	-- kind: the house kind to read ("faction" or "Neutral"; nil: this house).
+	function Crafting.DepositRate(duration, kind)
 		local rates = Store().depositRates
-		local house = M.House()
+		local house = kind or M.House()
 		local here = type(rates) == "table" and house and type(rates[house]) == "table" and rates[house]
 		local learned = here and tonumber(here[duration])
 		if learned and learned >= 0 and learned < 100 then return learned, true end
@@ -7514,6 +7577,965 @@ do -- the Crafting Profit page's own locals end with its page
 end
 
 ---------------------------------------------------------------------------
+-- AH Comparison: what is cheaper at this auction house than it sells for at
+-- the other one (your faction's house and the neutral one), and the list
+-- of what was bought for the other house (the sums are in
+-- Modules/Arbitrage.lua). The rules at the top of this file hold here too:
+--   * The ranking starts from the saved prices of both houses (a full scan
+--     there once is enough to start). "Check now" is a click: it searches
+--     the most promising items once each, one at a time, at most one every
+--     compareInterval seconds (at least 2), only while the auction window of
+--     that visit stays open, only when the game's throttle is ready and no
+--     other search waits. It stops on Cancel, when the window closes and when
+--     the module goes off. A full scan of this visit is the other source of
+--     current listings.
+--   * Nothing here buys, bids, confirms, posts or cancels. "Make buy list"
+--     hands the good rows to the Sniper's buy list (M:SetBuyList("arbitrage",
+--     ...)), each at most its maxUnit: the Sniper's key and buttons buy them,
+--     one press each. "Open in Quick Sell" picks the item in Quick Sell (its
+--     price check, as a click on the item); posting stays Quick Sell's click.
+--   * No buy list from a ranking that is not current (saved prices, an
+--     earlier visit), while a check runs or while the ranking is counted
+--     again: the flag is the list's own.
+---------------------------------------------------------------------------
+do -- the AH Comparison page's own locals end with its page
+	-- AH comparison core: begin
+	local AR = E.Arbitrage
+	local COMPARE_MIN_INTERVAL = 2    -- seconds between two searches of a check
+	local COMPARE_ITEM_WAIT = 10      -- ticks an item the game doesn't know yet may wait before it is skipped
+	local COMPARE_STEP = 400          -- saved prices counted per frame
+	local CLASS_WEAPON, CLASS_ARMOR = 2, 4
+
+	Compare.results = {}   -- [itemID] = Crafting.Listings: this check's searches
+	Compare.depth = nil    -- { visit, market, at, rows = { [key] = { unit, count, ... } } }: a full scan of this visit
+	Compare.list = nil     -- the ranking here -> there (Arbitrage.Rank), nil before the first look
+	Compare.reverse = nil  -- the ranking there -> here, from saved prices only
+	Compare.picked = {}    -- [key] = true: rows the player picked for the buy list
+	Compare.planned = {}   -- [itemID] = { from, to }: the markets of the buy list made
+	Compare.view = "buy"   -- "buy" (here -> there), "reverse" (there -> here), "sell" (bought for another house)
+
+	function Compare.Settings()
+		local db = M.db
+		return AR.Settings({
+			minMargin = db.compareMinMargin, minCopper = max(0, tonumber(db.compareMinSilver) or 20) * 100,
+			maxQty = db.compareMaxQty, maxListCopper = max(0, tonumber(db.compareMaxGold) or 100) * 10000,
+			maxAge = max(1, tonumber(db.compareMaxAge) or 24) * 3600, allowUnsure = db.compareUnsure == true,
+			candidates = db.compareCandidates,
+		})
+	end
+
+	function Compare.Interval()
+		local seconds = M.db.compareInterval
+		if type(seconds) ~= "number" or seconds ~= seconds then seconds = COMPARE_MIN_INTERVAL end
+		return max(COMPARE_MIN_INTERVAL, seconds)
+	end
+
+	-- The two markets of this visit: { here, there, hereKind, thereKind }.
+	-- Nil away from the auction house or when its faction can't be read.
+	function Compare.Markets()
+		local hereKind, thereKind = M.Houses()
+		if not hereKind then return end
+		local here, there = M.MarketOf(hereKind), M.MarketOf(thereKind)
+		if not here or not there then return end
+		return { here = here, there = there, hereKind = hereKind, thereKind = thereKind }
+	end
+
+	-- A saved price as Arbitrage reads it: { lowest, usual, days, at, units }.
+	function Compare.Info(db, key)
+		local record = db and db[key]
+		if IsSecret(record) or type(record) ~= "table" or not IsPrice(record.l) then return end
+		local history = PriceHistory(record)
+		local units = tonumber(record.n)
+		return { lowest = record.l, usual = history and history.usual, days = history and history.count or 0,
+			at = type(record.t) == "number" and record.t or nil, units = units }
+	end
+
+	-- The deposit of one unit at a house kind ("faction" or "Neutral"): the
+	-- game's own for a commodity at this house, else the vendor price times
+	-- that house's share (learned or estimated). Second value: an estimate.
+	function Compare.Deposit(itemID, houseKind)
+		if houseKind == M.House() then return Crafting.Deposit(itemID) end
+		local sell = tonumber((select(11, E.PlainCallEach(C_Item.GetItemInfo, itemID)))) or 0
+		local rate, learned = Crafting.DepositRate(Crafting.Duration(), houseKind)
+		return math.ceil(sell * rate), not learned
+	end
+
+	-- What Arbitrage reads for a sale at the house of `kind`.
+	function Compare:Context(kind)
+		local houseKind = kind == "Neutral" and "Neutral" or "faction"
+		return {
+			now = time(), settings = self.Settings(), cut = AR.Cut(kind),
+			undercut = function(price, itemID) return Undercut(price, itemID) end,
+			deposit = function(itemID) return (Compare.Deposit(itemID, houseKind)) end,
+		}
+	end
+
+	-- One price key stands for every suffix and level of a weapon or armor.
+	function Compare.Variants(itemID)
+		local classID = select(6, E.PlainCallEach(C_Item.GetItemInfoInstant, itemID))
+		return classID == CLASS_WEAPON or classID == CLASS_ARMOR
+	end
+
+	function Compare.Name(itemID)
+		return Get(C_Item.GetItemNameByID, itemID) or L["Item %s"]:format(itemID)
+	end
+
+	-- A full scan's other sellers' listings ({ unit, count, ... }) as
+	-- Crafting Profit's rows: commodities by the unit, items one unit at a
+	-- time (a stack of several is competition, never bought).
+	function Compare.DepthListings(flat, commodity)
+		local list = {}
+		for index = 1, #(flat or {}), 2 do list[#list + 1] = { price = flat[index], quantity = flat[index + 1] } end
+		table.sort(list, function(a, b) return a.price < b.price end)
+		return Crafting.Listings(list, commodity)
+	end
+
+	-- A full scan starts at this house: the keys whose listings it keeps for
+	-- this visit (the items with a price at the other house). Nil elsewhere.
+	function Compare:DepthKeys(market)
+		local markets = self.Markets()
+		if not markets or market ~= markets.here then return end
+		return PriceDB(markets.there)
+	end
+
+	-- A whole full scan of this visit was read.
+	function Compare:OnScanDepth(market, rows)
+		local markets = self.Markets()
+		if not markets or market ~= markets.here then return end
+		self.depth = { visit = M.Visit(), market = market, at = time(), rows = rows }
+		self.stale = false
+		if self.frame then self:Evaluate() end
+	end
+
+	-- Where this house's listings come from now: "check" (this visit's
+	-- check, started after any scan), "scan" (a full scan of this visit,
+	-- newer than any check) or nil (saved prices only).
+	function Compare:Source(market)
+		local depth = self.depth
+		local scan = depth and depth.visit == M.Visit() and depth.market == market and depth.at or nil
+		local check = self.checkVisit == M.Visit() and self.checkMarket == market and self.checkStarted or nil
+		if check and (not scan or check >= scan) then return "check" end
+		if scan then return "scan" end
+	end
+
+	-- This house's side of one item: { rows, lowest, offers, units, checked }.
+	function Compare:Here(itemID, source, saved)
+		if source == "check" then
+			local found = self.results[itemID]
+			if found then
+				return { rows = found.rows, lowest = found.lowest, offers = found.offers, units = found.units, checked = true }
+			end
+		elseif source == "scan" then
+			local target = M.SearchTargetFor(itemID)
+			local found = self.DepthListings(self.depth.rows[itemID], target and target.commodity)
+			return { rows = found.rows, lowest = found.lowest, offers = found.offers, units = found.units, checked = true }
+		end
+		-- Not read in this visit (or its search failed): the saved lowest
+		-- price stands in, as an estimate, never for a buy list.
+		if not saved then return { rows = {}, checked = false } end
+		return { rows = { { unit = saved.lowest, quantity = max(1, saved.units or 1) } }, lowest = saved.lowest,
+			units = saved.units, checked = false }
+	end
+
+	-- The rankings from the saved prices of both houses and this visit's
+	-- listings. COMPARE_STEP saved prices are counted per frame, so a large
+	-- price list never stalls the game (the old ranking stays until the new
+	-- one is done). Also the overview: items with a price and the newest one.
+	function Compare:Evaluate()
+		local markets = self.Markets()
+		if not markets then
+			self.evaluating, self.list, self.reverse, self.overview = nil, nil, nil, nil
+			return self:Refresh()
+		end
+		local hereDB, thereDB = PriceDB(markets.here), PriceDB(markets.there)
+		if markets.thereKind == "Neutral" then self.unpackedNeutral = markets.there end
+		local settings = self.Settings()
+		local sellThere, sellHere = self:Context(markets.thereKind), self:Context(markets.hereKind)
+		local source = self:Source(markets.here)
+		local stale = self.stale and true or false
+		local token = {}
+		self.evaluating = token
+		local keys, seen = {}, {}
+		for key in pairs(hereDB) do keys[#keys + 1] = key; seen[key] = true end
+		for key in pairs(thereDB) do
+			if not seen[key] then keys[#keys + 1] = key end
+		end
+		local overview = { here = { items = 0 }, there = { items = 0 } }
+		local forward, backward = {}, {}
+		local index = 0
+		local function Count(side, info)
+			if not info then return end
+			side.items = side.items + 1
+			if info.at and (not side.newest or info.at > side.newest) then side.newest = info.at end
+		end
+		local function Finish()
+			self.evaluating = nil
+			local function Top(list)
+				table.sort(list, function(a, b)
+					if a.score ~= b.score then return a.score > b.score end
+					return a.key < b.key
+				end)
+				local out = {}
+				for at = 1, min(#list, settings.candidates) do out[at] = list[at].key end
+				return out
+			end
+			self.candidates = Top(forward)
+			local items, added = {}, {}
+			local function Add(itemID)
+				if added[itemID] or type(itemID) ~= "number" then return end
+				added[itemID] = true
+				local saved = self.Info(hereDB, itemID)
+				items[#items + 1] = { key = itemID, itemID = itemID, name = self.Name(itemID), variants = self.Variants(itemID),
+					here = self:Here(itemID, source, saved), there = self.Info(thereDB, itemID) }
+			end
+			for _, itemID in ipairs(self.candidates) do Add(itemID) end
+			-- A check's items stay in the list also when the saved prices
+			-- no longer make them a candidate.
+			if source == "check" then for itemID in pairs(self.results) do Add(itemID) end end
+			local list = AR.Rank(sellThere, items)
+			list.stale, list.visit, list.market, list.there, list.source = stale, M.Visit(), markets.here, markets.there, source
+			local reverse = {}
+			for _, itemID in ipairs(Top(backward)) do
+				local saved = self.Info(thereDB, itemID)
+				reverse[#reverse + 1] = { key = itemID, itemID = itemID, name = self.Name(itemID), variants = self.Variants(itemID),
+					elsewhere = true, here = { rows = { { unit = saved.lowest, quantity = max(1, saved.units or 1) } }, units = saved.units },
+					there = self.Info(hereDB, itemID) }
+			end
+			self.reverse = AR.Rank(sellHere, reverse)
+			self.overview = overview
+			-- Picks of rows that are gone or no longer good fall away.
+			local good = {}
+			for _, result in ipairs(list) do if AR.Buyable(result) then good[result.item.key] = true end end
+			for key in pairs(self.picked) do if not good[key] then self.picked[key] = nil end end
+			self.list = list
+			self:Refresh()
+		end
+		local function Step()
+			if self.evaluating ~= token then return end
+			for _ = 1, COMPARE_STEP do
+				index = index + 1
+				local key = keys[index]
+				if key == nil then return Finish() end
+				local here, there = self.Info(hereDB, key), self.Info(thereDB, key)
+				Count(overview.here, here)
+				Count(overview.there, there)
+				if type(key) == "number" then
+					local score = AR.Score(sellThere, key, here, there)
+					if score then forward[#forward + 1] = { key = key, score = score } end
+					score = AR.Score(sellHere, key, there, here)
+					if score then backward[#backward + 1] = { key = key, score = score } end
+				end
+			end
+			C_Timer.After(0, Step)
+		end
+		Step()
+	end
+
+	-- The auction window of the check's visit is still open.
+	function Compare:Open()
+		local frame = AuctionHouseFrame
+		return self.visit == M.Visit() and frame ~= nil and E.PlainCall(frame.IsShown, frame) == true
+	end
+
+	-- Check now (a click): the candidates' searches begin with the next tick.
+	function Compare:Check()
+		if self.running then return end
+		if not M:TabsUsable() then
+			M:SetStatus(L["Open the auction house to compare."])
+			return
+		end
+		local markets = self.Markets()
+		if not markets then
+			M:SetStatus(L["This auction house's faction can't be read."])
+			return
+		end
+		if self.evaluating or not self.candidates then
+			M:SetStatus(L["Still counting the saved prices. Click again in a moment."])
+			return
+		end
+		if #self.candidates == 0 then
+			M:SetStatus(L["Nothing to check: no item is cheaper here than it sells for there at the saved prices."])
+			return
+		end
+		self.queue = {}
+		for index, itemID in ipairs(self.candidates) do self.queue[index] = itemID end
+		self.index, self.waits, self.retried, self.skipped = 0, {}, {}, 0
+		wipe(self.results)
+		self.running, self.visit, self.nextAt, self.searching, self.checked = true, M.Visit(), 0, nil, nil
+		self.checkVisit, self.checkMarket, self.checkStarted = M.Visit(), markets.here, time()
+		self.stale, self.checkedAt = false, nil
+		if self.ticker then self.ticker:Cancel() end
+		self.ticker = C_Timer.NewTicker(0.5, function() Compare:Tick() end)
+		M:SetStatus(L["Checking the candidates..."])
+		self:Tick()
+		self:Refresh()
+	end
+
+	-- Cancel (a click), the window closing, the module going off.
+	function Compare:Stop(text)
+		if self.ticker then self.ticker:Cancel(); self.ticker = nil end
+		local was = self.running
+		self.running, self.searching = false, nil
+		if was and text then M:SetStatus(text) end
+		if was and self.index and self.index > 0 then
+			self.checkedAt = time()
+			if not self.stale then self:Evaluate() end
+		end
+		self:Refresh()
+	end
+
+	-- The listings of a closed visit are no longer current: the ranking stays
+	-- to look at, marked as not current, and buys nothing until the next
+	-- check. A neutral house unpacked for the comparison is packed again.
+	function Compare:OnClosed()
+		self.stale = true
+		self:Stop(L["Check stopped: the auction house closed."])
+		if self.list then self.list.stale = true end
+		self.depth = nil
+		local neutral = self.unpackedNeutral
+		self.unpackedNeutral = nil
+		if neutral and neutral ~= RealmKey() then ScheduleNeutralPack(neutral) end
+	end
+
+	function Compare:Tick()
+		if not self.running then return end
+		if not self:Open() or self.checkMarket ~= RealmKey() then return self:Stop(L["Check stopped: the auction house closed."]) end
+		if self.searching or SearchBusy() or not AHReady() then return end
+		if GetTime() < (self.nextAt or 0) then return end
+		local itemID = self.queue[self.index + 1]
+		if not itemID then
+			self.checked = true
+			local failed = 0
+			for _, id in ipairs(self.candidates or {}) do if not self.results[id] then failed = failed + 1 end end
+			return self:Stop(failed > 0 and L["Check done; %d items could not be searched."]:format(failed) or L["Check done."])
+		end
+		local target = M.SearchTargetFor(itemID)
+		if not target or target.commodity == nil then
+			-- The game doesn't know the item yet: it gets a few ticks, then it is left out.
+			self.waits[itemID] = (self.waits[itemID] or 0) + 1
+			Call(C_Item.RequestLoadItemDataByID, itemID)
+			if self.waits[itemID] < COMPARE_ITEM_WAIT then return end
+			self.index = self.index + 1
+			self.skipped = self.skipped + 1
+			return self:Refresh()
+		end
+		self.index = self.index + 1
+		self.nextAt = GetTime() + self.Interval()
+		self.searching = target
+		M:SearchItem(target.itemKey, target.commodity, function(list) Compare:OnResults(target, list) end)
+		self:Refresh()
+	end
+
+	function Compare:OnResults(target, list)
+		if self.searching == target then self.searching = nil end
+		if not self.running or not self:Open() then return end
+		if list then
+			self.results[target.itemID] = Crafting.Listings(list, target.commodity)
+		elseif not self.retried[target.itemID] then
+			-- No answer, or a search of the player's own took its turn: once more at the end.
+			self.retried[target.itemID] = true
+			self.queue[#self.queue + 1] = target.itemID
+		end
+		self:Refresh()
+	end
+
+	-- A buy list may be made from the ranking: made in this visit at this
+	-- house from current listings, no check running, not being counted.
+	function Compare:Usable()
+		local list = self.list
+		return list ~= nil and not list.stale and not self.stale and not self.running and not self.evaluating
+			and list.source ~= nil and list.visit == M.Visit() and list.market == RealmKey()
+	end
+
+	-- Picks a good row for the buy list, or takes the pick back (a click).
+	function Compare:TogglePick(result)
+		if not (result and AR.Buyable(result)) then return end
+		local key = result.item.key
+		self.picked[key] = not self.picked[key] or nil
+		self:Refresh()
+	end
+
+	function Compare:Budget()
+		local orders = M:GetBuyList("arbitrage")
+		if not orders then return end
+		local left = 0
+		for _, order in ipairs(orders) do left = left + order.maxUnit * max(0, order.quantity - order.bought) end
+		return E.CraftProfit.Budget(left, M:SniperRoom())
+	end
+
+	-- Make buy list (a click): the good rows (the picked ones, when any are
+	-- picked) to the Sniper's buy list, each at most its maxUnit, until the
+	-- list's most gold. It replaces the AH Comparison's buy list before.
+	function Compare:MakeBuyList()
+		if not self:Usable() then return end
+		local list = self.list
+		local orders, total, skipped = AR.Orders(list, self.Settings(), self.picked)
+		if #orders == 0 then
+			M:SetStatus(L["No row pays at your thresholds: no buy list."])
+			return self:Refresh()
+		end
+		for _, order in ipairs(orders) do
+			self.planned[order.itemID] = { from = list.market, to = list.there }
+		end
+		M:SetBuyList("arbitrage", orders)
+		local budget = self:Budget()
+		if budget and budget.sessionShort > 0 then
+			M:SetStatus(L["The buy list may cost up to %s, more than the Sniper's session limit still allows (%s short)."]:format(
+				Money(total), Money(budget.sessionShort)))
+		elseif skipped > 0 then
+			M:SetStatus(L["Buy list for the Sniper: %d items, at most %s; %d did not fit your most gold per list."]:format(#orders, Money(total), skipped))
+		else
+			M:SetStatus(L["Buy list for the Sniper: %d items, at most %s. Buy them with the Sniper key."]:format(#orders, Money(total)))
+		end
+		self:Refresh()
+	end
+
+	-- Raise limit (a click): the Sniper's session gold, just enough.
+	function Compare:RaiseLimit()
+		local budget = self:Budget()
+		if not (budget and budget.raiseTo) then return end
+		local gold = M:RaiseSniperLimit(budget.raiseTo)
+		M:SetStatus(L["Sniper gold per session is now %s."]:format(Money(gold * 10000)))
+		self:Refresh()
+	end
+
+	-- What was bought for another house (EldoUIDB.auction.arbitrage.bought):
+	-- { { i = itemID, q = units, c = unit cost, f = market bought at, to =
+	-- market to sell at, t = time } }.
+	function Compare.Bought()
+		local store = Store()
+		store.arbitrage = type(store.arbitrage) == "table" and store.arbitrage or {}
+		store.arbitrage.bought = type(store.arbitrage.bought) == "table" and store.arbitrage.bought or {}
+		return store.arbitrage.bought
+	end
+
+	-- The Sniper bought (or, a late answer, did not buy after all) units of
+	-- an order of the AH Comparison's buy list.
+	function M:OnBuyListBought(order, purchase, bought)
+		if order.source ~= "arbitrage" then return end
+		local plan = Compare.planned[order.itemID]
+		if not plan or not Deals.Whole(purchase.quantity, 1) then return end
+		local entries = Compare.Bought()
+		if bought then
+			AR.AddBought(entries, order.itemID, purchase.quantity, (purchase.total or 0) / purchase.quantity, plan.from, plan.to, time())
+		else
+			AR.TakeBought(entries, order.itemID, purchase.quantity, plan.to, plan.from)
+		end
+		Compare:Refresh()
+	end
+
+	-- Quick Sell posted units of an item in `market`: they leave the list of
+	-- what was bought for that house.
+	function Compare:OnPosted(market, key, quantity)
+		if not market or type(key) ~= "number" or not Deals.Whole(quantity, 1) then return end
+		local store = Store().arbitrage
+		if not (type(store) == "table" and type(store.bought) == "table" and #store.bought > 0) then return end
+		if AR.TakeBought(store.bought, key, quantity, market) > 0 then self:Refresh() end
+	end
+
+	-- Remove (a click): an entry leaves the list (sold, kept, or posted elsewhere).
+	function Compare:RemoveBought(entry)
+		local entries = Compare.Bought()
+		for index, other in ipairs(entries) do
+			if other == entry then table.remove(entries, index) break end
+		end
+		if self.selectedBought == entry then self.selectedBought = nil end
+		self:Refresh()
+	end
+
+	-- The rows of the Sell here view: each entry with its plan at the house
+	-- it goes to (saved prices there), where its units are (bags, bank,
+	-- mail) and whether it is for this house.
+	function Compare:SellRows()
+		local rows, here = {}, RealmKey()
+		local markets = self.Markets()
+		for _, entry in ipairs(Compare.Bought()) do
+			local kind = type(entry.to) == "string" and entry.to:match(" %- (%a+)$")
+			local sale = kind and AR.Sale(self:Context(kind), entry.i, self.Info(PriceDB(entry.to), entry.i))
+			local have, bags, mail = Crafting.Have(entry.i)
+			rows[#rows + 1] = { entry = entry, sale = sale, plan = AR.Planned(entry, sale), here = entry.to == here,
+				kind = kind, bags = bags, bank = max(0, have - bags - mail), mail = mail, name = self.Name(entry.i),
+				usable = markets ~= nil and entry.to == markets.here }
+		end
+		table.sort(rows, function(a, b)
+			if a.here ~= b.here then return a.here end
+			return (a.entry.t or 0) > (b.entry.t or 0)
+		end)
+		return rows
+	end
+
+	-- Open in Quick Sell (a click): the item picked in Quick Sell, which
+	-- checks its price as a click on the item does. Nothing is posted.
+	function Compare:OpenSell(row)
+		if not (row and row.entry and row.entry.to == RealmKey()) then return end
+		local itemID = row.entry.i
+		M:ShowPage("Selling")
+		if M.current ~= "Selling" then return end
+		Selling:RebuildGrid()
+		local found = sell.byKey and sell.byKey["i" .. itemID]
+		if not found then
+			for _, entry in ipairs(sell.order or {}) do
+				if entry.itemID == itemID then found = entry break end
+			end
+		end
+		if not found then
+			M:SetStatus((row.mail or 0) > 0 and L["%s is still in the mail: take it from the mailbox first."]:format(row.name)
+				or L["%s is not in your bags."]:format(row.name))
+			return
+		end
+		Selling:SelectEntry(found)
+	end
+
+	-- House names for the overview and the lists.
+	local HOUSE_NAMES = { Neutral = E.Key("the neutral auction house"), Alliance = E.Key("the Alliance auction house"),
+		Horde = E.Key("the Horde auction house") }
+	function Compare.HouseName(kind)
+		local text = HOUSE_NAMES[kind]
+		return text and L[text] or L["the other auction house"]
+	end
+
+	-- Why a row is not good, short enough for the list's column.
+	local REASON_TEXT = {
+		noprice = E.Key("no sale price"), nostock = E.Key("nothing listed to buy"), loss = E.Key("no profit"),
+		margin = E.Key("margin under %d %%"), gold = E.Key("under %s each"), unchecked = E.Key("not checked"),
+		stale = E.Key("prices there too old"), nobasis = E.Key("no usual price there"), variants = E.Key("weapon or armor: variants"),
+		elsewhere = E.Key("buy in the other house"),
+	}
+	function Compare.ReasonText(result)
+		local reason = result and result.reason
+		local text = reason and REASON_TEXT[reason]
+		if not text then return end
+		local settings = Compare.Settings()
+		if reason == "margin" then return L[text]:format(settings.minMargin) end
+		if reason == "gold" then return L[text]:format(Money(settings.minCopper)) end
+		return L[text]
+	end
+
+	-- How old: "12 min", "3 h", "2 d".
+	function Compare.Age(seconds)
+		if not seconds then return "-" end
+		if seconds < 3600 then return L["%d min"]:format(floor(seconds / 60)) end
+		if seconds < 2 * 86400 then return L["%d h"]:format(floor(seconds / 3600)) end
+		return L["%d d"]:format(floor(seconds / 86400))
+	end
+
+	-- The overview's lines: both houses, then what to do next.
+	function Compare:OverviewLines()
+		local markets = self.Markets()
+		if not markets then return { L["Open the auction house to compare."] } end
+		local store, now = Store(), time()
+		local settings = self.Settings()
+		local lines = {}
+		local overview = self.overview or { here = { items = 0 }, there = { items = 0 } }
+		for _, side in ipairs({ { "here", markets.here, markets.hereKind }, { "there", markets.there, markets.thereKind } }) do
+			local stats = overview[side[1]]
+			local scan = type(store.fullScanInfo) == "table" and store.fullScanInfo[side[2]]
+			local parts = { (side[1] == "here" and L["Here, %s"] or L["There, %s"]):format(self.HouseName(side[3])) }
+			if stats.items > 0 then
+				parts[#parts + 1] = L["%d items with a price, the newest %s old"]:format(stats.items, self.Age(stats.newest and now - stats.newest))
+			else
+				parts[#parts + 1] = L["no prices yet"]
+			end
+			if type(scan) == "table" and type(scan.at) == "number" then
+				parts[#parts + 1] = (scan.partial and L["last full scan %s ago (not to the end)"] or L["last full scan %s ago"]):format(self.Age(now - scan.at))
+			else
+				parts[#parts + 1] = L["no full scan yet"]
+			end
+			lines[#lines + 1] = table.concat(parts, " · ")
+		end
+		local hint
+		local there = overview.there
+		if self.evaluating and not self.overview then
+			hint = L["Counting the saved prices..."]
+		elseif there.items == 0 then
+			hint = L["Scan once at %s: its prices are what the comparison sells at."]:format(self.HouseName(markets.thereKind))
+		elseif not there.newest or now - there.newest > settings.maxAge then
+			hint = L["The prices of %s are older than %d h: scan there again for a buy list."]:format(self.HouseName(markets.thereKind),
+				floor(settings.maxAge / 3600))
+		elseif overview.here.items == 0 then
+			hint = L["No prices here yet: run a full scan."]
+		elseif not self:Source(markets.here) then
+			hint = L["Click Check now (or run a full scan) for this visit's listings: no buy list from saved prices."]
+		end
+		if hint then lines[#lines + 1] = hint end
+		return lines
+	end
+
+	-- The full scan button's line: when the next full scan is allowed.
+	function Compare.ScanWaitText()
+		local wait = M:FullScanWait()
+		if wait > 0 then return L["Full scan again in %d min"]:format(math.ceil(wait / 60)) end
+		return L["Full scan ready"]
+	end
+
+	function Compare:OnShow()
+		if self.running then return self:Refresh() end
+		self:Evaluate()
+	end
+	-- AH comparison core: end
+
+	---------------------------------------------------------------------------
+	-- AH Comparison page: Check now and Full scan, the overview of both
+	-- houses, the ranking (here -> there, or there -> here from saved
+	-- prices) or what was bought for another house, and the buy list.
+	---------------------------------------------------------------------------
+	local function Faded(text) return text, E:TokenColor("secondary") end
+
+	local function Percent(margin)
+		if margin == nil then return "" end
+		if margin == math.huge then return "∞" end
+		return ("%d %%"):format(floor(margin + 0.5))
+	end
+
+	local function Signed(copper)
+		if copper == nil then return "" end
+		return copper < 0 and ("-" .. Money(-copper)) or Money(copper)
+	end
+
+	-- The selling side's data in one cell: "3 h · 7 d · 120 listed".
+	local function SideText(result)
+		local sale = result.sale
+		if not sale then return "" end
+		local parts = { Compare.Age(sale.age), L["%d d"]:format(sale.days or 0) }
+		if sale.units then parts[#parts + 1] = L["%d listed"]:format(sale.units) end
+		return table.concat(parts, " · ")
+	end
+
+	-- A ranking cell: faded unless the row is good.
+	local function Cell(result, text)
+		if result.status ~= "good" then return Faded(text) end
+		return text
+	end
+
+	function Compare:Create(frame)
+		self.frame = frame
+		local check = Button(frame, L["Check now"], 120, false, "primary")
+		check:SetPoint("TOPLEFT", 0, -2)
+		check:SetScript("OnClick", function()
+			if Compare.running then Compare:Stop(L["Check canceled."]) else Compare:Check() end
+		end)
+		Tooltip(check, L["Check now"], L["Searches the most promising items of the ranking once each, one after another, while the auction house stays open. It never buys: a buy list goes to the Sniper, where each purchase is a press of yours."])
+		self.check = check
+		local scan = Button(frame, L["Full scan"], 100)
+		scan:SetPoint("LEFT", check, "RIGHT", 6, 0)
+		scan:SetScript("OnClick", function() M:FullScan() end)
+		Tooltip(scan, L["Full scan"], L["Asks the auction house for every listing at once (allowed once every 15 minutes). Its listings count as this visit's for the comparison."])
+		self.scan = scan
+		self.scanWait = Grey(Text(frame, 12, "LEFT"))
+		self.scanWait:SetPoint("LEFT", scan, "RIGHT", 8, 0)
+		self.state = Grey(Text(frame, 12, "RIGHT"))
+		self.state:SetPoint("TOPRIGHT", 0, -8)
+		self.state:SetPoint("LEFT", self.scanWait, "RIGHT", 10, 0)
+		self.state:SetWordWrap(false)
+
+		self.overviewText = Text(frame, 12, "LEFT")
+		self.overviewText:SetPoint("TOPLEFT", 0, -34)
+		self.overviewText:SetPoint("RIGHT", 0, 0)
+		self.overviewText:SetHeight(44)
+		self.overviewText:SetJustifyV("TOP")
+		self.overviewText:SetWordWrap(true)
+		if self.overviewText.SetMaxLines then self.overviewText:SetMaxLines(3) end
+
+		self.viewButtons = {}
+		local previous
+		for _, def in ipairs({ { "buy", L["Buy here, sell there"] }, { "reverse", L["Buy there, sell here"] }, { "sell", L["Sell here"] } }) do
+			local button = Button(frame, def[2], 150)
+			if previous then button:SetPoint("LEFT", previous, "RIGHT", 4, 0) else button:SetPoint("TOPLEFT", 0, -82) end
+			button:SetScript("OnClick", function()
+				Compare.view = def[1]
+				Compare:Refresh()
+			end)
+			self.viewButtons[def[1]] = button
+			previous = button
+		end
+		Tooltip(self.viewButtons.reverse, L["Buy there, sell here"], L["The other direction, from the saved prices of both houses: what to buy at the other house next time. Never a buy list from here."])
+		Tooltip(self.viewButtons.sell, L["Sell here"], L["What the Sniper bought from this tab's buy lists, for the house it goes to: open it in Quick Sell there."])
+		local options = Button(frame, L["Thresholds"], 90)
+		options:SetPoint("TOPRIGHT", 0, -82)
+		options:SetScript("OnClick", function() E:ToggleConfig("module:Auction") end)
+		Tooltip(options, L["Thresholds"], L["Least margin, least profit per unit, most units per item, most gold per buy list and how old the other house's prices may be: on the Auction House options page."])
+		self.thresholds = Grey(Text(frame, 11, "RIGHT"))
+		self.thresholds:SetPoint("RIGHT", options, "LEFT", -8, 0)
+		self.thresholds:SetPoint("LEFT", previous, "RIGHT", 8, 0)
+		self.thresholds:SetWordWrap(false)
+
+		local columns = {
+			{ key = "name", title = "Item", flex = true, icon = function(result) return Get(C_Item.GetItemIconByID, result.item.itemID) end,
+				text = function(result) return result.item.name end,
+				sort = function(result) return tostring(result.item.name or ""):lower() end },
+			{ title = "Qty", width = 44, justify = "RIGHT",
+				text = function(result) return Cell(result, result.quantity > 0 and tostring(result.quantity) or "") end,
+				sort = function(result) return result.quantity end },
+			{ title = "Buy each", width = 80, justify = "RIGHT",
+				text = function(result) return Cell(result, result.unit and Money(result.unit) or "") end,
+				sort = function(result) return result.unit or math.huge end },
+			{ title = "Sells net", width = 80, justify = "RIGHT",
+				text = function(result) return Cell(result, result.net and Money(result.net) or "") end,
+				sort = function(result) return result.net or 0 end },
+			{ title = "Profit each", width = 76, justify = "RIGHT",
+				text = function(result) return Cell(result, result.perUnit and Signed(floor(result.perUnit)) or "") end,
+				sort = function(result) return result.perUnit or -math.huge end },
+			{ title = "Profit", width = 80, justify = "RIGHT",
+				text = function(result)
+					if result.status == "good" then return Money(result.profit), E:TokenColor("good") end
+					return Faded(result.profit and Signed(result.profit) or "")
+				end,
+				sort = function(result) return result.status == "good" and result.profit or -math.huge end },
+			{ title = "Margin", width = 52, justify = "RIGHT",
+				text = function(result) return Cell(result, Percent(result.margin)) end,
+				sort = function(result) return result.margin or -math.huge end },
+			{ title = "Selling side", width = 112, text = function(result) return Faded(SideText(result)) end,
+				sort = function(result) return result.sale and result.sale.age or math.huge end },
+			{ title = "Note", width = 124,
+				text = function(result)
+					if result.status == "good" then
+						return Compare.picked[result.item.key] and L["picked"] or L["pays"], E:TokenColor("good")
+					end
+					return Faded(Compare.ReasonText(result) or "")
+				end },
+		}
+		self.ranking = CreateListView(frame, {
+			header = true, itemKind = "compare", columns = columns,
+			onClick = function(result) if Compare.view == "buy" then Compare:TogglePick(result) end end,
+			isSelected = function(result) return Compare.view == "buy" and Compare.picked[result.item.key] == true end,
+			onEnter = function(result, row) Compare:RowTooltip(result, row) end,
+			empty = L["No candidates yet: scan both auction houses once, then click Check now."],
+		})
+		self.ranking:SetPoint("TOPLEFT", 0, -110)
+		self.ranking:SetPoint("BOTTOMRIGHT", 0, 60)
+
+		self.bought = CreateListView(frame, {
+			header = true, itemKind = "compare",
+			columns = {
+				{ key = "name", title = "Item", flex = true, icon = function(row) return Get(C_Item.GetItemIconByID, row.entry.i) end,
+					text = function(row) if row.here then return row.name end return Faded(row.name) end },
+				{ title = "Qty", width = 44, justify = "RIGHT", text = function(row) return tostring(row.entry.q) end },
+				{ title = "Paid each", width = 80, justify = "RIGHT", text = function(row) return Money(row.entry.c) end },
+				{ title = "Sell at", width = 80, justify = "RIGHT",
+					text = function(row) return row.plan and Money(row.plan.price) or Faded(L["no price"]) end },
+				{ title = "Profit", width = 80, justify = "RIGHT",
+					text = function(row)
+						if not row.plan then return "" end
+						if row.plan.profit > 0 then return Money(row.plan.profit), E:TokenColor("good") end
+						return Signed(row.plan.profit), E:TokenColor("bad")
+					end },
+				{ title = "Where", width = 150,
+					text = function(row)
+						local parts = {}
+						if row.bags > 0 then parts[#parts + 1] = L["in bags %d"]:format(row.bags) end
+						if row.bank > 0 then parts[#parts + 1] = L["in the bank %d"]:format(row.bank) end
+						if row.mail > 0 then parts[#parts + 1] = L["in the mail %d"]:format(row.mail) end
+						if #parts == 0 then return Faded(L["not with this character"]) end
+						return table.concat(parts, " · "), row.mail > 0 and row.bags == 0 and E:TokenColor("warn") or nil
+					end },
+				{ title = "Goes to", width = 160,
+					text = function(row)
+						if row.here then return L["here"], E:TokenColor("good") end
+						return Faded(Compare.HouseName(row.kind))
+					end },
+			},
+			onClick = function(row)
+				Compare.selectedBought = row.entry
+				Compare:Refresh()
+			end,
+			isSelected = function(row) return row.entry == Compare.selectedBought end,
+			onEnter = function(row, button)
+				GameTooltip:SetOwner(button, "ANCHOR_RIGHT")
+				Call(GameTooltip.SetItemByID, GameTooltip, row.entry.i)
+				local grey = { E:TokenColor("secondary") }
+				GameTooltip:AddLine(L["Bought %d at %s each, %s ago."]:format(row.entry.q, Money(row.entry.c), Compare.Age(time() - (row.entry.t or time()))), unpack(grey))
+				if row.plan then
+					GameTooltip:AddLine(L["Sells at %s each there: %s after the cut, %s profit each."]:format(Money(row.plan.price),
+						Money(row.plan.net), Signed(row.plan.perUnit)), unpack(grey))
+				end
+				if row.mail > 0 then GameTooltip:AddLine(L["Still in the mail: take it from the mailbox first."], E:TokenColor("warn")) end
+				GameTooltip:Show()
+			end,
+			empty = L["Nothing bought for another house yet."],
+		})
+		self.bought:SetPoint("TOPLEFT", 0, -110)
+		self.bought:SetPoint("BOTTOMRIGHT", 0, 60)
+
+		self.summary = Text(frame, 12, "LEFT")
+		self.summary:SetPoint("BOTTOMLEFT", 0, 40)
+		self.summary:SetPoint("RIGHT", 0, 0)
+		self.summary:SetWordWrap(false)
+		self.note = Grey(Text(frame, 11, "LEFT"))
+		self.note:SetPoint("BOTTOMLEFT", 0, 26)
+		self.note:SetPoint("RIGHT", 0, 0)
+		self.note:SetWordWrap(false)
+
+		local make = Kit.Button(frame, { text = L["Make buy list"], minWidth = 160, large = true, kind = "primary", size = E.tokens.size.body })
+		make:SetPoint("BOTTOMLEFT", 0, 2)
+		make:SetScript("OnClick", function() Compare:MakeBuyList() end)
+		Tooltip(make, L["Make buy list"], L["Hands the rows that pay (the picked ones, when you picked any) to the Sniper's buy list, each at most the highest unit price that still meets both thresholds. Buy them with the Sniper key or the Sniper tab's button, one press each; they come by mail."])
+		self.make = make
+		local raise = Kit.Button(frame, { text = L["Raise limit"], minWidth = 100, size = E.tokens.size.body })
+		raise:SetPoint("LEFT", make, "RIGHT", 6, 0)
+		raise:SetScript("OnClick", function() Compare:RaiseLimit() end)
+		Tooltip(raise, L["Raise limit"], L["Raises the Sniper's gold per session just enough for this buy list."])
+		raise:Hide()
+		self.raise = raise
+		local sniper = Kit.Button(frame, { text = L["To the Sniper"], minWidth = 90, size = E.tokens.size.body })
+		sniper:SetPoint("BOTTOMRIGHT", 0, 2)
+		sniper:SetScript("OnClick", function() M:ShowPage("Sniper") end)
+		self.toSniper = sniper
+		local open = Kit.Button(frame, { text = L["Open in Quick Sell"], minWidth = 140, large = true, kind = "primary", size = E.tokens.size.body })
+		open:SetPoint("BOTTOMLEFT", 0, 2)
+		open:SetScript("OnClick", function() Compare:OpenSell(Compare:SelectedSellRow()) end)
+		Tooltip(open, L["Open in Quick Sell"], L["Picks the item in Quick Sell and checks its price there. Nothing is posted: Post stays your click."])
+		self.openSell = open
+		local remove = Kit.Button(frame, { text = L["Remove"], minWidth = 90, size = E.tokens.size.body })
+		remove:SetPoint("LEFT", open, "RIGHT", 6, 0)
+		remove:SetScript("OnClick", function() Compare:RemoveBought(Compare.selectedBought) end)
+		Tooltip(remove, L["Remove"], L["Takes the entry off this list (sold, kept or posted elsewhere). What Quick Sell posts here leaves it by itself."])
+		self.remove = remove
+	end
+
+	-- The Sell here row of the selected entry (nil when none).
+	function Compare:SelectedSellRow()
+		for _, row in ipairs(self.sellRows or {}) do
+			if row.entry == self.selectedBought then return row end
+		end
+	end
+
+	function Compare:RowTooltip(result, row)
+		GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
+		Call(GameTooltip.SetItemByID, GameTooltip, result.item.itemID)
+		local grey = { E:TokenColor("secondary") }
+		local sale = result.sale
+		local settings = self.Settings()
+		if result.reason == "unchecked" then
+			GameTooltip:AddLine(L["Not checked in this visit: the saved lowest price stands in. No buy list until Check now or a full scan finds it."], E:TokenColor("warn"))
+		elseif result.reason == "stale" then
+			GameTooltip:AddLine(L["The other house's price is older than %d h: scan there again."]:format(floor(settings.maxAge / 3600)), E:TokenColor("warn"))
+		elseif result.reason == "nobasis" then
+			GameTooltip:AddLine(L["No usual price on the selling side yet (it needs %d days): the sale price is not sure."]:format(MIN_USUAL_DAYS), E:TokenColor("warn"))
+		elseif result.reason == "variants" then
+			GameTooltip:AddLine(L["Weapons and armor share one price for every suffix and level: the sale price is not sure."], E:TokenColor("warn"))
+		elseif result.reason == "elsewhere" then
+			GameTooltip:AddLine(L["Bought at the other house, from its saved prices: take it as a hint for your next visit there."], E:TokenColor("secondary"))
+		end
+		if result.quantity > 0 then
+			GameTooltip:AddLine(L["Buys %d from the cheapest listings up: %s in all, the dearest at %s each."]:format(result.quantity,
+				Money(result.cost), Money(result.highest or 0)), unpack(grey))
+		end
+		if result.offers then
+			GameTooltip:AddLine(L["Listed now by others: %d auctions, %d items."]:format(result.offers, result.units or 0), unpack(grey))
+		end
+		if sale then
+			GameTooltip:AddLine(L["Sells at %s each: the lower of the cheapest listing after your undercut (%s) and the usual price (%s)."]:format(
+				Money(sale.price), sale.quick and Money(sale.quick) or "-", sale.usual and Money(sale.usual) or "-"), unpack(grey))
+			GameTooltip:AddLine(L["Less the house's cut (%d %%)."]:format(floor(sale.cut * 100 + 0.5)), unpack(grey))
+			GameTooltip:AddLine(L["Deposit about %s each for %d h: back with the sale, lost when the auction runs out."]:format(
+				Money(sale.deposit), DURATION_HOURS[Crafting.Duration()] or 0), unpack(grey))
+			if sale.deposit > 0 and result.perUnit and sale.deposit >= 0.5 * max(result.perUnit, 0) then
+				GameTooltip:AddLine(L["One round without a sale eats most of the profit."], E:TokenColor("warn"))
+			end
+			GameTooltip:AddLine(L["Selling side: price %s old, %d days with a price, %s listed by others."]:format(Compare.Age(sale.age),
+				sale.days or 0, sale.units and tostring(sale.units) or "?"), unpack(grey))
+		end
+		if result.maxUnit > 0 then
+			GameTooltip:AddLine(L["Pays up to %s each (%d %% margin and %s per unit)."]:format(Money(result.maxUnit), settings.minMargin,
+				Money(settings.minCopper)), unpack(grey))
+		end
+		GameTooltip:AddLine(L["An estimate: the auction house doesn't say how much sells."], unpack(grey))
+		GameTooltip:Show()
+	end
+
+	function Compare:Refresh()
+		if not self.frame then return end
+		self.check:SetText(self.running and L["Cancel"] or L["Check now"])
+		Kit.SetButtonKind(self.check, self.running and "danger" or "primary")
+		self.check:SetEnabled(self.running or (M:TabsUsable() and not self.evaluating and self.candidates ~= nil and #self.candidates > 0))
+		self.scan:SetEnabled(M:CanFullScan() and M:FullScanWait() == 0 and not self.running)
+		self.scanWait:SetText(self.ScanWaitText())
+		local state
+		local list = self.list
+		if self.running then
+			local total = #(self.queue or {})
+			if self.searching then
+				state = L["Searching %d of %d: %s..."]:format(self.index, total, self.Name(self.searching.itemID))
+			else
+				state = L["Searching %d of %d..."]:format(self.index, total)
+			end
+		elseif self.evaluating then
+			state = L["Counting..."]
+		elseif list and (list.stale or self.stale) then
+			state = self.checkedAt and L["As of %s, not current: click Check now."]:format(date("%H:%M", self.checkedAt))
+				or L["Not current: click Check now."]
+		elseif list and not list.source then
+			state = L["Saved prices only, not current: click Check now."]
+		elseif list then
+			local good = 0
+			for _, result in ipairs(list) do if result.status == "good" then good = good + 1 end end
+			state = list.source == "scan" and L["%d of %d pay (full scan of this visit)."]:format(good, #list)
+				or (self.checked and L["%d of %d pay."]:format(good, #list) or L["Partly checked: %d of %d pay."]:format(good, #list))
+		end
+		self.state:SetText(state or "")
+		self.overviewText:SetText(table.concat(self:OverviewLines(), "\n"))
+		local settings = self.Settings()
+		self.thresholds:SetText(L["%d %% · %s each · up to %d · %s a list · %d h"]:format(settings.minMargin, Money(settings.minCopper),
+			settings.maxQty, Money(settings.maxListCopper), floor(settings.maxAge / 3600)))
+		local sellRows = self:SellRows()
+		self.sellRows = sellRows
+		local forHere = 0
+		for _, row in ipairs(sellRows) do if row.here then forHere = forHere + 1 end end
+		self.viewButtons.sell:SetText(forHere > 0 and L["Sell here (%d)"]:format(forHere) or L["Sell here"])
+		for name, button in pairs(self.viewButtons) do Kit.SetButtonSelected(button, name == self.view) end
+		if not self.frame:IsVisible() then return end
+		local selling = self.view == "sell"
+		self.ranking:SetShown(not selling)
+		self.bought:SetShown(selling)
+		for _, button in ipairs({ self.make, self.toSniper }) do button:SetShown(not selling) end
+		self.openSell:SetShown(selling)
+		self.remove:SetShown(selling)
+		local budget = self:Budget()
+		self.raise:SetShown(not selling and budget ~= nil and budget.sessionShort > 0)
+		if selling then
+			self.bought:SetItems(sellRows)
+			local row = self:SelectedSellRow()
+			self.openSell:SetEnabled(row ~= nil and row.here and M:TabsUsable() or false)
+			self.remove:SetEnabled(row ~= nil)
+			local parts = {}
+			if forHere > 0 then parts[#parts + 1] = L["%d bought for this house"]:format(forHere) end
+			if #sellRows > forHere then parts[#parts + 1] = L["%d for the other house"]:format(#sellRows - forHere) end
+			if row and row.mail > 0 then parts[#parts + 1] = L["still in the mail: take it from the mailbox first"] end
+			self.summary:SetText(table.concat(parts, " · "))
+			self.note:SetText(L["Posting stays Quick Sell's click; what it posts here leaves this list."])
+			return
+		end
+		self.ranking:SetItems((self.view == "reverse" and self.reverse or list) or {})
+		local parts = {}
+		local usable = self:Usable()
+		if self.view == "reverse" then
+			parts[#parts + 1] = L["From the saved prices of both houses: buy these at the other house."]
+		elseif usable then
+			local orders, total, skipped = AR.Orders(list, settings, self.picked)
+			if #orders > 0 then
+				parts[#parts + 1] = (next(self.picked) and L["buy list of the picked rows: %d items, at most %s"] or L["buy list: %d items, at most %s"]):format(#orders, Money(total))
+				if skipped > 0 then parts[#parts + 1] = L["%d over your most gold per list"]:format(skipped) end
+			else
+				parts[#parts + 1] = L["no row pays at your thresholds"]
+			end
+		elseif self.running or self.evaluating then
+			parts[#parts + 1] = L["wait until the check is done"]
+		elseif list then
+			parts[#parts + 1] = L["check now first"]
+		end
+		if budget and budget.sessionShort > 0 then
+			parts[#parts + 1] = L["the Sniper's session limit is %s short"]:format(Money(budget.sessionShort))
+		elseif budget and budget.moneyShort > 0 then
+			parts[#parts + 1] = L["you carry %s too little gold"]:format(Money(budget.moneyShort))
+		end
+		self.summary:SetText(table.concat(parts, " · "))
+		self.note:SetText(L["Profits are estimates: the auction house doesn't say how much sells. Purchases come by mail; carry them to the other house."])
+		local orders = usable and self.view == "buy" and AR.Orders(list, settings, self.picked) or {}
+		self.make:SetEnabled(usable and self.view == "buy" and #orders > 0 and M:TabsUsable() or false)
+	end
+end
+
+---------------------------------------------------------------------------
 -- Events
 ---------------------------------------------------------------------------
 local function SameAuctionVisit(visit, frame)
@@ -7561,6 +8583,7 @@ function M:OnAuctionHouseClosed()
 	itemSearch = nil
 	Sniper:OnClosed()
 	Crafting:OnClosed()
+	Compare:OnClosed()
 	if Shopping.searchButton then Shopping.searchButton:Enable() end
 	if Cancelling.scanButton then Cancelling.scanButton:Enable() end
 	local ahf = AuctionHouseFrame
@@ -7899,6 +8922,7 @@ function M:OnDisable()
 	itemSearch = nil
 	Sniper:Stop()
 	Crafting:Stop()
+	Compare:Stop()
 	if Shopping.searchButton then Shopping.searchButton:Enable() end
 	self:RestoreBlizzard()
 end
@@ -7964,7 +8988,7 @@ M.options = {
 		desc = "Warns in Quick Sell and the game's Sell tab when your unit price is this far below the usual price." },
 	{ type = "select", key = "defaultTab", label = "Open the auction house on", desc = "Which tab is shown when you talk to an auctioneer.",
 		values = { none = "Blizzard's Buy tab", Shopping = "EldoUI Shopping List", Selling = "EldoUI Quick Sell", Cancelling = "EldoUI Cancel Undercut", Sniper = "EldoUI Sniper",
-			Crafting = "EldoUI Crafting Profit" } },
+			Crafting = "EldoUI Crafting Profit", Compare = "EldoUI AH Comparison" } },
 	{ type = "header", label = "Deals and watch list" },
 	{ type = "range", key = "dealPercent", label = "Minimum percentage saved", unit = "%", min = 0, max = 99, step = 1,
 		desc = "How far below the usual price an item must be for Deals to show it." },
@@ -8019,6 +9043,24 @@ M.options = {
 			wipe(Store().vendorItems)
 			M:Print(L["%d vendor marks reset."]:format(count))
 		end },
+	{ type = "header", label = "AH Comparison" },
+	{ type = "description", label = "The AH Comparison tab compares your faction's auction house with the neutral one (Gadgetzan, Booty Bay, Everlook): what is cheaper here than it sells for there after that house's cut. Scan each house once; Check now searches the best candidates while the auction house is open. Make buy list hands them to the Sniper; nothing is bought without a press of yours. Purchases come by mail and are carried to the other house by hand." },
+	{ type = "range", key = "compareMinMargin", label = "Least margin (comparison)", unit = "%", min = 0, max = 500, step = 1,
+		desc = "A row pays only when its profit is at least this share of what it costs here." },
+	{ type = "range", key = "compareMinSilver", label = "Least profit per unit (comparison)", unit = "silver", min = 0, max = 100000, softMax = 1000, step = 1,
+		desc = "A row pays only when each unit earns at least this much silver after the other house's cut (100 silver = 1 gold)." },
+	{ type = "range", key = "compareMaxQty", label = "Most units per item", min = 1, max = 1000, softMax = 200, step = 1,
+		desc = "The most units of one item a comparison buy list buys." },
+	{ type = "range", key = "compareMaxGold", label = "Most gold per buy list", min = 1, max = 10000, softMax = 1000, step = 1,
+		desc = "The most one comparison buy list may cost, each unit at its highest price. Rows that don't fit get fewer units or stay out." },
+	{ type = "range", key = "compareMaxAge", label = "Oldest prices of the other house", unit = "h", min = 1, max = 168, step = 1,
+		desc = "The other house's prices older than this are not current: those rows are only shown, never on a buy list." },
+	{ type = "toggle", key = "compareUnsure", label = "Also without a sure sale price",
+		desc = "Off: rows without a usual price at the other house (fewer than 3 days of prices), and weapons and armor (one price for every suffix and level), are only shown. On: they may go on the buy list too." },
+	{ type = "range", key = "compareCandidates", label = "Items per check", min = 5, max = 200, step = 1,
+		desc = "How many of the most promising items Check now searches." },
+	{ type = "range", key = "compareInterval", label = "Comparison check interval", unit = "s", min = 2, max = 30, step = 1,
+		desc = "Seconds between two searches of a check. Each search also waits for the game's auction house throttle." },
 	{ type = "header", label = "Tooltip" },
 	{ type = "toggle", key = "tooltip", label = "Auction price line",
 		disabled = function()

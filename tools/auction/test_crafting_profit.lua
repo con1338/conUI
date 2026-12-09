@@ -52,7 +52,7 @@ local CRAFTPROFIT = ReadFile("EldoUI/Modules/CraftProfit.lua")
 local CRAFTPROFIT_CODE = CRAFTPROFIT:gsub("%-%-[^\n]*", "")
 local SEARCH = Between(AUCTION, "local waiter, poll", "-- Panel on top of Blizzard's auction window", "Auction.lua search")
 local CORE = Between(AUCTION, "-- Crafting profit core: begin", "-- Crafting profit core: end", "Auction.lua crafting core")
-local PAGE = Between(AUCTION, "-- Crafting profit core: begin", "---------------------------------------------------------------------------\n-- Events", "Auction.lua crafting page")
+local PAGE = Between(AUCTION, "-- Crafting profit core: begin", "---------------------------------------------------------------------------\n-- AH Comparison:", "Auction.lua crafting page")
 
 local passed, failed = 0, 0
 local function Check(name, ok, detail)
@@ -116,7 +116,7 @@ do
 		Between(AUCTION, "function M:OnAuctionHouseClosed()", "local AH_EVENTS", "close"):find("Crafting:OnClosed()", 1, true) ~= nil)
 	Check("static: the module going off stops the check",
 		Between(AUCTION, "function M:OnDisable()", "function M:OnProfileChanged()", "disable"):find("Crafting:Stop()", 1, true) ~= nil)
-	Check("static: the tab is one of EldoUI's auction tabs", AUCTION:find('local TABS = { "Shopping", "Selling", "Cancelling", "Sniper", "Crafting" }', 1, true) ~= nil)
+	Check("static: the tab is one of EldoUI's auction tabs", AUCTION:find('local TABS = { "Shopping", "Selling", "Cancelling", "Sniper", "Crafting", "Compare" }', 1, true) ~= nil)
 	Check("static: CraftProfit.lua loads before Auction.lua",
 		ReadFile("EldoUI/EldoUI.toc"):find("Modules\\CraftProfit.lua\nModules\\Auction.lua", 1, true) ~= nil)
 end
