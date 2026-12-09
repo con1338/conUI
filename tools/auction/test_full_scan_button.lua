@@ -38,6 +38,8 @@ local AUCTION = ReadFile("EldoUI/Modules/Auction.lua")
 local SEARCH = Between(AUCTION, "local waiter, poll", "-- Panel on top of Blizzard's auction window", "search")
 local SCAN = Between(AUCTION, "-- Full scan: one click", "---------------------------------------------------------------------------\n-- Shopping\n", "full scan")
 local OPEN = Between(AUCTION, "function Sniper:PurchaseOpen()", "-- Start (a click)", "purchase open")
+local LOAD_MORE = Between(AUCTION, "function Shopping:LoadMore()", "\nend\n", "load more") .. "\nend\n"
+local QUERY = Between(AUCTION, "function Cancelling:Query()", "\nend\n", "query") .. "\nend\n"
 
 local passed, failed = 0, 0
 local function Check(name, ok, detail)
@@ -73,6 +75,7 @@ do
 		"M:FullScanBusy()", 1, true) ~= nil)
 	Check("static: the Sniper's tick waits for SearchBusy", Between(AUCTION, "function Sniper:Tick()", "function Sniper:Search(",
 		"tick"):find("SearchBusy()", 1, true) ~= nil)
+	Check("static: Load more is the button's click", AUCTION:find('more:SetScript("OnClick", function() Shopping:LoadMore() end)', 1, true) ~= nil)
 	Check("static: the page switch updates the buttons", Between(AUCTION, "function M:ShowPage(name)", "function M:HidePanel(",
 		"show page"):find("self:UpdateScanButton()", 1, true) ~= nil)
 end
@@ -327,6 +330,60 @@ do
 	Check("purchase: none open", not w.Sniper:PurchaseOpen())
 	w.Sniper.purchase = { state = "quote" }
 	Check("purchase: a quote is open", w.Sniper:PurchaseOpen())
+end
+
+-- The queue runs every waiting request: one made pointless by a newer
+-- click sends nothing (Load more after a new search), and a refresh of
+-- your auctions that already waits stands for the second click.
+do
+	local w = NewWorld()
+	local more, queries = 0, 0
+	local shop = { single = true, searching = false, last = { term = "ore" } }
+	local owned = {}
+	local chunk = assert(loadstring("local WhenReady = ...\n" .. LOAD_MORE .. QUERY, "@EldoUI/Modules/Auction.lua (queue users)"))
+	local Shopping, Cancelling = {}, {}
+	w.M.Visit = function() return w.visit or 1 end
+	setfenv(chunk, setmetatable({ Shopping = Shopping, Cancelling = Cancelling, shop = shop, owned = owned, M = w.M,
+		AH = { RequestMoreBrowseResults = function() more = more + 1; return true end,
+			QueryOwnedAuctions = function() queries = queries + 1; return true end },
+		Call = function(fn, ...) return pcall(fn, ...) end, PriceSorts = function() return {} end,
+		L = setmetatable({}, { __index = function(_, key) return key end }) }, { __index = _G }))
+	chunk(w.api.WhenReady)
+	-- Load more, then a new search before the throttle is ready.
+	w.ready = false
+	Shopping:LoadMore()
+	shop.last = { term = "copper" }
+	w.ready = true
+	w.Advance(2)
+	Check("queue: Load more of the old search sends nothing after a new search", more == 0 and shop.current == nil)
+	w.ready = false
+	Shopping:LoadMore()
+	w.ready = true
+	w.Advance(1)
+	Check("queue: Load more of the search shown loads", more == 1 and shop.current == shop.last)
+	w.ready = false
+	Shopping:LoadMore()
+	shop.searching = true
+	w.ready = true
+	w.Advance(1)
+	Check("queue: Load more waits out a search that started", more == 1)
+	-- Two refreshes while the throttle waits: one query.
+	w.ready = false
+	Cancelling:Query()
+	Cancelling:Query()
+	w.ready = true
+	w.Advance(2)
+	Check("queue: two refreshes, one query", queries == 1, queries)
+	Cancelling:Query()
+	Check("queue: a later refresh asks again", queries == 2, queries)
+	-- A query left waiting when the visit ended sends nothing, and the next visit asks.
+	w.ready = false
+	Cancelling:Query()
+	w.visit = 2
+	Cancelling:Query()
+	w.ready = true
+	w.Advance(2)
+	Check("queue: the old visit's query sends nothing, the new one asks", queries == 3, queries)
 end
 
 print(("Full scan button: %d passed, %d failed"):format(passed, failed))

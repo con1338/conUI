@@ -3518,6 +3518,22 @@ function Shopping:Import()
 	end)
 end
 
+-- Load more results (a click): the next page of the single search shown.
+-- The request waits for the throttle; when its turn comes it sends nothing
+-- if a newer search started meanwhile (or the visit ended), so the pages of
+-- two searches never mix.
+function Shopping:LoadMore()
+	if not shop.single or shop.searching or not shop.last then return end
+	local last, visit = shop.last, M.Visit()
+	WhenReady(function()
+		if shop.searching or not shop.single or shop.last ~= last or M.Visit() ~= visit then return end
+		shop.current = last
+		if Call(AH.RequestMoreBrowseResults) then
+			M:SetStatus(L["Loading more..."])
+		end
+	end)
+end
+
 function Shopping:Create(frame)
 	local SIDE = 236
 
@@ -3791,15 +3807,7 @@ function Shopping:Create(frame)
 
 	local more = Button(frame, L["Load more results"], 160)
 	more:SetPoint("BOTTOM", results, "BOTTOM", 0, -26)
-	more:SetScript("OnClick", function()
-		if not shop.single or shop.searching or not shop.last then return end
-		WhenReady(function()
-			shop.current = shop.last
-			if Call(AH.RequestMoreBrowseResults) then
-				M:SetStatus(L["Loading more..."])
-			end
-		end)
-	end)
+	more:SetScript("OnClick", function() Shopping:LoadMore() end)
 	more:Hide()
 	self.more = more
 
@@ -4600,9 +4608,16 @@ function Cancelling:Refresh()
 	self.list:SetEmptyText(owned.queried and L["You have no auctions."] or L["Click Refresh to load your auctions."])
 end
 
+-- One query of your auctions per click. A query that still waits for the
+-- throttle stands for a second click too (a refresh asks once).
 function Cancelling:Query()
 	owned.queried = true
+	local visit = M.Visit()
+	if owned.queryWaiting == visit then return end
+	owned.queryWaiting = visit
 	WhenReady(function()
+		owned.queryWaiting = nil
+		if M.Visit() ~= visit then return end
 		if Call(AH.QueryOwnedAuctions, PriceSorts()) or Call(AH.QueryOwnedAuctions, {}) then
 			M:SetStatus(L["Loading your auctions..."])
 		end
