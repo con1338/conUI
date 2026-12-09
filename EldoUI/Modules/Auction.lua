@@ -1272,7 +1272,22 @@ local function CreateListView(parent, spec)
 				local hover = E:SkinHoverPress(button)
 				hover:SetColorTexture(1, 1, 1, E.tokens.hover.row)
 			end
+			if column.tip then Tooltip(button, L[column.title], L[column.tip]) end
 			view.headers[index] = button
+		end
+	end
+	-- Thin lines between the columns (spec.separators), above the rows'
+	-- stripes and down to the last filled row; clicks go through.
+	if spec.separators then
+		view.grid = CreateFrame("Frame", nil, view)
+		view.grid:SetAllPoints()
+		view.grid:SetFrameLevel(view:GetFrameLevel() + 6)
+		view.lines = {}
+		for index = 2, #spec.columns do
+			local line = view.grid:CreateTexture(nil, "OVERLAY")
+			line:SetWidth(E.pixel)
+			Themed(function() line:SetColorTexture(unpack(E.tokens.edge.divider)) end)
+			view.lines[index] = line
 		end
 	end
 
@@ -1294,13 +1309,19 @@ end
 
 function ListView:ColumnLayout(width)
 	local fixed, flex = 0, 0
+	-- A width may be a function (a column that grows with the list text).
+	local function Width(column)
+		local w = column.width
+		if type(w) == "function" then w = w() end
+		return tonumber(w) or 80
+	end
 	for _, column in ipairs(self.spec.columns) do
-		if column.flex then flex = flex + 1 else fixed = fixed + (column.width or 80) end
+		if column.flex then flex = flex + 1 else fixed = fixed + Width(column) end
 	end
 	local rest = max(40, width - fixed)
 	local x, out = 0, {}
 	for index, column in ipairs(self.spec.columns) do
-		local w = column.flex and rest / max(flex, 1) or (column.width or 80)
+		local w = column.flex and rest / max(flex, 1) or Width(column)
 		out[index] = { x = x, w = w }
 		x = x + w
 	end
@@ -1352,6 +1373,10 @@ function ListView:Layout()
 	local rowHeight = M.db.rowHeight
 	local count = max(1, floor((height - self.headerHeight) / rowHeight))
 	local columns = self:ColumnLayout(width - 8)
+	for index, line in pairs(self.lines or {}) do
+		line:ClearAllPoints()
+		line:SetPoint("TOPLEFT", self, "TOPLEFT", floor(columns[index].x + 0.5), 0)
+	end
 	if self.headers then
 		for index, button in ipairs(self.headers) do
 			button:ClearAllPoints()
@@ -1497,6 +1522,14 @@ function ListView:Refresh()
 	end
 	self.empty:SetShown(total == 0 and (self.emptyText or spec.empty) ~= nil)
 	self.empty:SetText(self.emptyText or spec.empty or "")
+	if self.lines then
+		local filled = min(count, max(0, total - self.offset))
+		local height = self.headerHeight + filled * M.db.rowHeight
+		for _, line in pairs(self.lines) do
+			line:SetHeight(max(1, height))
+			line:SetShown(filled > 0)
+		end
+	end
 end
 
 function ListView:SetEmptyText(text)
@@ -7817,6 +7850,21 @@ end
 do -- the AH Comparison page's own locals end with its page
 	-- AH comparison core: begin
 	local AR = E.Arbitrage
+	-- Money for a narrow table cell, in the same style: rounded to its two
+	-- largest coins (7g 83s, 39s 13c), from 100 gold on to the gold (499g).
+	-- Negative sums get a minus. The exact sum belongs in the row's tooltip.
+	local function MoneyShort(copper)
+		if not copper then return "" end
+		copper = floor(copper + 0.5)
+		local size = copper < 0 and -copper or copper
+		if size >= 1000000 then
+			size = floor(size / 10000 + 0.5) * 10000
+		elseif size >= 10000 then
+			size = floor(size / 100 + 0.5) * 100
+		end
+		local text = E:FormatMoney(size, M.db and M.db.moneyStyle)
+		return copper < 0 and ("-" .. text) or text
+	end
 	local COMPARE_MIN_INTERVAL = 2    -- seconds between two searches of a check
 	local COMPARE_ITEM_WAIT = 10      -- ticks an item the game doesn't know yet may wait before it is skipped
 	local COMPARE_STEP = 400          -- saved prices counted per frame
@@ -7912,6 +7960,37 @@ do -- the AH Comparison page's own locals end with its page
 
 	function Compare.Name(itemID)
 		return Get(C_Item.GetItemNameByID, itemID) or L["Item %s"]:format(itemID)
+	end
+
+	-- A ranking row's name: the game's as soon as it knows the item (the
+	-- row keeps it, for sorting and the buy list); until then "Item 12345",
+	-- and the game is asked for the item once.
+	function Compare:ItemName(item)
+		local name = Get(C_Item.GetItemNameByID, item.itemID)
+		if type(name) == "string" and name ~= "" then
+			item.name = name
+			return name
+		end
+		self.namePending = self.namePending or {}
+		if not self.namePending[item.itemID] then
+			self.namePending[item.itemID] = true
+			Call(C_Item.RequestLoadItemDataByID, item.itemID)
+		end
+		return item.name
+	end
+
+	-- GET_ITEM_INFO_RECEIVED: a name a shown row waits for. Names that
+	-- arrive together repaint the list once.
+	function Compare:OnItemInfo(itemID)
+		local pending = self.namePending
+		if not (pending and pending[itemID]) then return end
+		pending[itemID] = nil
+		if self.nameQueued then return end
+		self.nameQueued = true
+		C_Timer.After(0.2, function()
+			self.nameQueued = nil
+			if self.ranking and self.ranking:IsVisible() then self.ranking:Refresh() end
+		end)
 	end
 
 	-- A full scan's other sellers' listings ({ unit, count, ... }) as
@@ -8483,13 +8562,13 @@ do -- the AH Comparison page's own locals end with its page
 		return copper < 0 and ("-" .. Money(-copper)) or Money(copper)
 	end
 
-	-- The selling side's data in one cell: "3 h · 7 d · 120 listed".
-	local function SideText(result)
+	-- The competition cell: units others listed at the selling house with
+	-- its last price ("-" when that price came without a count). How old
+	-- that price is and on how many days it had one: the row's tooltip.
+	local function Competition(result)
 		local sale = result.sale
 		if not sale then return "" end
-		local parts = { Compare.Age(sale.age), L["%d d"]:format(sale.days or 0) }
-		if sale.units then parts[#parts + 1] = L["%d listed"]:format(sale.units) end
-		return table.concat(parts, " · ")
+		return sale.units and Abbreviate(sale.units) or "-"
 	end
 
 	-- A ranking cell: faded unless the row is good.
@@ -8527,7 +8606,8 @@ do -- the AH Comparison page's own locals end with its page
 		self.viewButtons = {}
 		local previous
 		for _, def in ipairs({ { "buy", L["Buy here, sell there"] }, { "reverse", L["Buy there, sell here"] }, { "sell", L["Sell here"] } }) do
-			local button = Button(frame, def[2], 150)
+			-- As wide as its label (the German ones are long).
+			local button = Kit.Button(frame, { text = def[2], minWidth = 110, size = E.tokens.size.body })
 			if previous then button:SetPoint("LEFT", previous, "RIGHT", 4, 0) else button:SetPoint("TOPLEFT", 0, -82) end
 			button:SetScript("OnClick", function()
 				Compare.view = def[1]
@@ -8538,43 +8618,57 @@ do -- the AH Comparison page's own locals end with its page
 		end
 		Tooltip(self.viewButtons.reverse, L["Buy there, sell here"], L["The other direction, from the saved prices of both houses: what to buy at the other house next time. Never a buy list from here."])
 		Tooltip(self.viewButtons.sell, L["Sell here"], L["What the Sniper bought from this tab's buy lists, for the house it goes to: open it in Quick Sell there."])
-		local options = Button(frame, L["Thresholds"], 90)
+		-- Thresholds: a panel on the tab (the options window opens only from
+		-- its own doors, so a plain click can't open it); Ctrl-click opens
+		-- the options page, as the options link does everywhere.
+		local options = Kit.Button(frame, { text = L["Thresholds"], minWidth = 90, size = E.tokens.size.body })
 		options:SetPoint("TOPRIGHT", 0, -82)
-		options:SetScript("OnClick", function() E:ToggleConfig("module:Auction") end)
-		Tooltip(options, L["Thresholds"], L["Least margin, least profit per unit, most units per item, most gold per buy list and how old the other house's prices may be: on the Auction House options page."])
+		options:SetScript("OnClick", function(_, mouse)
+			if E:IsOptionsLinkClick(options, mouse) then return end
+			Compare:ToggleThresholds()
+		end)
+		Tooltip(options, L["Thresholds"], function(tooltip) Compare:ThresholdsTooltip(tooltip) end)
+		E:BindOptionsLink(options, { page = "module:Auction", key = "compareMinMargin" })
+		self.options = options
 		self.thresholds = Grey(Text(frame, 11, "RIGHT"))
 		self.thresholds:SetPoint("RIGHT", options, "LEFT", -8, 0)
 		self.thresholds:SetPoint("LEFT", previous, "RIGHT", 8, 0)
 		self.thresholds:SetWordWrap(false)
+		self.panel = self:CreateThresholds(frame, options)
 
+		-- Sums in the cells are rounded to two coins (MoneyShort) so each
+		-- fits its column; the row's tooltip has them exact. 80 fits 99g 99s
+		-- in coin icons at the list text size 13 (67 px) and grows with it.
+		local function Wide(width) return function() return floor(width * max(13, M.db.fontSize or 13) / 13 + 0.5) end end
 		local columns = {
 			{ key = "name", title = "Item", flex = true, icon = function(result) return Get(C_Item.GetItemIconByID, result.item.itemID) end,
-				text = function(result) return result.item.name end,
+				text = function(result) return Compare:ItemName(result.item) end,
 				sort = function(result) return tostring(result.item.name or ""):lower() end },
-			{ title = "Qty", width = 44, justify = "RIGHT",
+			{ title = "Qty", width = 38, justify = "RIGHT", tip = "Units a buy list would buy here: from the cheapest listing up to the highest price that still pays, at most your most units per item.",
 				text = function(result) return Cell(result, result.quantity > 0 and tostring(result.quantity) or "") end,
 				sort = function(result) return result.quantity end },
-			{ title = "Buy each", width = 80, justify = "RIGHT",
-				text = function(result) return Cell(result, result.unit and Money(result.unit) or "") end,
+			{ title = "Buy each", width = Wide(80), justify = "RIGHT", tip = "The price per unit here: the average of the units in the Qty column, or the cheapest listing when none pays.",
+				text = function(result) return Cell(result, result.unit and MoneyShort(result.unit) or "") end,
 				sort = function(result) return result.unit or math.huge end },
-			{ title = "Sells net", width = 80, justify = "RIGHT",
-				text = function(result) return Cell(result, result.net and Money(result.net) or "") end,
+			{ title = "Sells net", width = Wide(80), justify = "RIGHT", tip = "What one unit brings at the other house after its cut.",
+				text = function(result) return Cell(result, result.net and MoneyShort(result.net) or "") end,
 				sort = function(result) return result.net or 0 end },
-			{ title = "Profit each", width = 76, justify = "RIGHT",
-				text = function(result) return Cell(result, result.perUnit and Signed(floor(result.perUnit)) or "") end,
+			{ title = "Profit each", width = Wide(80), justify = "RIGHT",
+				text = function(result) return Cell(result, result.perUnit and MoneyShort(floor(result.perUnit)) or "") end,
 				sort = function(result) return result.perUnit or -math.huge end },
-			{ title = "Profit", width = 80, justify = "RIGHT",
+			{ title = "Profit", width = Wide(80), justify = "RIGHT", tip = "The profit of all units in the Qty column.",
 				text = function(result)
-					if result.status == "good" then return Money(result.profit), E:TokenColor("good") end
-					return Faded(result.profit and Signed(result.profit) or "")
+					if result.status == "good" then return MoneyShort(result.profit), E:TokenColor("good") end
+					return Faded(result.profit and MoneyShort(result.profit) or "")
 				end,
 				sort = function(result) return result.status == "good" and result.profit or -math.huge end },
-			{ title = "Margin", width = 52, justify = "RIGHT",
+			{ title = "Margin", width = 50, justify = "RIGHT",
 				text = function(result) return Cell(result, Percent(result.margin)) end,
 				sort = function(result) return result.margin or -math.huge end },
-			{ title = "Selling side", width = 112, text = function(result) return Faded(SideText(result)) end,
-				sort = function(result) return result.sale and result.sale.age or math.huge end },
-			{ title = "Note", width = 124,
+			{ title = "Competition", width = Wide(80), justify = "RIGHT", tip = "Units other sellers list at the other house with its last price. How old that price is: point at the row.",
+				text = function(result) return Faded(Competition(result)) end,
+				sort = function(result) return result.sale and result.sale.units or math.huge end },
+			{ title = "Note", width = 112,
 				text = function(result)
 					if result.status == "good" then
 						return Compare.picked[result.item.key] and L["picked"] or L["pays"], E:TokenColor("good")
@@ -8583,7 +8677,7 @@ do -- the AH Comparison page's own locals end with its page
 				end },
 		}
 		self.ranking = CreateListView(frame, {
-			header = true, itemKind = "compare", columns = columns,
+			header = true, itemKind = "compare", columns = columns, separators = true,
 			onClick = function(result) if Compare.view == "buy" then Compare:TogglePick(result) end end,
 			isSelected = function(result) return Compare.view == "buy" and Compare.picked[result.item.key] == true end,
 			onEnter = function(result, row) Compare:RowTooltip(result, row) end,
@@ -8593,19 +8687,19 @@ do -- the AH Comparison page's own locals end with its page
 		self.ranking:SetPoint("BOTTOMRIGHT", 0, 60)
 
 		self.bought = CreateListView(frame, {
-			header = true, itemKind = "compare",
+			header = true, itemKind = "compare", separators = true,
 			columns = {
 				{ key = "name", title = "Item", flex = true, icon = function(row) return Get(C_Item.GetItemIconByID, row.entry.i) end,
 					text = function(row) if row.here then return row.name end return Faded(row.name) end },
-				{ title = "Qty", width = 44, justify = "RIGHT", text = function(row) return tostring(row.entry.q) end },
-				{ title = "Paid each", width = 80, justify = "RIGHT", text = function(row) return Money(row.entry.c) end },
-				{ title = "Sell at", width = 80, justify = "RIGHT",
-					text = function(row) return row.plan and Money(row.plan.price) or Faded(L["no price"]) end },
-				{ title = "Profit", width = 80, justify = "RIGHT",
+				{ title = "Qty", width = 38, justify = "RIGHT", text = function(row) return tostring(row.entry.q) end },
+				{ title = "Paid each", width = Wide(80), justify = "RIGHT", text = function(row) return MoneyShort(row.entry.c) end },
+				{ title = "Sell at", width = Wide(80), justify = "RIGHT",
+					text = function(row) return row.plan and MoneyShort(row.plan.price) or Faded(L["no price"]) end },
+				{ title = "Profit", width = Wide(80), justify = "RIGHT",
 					text = function(row)
 						if not row.plan then return "" end
-						if row.plan.profit > 0 then return Money(row.plan.profit), E:TokenColor("good") end
-						return Signed(row.plan.profit), E:TokenColor("bad")
+						if row.plan.profit > 0 then return MoneyShort(row.plan.profit), E:TokenColor("good") end
+						return MoneyShort(row.plan.profit), E:TokenColor("bad")
 					end },
 				{ title = "Where", width = 150,
 					text = function(row)
@@ -8678,6 +8772,146 @@ do -- the AH Comparison page's own locals end with its page
 		remove:SetScript("OnClick", function() Compare:RemoveBought(Compare.selectedBought) end)
 		Tooltip(remove, L["Remove"], L["Takes the entry off this list (sold, kept or posted elsewhere). What Quick Sell posts here leaves it by itself."])
 		self.remove = remove
+	end
+
+	-- The Thresholds panel: the AH Comparison's options that decide which
+	-- rows pay and how many units a buy list hands the Sniper, set on the
+	-- tab. The same saved values and ranges as on the options page (Auction
+	-- House > AH Comparison). Save (or Enter) keeps them and the ranking is
+	-- counted again; Cancel (or Esc) closes without a change.
+	local THRESHOLD_FIELDS = {
+		{ key = "compareMinMargin", label = "Least margin", unit = "%", min = 0, max = 500,
+			desc = "A row pays only when its profit is at least this share of what it costs here." },
+		{ key = "compareMinSilver", label = "Least profit per unit", unit = "silver", min = 0, max = 100000,
+			desc = "A row pays only when each unit earns at least this much silver after the other house's cut (100 silver = 1 gold)." },
+		{ key = "compareMaxQty", label = "Most units per item for the Sniper", unit = "units", min = 1, max = 1000,
+			desc = "The most units of one item Make buy list hands the Sniper. What the Sniper already bought of it from this tab in this visit counts." },
+		{ key = "compareMaxGold", label = "Most gold per buy list", unit = "gold", min = 1, max = 10000,
+			desc = "The most one comparison buy list may cost, each unit at its highest price. Rows that don't fit get fewer units or stay out." },
+		{ key = "compareMaxAge", label = "Oldest prices of the other house", unit = "h", min = 1, max = 168,
+			desc = "The other house's prices older than this are not current: those rows are only shown, never on a buy list." },
+	}
+
+	function Compare:CreateThresholds(frame, anchor)
+		local panel = CreateFrame("Frame", nil, frame)
+		panel:SetSize(420, 70 + #THRESHOLD_FIELDS * 28 + 58)
+		panel:SetPoint("TOPRIGHT", anchor, "BOTTOMRIGHT", 0, -4)
+		panel:SetFrameLevel(frame:GetFrameLevel() + 12)
+		panel:EnableMouse(true)
+		-- Opaque: the ranking under it would show through.
+		E:SetPanelTemplate(panel, false, 1)
+		local title = Text(panel, 13, "LEFT", true)
+		title:SetPoint("TOPLEFT", 10, -8)
+		title:SetPoint("TOPRIGHT", -10, -8)
+		title:SetText(L["Thresholds of the AH Comparison"])
+		panel.boxes = {}
+		local order = {}
+		for index, field in ipairs(THRESHOLD_FIELDS) do
+			local y = -32 - (index - 1) * 28
+			local label = Text(panel, 12, "LEFT")
+			label:SetPoint("TOPLEFT", 10, y - 5)
+			label:SetPoint("RIGHT", panel, "RIGHT", -136, 0)
+			label:SetWordWrap(false)
+			label:SetText(L[field.label])
+			local box = Input(panel, 70, true)
+			box:SetMaxLetters(6)
+			box:SetPoint("TOPRIGHT", -60, y)
+			Tooltip(box, L[field.label], L[field.desc])
+			local unit = Grey(Text(panel, 12, "LEFT"))
+			unit:SetPoint("LEFT", box, "RIGHT", 6, 0)
+			unit:SetText(field.unit == "%" and "%" or L[field.unit])
+			panel.boxes[field.key] = box
+			order[index] = box
+		end
+		local unsure = Kit.Check(panel, L["Also without a sure sale price"],
+			L["Off: rows without a usual price at the other house (fewer than 3 days of prices), and weapons and armor (one price for every suffix and level), are only shown. On: they may go on the buy list too."])
+		unsure:SetPoint("TOPLEFT", 8, -32 - #THRESHOLD_FIELDS * 28)
+		panel.unsure = unsure
+		local hint = Grey(Text(panel, 11, "LEFT"))
+		hint:SetPoint("TOPLEFT", 10, -32 - #THRESHOLD_FIELDS * 28 - 30)
+		hint:SetPoint("RIGHT", panel, "RIGHT", -10, 0)
+		hint:SetWordWrap(true)
+		hint:SetText(L["Items per check and the check interval: Ctrl-click Thresholds for the options page."])
+		local save = Button(panel, L["Save"], 110, false, "primary")
+		save:SetPoint("BOTTOMLEFT", 10, 8)
+		save:SetScript("OnClick", function() Compare:SaveThresholds() end)
+		local cancel = Button(panel, L["Cancel"], 110)
+		cancel:SetPoint("LEFT", save, "RIGHT", 6, 0)
+		cancel:SetScript("OnClick", function() panel:Hide() end)
+		for index, box in ipairs(order) do
+			box:SetScript("OnEnterPressed", function() Compare:SaveThresholds() end)
+			box:SetScript("OnEscapePressed", function() panel:Hide() end)
+			box:SetScript("OnTabPressed", function()
+				local step = IsShiftKeyDown() and -1 or 1
+				order[(index - 1 + step) % #order + 1]:SetFocus()
+			end)
+		end
+		panel:SetScript("OnHide", function()
+			for _, box in ipairs(order) do box:ClearFocus() end
+		end)
+		-- Another tab or a closed window drops what was typed and not saved.
+		frame:HookScript("OnHide", function() panel:Hide() end)
+		panel:Hide()
+		return panel
+	end
+
+	-- The panel with the saved values (a click on Thresholds), or closed.
+	function Compare:ToggleThresholds()
+		local panel = self.panel
+		if not panel then return end
+		if panel:IsShown() then return panel:Hide() end
+		local db = M.db
+		for _, field in ipairs(THRESHOLD_FIELDS) do
+			local value = tonumber(db[field.key]) or field.min
+			panel.boxes[field.key]:SetText(tostring(floor(value)))
+		end
+		panel.unsure:SetChecked(db.compareUnsure == true)
+		panel:Show()
+	end
+
+	-- Save: every box must hold a whole number; each is kept in the
+	-- option's range. The ranking is counted again with them (Refresh
+	-- sees the changed settings), and an open options window shows them.
+	function Compare:SaveThresholds()
+		local panel = self.panel
+		if not (panel and panel:IsShown()) then return end
+		local values = {}
+		for _, field in ipairs(THRESHOLD_FIELDS) do
+			local box = panel.boxes[field.key]
+			local value = tonumber(box:GetText())
+			if not value or value ~= floor(value) then
+				M:SetStatus(L["Enter a whole number for %s."]:format(L[field.label]))
+				box:SetFocus()
+				return
+			end
+			values[field.key] = min(field.max, max(field.min, value))
+		end
+		for key, value in pairs(values) do M.db[key] = value end
+		M.db.compareUnsure = panel.unsure:GetChecked() and true or false
+		panel:Hide()
+		M:SetStatus(M:GetBuyList("arbitrage") and L["Thresholds saved. The buy list made before keeps its units: make it again to use them."]
+			or L["Thresholds saved."])
+		if E.RefreshConfig then E:RefreshConfig() end
+		self:Refresh()
+	end
+
+	-- The Thresholds button's tooltip: every value with its name.
+	function Compare:ThresholdsTooltip(tooltip)
+		local settings = self.Settings()
+		local grey = { E:TokenColor("secondary") }
+		local values = {
+			compareMinMargin = ("%d %%"):format(settings.minMargin),
+			compareMinSilver = Money(settings.minCopper),
+			compareMaxQty = tostring(settings.maxQty),
+			compareMaxGold = Money(settings.maxListCopper),
+			compareMaxAge = L["%d h"]:format(floor(settings.maxAge / 3600)),
+		}
+		for _, field in ipairs(THRESHOLD_FIELDS) do
+			tooltip:AddDoubleLine(L[field.label], values[field.key], grey[1], grey[2], grey[3], 1, 1, 1)
+		end
+		tooltip:AddDoubleLine(L["Also without a sure sale price"], settings.allowUnsure and L["On"] or L["Off"], grey[1], grey[2], grey[3], 1, 1, 1)
+		tooltip:AddLine(" ")
+		tooltip:AddLine(L["Click to change them here."], grey[1], grey[2], grey[3], true)
 	end
 
 	-- The Sell here row of the selected entry (nil when none).
@@ -8768,8 +9002,17 @@ do -- the AH Comparison page's own locals end with its page
 		self.state:SetText(state or "")
 		self.overviewText:SetText(table.concat(self:OverviewLines(), "\n"))
 		local settings = self.Settings()
-		self.thresholds:SetText(L["%d %% · %s each · up to %d · %s a list · %d h"]:format(settings.minMargin, Money(settings.minCopper),
-			settings.maxQty, Money(settings.maxListCopper), floor(settings.maxAge / 3600)))
+		-- The thresholds in one line; shorter ones (margin, profit, units;
+		-- then margin and units) when the view buttons leave too little room. Point at Thresholds
+		-- for all of them with their names.
+		local summary = self.thresholds
+		summary:SetText(L["%d %% · %s each · up to %d · %s a list · %d h"]:format(settings.minMargin, MoneyShort(settings.minCopper),
+			settings.maxQty, MoneyShort(settings.maxListCopper), floor(settings.maxAge / 3600)))
+		local room = E.Plain(summary:GetWidth())
+		if type(room) == "number" and room > 0 and summary:GetStringWidth() > room then
+			summary:SetText(L["%d %% · %s each · up to %d units"]:format(settings.minMargin, MoneyShort(settings.minCopper), settings.maxQty))
+			if summary:GetStringWidth() > room then summary:SetText(L["margin %d %% · up to %d units"]:format(settings.minMargin, settings.maxQty)) end
+		end
 		local sellRows = self:SellRows()
 		self.sellRows = sellRows
 		local forHere = 0
@@ -8971,6 +9214,8 @@ local AH_EVENTS = {
 	AUCTION_HOUSE_PURCHASE_COMPLETED = function(auctionID) Sniper:OnPurchased(false, auctionID) end,
 	AUCTION_HOUSE_SHOW_ERROR = function(code) Sniper:OnPurchaseFailed(false, code) end,
 	ITEM_KEY_ITEM_INFO_RECEIVED = RefreshNames,
+	-- The AH Comparison's rows wait for item names (cheap when none waits).
+	GET_ITEM_INFO_RECEIVED = function(itemID) Compare:OnItemInfo(itemID) end,
 	AUCTION_HOUSE_POST_WARNING = function()
 		M:SetStatus(L["The game asks you to confirm this post."])
 	end,

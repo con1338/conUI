@@ -86,14 +86,56 @@ C_Timer.After(0, function()
 		if Compare.view ~= name then Fail("the view button " .. name .. " did not switch") end
 	end
 	Compare.viewButtons.buy:GetScript("OnClick")(Compare.viewButtons.buy)
+	-- The cells round sums to two coins: the ore sells for 1g 42s 50c net
+	-- (1.5g less 5 %), shown as 1g 43s.
+	local function Plain(text) return (tostring(text or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
+	local oreRow
+	for _, row in ipairs(Compare.ranking.rows) do if row.item == ore then oreRow = row end end
+	if not oreRow then Fail("the ore has no row") end
+	if Plain(oreRow.cells[4].text:GetText()) ~= "1g 43s" then Fail("Sells net is not short: " .. Plain(oreRow.cells[4].text:GetText())) end
+	if Plain(oreRow.cells[3].text:GetText()) ~= "1g" then Fail("Buy each is not short: " .. Plain(oreRow.cells[3].text:GetText())) end
+	if not (Compare.ranking.lines and Compare.ranking.lines[2] and Compare.ranking.lines[2]:IsShown()) then Fail("no column lines") end
+	-- Thresholds (a plain click): its panel on the tab, not the options window.
+	local options = Compare.options
+	options:GetScript("OnClick")(options, "LeftButton")
+	local panel = Compare.panel
+	if not panel:IsShown() then Fail("Thresholds did not open its panel") end
+	Compare:ThresholdsTooltip(GameTooltip)
+	local boxes = panel.boxes
+	if boxes.compareMaxQty:GetText() ~= tostring(M.db.compareMaxQty) then Fail("the panel does not show the most units") end
+	-- A box without a whole number saves nothing and keeps the panel open.
+	boxes.compareMaxQty:SetText("")
+	Compare:SaveThresholds()
+	if not panel:IsShown() or M.db.compareMaxQty ~= 20 then Fail("an empty box was saved") end
+	-- Values are kept in the option's range.
+	boxes.compareMaxQty:SetText("5")
+	boxes.compareMinMargin:SetText("9999")
+	Compare:SaveThresholds()
+	if panel:IsShown() then Fail("Save left the panel open") end
+	if M.db.compareMaxQty ~= 5 or M.db.compareMinMargin ~= 500 then
+		Fail(("saved %s units and %s %% margin"):format(tostring(M.db.compareMaxQty), tostring(M.db.compareMinMargin)))
+	end
+	-- 5 units at 20 %: the ranking is counted again with them.
+	options:GetScript("OnClick")(options, "LeftButton")
+	boxes.compareMinMargin:SetText("20")
+	boxes.compareMaxQty:SetText("5")
+	boxes.compareMaxQty:GetScript("OnEnterPressed")(boxes.compareMaxQty)
+	for _ = 1, 20 do if Compare.evaluating then Compare:Evaluate() end end
+	Compare:Refresh()
+	ore = nil
+	for _, result in ipairs(Compare.list) do if result.item.itemID == ORE then ore = result end end
+	if not (ore and ore.quantity == 5) then Fail("the ranking did not take the new most units: " .. tostring(ore and ore.quantity)) end
 	wipe(Compare.picked)
 	if ore.status == "good" and Compare:Usable() then
 		Compare:MakeBuyList()
 		local list = M:GetBuyList("arbitrage")
 		if not list then Fail("the buy list did not reach the Sniper") end
+		local order
+		for _, entry in ipairs(list) do if entry.itemID == ORE then order = entry end end
+		if not (order and order.quantity == 5) then Fail("the buy list asks for " .. tostring(order and order.quantity) .. " ore, not 5") end
 		Compare:RaiseLimit()
-		-- The Sniper bought 10 of them: kept for the other house.
-		M:OnBuyListBought(list[1], { quantity = 10, total = 10 * GOLD }, true)
+		-- The Sniper bought 5 of them: kept for the other house.
+		M:OnBuyListBought(order, { quantity = 5, total = 5 * GOLD }, true)
 	else
 		Fail("the ore does not pay: " .. tostring(ore.reason))
 	end
@@ -117,6 +159,7 @@ C_Timer.After(0, function()
 	Compare:OnClosed()
 	Compare:Refresh()
 	M:SetBuyList("arbitrage", nil)
+	M.db.compareMaxQty, M.db.compareMinMargin = 20, 20
 	M.SetHouse(nil)
 	M.SearchTargetFor = searchTarget
 	print(("AH comparison page smoke: drawn, %d rows ranked, the ore %s"):format(#Compare.list, ore.status))
