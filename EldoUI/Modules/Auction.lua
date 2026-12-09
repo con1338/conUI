@@ -94,6 +94,7 @@ local M = E:NewModule("Auction", {
 		compareMaxQty = 20,         -- the most units of one item on a buy list
 		compareMaxGold = 100,       -- the most gold one buy list may cost (at its highest prices)
 		compareMaxAge = 24,         -- hours: older prices of the other house are not current
+		compareCheckAge = 60,       -- minutes: a check's (or full scan's) listings count this long, also after the window closed
 		compareUnsure = false,      -- buy also without a usual price there, and weapons and armor
 		compareCandidates = 40,     -- the most items one check searches
 		compareInterval = 2,        -- seconds between two searches of a check (at least 2)
@@ -7836,16 +7837,19 @@ end
 --     compareInterval seconds (at least 2), only while the auction window of
 --     that visit stays open, only when the game's throttle is ready and no
 --     other search waits. It stops on Cancel, when the window closes and when
---     the module goes off. A full scan of this visit is the other source of
---     current listings.
+--     the module goes off. A full scan is the other source of current
+--     listings. The last check at each house is saved and a full scan's
+--     listings stay in memory: they count for compareCheckAge minutes, also
+--     after the window closed (a check also after a reload).
 --   * Nothing here buys, bids, confirms, posts or cancels. "Make buy list"
 --     hands the good rows to the Sniper's buy list (M:SetBuyList("arbitrage",
 --     ...)), each at most its maxUnit: the Sniper's key and buttons buy them,
 --     one press each. "Open in Quick Sell" picks the item in Quick Sell (its
 --     price check, as a click on the item); posting stays Quick Sell's click.
 --   * No buy list from a ranking that is not current (saved prices, an
---     earlier visit), while a check runs or while the ranking is counted
---     again: the flag is the list's own.
+--     earlier visit, listings older than compareCheckAge), while a check
+--     runs or while the ranking is counted again: the flag is the list's
+--     own. Rows that are not good go on it only when the player picks them.
 ---------------------------------------------------------------------------
 do -- the AH Comparison page's own locals end with its page
 	-- AH comparison core: begin
@@ -7870,8 +7874,9 @@ do -- the AH Comparison page's own locals end with its page
 	local COMPARE_STEP = 400          -- saved prices counted per frame
 	local CLASS_WEAPON, CLASS_ARMOR = 2, 4
 
-	Compare.results = {}   -- [itemID] = Crafting.Listings: this check's searches
-	Compare.depth = nil    -- { visit, market, at, rows = { [key] = { unit, count, ... } } }: a full scan of this visit
+	Compare.results = {}   -- [itemID] = Compare.Kept(Crafting.Listings): the running (or last) check's searches
+	Compare.record = nil   -- that check as it is saved (Compare:CheckOf)
+	Compare.depth = nil    -- { visit, market, at, rows = { [key] = { unit, count, ... } } }: the last full scan (in memory only)
 	Compare.list = nil     -- the ranking here -> there (Arbitrage.Rank), nil before the first look
 	Compare.reverse = nil  -- the ranking there -> here, from saved prices only
 	Compare.picked = {}    -- [key] = true: rows the player picked for the buy list
@@ -7884,7 +7889,7 @@ do -- the AH Comparison page's own locals end with its page
 			minMargin = db.compareMinMargin, minCopper = max(0, tonumber(db.compareMinSilver) or 20) * 100,
 			maxQty = db.compareMaxQty, maxListCopper = max(0, tonumber(db.compareMaxGold) or 100) * 10000,
 			maxAge = max(1, tonumber(db.compareMaxAge) or 24) * 3600, allowUnsure = db.compareUnsure == true,
-			candidates = db.compareCandidates,
+			candidates = db.compareCandidates, checkAge = max(1, tonumber(db.compareCheckAge) or 60) * 60,
 		})
 	end
 
@@ -7894,7 +7899,7 @@ do -- the AH Comparison page's own locals end with its page
 	function Compare.SettingsKey(settings)
 		settings = settings or Compare.Settings()
 		return table.concat({ settings.minMargin, settings.minCopper, settings.maxQty, settings.maxListCopper, settings.maxAge,
-			settings.allowUnsure and 1 or 0, settings.candidates }, ":")
+			settings.allowUnsure and 1 or 0, settings.candidates, settings.checkAge }, ":")
 	end
 
 	-- A saved price list of a house for the comparison. The neutral house's,
@@ -7910,6 +7915,71 @@ do -- the AH Comparison page's own locals end with its page
 		local seconds = M.db.compareInterval
 		if type(seconds) ~= "number" or seconds ~= seconds then seconds = COMPARE_MIN_INTERVAL end
 		return max(COMPARE_MIN_INTERVAL, seconds)
+	end
+
+	-- The tab's saved data: EldoUIDB.auction.arbitrage.
+	function Compare.Arb()
+		local store = Store()
+		store.arbitrage = type(store.arbitrage) == "table" and store.arbitrage or {}
+		return store.arbitrage
+	end
+
+	-- The last check at each house is saved (arbitrage.checks[market] = { at
+	-- (its start), done (its end), complete (it ran to the end), items =
+	-- { [itemID] = { rows, offers, units, lowest, at } } }), so a closed
+	-- window or a reload doesn't lose it. Its listings count while it is no
+	-- older than compareCheckAge minutes. any: also an older one.
+	function Compare:CheckOf(market, any)
+		local checks = self.Arb().checks
+		local record = type(checks) == "table" and market and checks[market]
+		if type(record) ~= "table" or type(record.at) ~= "number" or type(record.items) ~= "table" then return end
+		if any or time() - record.at <= self.Settings().checkAge then return record end
+	end
+
+	-- A search's listings as a check keeps them: the cheapest rows up to the
+	-- largest most units per item (1000 units; item auctions are a unit
+	-- each), so the saved check stays small.
+	local KEEP_UNITS, KEEP_ROWS = 1000, 1000
+	function Compare.Kept(found)
+		local rows, units = {}, 0
+		for _, row in ipairs(found.rows or {}) do
+			if units >= KEEP_UNITS or #rows >= KEEP_ROWS then break end
+			rows[#rows + 1] = { unit = row.unit, quantity = row.quantity, whole = row.whole }
+			units = units + (row.quantity or 0)
+		end
+		return { rows = rows, offers = found.offers, units = found.units, lowest = found.lowest, at = found.at }
+	end
+
+	-- Units of each item the Sniper bought from this tab's buy lists since
+	-- the listings at a house were last read (arbitrage.already[market] =
+	-- { [itemID] = units }): a new buy list counts them against the most
+	-- units per item, also after the window closed or a reload.
+	function Compare:Already(market)
+		local already = self.Arb().already
+		local units = type(already) == "table" and market and already[market]
+		return type(units) == "table" and units or {}
+	end
+
+	-- New listings at a house: what was bought before is in them, so it
+	-- counts no more. itemID: that item's (a check's search answered); nil:
+	-- every item's (a full scan was read). An item a new check has not
+	-- searched yet keeps its count: its rows still come from older listings.
+	function Compare:NewListings(market, itemID)
+		local already = self.Arb().already
+		if type(already) ~= "table" or not market then return end
+		if itemID == nil then
+			already[market] = nil
+		elseif type(already[market]) == "table" then
+			already[market][itemID] = nil
+		end
+	end
+
+	-- The listings a ranking was counted with are all still current: a
+	-- check or full scan at its house, and none of the listings its rows
+	-- took (list.oldest) older than the check age.
+	function Compare:Current(list)
+		if self:Source(list.market) == nil then return false end
+		return not list.oldest or time() - list.oldest <= self.Settings().checkAge
 	end
 
 	-- The two markets of this visit: { here, there, hereKind, thereKind }.
@@ -7979,8 +8049,9 @@ do -- the AH Comparison page's own locals end with its page
 		return item.name
 	end
 
-	-- GET_ITEM_INFO_RECEIVED: a name a shown row waits for. Names that
-	-- arrive together repaint the list once.
+	-- GET_ITEM_INFO_RECEIVED or ITEM_DATA_LOAD_RESULT: a name a shown row
+	-- waits for. Names that arrive together repaint the list once; a name
+	-- still missing then is asked for again.
 	function Compare:OnItemInfo(itemID)
 		local pending = self.namePending
 		if not (pending and pending[itemID]) then return end
@@ -8016,23 +8087,26 @@ do -- the AH Comparison page's own locals end with its page
 		local markets = self.Markets()
 		if not markets or market ~= markets.here then return end
 		self.depth = { visit = M.Visit(), market = market, at = time(), rows = rows }
+		self:NewListings(market)
 		self.stale = false
 		if self.frame then self:Evaluate() end
 	end
 
-	-- This visit's full scan at this house, or nil.
+	-- The last full scan at this house while it is current, or nil. It stays
+	-- in memory after the window closed (not after a reload).
 	function Compare:ScanHere(market)
 		local depth = self.depth
-		if depth and depth.visit == M.Visit() and depth.market == market then return depth end
+		if depth and depth.market == market and time() - depth.at <= self.Settings().checkAge then return depth end
 	end
 
-	-- This visit's check at this house: its start, or nil.
+	-- The current check at this house (Compare:CheckOf): its start, or nil.
 	function Compare:CheckHere(market)
-		if self.checkVisit == M.Visit() and self.checkMarket == market then return self.checkStarted end
+		local record = self:CheckOf(market)
+		return record and record.at
 	end
 
-	-- What this visit has read at this house, for the status line: "check"
-	-- (a check, newer than any scan), "scan" or nil (saved prices only).
+	-- What was read at this house, for the status line: "check" (a current
+	-- check, newer than any scan), "scan" or nil (saved prices only).
 	function Compare:Source(market)
 		local depth, check = self:ScanHere(market), self:CheckHere(market)
 		if check and (not depth or check >= depth.at) then return "check" end
@@ -8040,22 +8114,25 @@ do -- the AH Comparison page's own locals end with its page
 	end
 
 	-- This house's side of one item: { rows, lowest, offers, units, checked }.
-	-- Each item takes the newer of this visit's listings at this house: its
+	-- Each item takes the newer of the current listings at this house: its
 	-- search in the check, or the full scan (where an item the scan did not
 	-- see has nothing listed). An item neither read stays on saved prices.
 	function Compare:Here(itemID, market, saved)
 		local depth = self:ScanHere(market)
-		local found = self:CheckHere(market) and self.results[itemID] or nil
+		local record = self:CheckOf(market)
+		local found, read = record and record.items[itemID] or nil, record and record.at
 		if found and depth and (found.at or 0) < depth.at then found = nil end
 		if not found and depth then
 			local target = M.SearchTargetFor(itemID)
-			found = self.DepthListings(depth.rows[itemID], target and target.commodity)
+			found, read = self.DepthListings(depth.rows[itemID], target and target.commodity), depth.at
 		end
+		-- read: when those listings were read (the check's start, the scan's
+		-- end); the ranking is current only while all of them are.
 		if found then
-			return { rows = found.rows, lowest = found.lowest, offers = found.offers, units = found.units, checked = true }
+			return { rows = found.rows, lowest = found.lowest, offers = found.offers, units = found.units, checked = true, read = read }
 		end
-		-- Not read in this visit (or its search failed): the saved lowest
-		-- price stands in, as an estimate, never for a buy list.
+		-- Not in the current listings (or its search failed): the saved
+		-- lowest price stands in, as an estimate, on a buy list only when picked.
 		if not saved then return { rows = {}, checked = false } end
 		return { rows = { { unit = saved.lowest, quantity = max(1, saved.units or 1) } }, lowest = saved.lowest,
 			units = saved.units, checked = false }
@@ -8066,6 +8143,8 @@ do -- the AH Comparison page's own locals end with its page
 	-- price list never stalls the game (the old ranking stays until the new
 	-- one is done). Also the overview: items with a price and the newest one.
 	function Compare:Evaluate()
+		-- The window closed in an earlier visit: this one counts afresh.
+		if self.stale and self.closedVisit ~= M.Visit() then self.stale = false end
 		local markets = self.Markets()
 		if not markets then
 			self.evaluating, self.list, self.reverse, self.overview = nil, nil, nil, nil
@@ -8115,10 +8194,15 @@ do -- the AH Comparison page's own locals end with its page
 			for _, itemID in ipairs(self.candidates) do Add(itemID) end
 			-- A check's items stay in the list also when the saved prices
 			-- no longer make them a candidate.
-			if self:CheckHere(markets.here) then for itemID in pairs(self.results) do Add(itemID) end end
+			local record = self:CheckOf(markets.here)
+			if record then for itemID in pairs(record.items) do Add(itemID) end end
 			local list = AR.Rank(sellThere, items)
 			list.stale, list.visit, list.market, list.there, list.source = stale, visit, markets.here, markets.there, source
 			list.settingsKey = self.SettingsKey(settings)
+			for _, item in ipairs(items) do
+				local read = item.here.read
+				if read and (not list.oldest or read < list.oldest) then list.oldest = read end
+			end
 			local reverse = {}
 			for _, itemID in ipairs(Top(backward)) do
 				local saved = self.Info(thereDB, itemID)
@@ -8128,10 +8212,14 @@ do -- the AH Comparison page's own locals end with its page
 			end
 			self.reverse = AR.Rank(sellHere, reverse)
 			self.overview = overview
-			-- Picks of rows that are gone or no longer good fall away.
-			local good = {}
-			for _, result in ipairs(list) do if AR.Buyable(result) then good[result.item.key] = true end end
-			for key in pairs(self.picked) do if not good[key] then self.picked[key] = nil end end
+			-- Picks belong to this house's current listings: at another house,
+			-- or without current listings, the ranking starts without any.
+			if self.pickedMarket ~= markets.here or not source then wipe(self.picked) end
+			self.pickedMarket = markets.here
+			-- Picks of rows that are gone or can no longer be bought fall away.
+			local pickable = {}
+			for _, result in ipairs(list) do if AR.Pickable(result) then pickable[result.item.key] = true end end
+			for key in pairs(self.picked) do if not pickable[key] then self.picked[key] = nil end end
 			self.list = list
 			self:Refresh()
 		end
@@ -8185,9 +8273,14 @@ do -- the AH Comparison page's own locals end with its page
 		self.queue = {}
 		for index, itemID in ipairs(self.candidates) do self.queue[index] = itemID end
 		self.index, self.waits, self.retried, self.skipped = 0, {}, {}, 0
-		wipe(self.results)
+		-- The new check replaces the one saved for this house.
+		local arb = self.Arb()
+		arb.checks = type(arb.checks) == "table" and arb.checks or {}
+		local record = { at = time(), items = {} }
+		arb.checks[markets.here] = record
+		self.record, self.results = record, record.items
 		self.running, self.visit, self.nextAt, self.searching, self.checked = true, M.Visit(), 0, nil, nil
-		self.checkVisit, self.checkMarket, self.checkStarted = M.Visit(), markets.here, time()
+		self.checkMarket = markets.here
 		self.stale, self.checkedAt = false, nil
 		if self.ticker then self.ticker:Cancel() end
 		self.ticker = C_Timer.NewTicker(0.5, function() Compare:Tick() end)
@@ -8202,23 +8295,24 @@ do -- the AH Comparison page's own locals end with its page
 		local was = self.running
 		self.running, self.searching = false, nil
 		if was and text then M:SetStatus(text) end
-		if was and self.index and self.index > 0 then
-			self.checkedAt = time()
-			if not self.stale then self:Evaluate() end
-		end
+		if was and self.record then self.record.done, self.record.complete = time(), self.checked == true end
+		if was and self.index and self.index > 0 then self.checkedAt = time() end
+		-- Counted again also when nothing was searched yet: the check that
+		-- replaced the saved one makes the ranking before it out of date.
+		if was and not self.stale then self:Evaluate() end
 		self:Refresh()
 	end
 
-	-- The listings of a closed visit are no longer current: the ranking stays
-	-- to look at, marked as not current, and buys nothing until the next
-	-- check. A neutral house unpacked for the comparison is packed again.
+	-- The window closes: the ranking on screen is of a closed visit and buys
+	-- nothing. The check (saved) and the full scan (in memory) stay: the
+	-- next visit counts a new ranking with them while they are current. A
+	-- neutral house unpacked for the comparison is packed again.
 	function Compare:OnClosed()
-		self.stale = true
+		self.stale, self.closedVisit = true, M.Visit()
 		self:Stop(L["Check stopped: the auction house closed."])
-		-- A ranking being counted ends here (its listings are gone).
+		-- A ranking being counted ends here.
 		self.evaluating = nil
 		if self.list then self.list.stale = true end
-		self.depth = nil
 		-- The buy list holds only at this house in this visit: it ends now,
 		-- so the Sniper never buys it at another house or a later visit.
 		local orders = M:GetBuyList("arbitrage")
@@ -8268,7 +8362,8 @@ do -- the AH Comparison page's own locals end with its page
 		if list then
 			local found = Crafting.Listings(list, target.commodity)
 			found.at = time()
-			self.results[target.itemID] = found
+			self.results[target.itemID] = self.Kept(found)
+			self:NewListings(self.checkMarket, target.itemID)
 		elseif not self.retried[target.itemID] then
 			-- No answer, or a search of the player's own took its turn: once more at the end.
 			self.retried[target.itemID] = true
@@ -8277,29 +8372,35 @@ do -- the AH Comparison page's own locals end with its page
 		self:Refresh()
 	end
 
-	-- A buy list may be made from the ranking: made in this visit at this
-	-- house from current listings, no check running, not being counted.
+	-- A buy list may be made from the ranking: counted in this visit at this
+	-- house from listings that are still current, no check running, not
+	-- being counted.
 	function Compare:Usable()
 		local list = self.list
 		return list ~= nil and not list.stale and not self.stale and not self.running and not self.evaluating
 			and list.source ~= nil and list.visit == M.Visit() and list.market == RealmKey()
-			and list.settingsKey == self.SettingsKey()
+			and list.settingsKey == self.SettingsKey() and self:Current(list)
 	end
 
-	-- Units of each item the Sniper bought from this tab's buy lists in this
-	-- visit at this house: a new buy list counts them against the most
-	-- units per item.
-	function Compare:Already(market)
-		local done = self.visitBought
-		if done and done.visit == M.Visit() and done.market == market then return done.units end
-		return {}
-	end
-
-	-- Picks a good row for the buy list, or takes the pick back (a click).
+	-- Picks a row for the buy list, or takes the pick back (a click). A row
+	-- that is not good may be picked too: AR.Pick says what the buy list
+	-- takes of it. One that can't be bought says why.
 	function Compare:TogglePick(result)
-		if not (result and AR.Buyable(result)) then return end
+		if not result then return end
 		local key = result.item.key
-		self.picked[key] = not self.picked[key] or nil
+		if self.picked[key] then
+			self.picked[key] = nil
+			return self:Refresh()
+		end
+		local name = self:ItemName(result.item) or L["Item %s"]:format(result.item.itemID)
+		if not AR.Pickable(result) then
+			M:SetStatus(L["%s can't go on a buy list: %s."]:format(name, self.ReasonText(result) or "-"))
+			return
+		end
+		self.picked[key] = true
+		if result.status ~= "good" then
+			M:SetStatus(L["%s picked: the buy list takes up to %d, at most %s each."]:format(name, result.pick.quantity, Money(result.pick.maxUnit)))
+		end
 		self:Refresh()
 	end
 
@@ -8384,19 +8485,18 @@ do -- the AH Comparison page's own locals end with its page
 		if not plan or not Deals.Whole(purchase.quantity, 1) then return end
 		local entries = Compare.Bought()
 		local total = purchase.total or 0
-		-- This visit's purchases count against the most units per item.
-		local done = Compare.visitBought
-		if not (done and done.visit == M.Visit() and done.market == plan.from) then
-			done = { visit = M.Visit(), market = plan.from, units = {} }
-			Compare.visitBought = done
-		end
+		-- Purchases from the same listings count against the most units per item.
+		local arb = Compare.Arb()
+		arb.already = type(arb.already) == "table" and arb.already or {}
+		local done = type(arb.already[plan.from]) == "table" and arb.already[plan.from] or {}
+		arb.already[plan.from] = done
 		if bought then
 			AR.AddBought(entries, order.itemID, purchase.quantity, total, plan.from, plan.to, time())
-			done.units[order.itemID] = (done.units[order.itemID] or 0) + purchase.quantity
+			done[order.itemID] = (done[order.itemID] or 0) + purchase.quantity
 		else
 			-- A purchase that failed after all: its own units and copper go.
 			AR.TakeBought(entries, order.itemID, purchase.quantity, plan.to, plan.from, total)
-			done.units[order.itemID] = max(0, (done.units[order.itemID] or 0) - purchase.quantity)
+			done[order.itemID] = max(0, (done[order.itemID] or 0) - purchase.quantity)
 		end
 		Compare:Refresh()
 	end
@@ -8577,6 +8677,12 @@ do -- the AH Comparison page's own locals end with its page
 		return text
 	end
 
+	-- What the buy list takes of a row picked although it is not good (its
+	-- Qty and Profit show that, in the picked color), or nil.
+	local function PickedAnyway(result)
+		if Compare.view == "buy" and result.status ~= "good" and Compare.picked[result.item.key] then return result.pick end
+	end
+
 	function Compare:Create(frame)
 		self.frame = frame
 		local check = Button(frame, L["Check now"], 120, false, "primary")
@@ -8645,7 +8751,11 @@ do -- the AH Comparison page's own locals end with its page
 				text = function(result) return Compare:ItemName(result.item) end,
 				sort = function(result) return tostring(result.item.name or ""):lower() end },
 			{ title = "Qty", width = 38, justify = "RIGHT", tip = "Units a buy list would buy here: from the cheapest listing up to the highest price that still pays, at most your most units per item.",
-				text = function(result) return Cell(result, result.quantity > 0 and tostring(result.quantity) or "") end,
+				text = function(result)
+					local pick = PickedAnyway(result)
+					if pick then return tostring(pick.quantity), E:TokenColor("warn") end
+					return Cell(result, result.quantity > 0 and tostring(result.quantity) or "")
+				end,
 				sort = function(result) return result.quantity end },
 			{ title = "Buy each", width = Wide(80), justify = "RIGHT", tip = "The price per unit here: the average of the units in the Qty column, or the cheapest listing when none pays.",
 				text = function(result) return Cell(result, result.unit and MoneyShort(result.unit) or "") end,
@@ -8659,6 +8769,8 @@ do -- the AH Comparison page's own locals end with its page
 			{ title = "Profit", width = Wide(80), justify = "RIGHT", tip = "The profit of all units in the Qty column.",
 				text = function(result)
 					if result.status == "good" then return MoneyShort(result.profit), E:TokenColor("good") end
+					local pick = PickedAnyway(result)
+					if pick then return MoneyShort(pick.profit), E:TokenColor("warn") end
 					return Faded(result.profit and MoneyShort(result.profit) or "")
 				end,
 				sort = function(result) return result.status == "good" and result.profit or -math.huge end },
@@ -8673,12 +8785,19 @@ do -- the AH Comparison page's own locals end with its page
 					if result.status == "good" then
 						return Compare.picked[result.item.key] and L["picked"] or L["pays"], E:TokenColor("good")
 					end
+					-- Picked although it is not good: the buy list takes it anyway.
+					if Compare.view == "buy" and Compare.picked[result.item.key] then return L["picked"], E:TokenColor("warn") end
 					return Faded(Compare.ReasonText(result) or "")
 				end },
 		}
 		self.ranking = CreateListView(frame, {
 			header = true, itemKind = "compare", columns = columns, separators = true,
-			onClick = function(result) if Compare.view == "buy" then Compare:TogglePick(result) end end,
+			onClick = function(result, _, row)
+				if Compare.view ~= "buy" then return end
+				Compare:TogglePick(result)
+				-- The tooltip under the mouse follows the pick.
+				if GameTooltip:IsOwned(row) then Compare:RowTooltip(result, row) end
+			end,
 			isSelected = function(result) return Compare.view == "buy" and Compare.picked[result.item.key] == true end,
 			onEnter = function(result, row) Compare:RowTooltip(result, row) end,
 			empty = L["No candidates yet: scan both auction houses once, then click Check now."],
@@ -8750,7 +8869,7 @@ do -- the AH Comparison page's own locals end with its page
 		local make = Kit.Button(frame, { text = L["Make buy list"], minWidth = 160, large = true, kind = "primary", size = E.tokens.size.body })
 		make:SetPoint("BOTTOMLEFT", 0, 2)
 		make:SetScript("OnClick", function() Compare:MakeBuyList() end)
-		Tooltip(make, L["Make buy list"], L["Hands the rows that pay (the picked ones, when you picked any) to the Sniper's buy list, each at most the highest unit price that still meets both thresholds. Buy them with the Sniper key or the Sniper tab's button, one press each; they come by mail."])
+		Tooltip(make, L["Make buy list"], L["Hands the rows that pay to the Sniper's buy list, each at most the highest unit price that still meets both thresholds; when you picked rows, only those. A picked row that misses the thresholds goes at most at its own price. Buy them with the Sniper key or the Sniper tab's button, one press each; they come by mail."])
 		self.make = make
 		local raise = Kit.Button(frame, { text = L["Raise limit"], minWidth = 100, size = E.tokens.size.body })
 		raise:SetPoint("LEFT", make, "RIGHT", 6, 0)
@@ -8785,11 +8904,13 @@ do -- the AH Comparison page's own locals end with its page
 		{ key = "compareMinSilver", label = "Least profit per unit", unit = "silver", min = 0, max = 100000,
 			desc = "A row pays only when each unit earns at least this much silver after the other house's cut (100 silver = 1 gold)." },
 		{ key = "compareMaxQty", label = "Most units per item for the Sniper", unit = "units", min = 1, max = 1000,
-			desc = "The most units of one item Make buy list hands the Sniper. What the Sniper already bought of it from this tab in this visit counts." },
+			desc = "The most units of one item Make buy list hands the Sniper. What the Sniper already bought of it from this tab's buy lists since its listings were read counts." },
 		{ key = "compareMaxGold", label = "Most gold per buy list", unit = "gold", min = 1, max = 10000,
 			desc = "The most one comparison buy list may cost, each unit at its highest price. Rows that don't fit get fewer units or stay out." },
 		{ key = "compareMaxAge", label = "Oldest prices of the other house", unit = "h", min = 1, max = 168,
 			desc = "The other house's prices older than this are not current: those rows are only shown, never on a buy list." },
+		{ key = "compareCheckAge", label = "Oldest check results", unit = "min", min = 5, max = 1440,
+			desc = "A check's listings (and a full scan's) count this long for a buy list, also after the auction house closed; a check also after a reload. Older ones: click Check now." },
 	}
 
 	function Compare:CreateThresholds(frame, anchor)
@@ -8905,6 +9026,7 @@ do -- the AH Comparison page's own locals end with its page
 			compareMaxQty = tostring(settings.maxQty),
 			compareMaxGold = Money(settings.maxListCopper),
 			compareMaxAge = L["%d h"]:format(floor(settings.maxAge / 3600)),
+			compareCheckAge = L["%d min"]:format(floor(settings.checkAge / 60)),
 		}
 		for _, field in ipairs(THRESHOLD_FIELDS) do
 			tooltip:AddDoubleLine(L[field.label], values[field.key], grey[1], grey[2], grey[3], 1, 1, 1)
@@ -8928,7 +9050,7 @@ do -- the AH Comparison page's own locals end with its page
 		local sale = result.sale
 		local settings = self.Settings()
 		if result.reason == "unchecked" then
-			GameTooltip:AddLine(L["Not checked in this visit: the saved lowest price stands in. No buy list until Check now or a full scan finds it."], E:TokenColor("warn"))
+			GameTooltip:AddLine(L["Not in a current check or full scan: the saved lowest price stands in."], E:TokenColor("warn"))
 		elseif result.reason == "stale" then
 			GameTooltip:AddLine(L["The other house's price is older than %d h: scan there again."]:format(floor(settings.maxAge / 3600)), E:TokenColor("warn"))
 		elseif result.reason == "nobasis" then
@@ -8961,6 +9083,15 @@ do -- the AH Comparison page's own locals end with its page
 			GameTooltip:AddLine(L["Pays up to %s each (%d %% margin and %s per unit)."]:format(Money(result.maxUnit), settings.minMargin,
 				Money(settings.minCopper)), unpack(grey))
 		end
+		-- A row that is not good goes on the buy list only when picked.
+		local pick = result.pick
+		if self.view == "buy" and result.status ~= "good" and pick then
+			if self.picked[result.item.key] then
+				GameTooltip:AddLine(L["Picked: the buy list takes up to %d, at most %s each."]:format(pick.quantity, Money(pick.maxUnit)), E:TokenColor("warn"))
+			else
+				GameTooltip:AddLine(L["Click to pick it anyway: the buy list takes up to %d, at most %s each."]:format(pick.quantity, Money(pick.maxUnit)), unpack(grey))
+			end
+		end
 		GameTooltip:AddLine(L["An estimate: the auction house doesn't say how much sells."], unpack(grey))
 		GameTooltip:Show()
 	end
@@ -8969,8 +9100,9 @@ do -- the AH Comparison page's own locals end with its page
 		if not self.frame then return end
 		-- Options changed since the ranking was counted (the options page, a
 		-- profile): it is counted again; until then it makes no buy list.
-		if self.list and not self.evaluating and not self.running and self.frame:IsVisible()
-			and self.list.settingsKey ~= self.SettingsKey() then
+		-- So is one whose check or full scan has grown too old meanwhile.
+		if self.list and not self.evaluating and not self.running and self.frame:IsVisible() and not self.stale
+			and (self.list.settingsKey ~= self.SettingsKey() or self.list.source and not self:Current(self.list)) then
 			return self:Evaluate()
 		end
 		self.check:SetText(self.running and L["Cancel"] or L["Check now"])
@@ -8992,12 +9124,21 @@ do -- the AH Comparison page's own locals end with its page
 			state = self.checkedAt and L["As of %s, not current: click Check now."]:format(date("%H:%M", self.checkedAt))
 				or L["Not current: click Check now."]
 		elseif list and not list.source then
-			state = L["Saved prices only, not current: click Check now."]
+			local old = not self:CheckOf(list.market) and self:CheckOf(list.market, true)
+			state = old and L["The check of %s is older than %d min: click Check now."]:format(date("%H:%M", old.at),
+				floor(self.Settings().checkAge / 60)) or L["Saved prices only, not current: click Check now."]
 		elseif list then
+			-- When the listings were read: the check's start, or the full scan.
 			local good = 0
 			for _, result in ipairs(list) do if result.status == "good" then good = good + 1 end end
-			state = list.source == "scan" and L["%d of %d pay (full scan of this visit)."]:format(good, #list)
-				or (self.checked and L["%d of %d pay."]:format(good, #list) or L["Partly checked: %d of %d pay."]:format(good, #list))
+			local record = self:CheckOf(list.market, true)
+			if list.source == "scan" then
+				state = L["%d of %d pay (full scan of %s)."]:format(good, #list, date("%H:%M", self.depth and self.depth.at or time()))
+			elseif record and record.complete then
+				state = L["%d of %d pay (check of %s)."]:format(good, #list, date("%H:%M", record.at))
+			else
+				state = L["Partly checked (%s): %d of %d pay."]:format(record and date("%H:%M", record.at) or "-", good, #list)
+			end
 		end
 		self.state:SetText(state or "")
 		self.overviewText:SetText(table.concat(self:OverviewLines(), "\n"))
@@ -9216,6 +9357,9 @@ local AH_EVENTS = {
 	ITEM_KEY_ITEM_INFO_RECEIVED = RefreshNames,
 	-- The AH Comparison's rows wait for item names (cheap when none waits).
 	GET_ITEM_INFO_RECEIVED = function(itemID) Compare:OnItemInfo(itemID) end,
+	-- The answer to C_Item.RequestLoadItemDataByID: the item's name may
+	-- come only with it (GET_ITEM_INFO_RECEIVED can come first, without).
+	ITEM_DATA_LOAD_RESULT = function(itemID) Compare:OnItemInfo(itemID) end,
 	AUCTION_HOUSE_POST_WARNING = function()
 		M:SetStatus(L["The game asks you to confirm this post."])
 	end,
@@ -9596,6 +9740,8 @@ M.options = {
 		desc = "The most one comparison buy list may cost, each unit at its highest price. Rows that don't fit get fewer units or stay out." },
 	{ type = "range", key = "compareMaxAge", label = "Oldest prices of the other house", unit = "h", min = 1, max = 168, step = 1,
 		desc = "The other house's prices older than this are not current: those rows are only shown, never on a buy list." },
+	{ type = "range", key = "compareCheckAge", label = "Oldest check results", unit = "min", min = 5, max = 1440, softMax = 240, step = 1,
+		desc = "A check's listings (and a full scan's) count this long for a buy list, also after the auction house closed; a check also after a reload. Older ones: click Check now." },
 	{ type = "toggle", key = "compareUnsure", label = "Also without a sure sale price",
 		desc = "Off: rows without a usual price at the other house (fewer than 3 days of prices), and weapons and armor (one price for every suffix and level), are only shown. On: they may go on the buy list too." },
 	{ type = "range", key = "compareCandidates", label = "Items per check", min = 5, max = 200, step = 1,
