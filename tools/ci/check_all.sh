@@ -131,6 +131,8 @@ check_tests() {
 	lua5.1 tools/auction/test_arbitrage.lua || bad+=("$name")
 	name="Auction House: the full scan button on the Shopping List, Sniper and AH Comparison tabs (one click, the lock, not during a Sniper purchase)"; step "$name"
 	lua5.1 tools/auction/test_full_scan_button.lua || bad+=("$name")
+	name="Auction House: the house of a visit (a goblin auctioneer's nil faction is the neutral house)"; step "$name"
+	lua5.1 tools/auction/test_read_house.lua || bad+=("$name")
 	name="Bags: EldoUI's bag window never runs the game's bag code (F24)"; step "$name"
 	lua5.1 tools/bags/test_game_bag_code.lua || bad+=("$name")
 	name="Bags: the bag window's box in Combat mode, under the other boxes"; step "$name"

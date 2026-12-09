@@ -63,7 +63,7 @@ The **Full scan** button at the top right of the Sniper tab (next to *Reset limi
 - A full scan does not start while a Sniper purchase step is open: a price that waits for your confirming press, or a purchase that waits for the auction house's answer. The status line says so; buy or cancel first, then click again. This is checked again when the game's throttle lets the scan go.
 - While a full scan waits for its answer, a press of the Sniper key starts no new price quote or purchase (*Full scan under way*); once the answer is being read, buying goes on.
 - A full scan that gets no answer, or cannot be sent because the auction house stays busy, ends 2 minutes after the click, so nothing waits for it any longer.
-- When the scan is done on the Sniper tab, the status line says that the usual prices, and with them the limits in percent of the usual price, include it now. The deal list stays on the Shopping List tab.
+- When the scan is done on the Sniper tab, the status line says that the usual prices, and with them the limits in percent of the usual price, include it now (a status line too long for the window is cut at your gold; point at it to read all of it). The deal list stays on the Shopping List tab.
 
 ## The purchase, step by step
 

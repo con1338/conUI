@@ -359,12 +359,21 @@ end
 local function RealmKey() return MarketOf() end
 
 -- A visit needs a readable auctioneer faction. Away from the auction
--- house the player's faction still selects the saved market.
+-- house the player's faction still selects the saved market. The goblin
+-- auctioneers of the neutral houses (Booty Bay, Gadgetzan, Everlook)
+-- belong to no faction group: the game answers a plain nil for them, not
+-- "Neutral". Read as "Unknown", the neutral house had no market, so the
+-- full scan said it wasn't available and no price was saved there (seen
+-- in the game on 09.12.2026). Only a failed call or a secret answer stays
+-- "Unknown".
 local NEUTRAL_CUT, FACTION_CUT = 0.15, 0.05
 local function ReadHouse()
 	if E.PlainCall(UnitExists, "npc") ~= true then return "Unknown" end
-	local faction = E.PlainCall(UnitFactionGroup, "npc")
-	if faction == "Alliance" or faction == "Horde" or faction == "Neutral" then return faction end
+	if type(UnitFactionGroup) ~= "function" then return "Unknown" end
+	local ok, faction = pcall(UnitFactionGroup, "npc")
+	if not ok or IsSecret(faction) then return "Unknown" end
+	if faction == nil or faction == "Neutral" then return "Neutral" end
+	if faction == "Alliance" or faction == "Horde" then return faction end
 	return "Unknown"
 end
 M.ReadHouse = ReadHouse
@@ -1712,10 +1721,29 @@ local RAIL_PAD = 2
 -- The status line at the panel's foot. owner names who wrote it ("selling"
 -- for the price check of the item in the sell slot), so that part can take
 -- its own text away again without wiping a scan or a post message.
+-- The whole status line as a tooltip of `tip` (the frame over it) while
+-- the line is cut; else no tooltip of its own. A field, not a local: the
+-- file's main chunk is at Lua's limit of 200 locals.
+function M.StatusTip(tip)
+	local text = M.panel and M.panel.status
+	if not text then return end
+	if not (text.IsTruncated and E.PlainCall(text.IsTruncated, text) == true) then
+		if GameTooltip:IsOwned(tip) then GameTooltip:Hide() end
+		return
+	end
+	GameTooltip:SetOwner(tip, "ANCHOR_TOP")
+	GameTooltip:AddLine(text:GetText(), Kit.TEXT[1], Kit.TEXT[2], Kit.TEXT[3], true)
+	GameTooltip:Show()
+end
+
 function M:SetStatus(text, owner)
 	if not self.panel then return end
 	self.panel.status:SetText(text or "")
 	self.statusOwner = text and text ~= "" and owner or nil
+	-- The pointer rests on the line: its tooltip follows the new text
+	-- (the full scan's percent changes while you read it).
+	local tip = self.panel.statusTip
+	if tip and tip:IsVisible() and tip:IsMouseOver() then M.StatusTip(tip) end
 end
 
 function M:ClearStatus(owner)
@@ -1850,9 +1878,22 @@ function M:CreatePanel()
 
 	panel.money = Text(content, 13, "LEFT")
 	panel.money:SetPoint("BOTTOMLEFT", PAD + 2, 8)
+	-- The status line ends at your gold: a long message is cut with "..."
+	-- instead of running out of the window over the gold (seen in the game
+	-- on 09.12.2026 with the full scan's message in German). Pointing at a
+	-- cut message shows all of it; clicks go through to what lies under it.
 	panel.status = Text(content, 13, "RIGHT")
 	panel.status:SetPoint("BOTTOMRIGHT", -PAD - 2, 8)
+	panel.status:SetPoint("BOTTOMLEFT", panel.money, "BOTTOMRIGHT", 12, 0)
+	panel.status:SetWordWrap(false)
 	Grey(panel.status)
+	local statusTip = CreateFrame("Frame", nil, content)
+	statusTip:SetAllPoints(panel.status)
+	statusTip:SetMouseMotionEnabled(true)
+	if statusTip.SetMouseClickEnabled then statusTip:SetMouseClickEnabled(false) end
+	statusTip:SetScript("OnEnter", M.StatusTip)
+	statusTip:SetScript("OnLeave", GameTooltip_Hide)
+	panel.statusTip = statusTip
 
 	-- Page area between header and footer.
 	panel.body = CreateFrame("Frame", nil, content)
@@ -5925,6 +5966,23 @@ do -- the Sniper's own locals end with its page
 		return table.concat(parts, " / ")
 	end
 
+	-- The spending on the Hits line: at its right end, or left of Clear
+	-- buy list while that shows. Vertically it follows that button either
+	-- way, so the line doesn't jump.
+	function Sniper:PlaceSession()
+		local session, clear = self.session, self.clear
+		if not (session and clear) then return end
+		local shown = clear:IsShown() and true or false
+		if self.sessionBeside == shown then return end
+		self.sessionBeside = shown
+		session:ClearAllPoints()
+		if shown then
+			session:SetPoint("RIGHT", clear, "LEFT", -10, 0)
+		else
+			session:SetPoint("RIGHT", clear, "RIGHT", 0, 0)
+		end
+	end
+
 	function Sniper:Refresh()
 		if not self.frame then return end
 		self.start:SetText(self.running and L["Stop sniper"] or L["Start sniper"])
@@ -5945,6 +6003,7 @@ do -- the Sniper's own locals end with its page
 		if not self.frame:IsVisible() then return end
 		self.targets:SetItems(self:TargetRows())
 		self.clear:SetShown(next(self.lists) ~= nil)
+		self:PlaceSession()
 		self.hitList:SetItems(self:HitList())
 		-- The big button: what the next press (of it or the key) does.
 		local action, what = self:NextAction()
@@ -6402,8 +6461,6 @@ do -- the Sniper's own locals end with its page
 		Tooltip(add, L["Add an item"], L["Type at least 3 letters of an item's name and pick it from the list (arrow keys and Enter, or a click), or drop an item from your bags here. The names come from your saved prices, the watch list, your recipes and your bags; nothing is asked of the auction house while you type."])
 		self.search = add
 		self.suggest = CreateSuggest(frame, add)
-		self.state = Grey(Text(frame, 12, "LEFT"))
-		self.state:SetPoint("LEFT", add, "RIGHT", 10, 0)
 		local reset = Kit.Button(frame, { text = L["Reset limits"], minWidth = 90, size = E.tokens.size.body })
 		reset:SetPoint("TOPRIGHT", 0, -2)
 		reset:SetScript("OnClick", function() Sniper:ResetLimits() end)
@@ -6414,8 +6471,6 @@ do -- the Sniper's own locals end with its page
 		local scanAll = M:FullScanButton(frame, 130)
 		scanAll:SetPoint("RIGHT", reset, "LEFT", -6, 0)
 		self.fullScan = scanAll
-		self.session = Text(frame, 12, "RIGHT")
-		self.session:SetPoint("RIGHT", scanAll, "LEFT", -8, 0)
 
 		self.targets = CreateListView(frame, {
 			header = true,
@@ -6486,6 +6541,21 @@ do -- the Sniper's own locals end with its page
 		Tooltip(clear, L["Clear buy list"], L["Takes every order of the buy lists off the Sniper (Crafting Profit's too). An open price check of one is canceled; nothing is bought."])
 		clear:Hide()
 		self.clear = clear
+		-- The Sniper's state and the session's spending sit on the Hits
+		-- line, which has room for them. In the top line, between the
+		-- item box and the full scan button, the German texts didn't fit
+		-- and lay over the box and over each other (seen in the game on
+		-- 09.12.2026). The state is cut with "..." rather than run into
+		-- the spending; the spending moves left of Clear buy list while
+		-- that shows (Sniper:PlaceSession).
+		self.session = Text(frame, 12, "RIGHT")
+		self.session:SetWordWrap(false)
+		self.state = Grey(Text(frame, 12, "LEFT"))
+		self.state:SetWordWrap(false)
+		self.state:SetPoint("LEFT", hitsTitle, "RIGHT", 12, 0)
+		self.state:SetPoint("RIGHT", self.session, "LEFT", -12, 0)
+		self.sessionBeside = nil
+		self:PlaceSession()
 		self.hitList = CreateListView(frame, {
 			header = true,
 			columns = {

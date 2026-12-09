@@ -70,6 +70,12 @@ The in-game **What's New** page (`/eui whatsnew`) shows the highlights of each v
 - The auction house throttle keeps every waiting request in the order of the clicks instead of only the newest: a full scan clicked before a Quick Sell click or a Shopping List search is no longer lost, which kept the scan buttons grey and the Sniper waiting for the rest of the visit. A full scan ends 2 minutes after the click without an answer. While it waits for its answer, the Sniper key starts no new purchase. Load more results sends nothing when a new search started while it waited, so the pages of two searches never mix, and a second Refresh of your auctions while the first one waits asks only once.
 - Full scans and item searches also save how many units other sellers list with the lowest price (the AH Comparison's competition column). A full scan of 50,000 listings adds about 157 KB to the plain price list and about 17 KB to a packed one.
 
+#### Fixed
+
+- The neutral auction house (Booty Bay, Gadgetzan, Everlook) is recognized again. Its goblin auctioneers belong to no faction, and the game answers nothing for them instead of "Neutral"; the visit counted as an unknown house, so the full scan said "The full scan isn't available right now." and no price was saved there.
+- Sniper tab: its state (Stopped, Running, Searching ...) and the session's spending ("Spent ... of ...") sit on the Hits line now. In the top line they did not fit next to the German labels of Full scan and Reset limits and lay over the item box and over each other. The spending moves left of Clear buy list while that shows.
+- The status line at the foot of the window ends at your gold: a long message (such as the full scan's on the Sniper tab) is cut with "..." instead of running out of the window over the gold, and pointing at it shows all of it.
+
 ### Chat
 
 #### Improved
