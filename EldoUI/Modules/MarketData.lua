@@ -238,9 +238,9 @@ end
 -- the newest `window`), and the number of those days. For the bargain list
 -- (MD.Bargains), so 7,500 items don't become 7,500 tables.
 local scratch = {}
-local function Usual(values, window, minDays)
+local function Usual(values, first, last, minDays)
 	local count = 0
-	for k = 0, math.min(values.n - 5, window - 1) do
+	for k = first, math.min(values.n - 5, last) do
 		local low = values[5 + k]
 		if Whole(low) and low > 0 then
 			count = count + 1
@@ -274,8 +274,12 @@ function MD.Bargains(state)
 	if not house then return true, {} end
 	state.found = state.found or {}
 	local text, pos = house.text, state.pos or 1
+	-- dK is day (house.day - K); the Auction module counts the days
+	-- today - (window - 1) .. today. So K runs from -shift (a file from a
+	-- PC clock ahead: its newest days lie after today and don't count yet)
+	-- to window - 1 - shift (old data: their oldest days have left).
 	local shift = Shift(house, state.today)
-	local window = (state.window or 14) - shift
+	local first, last = math.max(0, -shift), (state.window or 14) - 1 - shift
 	local budget = state.budget or math.huge
 	local percent, minDays, minCopper = state.percent or 70, state.minDays or 5, state.minCopper or 0
 	while budget > 0 do
@@ -292,10 +296,8 @@ function MD.Bargains(state)
 		pos = start + 1
 		budget = budget - 1
 		local id, price = values[1], values[2]
-		if window > 0 and Whole(id) and id ~= MD.PET_CAGE and Whole(price) and price > 0 then
-			-- Days that left the window (old data) count no more: d0 is
-			-- `shift` days ago, so only window = days - shift of them count.
-			local usual, days = Usual(values, window, minDays)
+		if last >= first and Whole(id) and id ~= MD.PET_CAGE and Whole(price) and price > 0 then
+			local usual, days = Usual(values, first, last, minDays)
 			if usual and usual >= minCopper and price * 100 <= usual * percent then
 				local found = state.found
 				found[#found + 1] = { itemID = id, price = price, units = values[3], offers = values[4], usual = usual, days = days,

@@ -147,6 +147,34 @@ do
 	Check("bargains: old data count fewer days", #list == 0)
 	_, list = MD.Bargains({ market = HORDE, percent = 80, minDays = 3, minCopper = 0, window = 14, today = today + 11 })
 	Check("bargains: 3 days left of old data", #list == 1 and list[1].days == 3, #list)
+	-- A file whose day is not today: from yesterday or the day before (the
+	-- uploader didn't run, just after midnight UTC), from much older data,
+	-- or a day ahead (the PC's clock is behind). The bargain list must
+	-- count exactly the days the Auction module counts: the record's lows
+	-- (kept under their own UTC days) within today - 13 .. today.
+	local record = MD.Record(HORDE, 14047)
+	for _, shift in ipairs({ -1, 0, 1, 2, 5, 13, 14 }) do
+		local now = today + shift
+		local lows = {}
+		for ago = 0, 13 do
+			local low = record.d[now - ago]
+			if low then lows[#lows + 1] = low end
+		end
+		table.sort(lows)
+		local usual
+		if #lows > 0 then
+			local low, high = lows[math.floor((#lows + 1) / 2)], lows[math.floor(#lows / 2) + 1]
+			usual = math.floor(low + (high - low) / 2 + 0.5)
+		end
+		_, list = MD.Bargains({ market = HORDE, percent = 200, minDays = 1, minCopper = 0, window = 14, today = now })
+		local got
+		for _, entry in ipairs(list) do if entry.itemID == 14047 then got = entry end end
+		Check(("days: today is the file's day %+d, same days as the module"):format(shift),
+			(#lows == 0 and got == nil) or (got and got.days == #lows and got.usual == usual),
+			("%d days / usual %s, list: %s"):format(#lows, tostring(usual), got and (got.days .. " / " .. got.usual) or "none"))
+	end
+	Check("days: a record keeps the server's UTC days", record.d[DAY] == 29000 and record.d[DAY - 5] == 39000)
+
 	-- In steps of one line.
 	local state, rounds = { market = HORDE, percent = 80, minDays = 5, minCopper = 0, today = today, budget = 1 }, 0
 	repeat

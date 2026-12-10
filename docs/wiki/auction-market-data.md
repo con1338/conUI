@@ -173,6 +173,8 @@ EldoUI_MarketData = {
 
 Read: in the Horde house, Linen Cloth (2589) was listed at 120 copper each, 500 units in 12 listings, at 1765400400 (10.12.2025, 21:00 UTC). Its daily lows were 110 copper today (day 20432), 130 yesterday, none the day before, 125 three days ago. Wool Cloth (2772) was not listed in the last scan; its lows were 900 yesterday and 950 the day before.
 
+**A `day` other than today.** conUI keeps every daily low under its own UTC day (`day - K`), so the file's days line up with conUI's own whatever day the file is from. A file from yesterday or the day before (the uploader didn't run, or just after midnight UTC) counts its days as they are; of older data only the days within the last 14 count. A file whose `day` lies after conUI's today (the PC's clock is behind) is read too: its newest days count once they are within today's window. The time `at` comes from the server; with the PC's clock behind, a price of your own may look older than the server's and lose to it until the clock is right.
+
 How conUI reads a line: `price`, `units`, `offers` and the time `at` become the item's last price; without a price in the last scan, the newest daily low stands in, dated to the start of its day. The daily lows join the item's own daily lows (the lower one of each day). Days older than 14 days before today don't count, so old data count fewer days.
 
 ## For developers
