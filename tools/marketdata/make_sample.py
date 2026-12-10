@@ -3,8 +3,9 @@
 
   python3 tools/marketdata/make_sample.py OUT.lua [--items 7500] [--days 14] [--seed 1] [--at UNIX]
 
-The file follows the format in docs/wiki/auction-market-data.md (version 1), the
-same one the price server renders. Three houses (Alliance, Horde, Neutral of
+The file keeps the byte-exact rules of docs/wiki/auction-market-data.md
+(version 1), the format the price server renders; its first line's tag is
+sample-<seed> (the data are made up, not real prices). Three houses (Alliance, Horde, Neutral of
 Region-PvE), each with --items items: about 85 % listed in the last scan, the
 others only with daily lows. Prices spread from a few copper to a few thousand
 gold, so the line lengths match a real auction house. Used by the offline test
@@ -35,7 +36,10 @@ def house_lines(rng, items, days):
             units = rng.randint(1, 3000) if base < 20000 else rng.randint(1, 12)
             offers = max(1, min(units, rng.randint(1, 80)))
             head = "%d,%d,%d,%d" % (item, price, units, offers)
-            if lows and lows[0] == "":
+            # d0 is the lowest price of the scan's day, the scan included.
+            if not lows:
+                lows = [str(price)]
+            elif lows[0] == "" or int(lows[0]) > price:
                 lows[0] = str(price)
         else:
             if not lows:
@@ -48,7 +52,6 @@ def house_lines(rng, items, days):
 def render(items, days, seed, at):
     rng = random.Random(seed)
     out = ["-- EldoUI_MarketData 1 sample-%d" % seed,
-           "-- Made-up sample data (tools/marketdata/make_sample.py), not real prices.",
            "EldoUI_MarketData = {",
            "\tversion = 1,",
            "\tmade = %d," % (at + 120),

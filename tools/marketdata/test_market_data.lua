@@ -12,6 +12,8 @@
 --     is the lower one, neither record changes
 --   * the bargain list: thresholds, read in steps the same as at once, old
 --     data count fewer days
+--   * the byte-exact rules (layout lines, d0 with the scan's price, order,
+--     fields) for the example, the sample and every file given
 --   * a full-size file (3 houses x 7,500 items x 14 days, from
 --     make_sample.py) or the files named on the command line (a real one
 --     from the price server): it loads, every line becomes a record, and
@@ -213,6 +215,16 @@ local function Strict(path)
 	local first = text:match("^([^\n]*)\n")
 	if not (first and first:match("^%-%- EldoUI_MarketData 1 [%w%._%-]+$")) then Problem("line 1: " .. tostring(first)) end
 	if not text:match("\n%-%- end\n$") then Problem("the last line is not -- end (or no LF after it)") end
+	-- Lines 2 to 6 as the layout has them (not the placeholder conUI ships,
+	-- which no server writes and which explains itself in comments).
+	if not path:find("EldoUI_MarketData/Data.lua", 1, true) then
+		local head = { text:match("^[^\n]*\n([^\n]*)\n([^\n]*)\n([^\n]*)\n([^\n]*)\n([^\n]*)\n") }
+		local want = { "^EldoUI_MarketData = {$", "^\tversion = 1,$", "^\tmade = [1-9]%d*,$", "^\tdays = 14,$", "^\thouses = {$" }
+		for index, pattern in ipairs(want) do
+			if not (head[index] and head[index]:match(pattern)) then Problem(("line %d: %s"):format(index + 1, tostring(head[index]))) end
+		end
+		if not text:match("\n\t},\n}\n%-%- end\n$") then Problem("the end is not TAB}, / } / -- end") end
+	end
 	if text:find("[=[", 1, true) or text:find("[==[", 1, true) then Problem("another long-bracket level") end
 	local lastKey
 	for head, data in text:gmatch("\n\t\t({ key = [^\n]*, data = %[%[)\n(.-)%]%] },\n") do
@@ -237,6 +249,12 @@ local function Strict(path)
 					Problem(key .. ": the pet cage item 82800")
 				elseif lastId and id <= lastId then
 					Problem(key .. ": ids not ascending at " .. id)
+				else
+					-- d0 is the lowest price of day `day`, the last scan included.
+					local price, d0 = line:match("^%d+,(%d*),%d*,%d*,?(%d*)")
+					if price ~= "" and (d0 == "" or tonumber(d0) > tonumber(price)) then
+						Problem(key .. ": d0 missing or above the scan's price: " .. line)
+					end
 				end
 				lastId = id
 			end
