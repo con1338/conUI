@@ -215,9 +215,15 @@ local function Strict(path)
 	local first = text:match("^([^\n]*)\n")
 	if not (first and first:match("^%-%- EldoUI_MarketData 1 [%w%._%-]+$")) then Problem("line 1: " .. tostring(first)) end
 	if not text:match("\n%-%- end\n$") then Problem("the last line is not -- end (or no LF after it)") end
-	-- Lines 2 to 6 as the layout has them (not the placeholder conUI ships,
-	-- which no server writes and which explains itself in comments).
-	if not path:find("EldoUI_MarketData/Data.lua", 1, true) then
+	-- Lines 2 to 6 as the layout has them. Only the placeholder conUI ships
+	-- (its tag in line 1, wherever the file lies), which no server writes
+	-- and which explains itself in comments, keeps to its own short form.
+	local placeholder = first == "-- EldoUI_MarketData 1 placeholder"
+	if placeholder then
+		if not text:find("\n\thouses = {},\n", 1, true) or text:find("{ key = ", 1, true) then
+			Problem("the placeholder has houses")
+		end
+	else
 		local head = { text:match("^[^\n]*\n([^\n]*)\n([^\n]*)\n([^\n]*)\n([^\n]*)\n([^\n]*)\n") }
 		local want = { "^EldoUI_MarketData = {$", "^\tversion = 1,$", "^\tmade = [1-9]%d*,$", "^\tdays = 14,$", "^\thouses = {$" }
 		for index, pattern in ipairs(want) do
@@ -268,7 +274,7 @@ local function Strict(path)
 		end
 	end
 	if seen ~= houses then Problem(("%d houses, %d of them in the house form"):format(houses, seen)) end
-	if not lastKey and not path:find("EldoUI_MarketData/Data.lua", 1, true) then Problem("no house found") end
+	if not lastKey and not placeholder then Problem("no house found") end
 	return problems
 end
 
@@ -281,6 +287,37 @@ do
 	Check("example: linen", r and r.l == 120 and r.n == 500 and r.o == 12 and r.d[DAY - 3] == 125)
 	problems = Strict(ROOT .. "EldoUI_MarketData/Data.lua")
 	Check("strict: the placeholder keeps the rules", #problems == 0, table.concat(problems, "; "))
+end
+
+-- A file at the uploader's own place (.../EldoUI_MarketData/Data.lua) is
+-- checked as strictly as anywhere: only the placeholder's tag in line 1
+-- makes the short form.
+do
+	local dir = os.tmpname()
+	os.remove(dir)
+	os.execute(("mkdir -p %s/EldoUI_MarketData"):format(dir))
+	local at = dir .. "/EldoUI_MarketData/Data.lua"
+	local function Put(text)
+		local out = assert(io.open(at, "wb"))
+		out:write(text)
+		out:close()
+	end
+	local handle = assert(io.open(ROOT .. "tools/marketdata/fixtures/example.lua", "rb"))
+	local example = handle:read("*a")
+	handle:close()
+	Put(example)
+	Check("in place: the example keeps the rules there too", #Strict(at) == 0, table.concat(Strict(at), "; "))
+	Put((example:gsub("made = %d+,", "made = 0,", 1)))
+	Check("in place: made = 0 fails there too", #Strict(at) > 0)
+	Put((example:gsub("\n\t\t{ key = .-%]%] },", "")))
+	Check("in place: a file without houses fails there too", #Strict(at) > 0)
+	handle = assert(io.open(ROOT .. "EldoUI_MarketData/Data.lua", "rb"))
+	local placeholder = handle:read("*a")
+	handle:close()
+	Put((placeholder:gsub("houses = {},", "houses = { { key = \"x - Horde\", at = 1, day = 0, items = 0, data = [[\n]] } },", 1)))
+	Check("in place: a placeholder with houses fails", #Strict(at) > 0)
+	os.remove(at)
+	os.execute(("rm -r %s"):format(dir))
 end
 
 -- Houses without items: make_sample --items 0 writes "data = [[" and
