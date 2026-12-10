@@ -693,7 +693,11 @@ function Perform.melee(self, spell)
 		return outcome
 	end
 	local base = 0
-	if spell.weapon then base = self:WeaponRoll(mh, spell.normalized) * (spell.mult or 1) end
+	if spell.weapon then
+		local mult = spell.mult or 1
+		if spell.daggerMult and mh and mh.kind == "dagger" then mult = spell.daggerMult end
+		base = self:WeaponRoll(mh, spell.normalized) * mult
+	end
 	if spell.apPct then base = base + self:AP() * spell.apPct / 100 end
 	if spell.weapon or spell.apPct then
 		base = base + (spell.bonus or 0)

@@ -15,7 +15,7 @@ python3 tools/forever/test_watch_forever.py                               # Test
 
 Läuft täglich mit dem Versionswächter (`.github/workflows/watch.yml`) und legt für jeden neuen Build ein Issue mit
 dem Label **Forever-Build** an. Vor dem ersten Issue gelten Builds bis zu dem, aus dem conUIs Daten stammen
-(`Client tables of WoW: Forever 1.60.1.71309` in den Dateiköpfen), als bekannt; danach zählt nur noch das zuletzt
+(`Client tables of WoW: Forever 1.60.1.71346` in den Dateiköpfen), als bekannt; danach zählt nur noch das zuletzt
 gemeldete Build, auch wenn die Daten später aus einem neueren Build kommen. Pro Lauf höchstens drei Builds, der
 älteste zuerst. Liefert wago.tools eine Tabelle oder Datei nicht, bricht der Lauf ab (rot), bevor er das Issue
 anlegt, und es folgt kein späterer Build: Keiner bleibt ohne Issue oder mit Lücken. Eine Datei, die sich nicht
@@ -43,11 +43,16 @@ Versionswächter.
 
 1. **Clienttabellen**: die Tabellen, aus denen conUIs Daten stammen (`TABLES` in `watch_forever.py`): ItemSparse,
    Item, ItemSet, ItemLimitCategory, QuestV2, QuestLine, QuestLineXQuest, Faction, FactionTemplate, Map,
-   DungeonEncounter, AreaTable, UiMap, WorldMapOverlay, TaxiNodes, SpellName, Spell, SpellReagents, GlobalStrings. Zeilen werden
-   über die ID verglichen (GlobalStrings über den Namen), Spalten über ihren Namen. Andere geänderte Tabellen stehen
-   nur mit Namen im Issue.
+   DungeonEncounter, AreaTable, UiMap, WorldMapOverlay, TaxiNodes, SpellName, Spell, SpellReagents, SpellEffect,
+   GlobalStrings. Zeilen werden über die ID verglichen (GlobalStrings über den Namen), Spalten über ihren Namen.
+   Andere geänderte Tabellen stehen nur mit Namen im Issue.
 2. **Unsere Daten**: Welche geänderten Zeilen in conUIs Datendateien vorkommen, liest `refs.py` aus den Dateien
-   (`DATA`), z. B. Item-IDs aus `EldoUI_LootData/Items.lua` und `EldoUI/Data/ItemOverlay.lua`.
+   (`DATA`), z. B. Item-IDs aus `EldoUI_LootData/Items.lua` und `EldoUI/Data/ItemOverlay.lua`. Zauber zählen auch,
+   wenn der Talentplaner (`EldoUI/Modules/Talents/Calc/ForeverData.lua`) oder die Kampfsimulation
+   (`EldoUI_LootSim/Data.lua`) sie nennt. Eine `SpellEffect`-Zeile gehört über ihre `SpellID` zu unseren Daten,
+   aber nur über diese beiden Dateien: Die Trainer-Listen nennen auch Zauber, führen aber keine Werte. So meldet der
+   Wächter Werte, die sich nur dort ändern; die Beschreibung (`Spell`) bleibt dann oft gleich, weil sie Platzhalter
+   wie `$s2%` enthält (1.60.1.71346: Lone Wolf 20 → 15 %, Hemorrhage 100 → 145 % Waffenschaden).
 3. **API-Dokumentation** (`Blizzard_APIDocumentationGenerated`): Funktionen, Events, Enums, Strukturen,
    Konstanten und Widget-Methoden, die neu, anders oder weg sind (`apidoc.py` liest die Lua-Tabellen, ohne sie
    auszuführen). „Anders“ heißt: andere Argumente, Rückgaben, Werte (bei Konstanten) oder Kennzeichen wie
@@ -83,7 +88,7 @@ neu (Stufe 2). Je Datei ein Generator in `gen/`; die Tabellen holt `wago.py`.
 ```sh
 python3 tools/forever/generate.py --check                        # stimmen die Dateien noch? (Build aus den Dateiköpfen)
 python3 tools/forever/generate.py --build latest                 # aus dem neuesten Build neu schreiben
-python3 tools/forever/generate.py --build 1.60.1.71309 --only factions,pvp
+python3 tools/forever/generate.py --build 1.60.1.71346 --only factions,pvp
 python3 tools/forever/generate.py --cache /tmp/wago              # Downloads für den nächsten Lauf behalten
 python3 tools/forever/test_generate.py                           # Tests, ohne Netz
 ```
@@ -96,16 +101,30 @@ python3 tools/forever/test_generate.py                           # Tests, ohne N
 | `world_places` | `EldoUI/Data/WorldPlaceFactions.lua` | FactionTemplate | welche Seite eine Fraktionsvorlage hat |
 | `item_overlay` | `EldoUI/Data/ItemOverlay.lua` | ItemSparse, Item (gegen `EldoUI_LootData/Items.lua`) | Forevers Werte, wo sie von den Classic-Werten der Loot-Daten abweichen |
 | `quest_starters` | `EldoUI/Data/ForeverQuestStarters.lua` | ItemSparse, QuestV2 | Gegenstände, die eine Quest beginnen |
-| `gold_overlay` | `EldoUI/Data/ForeverGold.lua` | ItemSparse, Item, ItemDisenchantLoot (gegen `EldoUI_LootData/Gold.lua`) | Forevers Händlerpreis und Bindung der Gold-Farm-Items, wo sie abweichen; die Entzauberungs-Bänder mit nötiger Fertigkeit (bei 1.60.1.71139 und 1.60.1.71309 überall 0) |
+| `gold_overlay` | `EldoUI/Data/ForeverGold.lua` | ItemSparse, Item, ItemDisenchantLoot (gegen `EldoUI_LootData/Gold.lua`) | Forevers Händlerpreis und Bindung der Gold-Farm-Items, wo sie abweichen; die Entzauberungs-Bänder mit nötiger Fertigkeit (bei 1.60.1.71139, 1.60.1.71309 und 1.60.1.71346 überall 0) |
 | `item_limit_groups` | `EldoUI/Data/ItemLimitGroups.lua` | ItemSparse, ItemLimitCategory | Items, von denen man nur eins einer Gruppe tragen kann (zwei gleiche Ringe, ein Teil von „Artisan's Tier“) |
 | `quest_lines` | `EldoUI/Data/QuestLines.lua` | QuestLine, QuestLineXQuest | Forevers Questreihen mit Namen und Quests in ihrer Reihenfolge |
 
 Mit Build 1.60.1.71139 schreiben sie die Dateien byte-genau so, wie EldoUI sie geliefert hat; nur die erste Zeile
 nennt jetzt `tools/forever/generate.py`. Die Regeln stehen jeweils oben im Generator.
 
-**Stand:** alle zehn Dateien aus Build **1.60.1.71309** (Issue #33). Gegenüber 1.60.1.71139 änderte sich außer der
-Build-Nummer: `ItemOverlay.lua` (12806 „Unforged Rune Covered Breastplate“ hat Bindung 4, Questgegenstand, statt 1;
-`trade` 5530 „Blinding Powder“ ungebunden), `ForeverGold.lua` (20404 „Encrypted Twilight Text“ ist nicht mehr
+**Stand:** alle zehn Dateien aus Build **1.60.1.71346** (Issue #49). Gegenüber 1.60.1.71309 änderte sich außer der
+Build-Nummer nur `ClassicDungeonEncounters.lua`: vier neue Bosse der Dungeon-Set-2-Quests, Theldren (Blackrock Depths,
+nach Ring of Law), Isalien (Dire Maul), Jarien and Sothos (Stratholme) und Mor Grayhoof (Blackrock Spire). Die zwei
+neuen Karten Hyjal Summit (2981) und The Barrow Deeps (3052) sind Raids (`InstanceType` 2) ohne Bosse; `dungeons`
+nimmt sie nicht auf (siehe „Bekannte Eigenheiten“). Item 10575 „Black Dragonflight Molt“ hat `Flags_0` 2048 (0x800,
+Gruppenbeute: jeder in der Gruppe kann es looten); das liest kein Generator und keine Datei.
+
+Nicht von `generate.py`, sondern von Hand geprüft: Alle 467 Knoten des Talentplaners (`ForeverData.lua`, Zauber und
+Ränge; `Forever.lua`, Plätze) stimmen mit 71346 überein. Der Build entfernt nur drei verwaiste Knoten (104982 Lightning
+Reflexes und 105003 Improved Serpent Sting bei den Jägern, 105865 Holy Specialization bei den Priestern), die der
+Planer schon nicht führte; die Dateien nennen weiter 1.60.1.71309. Die Kampfsimulation (`EldoUI_LootSim/Data.lua`)
+folgt den neuen Werten von Hemorrhage, Lone Wolf und Call of Thunder (Quelle jeweils im Kommentar). Was sie aus dem
+Spiel liest, braucht nichts: Arcane Shot und Hunter's Mark (Beschreibung), Kosten (Call of Thunder −50 % Mana) und
+Zaubertrefferchance (Maelstrom Weapon).
+
+Davor, 1.60.1.71309 (Issue #33), gegenüber 1.60.1.71139: `ItemOverlay.lua` (12806 „Unforged Rune Covered
+Breastplate“ hat Bindung 4, Questgegenstand, statt 1; `trade` 5530 „Blinding Powder“ ungebunden), `ForeverGold.lua` (20404 „Encrypted Twilight Text“ ist nicht mehr
 gebunden und gleicht damit `Gold.lua`), `ForeverQuestStarters.lua` (275985 beginnt Quest 97267) und
 `ItemLimitGroups.lua` (Gruppe 722 „Band of Don“: 19325 und 21563). Was der Build sonst ändert, schreibt kein
 Generator: `QualityModifier` und `MaxCount` liest keiner, `Faction.ReputationFlags` (2740 Kirin Tor, 471 Wildhammer
@@ -159,6 +178,15 @@ Weitere Eigenheiten, die EldoUIs Dateien schon hatten und die so bleiben:
   Aku'mai (Blackfathom Deeps) sowie Grubbis (Gnomeregan) stehen in den Tabellen unter `DifficultyID` 1 und fehlen
   deshalb in der Reihenfolge; der Loot Guide zeigt sie trotzdem, nach den geordneten Bossen (`ClassicBosses` in
   `Modules/LootGuide/Places.lua`).
+- Der Loot Guide ordnet einen Boss über seinen Namen zu. Heißt der Boss im Spiel anders als der Eintrag der
+  Loot-Daten, etwa eine Gruppe wie „Jarien and Sothos“ (Eintrag 16101 Jarien mit 16102 Sothos), braucht er eine Zeile
+  in `CLASSIC_COMPOSITES` oder `CLASSIC_NAMES` in `Places.lua`; sonst steht er nach den geordneten Bossen. Bringt ein
+  Build einen neuen Boss, im Diff von `ClassicDungeonEncounters.lua` danach sehen. Theldren (1.60.1.71346) hat in den
+  Loot-Daten keinen Eintrag in Blackrock Depths und bleibt deshalb ohne Zeile.
+- `ForeverDungeons.lua` nimmt nur Dungeons (`InstanceType` 1) mit dem Forever-Kennzeichen, `ClassicDungeonEncounters.lua`
+  nur Karten unter 1000. Ein eigener Raid von Forever (seit 1.60.1.71346 Hyjal Summit, 2981, und The Barrow Deeps,
+  3052, beide noch ohne Bosse) steht in keiner der beiden Dateien. Bekommt er Bosse, meldet der Wächter sie als neue
+  `DungeonEncounter`-Zeilen, die nicht in unseren Daten stehen; dann braucht `dungeons` eine Regel für Raids.
 
 Liest ein Generator `EldoUI_LootData/Items.lua` nicht mehr (anderes Format) oder fehlt eine Spalte, die er braucht,
 bricht `generate.py` mit Code 2 ab und schreibt nichts.
@@ -193,6 +221,9 @@ noch in keiner Datei stehen. Scheitert ein Generator an dem Build oder warnt er,
   Loot-Daten, dann Forever; ebenso nach jedem neuen `EldoUI_LootData/Gold.lua` `--only gold_overlay` (*Forever −
   `Gold.lua`*, `EldoUI/Data/ForeverGold.lua`). Der Workflow `.github/workflows/lootdata.yml` prüft beides mit
   `--only item_overlay,gold_overlay --check` nach jedem Neubau mit.
+- Die Talentbäume (`TraitNode`, `TraitNodeEntry`, `TraitDefinition` …) beobachtet der Wächter nicht; geänderte
+  Talent-Zauber meldet er über `Spell` und `SpellEffect`. Die Knoten des Talentplaners werden bei jedem Build mit
+  Trait-Änderungen von Hand gegen die Tabellen geprüft (zuletzt 1.60.1.71346, siehe „Stand“).
 - Eine neue Datendatei oder ein neuer Hook braucht keine Pflege: `refs.py` liest Code und Daten bei jedem Lauf neu.
   Ein neuer *Typ* von Datendatei gehört in `DATA` in `refs.py`, eine neue Tabelle in `TABLES` in
   `watch_forever.py`. Ein Test prüft, dass jede Datei aus `DATA` existiert.

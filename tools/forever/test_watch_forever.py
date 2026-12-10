@@ -413,6 +413,15 @@ ok("real data build", F.known_floor(refs.data_builds(ROOT)) >= 71139)
 ok("real data: a recipe spell of Forever.lua is ours", "EldoUI/Data/Forever.lua" in real["spells"].get("1270633", []))
 ok("real data: a reagent of a recipe is no spell of Forever.lua",
    "EldoUI/Data/Forever.lua" not in real["spells"].get("10284", []))
+# Talent Planner: [104760] = {16120, 1} is Call of Thunder (spell), not node 104760 or rank 1.
+TALENTS = "EldoUI/Modules/Talents/Calc/ForeverData.lua"
+ok("real data: a talent's spell is ours", TALENTS in real["spells"].get("16120", []))
+ok("real data: a talent node is no spell", TALENTS not in real["spells"].get("104760", []))
+ok("real data: every talent node gives one spell",
+   sum(TALENTS in files for files in real["spells"].values()) > 400)
+check("read talent nodes", refs.read_ids("\t[1100] = {\n\t\t[104760] = {16120, 1}, [104741] = {408498, 5},\n\t},",
+                                         r"=\s*\{(\d+),\s*\d+\}"), {"16120", "408498"})
+ok("real data: a combat simulation ability is ours", "EldoUI_LootSim/Data.lua" in real["spells"].get("403", []))
 
 # SpellReagents: rows matched by SpellID, ours when Forever.lua has the recipe.
 crafts = tempfile.mkdtemp()
@@ -436,6 +445,39 @@ finally:
 check("reagents: changed by SpellID", sorted(found[0]["changed"]), ["500", "501"])
 check("reagents: only the recipe in Forever.lua is ours", list(found[0]["ours"]), ["500"])
 check("reagents: named by the spell", found[0]["labels"].get("500"), "Stew")
+
+# SpellEffect: rows matched by their own ID, ours through SpellID when the Talent Planner names the spell
+# (1.60.1.71346 changed Lone Wolf from 20 to 15 % in SpellEffect only; its description reads $s2%).
+talents = tempfile.mkdtemp()
+os.makedirs(os.path.join(talents, "EldoUI", "Modules", "Talents", "Calc"))
+with open(os.path.join(talents, "EldoUI", "Modules", "Talents", "Calc", "ForeverData.lua"), "w", encoding="utf-8") as fh:
+    fh.write('E.Talents.Calc.ForeverNodes = {\n\t[1091] = {\n\t\t[105007] = {415370, 1},\n\t},\n}\n')
+# A trainer list names spell 999 too, but holds no values: its effect rows are not ours.
+os.makedirs(os.path.join(talents, "EldoUI", "Data", "Training"))
+with open(os.path.join(talents, "EldoUI", "Data", "Training", "Hunter.lua"), "w", encoding="utf-8") as fh:
+    fh.write('spells = { [10] = { { id = 999, cost = 100 } } }\n')
+effects = wago.Client(opener=Opener({
+    "/db2/SpellEffect/csv?build=1.60.1.200": (200, b"ID,EffectIndex,EffectBasePointsF,SpellID\n"
+                                                   b"1085262,0,20,415370\n1242020,1,20,415370\n77,0,5,999\n"),
+    "/db2/SpellEffect/csv?build=1.60.1.300": (200, b"ID,EffectIndex,EffectBasePointsF,SpellID\n"
+                                                   b"1085262,0,15,415370\n1242020,1,15,415370\n77,0,6,999\n"
+                                                   b"78,1,3,999\n"),
+    "/db2/SpellName/csv?build=1.60.1.200": (200, b"ID,Name_lang\n415370,Lone Wolf\n999,Other\n"),
+    "/db2/SpellName/csv?build=1.60.1.300": (200, b"ID,Name_lang\n415370,Lone Wolf\n999,Other\n"),
+}))
+try:
+    talent_ids = refs.data_ids(talents)
+    found, _problems = F.compare_tables(effects, "1.60.1.200", "1.60.1.300", {"spelleffect"}, talent_ids, None)
+finally:
+    shutil.rmtree(talents)
+check("effects: changed by row", sorted(found[0]["changed"]), ["1085262", "1242020", "77"])
+check("effects: a new effect row", found[0]["added"], ["78"])
+check("effects: the trainer list names spell 999", talent_ids["spells"].get("999"), ["EldoUI/Data/Training/Hunter.lua"])
+check("effects: ours through the talent's spell, not the trainer list", sorted(found[0]["ours"]), ["1085262", "1242020"])
+check("effects: ours names the talent file", found[0]["ours"].get("1242020"), ["EldoUI/Modules/Talents/Calc/ForeverData.lua"])
+check("effects: named by the spell and its ID", found[0]["labels"].get("1242020"), "Lone Wolf (415370)")
+check("effects: other spells named too", found[0]["labels"].get("78"), "Other (999)")
+check("effects: the value change", found[0]["changed"]["1242020"], [("EffectBasePointsF", "20", "15")])
 
 # ----------------------------------------------------------------------
 # Which builds
