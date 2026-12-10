@@ -12,6 +12,9 @@
 --     is written, no table is made for another house
 --   * the option off: only your own prices, as before
 --   * the Sniper page: the age line, the bargain list (read over frames)
+--   * a file from two days ago and one a day ahead of the PC's clock; a
+--     price saved after a merge (SavePrice drops the cached merge); the
+--     clock passing a server time that was ahead (merged again)
 -- Any error is the harness's error (exit code 1).
 local _, E = ...
 
@@ -173,6 +176,23 @@ C_Timer.After(0, function()
 		end
 		local merged = M.PriceView(market)[2589]
 		if merged.d[today + 1] ~= 5 or merged.m ~= 1 then Fail("ahead: tomorrow's low kept but not lowest") end
+		-- A price of your own saved now reaches the readers at once: SavePrice
+		-- drops the merged record it changed.
+		M.SavePrice(2589, 77, market)
+		price = M:GetPrice(2589)
+		if price ~= 77 then Fail("SavePrice: the merged record is stale: " .. tostring(price)) end
+		-- The PC's clock passes the server's scan time: the merge is made
+		-- again and the server's price, now the newer one, wins.
+		local realTime = time
+		time = function() return realTime() + 2 * 86400 end
+		local okClock, errClock = pcall(function()
+			price, record = M:GetPrice(2589)
+			if price ~= 5 or not record.server then Fail("clock caught up: the server's newer price should win now: " .. tostring(price)) end
+		end)
+		time = realTime
+		if not okClock then error(errClock, 0) end
+		price = M:GetPrice(2589)
+		if price ~= 77 then Fail("clock back: your own price again: " .. tostring(price)) end
 		price, record = M:GetPrice(14047)
 		if price ~= nil then Fail("ahead: 14047 is not in this file") end
 		Swap(ahead, "14047,30000,4,2,29000,40000,42000")

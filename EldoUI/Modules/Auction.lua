@@ -831,6 +831,7 @@ local function SavePrice(key, price, market, units)
 		if not ok then geterrorhandler()(err) end
 	end
 end
+M.SavePrice = SavePrice -- for the offline tests (tools/marketdata/auction_smoke.lua)
 
 -- Lowest price per key seen in one search, saved together.
 local function SaveBatch(batch, market)
@@ -6291,6 +6292,39 @@ do -- the Sniper's own locals end with its page
 		self:Stop(L["Sniper stopped: the auction house closed."])
 		wipe(self.hits)
 	end
+	-- A click on a server bargain (Sniper:BargainClick). Left: the item goes
+	-- on the Sniper with the starting limit (an item you watch already keeps
+	-- its own), Snipe on, and is searched once now, only when the throttle
+	-- allows (CanScan) and no purchase step is open (a price to confirm, a
+	-- purchase waiting for its answer): then it waits its turn, which comes
+	-- first while the server lists it under its limit. Right: the limit
+	-- editor only. Neither buys anything; buying is the press after the search.
+	function Sniper:TakeBargain(entry)
+		if not self:Usable() or not entry or not Deals.Whole(entry.itemID, 1) then return end
+		local rule = Deals.Rule(entry.key)
+		if not rule then
+			rule = { percent = Deals.Whole(M.db.snipePercent, 1) and min(100, M.db.snipePercent) or 80, snipe = true }
+		end
+		rule.snipe = true
+		Deals:SetRule(entry.key, rule)
+		local target = self.Target(entry.key)
+		if target and target.commodity ~= nil and self:Limits(target) and not self:PurchaseOpen() and self:CanScan() then
+			self:Search(target, true)
+			M:SetStatus(L["%s is on the Sniper; searching it now."]:format(Deals:Name(entry)))
+		else
+			M:SetStatus(L["%s is on the Sniper. It is searched first while the Sniper runs."]:format(Deals:Name(entry)))
+		end
+		self:Refresh()
+	end
+
+	function Sniper:BargainClick(entry, mouse)
+		if mouse == "RightButton" then
+			if self:Usable() and entry then self:Edit({ key = entry.key, itemID = entry.itemID }) end
+		else
+			self:TakeBargain(entry)
+		end
+	end
+
 	-- Sniper core: end
 
 	---------------------------------------------------------------------------
@@ -6690,27 +6724,6 @@ do -- the Sniper's own locals end with its page
 			C_Timer.After(1, function() if Sniper.showBargains and Sniper.frame and Sniper.frame:IsVisible() then Sniper:Refresh() end end)
 		end
 		return rows
-	end
-
-	-- A click on a bargain: on the Sniper with the starting limit (an item
-	-- you watch already keeps its own), then one search of it now if the
-	-- throttle allows. Nothing is bought here.
-	function Sniper:TakeBargain(entry)
-		if not self:Usable() or not entry or not Deals.Whole(entry.itemID, 1) then return end
-		local rule = Deals.Rule(entry.key)
-		if not rule then
-			rule = { percent = Deals.Whole(M.db.snipePercent, 1) and min(100, M.db.snipePercent) or 80, snipe = true }
-		end
-		rule.snipe = true
-		Deals:SetRule(entry.key, rule)
-		local target = self.Target(entry.key)
-		if target and target.commodity ~= nil and self:Limits(target) and self:CanScan() then
-			self:Search(target, true)
-			M:SetStatus(L["%s is on the Sniper; searching it now."]:format(Deals:Name(entry)))
-		else
-			M:SetStatus(L["%s is on the Sniper. It is searched first while the Sniper runs."]:format(Deals:Name(entry)))
-		end
-		self:Refresh()
 	end
 
 	function Sniper:ShowBargains(on)
@@ -7162,13 +7175,7 @@ do -- the Sniper's own locals end with its page
 					return L["Add"], E:TokenColor("accent")
 				end },
 			},
-			onClick = function(entry, mouse)
-				if mouse == "RightButton" then
-					if Sniper:Usable() then Sniper:Edit({ key = entry.key, itemID = entry.itemID }) end
-				else
-					Sniper:TakeBargain(entry)
-				end
-			end,
+			onClick = function(entry, mouse) Sniper:BargainClick(entry, mouse) end,
 			onEnter = function(entry, row)
 				GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
 				SetItemKeyTooltip(GameTooltip, entry.itemKey)

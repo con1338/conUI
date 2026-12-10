@@ -1635,5 +1635,68 @@ do
 	Check("server order: a hit waits for a press", w.Sniper.hits[MAGEWEAVE] ~= nil and #w.protected == 0)
 end
 
+-- A click on a server bargain (Sniper:BargainClick). Left: on the Sniper
+-- and one search, only when the throttle allows and no purchase step is
+-- open. Right: the limit editor only. Never a purchase.
+do
+	local function BargainWorld()
+		local w = NewWorld()
+		w.edits = {}
+		function w.Sniper.Edit(_, row) w.edits[#w.edits + 1] = row end
+		return w
+	end
+	local entry = { key = MAGEWEAVE, itemID = MAGEWEAVE }
+	-- Left click, throttle ready: on the Sniper with the starting limit, searched once.
+	local w = BargainWorld()
+	w.Sniper:BargainClick(entry, "LeftButton")
+	local rule = w.store.watch[MAGEWEAVE]
+	Check("bargain: on the Sniper at the starting limit", type(rule) == "table" and rule.pct == 80 and rule.snipe == true)
+	Check("bargain: searched once", #w.searches == 1 and w.searches[1].itemID == MAGEWEAVE, #w.searches)
+	Check("bargain: no purchase", #w.protected == 0)
+	-- The answer shows a hit; still no purchase without a press.
+	w.commodityRows[MAGEWEAVE] = { Row(700, 10) }
+	w.Answer()
+	w.Advance(1)
+	Check("bargain: the search's hit waits for a press", w.Sniper.hits[MAGEWEAVE] ~= nil and #w.protected == 0)
+	-- A second click right after: the throttle (2 s) stops the search, the item stays.
+	w.Sniper:BargainClick(entry, "LeftButton")
+	Check("bargain: no search inside the throttle", #w.searches == 1, #w.searches)
+	-- The game's throttle not ready: on the Sniper, no search.
+	w = BargainWorld()
+	w.ready = false
+	w.Sniper:BargainClick(entry, "LeftButton")
+	Check("bargain: throttle not ready, no search", #w.searches == 0 and w.store.watch[MAGEWEAVE] ~= nil, #w.searches)
+	-- An item already watched keeps its own limit; Snipe goes on.
+	w = BargainWorld()
+	w.store.watch[MAGEWEAVE] = 650
+	w.Sniper:BargainClick(entry, "LeftButton")
+	rule = w.store.watch[MAGEWEAVE]
+	Check("bargain: a watched item keeps its limit", type(rule) == "table" and rule.p == 650 and rule.snipe == true and rule.pct == nil)
+	-- Right click: the editor, nothing else.
+	w = BargainWorld()
+	w.Sniper:BargainClick(entry, "RightButton")
+	Check("bargain: right click opens the editor", #w.edits == 1 and w.edits[1].key == MAGEWEAVE)
+	Check("bargain: right click changes and searches nothing", w.store.watch[MAGEWEAVE] == nil and #w.searches == 0 and #w.protected == 0)
+	-- A purchase step open (a commodity's price asked for): the click only adds.
+	w = MageweaveWorld()
+	w.edits = {}
+	function w.Sniper.Edit(_, row) w.edits[#w.edits + 1] = row end
+	Hit(w)
+	w.Sniper:Press()
+	Check("bargain: a price check is open", w.Sniper.purchase ~= nil and #w.Calls("StartCommoditiesPurchase") == 1)
+	w.Advance(3)
+	local searches = #w.searches
+	w.usual[SWORD] = 50000
+	w.Sniper:BargainClick({ key = SWORD, itemID = SWORD }, "LeftButton")
+	Check("bargain: no search while a purchase step is open", #w.searches == searches and w.store.watch[SWORD] ~= nil, #w.searches - searches)
+	Check("bargain: the open purchase is untouched", w.Sniper.purchase ~= nil and #w.Calls("ConfirmCommoditiesPurchase") == 0
+		and #w.Calls("PlaceBid") == 0)
+	-- Static: the click path reaches no purchase or post.
+	local click = Between(AUCTION, "function Sniper:TakeBargain(", "-- Sniper core: end", "bargain click")
+	for _, call in ipairs({ "Step", "Buy", "Confirm", "Post", "PlaceBid", "Commodit" }) do
+		Check("bargain: the click never calls " .. call, not click:find(call .. "(", 1, true) and not click:find(":" .. call, 1, true), call)
+	end
+end
+
 print(("Auction sniper: %d passed, %d failed"):format(passed, failed))
 if failed > 0 then os.exit(1) end
