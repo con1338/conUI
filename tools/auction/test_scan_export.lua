@@ -16,6 +16,9 @@
 --     an unknown name is null, caged battle pets are left out
 --   * a scan stopped half way (the window closed) keeps no export
 --   * after a kept scan the reload question comes (the secure /reload button)
+--   * rows without a name get one from the client's cache or conUI's loot data
+--     (German names on a German client, English on an English one); the rest
+--     is asked from the game, and names that arrive before the reload go in
 --   * logout drops the export when the switch or the module is off
 --   * the TOC and .luacheckrc name the saved variable, the option exists
 local ROOT = (arg and arg[0] or ""):match("^(.-)tools/auction/") or "./"
@@ -162,6 +165,8 @@ do
 	local export = Between(AUCTION, "-- Website export", "-- Saves what a scan read", "export")
 	Check("static: no ReloadUI() in the export", not export:find("ReloadUI(", 1, true))
 	Check("static: the reload question is the secure prompt", export:find("E:ShowReloadPrompt(", 1, true) ~= nil)
+	Check("static: both item answers reach the export", select(2, AUCTION:gsub("Compare:OnItemInfo%(itemID%); M%.OnExportItemInfo%(itemID%)", "")) == 2)
+	Check("static: logout writes the waiting names", LOGOUT:find("M.WriteWaitingExports()", 1, true) ~= nil)
 	Check("static: only a whole scan is exported", Between(AUCTION, "local function FinishScan(scan, partial)", "\nend\n", "finish"):find(
 		"if not partial then", 1, true) ~= nil)
 end
@@ -170,7 +175,8 @@ end
 -- The model
 ---------------------------------------------------------------------------
 local function NewWorld(market, on)
-	local w = { now = 0, clock = 1796842371, timers = {}, replicate = 0, ready = true, listings = {}, prompts = {} }
+	local w = { now = 0, clock = 1796842371, timers = {}, replicate = 0, ready = true, listings = {}, prompts = {},
+		cache = {}, asked = {}, locale = "deDE" }
 	local function Timer(seconds, fn, repeating)
 		local timer = { at = w.now + seconds, every = repeating and seconds, fn = fn }
 		function timer.Cancel(self) self.cancelled = true end
@@ -257,7 +263,15 @@ local function NewWorld(market, on)
 		time = function() return w.clock + math.floor(w.now) end,
 		wipe = function(t) for key in pairs(t) do t[key] = nil end return t end,
 		GetTime = function() return w.now end,
+		-- The client's item cache: w.cache[id] = { name, quality }; asking for
+		-- an item notes it in w.asked.
+		C_Item = {
+			GetItemInfo = function(id) local c = w.cache[id]; if c then return c[1], nil, c[2] end end,
+			RequestLoadItemDataByID = function(id) w.asked[#w.asked + 1] = id end,
+		},
+		GetLocale = function() return w.locale end,
 	}, { __index = _G })
+	rawset(env, "_G", env) -- rawget(_G, "EldoUI_LootData") sees what a test puts into env
 	w.env = env
 	w.market = market
 	local chunk = assert(loadstring(SEARCH .. "\n" .. SCAN .. "\n" .. LOGOUT, "@EldoUI/Modules/Auction.lua (full scan, export)"))
@@ -349,6 +363,57 @@ do
 	Scan(w2)
 	local ok2, data2 = pcall(DecodeJSON, w2.env.EldoUIAuctionExport[NEUTRAL])
 	Check("json: an unknown name is null", ok2 and data2.items[1][2] == NULL and data2.items[1][3] == NULL, ok2 and tostring(data2.items[1][2]) or data2)
+	Check("names: an unknown item is asked from the game", #w2.asked == 1 and w2.asked[1] == 1234, table.concat(w2.asked, ","))
+	-- Its name arrives before the reload: the reload writes the text again with it.
+	local before = w2.env.EldoUIAuctionExport[NEUTRAL]
+	w2.M.OnExportItemInfo(4321) -- an answer nobody waits for changes nothing
+	w2.cache[1234] = { "Kupfererz", 1 }
+	w2.M.OnExportItemInfo(1234)
+	Check("names: the text waits for the reload", w2.env.EldoUIAuctionExport[NEUTRAL] == before)
+	w2.M.PackAtLogout()
+	local named = DecodeJSON(w2.env.EldoUIAuctionExport[NEUTRAL])
+	Check("names: the reload writes the name that came", named.items[1][2] == "Kupfererz" and named.items[1][3] == 1
+		and named.at == data2.at and named.items[1][4] == 10, tostring(named.items[1][2]))
+	w2.cache[1234] = nil
+	w2.M.PackAtLogout()
+	Check("names: a second logout keeps the text", DecodeJSON(w2.env.EldoUIAuctionExport[NEUTRAL]).items[1][2] == "Kupfererz")
+
+	-- No answer before the reload: the text stays as it was (null).
+	local w3 = NewWorld(NEUTRAL, true)
+	w3.listings = { { itemID = 1234, buyout = 10, count = 1 } }
+	Scan(w3)
+	local kept = w3.env.EldoUIAuctionExport[NEUTRAL]
+	w3.M.PackAtLogout()
+	Check("names: no answer, the same text", w3.env.EldoUIAuctionExport[NEUTRAL] == kept)
+
+	-- The client's cache and conUI's loot data name rows that came without:
+	-- the cache first, then the loot data's German name, its quality from
+	-- the loot record; on an English client the loot data's English name.
+	local w4 = NewWorld(NEUTRAL, true)
+	w4.cache[2770] = { "Kupfererz", 1 }
+	w4.env.EldoUI_LootData = {
+		items = { [2770] = "Copper Ore|1|1", [10002] = "Shadoweave Pants|2|4|1|7", [6948] = "Hearthstone|1|1" },
+		L = { items = { [2770] = "Kupfererz (Beute)", [10002] = "Schattenzwirnhose" } },
+	}
+	w4.listings = {
+		{ itemID = 2770, buyout = 20, count = 1 },
+		{ itemID = 10002, buyout = 90000, count = 1 },
+		{ itemID = 6948, buyout = 1, count = 1 },
+	}
+	Scan(w4)
+	local rows = {}
+	for _, row in ipairs(DecodeJSON(w4.env.EldoUIAuctionExport[NEUTRAL]).items) do rows[row[1]] = row end
+	Check("names: the client's cache first", rows[2770][2] == "Kupfererz" and rows[2770][3] == 1, tostring(rows[2770][2]))
+	Check("names: the loot data's German name and quality", rows[10002][2] == "Schattenzwirnhose" and rows[10002][3] == 2, tostring(rows[10002][2]))
+	Check("names: no English name on a German client", rows[6948][2] == NULL, tostring(rows[6948][2]))
+	Check("names: only the unnamed item is asked", #w4.asked == 1 and w4.asked[1] == 6948, table.concat(w4.asked, ","))
+	local w5 = NewWorld(NEUTRAL, true)
+	w5.locale = "enGB"
+	w5.env.EldoUI_LootData = { items = { [6948] = "Hearthstone|1|1" } }
+	w5.listings = { { itemID = 6948, buyout = 1, count = 1 } }
+	Scan(w5)
+	local en = DecodeJSON(w5.env.EldoUIAuctionExport[NEUTRAL]).items[1]
+	Check("names: the loot data's English name on an English client", en[2] == "Hearthstone" and en[3] == 1, tostring(en[2]))
 
 	-- A newer scan of the same house replaces it; another house gets its own.
 	w.Advance(16 * 60)
