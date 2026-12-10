@@ -127,6 +127,21 @@ do
 	m = MD.Merge({ l = 99, t = AT, d = {} }, server)
 	Check("merge: a tie keeps your own", m.l == 99 and not m.server)
 	Check("merge: only one side", MD.Merge(nil, server) == server and MD.Merge(newer, nil) == newer)
+	-- A server time ahead of the PC's clock (now) is not trusted to be newer.
+	local now = AT - 3600                       -- the PC's clock is an hour behind the server
+	local mine = { l = 99, t = now - 60, d = { [DAY] = 99 }, m = 99 }
+	m = MD.Merge(mine, server, now)
+	Check("future: your price keeps its place", m.l == 99 and m.t == now - 60 and not m.server)
+	Check("future: the daily lows still join", m.d[DAY - 1] == 130 and m.d[DAY] == 99)
+	m = MD.Merge(mine, server, AT - 120)        -- 2 minutes ahead: within MD.AHEAD, a normal clock difference
+	Check("future: two minutes ahead is still newer", m.l == 120 and m.server == true)
+	m = MD.Merge(mine, server, AT + 60)         -- the clock caught up: newer, as always
+	Check("future: once the clock passes it, the server's newer price wins", m.l == 120 and m.server == true)
+	-- A daily low of a day after today is kept but makes no lowest price.
+	local ahead = { l = 120, t = AT, d = { [DAY + 1] = 1, [DAY] = 110 }, m = 1, server = true }
+	m = MD.Merge({ l = 200, t = AT - 86400, d = { [DAY - 1] = 200 } }, ahead, AT)
+	Check("future: tomorrow's low is kept, but not the lowest", m.d[DAY + 1] == 1 and m.m == 110, m.m)
+	Check("future: MD.Future", MD.Future({ t = AT + 301 }, AT) and not MD.Future({ t = AT + 300 }, AT) and not MD.Future({ t = AT + 999 }, nil))
 end
 
 -- Bargains.

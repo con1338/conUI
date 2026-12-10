@@ -135,6 +135,54 @@ C_Timer.After(0, function()
 		MD.House(market).at = now - 5 * 3600
 		local _, isOld = M.MarketDataText()
 		if not isOld then Fail("5 h old data should warn") end
-		print("market data smoke: server prices read, own prices kept, nothing saved, bargains listed")
+		-- A file from the day before yesterday (the uploader didn't run):
+		-- its days stay on their own UTC days (d0 is that day, with the
+		-- scan's lower price in it), the 14 days count from today.
+		local function Swap(houseAt, line)
+			EldoUI_MarketData = { version = 1, made = houseAt, days = 14, houses = {
+				{ key = market, at = houseAt, day = math.floor(houseAt / 86400), items = 1, data = line .. "\n" } } }
+			MD.Reset()
+			M:LoadMarketData()
+			if MD.Status() ~= "ok" then Fail("swap: " .. tostring(MD.Status())) end
+		end
+		local lows = {}
+		for k = 1, 14 do lows[k] = tostring(40000 + k) end
+		Swap(now - 2 * 86400, "14047,30000,4,2," .. table.concat(lows, ","))
+		local old = M:GetPriceInfo(14047)
+		if not (old and old.days == 12) then Fail("2 days old: 12 of the 14 days should count, got " .. tostring(old and old.days)) end
+		if M:GetPrice(14047) ~= 30000 then Fail("2 days old: the last price") end
+		_, record = M:GetPrice(14047)
+		if record.d[today - 2] ~= 30000 or record.d[today - 3] ~= 40002 or record.d[today - 15] ~= 40014 then
+			local got = {}
+			for day, low in pairs(record.d) do got[#got + 1] = (day - today) .. "=" .. low end
+			Fail("2 days old: the days moved: " .. table.concat(got, " "))
+		end
+
+		-- A file a day ahead of this PC's clock: your own price stays, the
+		-- future day doesn't count for usual, the tooltip and the Sniper tab
+		-- say the clocks disagree.
+		local ahead = now + 86400
+		store.prices[market][2589] = { l = 100, t = now - 60, d = { [today] = 100, [today - 1] = 100, [today - 2] = 100 }, m = 100 }
+		Swap(ahead, "2589,5,1,1,5,1,1,1")
+		price, record = M:GetPrice(2589)
+		if price ~= 100 or record.server then Fail("ahead: the server's price pushed out your own: " .. tostring(price)) end
+		info = M:GetPriceInfo(2589)
+		if not (info and info.days == 3 and info.usual == 1) then
+			-- today .. today-2 have the server's 1 (lower than your 100), the future day 5 doesn't count
+			Fail(("ahead: usual %s over %s days"):format(tostring(info and info.usual), tostring(info and info.days)))
+		end
+		local merged = M.PriceView(market)[2589]
+		if merged.d[today + 1] ~= 5 or merged.m ~= 1 then Fail("ahead: tomorrow's low kept but not lowest") end
+		price, record = M:GetPrice(14047)
+		if price ~= nil then Fail("ahead: 14047 is not in this file") end
+		Swap(ahead, "14047,30000,4,2,29000,40000,42000")
+		price, record = M:GetPrice(14047)
+		local age = M.PriceAge(record)
+		if not (record.server and age:find(E.L["server, ahead of your clock"], 1, true)) then Fail("ahead: tooltip age: " .. age) end
+		local line, warn = M.MarketDataText()
+		if not (line and line == E.L["Server data: as of %s (ahead of your clock)"]:format(E:When(ahead)) and warn) then Fail("ahead: age line: " .. tostring(line)) end
+		if M:GetPriceInfo(14047).days ~= 2 then Fail("ahead: only today and yesterday count") end
+		Sniper:Refresh()
+		print("market data smoke: server prices read, own prices kept, nothing saved, bargains listed, other days and clocks")
 	end)
 end)

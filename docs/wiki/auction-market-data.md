@@ -173,7 +173,10 @@ EldoUI_MarketData = {
 
 Read: in the Horde house, Linen Cloth (2589) was listed at 120 copper each, 500 units in 12 listings, at 1765400400 (10.12.2025, 21:00 UTC). Its daily lows were 110 copper today (day 20432), 130 yesterday, none the day before, 125 three days ago. Wool Cloth (2772) was not listed in the last scan; its lows were 900 yesterday and 950 the day before.
 
-**A `day` other than today.** conUI keeps every daily low under its own UTC day (`day - K`), so the file's days line up with conUI's own whatever day the file is from. A file from yesterday or the day before (the uploader didn't run, or just after midnight UTC) counts its days as they are; of older data only the days within the last 14 count. A file whose `day` lies after conUI's today (the PC's clock is behind) is read too: its newest days count once they are within today's window. The time `at` comes from the server; with the PC's clock behind, a price of your own may look older than the server's and lose to it until the clock is right.
+**A `day` other than today.** conUI keeps every daily low under its own UTC day (`day - K`), so the file's days line up with conUI's own whatever day the file is from, and the 14 days count back from conUI's today:
+
+- A file from yesterday or the day before (the uploader didn't run, or just after midnight UTC): its days count where they are; of older data only the days within the last 14 count.
+- A file ahead of the PC's clock (one clock is wrong): a daily low of a day after today is kept but counts for the usual price only once that day comes. A scan time `at` more than 5 minutes after the PC's clock doesn't count as newer than your own price: your own last price keeps its place, and the server's takes over once the clock passes `at` (or as the only price, if you have none). The tooltip then says *(server, ahead of your clock)* and the Sniper tab *Server data: as of … (ahead of your clock)*, both in orange.
 
 How conUI reads a line: `price`, `units`, `offers` and the time `at` become the item's last price; without a price in the last scan, the newest daily low stands in, dated to the start of its day. The daily lows join the item's own daily lows (the lower one of each day). Days older than 14 days before today don't count, so old data count fewer days.
 

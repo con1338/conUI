@@ -311,19 +311,29 @@ end
 
 -- Own record + server record = what the Auction module reads. Neither is
 -- changed. The last price (l, t, n) is the newer one's (a tie keeps your
--- own); each day's low is the lower of both; m the lowest of the days.
--- record.server marks a last price that came from the server.
-function MD.Merge(own, server)
+-- own); each day's low is the lower of both; m the lowest of the days up
+-- to today. record.server marks a last price that came from the server.
+-- now (the PC's time, optional): a server time more than MD.AHEAD seconds
+-- after it is not trusted to be newer (a clock is wrong somewhere), so a
+-- price of your own keeps its place; daily lows of days after today are
+-- kept (they count once their day comes) but don't make m.
+MD.AHEAD = 300
+
+function MD.Future(server, now)
+	return now ~= nil and type(server) == "table" and (tonumber(server.t) or 0) > now + MD.AHEAD
+end
+
+function MD.Merge(own, server, now)
 	if type(server) ~= "table" then return own end
 	if type(own) ~= "table" then return server end
 	local merged = { d = {} }
 	local ownTime, serverTime = tonumber(own.t) or 0, tonumber(server.t) or 0
-	if serverTime > ownTime or type(own.l) ~= "number" then
+	local serverNewer = serverTime > ownTime and not MD.Future(server, now)
+	if type(own.l) ~= "number" or serverNewer then
 		merged.l, merged.t, merged.n, merged.o, merged.server = server.l, server.t, server.n, server.o, true
 	else
 		merged.l, merged.t, merged.n = own.l, own.t, own.n
 	end
-	local lowest
 	if type(own.d) == "table" then
 		for day, low in pairs(own.d) do
 			merged.d[day] = low
@@ -333,8 +343,10 @@ function MD.Merge(own, server)
 		local mine = merged.d[day]
 		if type(mine) ~= "number" or low < mine then merged.d[day] = low end
 	end
-	for _, low in pairs(merged.d) do
-		if type(low) == "number" and (not lowest or low < lowest) then lowest = low end
+	local today = now and floor(now / 86400)
+	local lowest
+	for day, low in pairs(merged.d) do
+		if type(low) == "number" and (not today or day <= today) and (not lowest or low < lowest) then lowest = low end
 	end
 	merged.m = lowest or merged.l
 	return merged

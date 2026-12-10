@@ -594,10 +594,14 @@ function M.Server.Record(market, key)
 	local server = M.Server.On() and M.Server.MD.Record(market, key)
 	if not server then return own end
 	if IsSecret(own) or type(own) ~= "table" or (canaccesstable and not canaccesstable(own)) then return server end
+	-- A server time ahead of this PC's clock doesn't beat your own price;
+	-- once the clock passes it, the merge is made again.
+	local now = time()
+	local future = M.Server.MD.Future(server, now)
 	local cached = M.Server.merged[own]
-	if cached and cached.server == server then return cached.merged end
-	local merged = M.Server.MD.Merge(own, server)
-	M.Server.merged[own] = { server = server, merged = merged }
+	if cached and cached.server == server and cached.future == future then return cached.merged end
+	local merged = M.Server.MD.Merge(own, server, now)
+	M.Server.merged[own] = { server = server, merged = merged, future = future }
 	return merged
 end
 
@@ -674,6 +678,9 @@ function M.MarketDataText(market)
 	if not M.Server.On() then return end
 	local at = M.Server.MD.At(market or RealmKey())
 	if not at then return end
+	if at > time() + M.Server.MD.AHEAD then
+		return L["Server data: as of %s (ahead of your clock)"]:format(E:When(at)), true
+	end
 	local age = max(0, time() - at)
 	return L["Server data: as of %s (%s)"]:format(E:When(at), M.AgoText(age)), age > M.Server.OLD
 end
@@ -9943,7 +9950,10 @@ local function PriceAge(record)
 	local age = max(0, time() - record.t)
 	local days = floor(age / 86400)
 	local text, color
-	if record.server then
+	if record.server and record.t > time() + M.Server.MD.AHEAD then
+		-- The server's scan lies ahead of this PC's clock: one of the clocks is wrong.
+		text, color = L["server, ahead of your clock"], E.tokens.text.warn
+	elseif record.server then
 		text = L["server, %s"]:format(M.AgoText(age))
 		color = age > M.Server.OLD and E.tokens.text.warn or E.tokens.text.secondary
 	else
