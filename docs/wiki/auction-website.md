@@ -47,6 +47,6 @@ The game writes the text as a Lua string: `\"` for a quote, `\\` for a backslash
 | `kind` | `Alliance`, `Horde` or `Neutral`. |
 | `at` | When the scan was read to the end, in Unix seconds. |
 | `listings` | How many listings the scan read. |
-| `items` | One row per item, sorted by item ID: item ID, name (`null` when the game had not sent it yet), quality (0 grey to 5 orange, or `null`), the lowest unit buyout in copper, the units listed and the number of listings. Every seller counts, you too. Listings with a bid only and caged battle pets are left out. |
+| `items` | One row per item, sorted by item ID: item ID, name (`null` when nothing knew it: the scan names an item only when the game has seen it before, so conUI fills the gaps from the game's item cache and its loot data, asks the game for the rest and writes the names that arrive before the reload), quality (0 grey to 5 orange, or `null`), the lowest unit buyout in copper, the units listed and the number of listings. Every seller counts, you too. Listings with a bid only and caged battle pets are left out. |
 
 No character name, account name or anything else about you is in the text.

@@ -554,6 +554,7 @@ M.RealmKey, M.PackHouse, M.UnpackHouse, M.PackOthers = RealmKey, PackHouse, Unpa
 function M.PackAtLogout()
 	local market = RealmKey()
 	if market and not M.active then PackHouse(market) end
+	if M.WriteWaitingExports then M.WriteWaitingExports() end
 	if not (M.active and M.db and M.db.exportScans) then EldoUIAuctionExport = nil end
 end
 
@@ -2796,12 +2797,85 @@ do -- the website export's own locals
 			JSONText(market), JSONText(market:match(" %- (%a+)$") or ""), at, listings or 0, table.concat(rows, ","))
 	end
 
+	-- Names the scan's rows didn't carry: the game names a replicate row
+	-- only when it has seen the item before (a third of a scan can come
+	-- without). First the client's cache, then conUI's loot data (its
+	-- German names on a German client, its English ones on an English
+	-- client). The rest is asked from the game; what arrives before the
+	-- reload goes in then (PackAtLogout writes the text again).
+	local waiting = {} -- market -> { at, listings, batch, export, missing = { [itemID] = true }, changed }
+
+	local function KnownName(id)
+		local items = C_Item
+		local name, _, quality = Get(items and items.GetItemInfo, id)
+		if type(name) == "string" and name ~= "" and not IsSecret(name) then
+			return name, (type(quality) == "number" and not IsSecret(quality)) and quality or nil
+		end
+		local LD = rawget(_G, "EldoUI_LootData")
+		if type(LD) ~= "table" then return end
+		local packed = type(LD.items) == "table" and LD.items[id]
+		local english, level
+		if type(packed) == "string" then english, level = packed:match("^([^|]*)|(%d*)") end
+		local own = type(LD.L) == "table" and type(LD.L.items) == "table" and LD.L.items[id]
+		if type(own) == "string" and own ~= "" then return own, tonumber(level) end
+		local locale = Get(GetLocale)
+		if english and english ~= "" and type(locale) == "string" and locale:sub(1, 2) == "en" then return english, tonumber(level) end
+	end
+	M.KnownName = KnownName
+
+	local function FillNames(market, at, listings, batch, export)
+		local missing, asked = {}, 0
+		for key in pairs(batch) do
+			if type(key) == "number" and export.names[key] == nil then
+				local name, quality = KnownName(key)
+				if name then
+					export.names[key], export.quality[key] = name, quality
+				elseif asked < 3000 then
+					missing[key] = true
+					asked = asked + 1
+					Call(C_Item and C_Item.RequestLoadItemDataByID, key)
+				end
+			end
+		end
+		waiting[market] = asked > 0 and { at = at, listings = listings, batch = batch, export = export, missing = missing } or nil
+	end
+
+	-- GET_ITEM_INFO_RECEIVED and ITEM_DATA_LOAD_RESULT: a name a kept scan
+	-- waits for.
+	function M.OnExportItemInfo(itemID)
+		if next(waiting) == nil or type(itemID) ~= "number" or IsSecret(itemID) then return end
+		for _, wait in pairs(waiting) do
+			if wait.missing[itemID] then
+				local name, quality = KnownName(itemID)
+				if name then
+					wait.export.names[itemID], wait.export.quality[itemID] = name, quality
+					wait.missing[itemID] = nil
+					wait.changed = true
+				end
+			end
+		end
+	end
+
+	-- Logout or reload: the kept scans again, with the names that came.
+	function M.WriteWaitingExports()
+		for market, wait in pairs(waiting) do
+			if wait.changed and type(EldoUIAuctionExport) == "table" and EldoUIAuctionExport[market] then
+				local ok, text = pcall(M.ScanExportText, market, wait.at, wait.listings, wait.batch, wait.export)
+				if ok and type(text) == "string" then EldoUIAuctionExport[market] = text end
+			end
+			waiting[market] = nil
+		end
+	end
+
 	-- Keeps a whole scan for the website and asks for the reload that
-	-- writes it to the saved file.
+	-- writes it to the saved file. The batch stays as it is (QueueBatch
+	-- only reads it), so the text can be built again at the reload.
 	function M.SaveScanExport(scan)
 		local market = scan.results and scan.results.market
 		if not (scan.export and market) then return end
-		local ok, text = pcall(M.ScanExportText, market, time(), scan.count, scan.batch, scan.export)
+		local at = time()
+		pcall(FillNames, market, at, scan.count, scan.batch, scan.export)
+		local ok, text = pcall(M.ScanExportText, market, at, scan.count, scan.batch, scan.export)
 		if not ok or type(text) ~= "string" then return end
 		if type(EldoUIAuctionExport) ~= "table" then EldoUIAuctionExport = {} end
 		EldoUIAuctionExport[market] = text
@@ -9444,11 +9518,12 @@ local AH_EVENTS = {
 	AUCTION_HOUSE_PURCHASE_COMPLETED = function(auctionID) Sniper:OnPurchased(false, auctionID) end,
 	AUCTION_HOUSE_SHOW_ERROR = function(code) Sniper:OnPurchaseFailed(false, code) end,
 	ITEM_KEY_ITEM_INFO_RECEIVED = RefreshNames,
-	-- The AH Comparison's rows wait for item names (cheap when none waits).
-	GET_ITEM_INFO_RECEIVED = function(itemID) Compare:OnItemInfo(itemID) end,
+	-- The AH Comparison's rows and the website export wait for item names
+	-- (cheap when none waits).
+	GET_ITEM_INFO_RECEIVED = function(itemID) Compare:OnItemInfo(itemID); M.OnExportItemInfo(itemID) end,
 	-- The answer to C_Item.RequestLoadItemDataByID: the item's name may
 	-- come only with it (GET_ITEM_INFO_RECEIVED can come first, without).
-	ITEM_DATA_LOAD_RESULT = function(itemID) Compare:OnItemInfo(itemID) end,
+	ITEM_DATA_LOAD_RESULT = function(itemID) Compare:OnItemInfo(itemID); M.OnExportItemInfo(itemID) end,
 	AUCTION_HOUSE_POST_WARNING = function()
 		M:SetStatus(L["The game asks you to confirm this post."])
 	end,
