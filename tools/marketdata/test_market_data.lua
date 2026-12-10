@@ -156,6 +156,66 @@ do
 	Check("bargains: in steps the same", done and #list == 1 and list[1].itemID == 14047 and rounds >= 5, rounds)
 end
 
+-- The byte-exact rules of docs/wiki/auction-market-data.md: a list of
+-- what a file breaks (empty: it keeps to them). For the example, the
+-- sample and a real file from the price server.
+local function Strict(path)
+	local problems = {}
+	local function Problem(text) if #problems < 10 then problems[#problems + 1] = text end end
+	local handle = assert(io.open(path, "rb"))
+	local text = handle:read("*a")
+	handle:close()
+	if text:find("\r", 1, true) then Problem("CR in the file (LF only)") end
+	if text:find("[\128-\255]") then Problem("bytes outside ASCII") end
+	local first = text:match("^([^\n]*)\n")
+	if not (first and first:match("^%-%- EldoUI_MarketData 1 [%w%._%-]+$")) then Problem("line 1: " .. tostring(first)) end
+	if not text:match("\n%-%- end\n$") then Problem("the last line is not -- end (or no LF after it)") end
+	if text:find("[=[", 1, true) or text:find("[==[", 1, true) then Problem("another long-bracket level") end
+	local lastKey
+	for head, data in text:gmatch("\n\t\t({ key = [^\n]*, data = %[%[)\n(.-)%]%] },\n") do
+		local key, at, day, items = head:match('^{ key = "([^"]+)", at = (%d+), day = (%d+), items = (%d+), data = %[%[$')
+		if not key then Problem("house line: " .. head) else
+			if not key:match("^.+ %- [AHN]%a+$") then Problem("key: " .. key) end
+			if lastKey and key <= lastKey then Problem("houses not in key order: " .. key) end
+			lastKey = key
+			if tonumber(day) ~= math.floor(tonumber(at) / 86400) then Problem(key .. ": day is not floor(at / 86400)") end
+			local count, lastId = 0, nil
+			for line in data:gmatch("([^\n]*)\n") do
+				count = count + 1
+				local id = tonumber(line:match("^(%d+),"))
+				local fields = select(2, line:gsub(",", ",")) + 1
+				if not line:match("^%d+,%d*,%d*,%d*[%d,]*$") or line:match(",$") and fields > 4 then
+					Problem(key .. ": line " .. line)
+				elseif fields > 18 then
+					Problem(key .. ": more than 14 daily lows: " .. line)
+				elseif line:match("^0") or line:match(",0%d") then
+					Problem(key .. ": leading zero: " .. line)
+				elseif id == 82800 then
+					Problem(key .. ": the pet cage item 82800")
+				elseif lastId and id <= lastId then
+					Problem(key .. ": ids not ascending at " .. id)
+				end
+				lastId = id
+			end
+			if data ~= "" and data:sub(-1) ~= "\n" then Problem(key .. ": data doesn't end in LF") end
+			if tonumber(items) ~= count then Problem(("%s: items = %s, lines = %d"):format(key, items, count)) end
+		end
+	end
+	if not lastKey and not path:find("EldoUI_MarketData/Data.lua", 1, true) then Problem("no house found") end
+	return problems
+end
+
+do
+	local problems = Strict(ROOT .. "tools/marketdata/fixtures/example.lua")
+	Check("strict: the wiki's example keeps the rules", #problems == 0, table.concat(problems, "; "))
+	local MDx = NewMD(ROOT .. "tools/marketdata/fixtures/example.lua")
+	Check("example: ok", MDx.Load() == "ok" and #MDx.Houses() == 2)
+	local r = MDx.Record("Region-PvE - Horde", 2589)
+	Check("example: linen", r and r.l == 120 and r.n == 500 and r.o == 12 and r.d[DAY - 3] == 125)
+	problems = Strict(ROOT .. "EldoUI_MarketData/Data.lua")
+	Check("strict: the placeholder keeps the rules", #problems == 0, table.concat(problems, "; "))
+end
+
 -- Full size: a sample of 3 x 7,500 items, or the files given.
 local files = {}
 for index = 1, #arg do files[#files + 1] = arg[index] end
@@ -177,6 +237,8 @@ for _, file in ipairs(files) do
 	collectgarbage("collect")
 	local memory = collectgarbage("count") - before
 	Check("full size: loads " .. file, status == "ok", status)
+	local problems = Strict(file)
+	Check("full size: keeps the byte-exact rules " .. file, #problems == 0, table.concat(problems, "; "))
 	local houses = MD.Houses()
 	local lines = 0
 	started = os.clock()

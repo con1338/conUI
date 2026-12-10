@@ -92,6 +92,87 @@ Rules for the program that writes the file:
 - The first line starts with `-- EldoUI_MarketData 1`; the file ends with the line `-- end`. The placeholder conUI ships has `-- EldoUI_MarketData 1 placeholder` as its first line and no houses. When a conUI update brings the placeholder back, write the file again.
 - No names, account or character data are needed or wanted in the file.
 
+### Byte-exact rules
+
+Everything a writer needs to make the file without knowing conUI. A file that follows them byte for byte is what `tools/marketdata/make_sample.py` writes and what the tests read.
+
+**Encoding and lines.** ASCII only (so also valid UTF-8, no byte order mark). Line ends are a single LF (`\n`), also after the last line. (Lua would read CRLF too, but write LF.)
+
+**Layout**, line by line, with one tab per indent level:
+
+```
+-- EldoUI_MarketData 1 <etag>
+EldoUI_MarketData = {
+<TAB>version = 1,
+<TAB>made = <made>,
+<TAB>days = 14,
+<TAB>houses = {
+<TAB><TAB>{ key = "<key>", at = <at>, day = <day>, items = <count>, data = [[
+<line>
+<line>
+]] },
+<TAB><TAB>{ key = ... (the next house, same form) ... ]] },
+<TAB>},
+}
+-- end
+```
+
+- Line 1: `-- EldoUI_MarketData 1 ` and then a tag of the writer's choice made of `A-Z a-z 0-9 . _ -` only (the server's ETag without quotes, or `sample-1`). The placeholder's tag is `placeholder`. conUI does not read line 1 or the last line; they are for the program that writes the file (which file is there, was it written to the end).
+- One global, `EldoUI_MarketData`, and nothing else in the file besides comments.
+- `data = [[` is followed directly by a line break: Lua drops that first line break, so the string starts with the first item line. After the last item line (with its LF) comes `]] },` at the start of a line. A house without items has `data = [[` + LF + `]] },`.
+- No `]]` can appear inside: the string holds only `0-9`, `,` and LF. No escaping is needed or allowed, and no other long-bracket level (`[==[`) is used.
+- The houses come in the order of their key (byte order). Each key at most once.
+
+**Numbers.** Decimal integers, no sign, no leading zeros (except `0` itself, which no field should need), no decimal point, no exponent, no thousands separator. Prices are copper per unit (1 gold = 10000 copper). Times are Unix seconds (UTC). `day` is `floor(at / 86400)`.
+
+**One string per house.** No splitting into several strings: a Lua 5.1 string has no practical length limit, and a house with 7,500 items is about 560 KB.
+
+**Item lines.** `id,price,units,offers,d0,d1,...,d13`, sorted by `id` ascending, each `id` at most once:
+
+- Not listed in the last scan: `price`, `units` and `offers` are empty, so the line starts `id,,,` and goes on with the daily lows.
+- A missing daily low is an empty field (`120,,125`). Empty fields at the end are left out: a line ends with its last daily low (or with `offers`, or with `,,,` when neither is there).
+- At most 14 daily lows (`days = 14`); more are ignored.
+- `d0` is the lowest price of day `day`, including the last scan. An item with neither a price in the last scan nor a daily low in the 14 days is left out.
+- Item 82800 (caged battle pets) is left out: its price would mix every pet species.
+- No names and no quality: conUI takes names from the game, in the player's language.
+
+**Limits** (what conUI expects, not what it enforces): at most 16 houses, at most 50,000 lines per house, at most 200 characters per line, prices at most 10^11 copper. A typical file is 1.6 MB for 3 houses of 7,500 items.
+
+**What conUI does with a file that doesn't fit:**
+
+| File | conUI |
+|---|---|
+| The placeholder, or `houses = {}` | Status *No server prices yet*; only your own prices count. |
+| `version` other than 1 (a number) | Status *a format this EldoUI doesn't read*; nothing of it is used. |
+| No `EldoUI_MarketData` table, no `version`, or a Lua syntax error (half a file) | Status *can't be read*; nothing is used. A syntax error is also reported by the game's error display when the addon loads. |
+| A house without a string `key` of the form `<realm> - <kind>`, or without whole numbers `at` and `day`, or without a string `data` | That house is left out; the others are used. |
+| A line that doesn't start with digits | Ignored. A field that isn't a number counts as empty. |
+| The folder `EldoUI_MarketData` missing or switched off in the addon list | Status says so; only your own prices count. |
+
+**Example** with two houses and three items (`tools/marketdata/fixtures/example.lua`):
+
+```lua
+-- EldoUI_MarketData 1 example
+EldoUI_MarketData = {
+	version = 1,
+	made = 1765400520,
+	days = 14,
+	houses = {
+		{ key = "Region-PvE - Horde", at = 1765400400, day = 20432, items = 3, data = [[
+2589,120,500,12,110,130,,125
+2772,,,,,900,950
+14047,30000,4,2,29000,40000,42000,41000,40000,39000
+]] },
+		{ key = "Region-PvE - Neutral", at = 1765396800, day = 20432, items = 1, data = [[
+2589,150,40,2,150,160,155
+]] },
+	},
+}
+-- end
+```
+
+Read: in the Horde house, Linen Cloth (2589) was listed at 120 copper each, 500 units in 12 listings, at 1765400400 (10.12.2025, 21:00 UTC). Its daily lows were 110 copper today (day 20432), 130 yesterday, none the day before, 125 three days ago. Wool Cloth (2772) was not listed in the last scan; its lows were 900 yesterday and 950 the day before.
+
 How conUI reads a line: `price`, `units`, `offers` and the time `at` become the item's last price; without a price in the last scan, the newest daily low stands in, dated to the start of its day. The daily lows join the item's own daily lows (the lower one of each day). Days older than 14 days before today don't count, so old data count fewer days.
 
 ## For developers
