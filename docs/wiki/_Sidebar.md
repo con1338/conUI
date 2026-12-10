@@ -8,6 +8,7 @@
   - [Auction House Sniper](auction-sniper.md)
   - [Crafting Profit](crafting-profit.md)
   - [AH Comparison](ah-comparison.md)
+  - [Auction website](auction-website.md)
 - [Layouts and presets](layouts.md)
 - [conStar](eldostar.md)
 - [My Adventure](my-adventure.md)
