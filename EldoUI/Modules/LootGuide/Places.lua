@@ -321,6 +321,7 @@ local CLASSIC_COMPOSITES = {
 	[710] = 15511, -- Silithid Royalty
 	[715] = 15276, -- Twin Emperors
 	[1121] = 16064, -- The Four Horsemen
+	[3760] = 16101, -- Jarien and Sothos (client tables since 1.60.1.71346)
 }
 
 -- The game can spell a creature's encounter name differently from its
