@@ -227,7 +227,11 @@ local function Strict(path)
 	end
 	if text:find("[=[", 1, true) or text:find("[==[", 1, true) then Problem("another long-bracket level") end
 	local lastKey
-	for head, data in text:gmatch("\n\t\t({ key = [^\n]*, data = %[%[)\n(.-)%]%] },\n") do
+	-- (The pattern takes no LF before a house: two houses in a row share
+	-- the LF between them, and one taking it would hide the next.)
+	local houses, seen = select(2, text:gsub("\n\t\t{ key = ", "")), 0
+	for head, data in text:gmatch("\t\t({ key = [^\n]*, data = %[%[)\n(.-)%]%] },\n") do
+		seen = seen + 1
 		local key, at, day, items = head:match('^{ key = "([^"]+)", at = (%d+), day = (%d+), items = (%d+), data = %[%[$')
 		if not key then Problem("house line: " .. head) else
 			if not key:match("^.+ %- [AHN]%a+$") then Problem("key: " .. key) end
@@ -238,6 +242,7 @@ local function Strict(path)
 			for line in data:gmatch("([^\n]*)\n") do
 				count = count + 1
 				local id = tonumber(line:match("^(%d+),"))
+				if line == "" then Problem(key .. ": an empty line (an empty house is data = [[ LF ]] },)") end
 				local fields = select(2, line:gsub(",", ",")) + 1
 				if not line:match("^%d+,%d*,%d*,%d*[%d,]*$") or line:match(",$") and fields > 4 then
 					Problem(key .. ": line " .. line)
@@ -262,6 +267,7 @@ local function Strict(path)
 			if tonumber(items) ~= count then Problem(("%s: items = %s, lines = %d"):format(key, items, count)) end
 		end
 	end
+	if seen ~= houses then Problem(("%d houses, %d of them in the house form"):format(houses, seen)) end
 	if not lastKey and not path:find("EldoUI_MarketData/Data.lua", 1, true) then Problem("no house found") end
 	return problems
 end
@@ -275,6 +281,33 @@ do
 	Check("example: linen", r and r.l == 120 and r.n == 500 and r.o == 12 and r.d[DAY - 3] == 125)
 	problems = Strict(ROOT .. "EldoUI_MarketData/Data.lua")
 	Check("strict: the placeholder keeps the rules", #problems == 0, table.concat(problems, "; "))
+end
+
+-- Houses without items: make_sample --items 0 writes "data = [[" and
+-- "]] }," on consecutive lines (the contract's empty house), which keeps
+-- the rules and loads; a blank line between them breaks them.
+do
+	local empty = os.tmpname()
+	local ok = os.execute(("python3 %stools/marketdata/make_sample.py %s --items 0 --at %d"):format(ROOT, empty, AT))
+	if ok == 0 or ok == true then
+		local problems = Strict(empty)
+		Check("empty houses: keep the rules", #problems == 0, table.concat(problems, "; "))
+		local handle = io.open(empty, "rb")
+		local text = handle:read("*a")
+		handle:close()
+		Check("empty houses: data = [[ LF ]] },", select(2, text:gsub("items = 0, data = %[%[\n%]%] },\n", "")) == 3)
+		local MDe = NewMD(empty)
+		Check("empty houses: load, no items", MDe.Load() == "ok" and #MDe.Houses() == 3 and #MDe.Keys("Region-PvE - Horde") == 0
+			and MDe.Record("Region-PvE - Horde", 2589) == nil)
+		local blank = io.open(empty, "wb")
+		blank:write((text:gsub("items = 0, data = %[%[\n%]%] },", "items = 0, data = [[\n\n]] },", 1)))
+		blank:close()
+		problems = Strict(empty)
+		Check("empty houses: a blank line breaks the rules", #problems > 0)
+		os.remove(empty)
+	else
+		Check("empty houses: make_sample.py runs", false)
+	end
 end
 
 -- Full size: a sample of 3 x 7,500 items, or the files given.

@@ -61,7 +61,7 @@ def render(items, days, seed, at):
         scanned = at - index * 60
         lines = house_lines(rng, items, days)
         out.append("\t\t{ key = \"%s\", at = %d, day = %d, items = %d, data = [[" % (key, scanned, scanned // 86400, len(lines)))
-        out.append("\n".join(lines))
+        out.extend(lines)  # an empty house: "data = [[" and "]] }," on consecutive lines
         out.append("]] },")
     out.append("\t},")
     out.append("}")
