@@ -59,6 +59,10 @@ DATA = {
         # the recipe spells of crafts[spellID] (their rows start with acquire=;
         # the reagents' item IDs inside a row are not spells)
         ("EldoUI/Data/Forever.lua", r"^\t\t\[(\d+)\]\s*=\s*\{acquire="),
+        # the Talent Planner's nodes ([nodeID] = {spellID, maxRank}) and the
+        # combat simulation's abilities (id = spell ID of the first rank)
+        ("EldoUI/Modules/Talents/Calc/ForeverData.lua", r"=\s*\{(\d+),\s*\d+\}"),
+        ("EldoUI_LootSim/Data.lua", r"\bid\s*=\s*(\d+)"),
     ],
     "taxiNodes": [
         ("EldoUI/Data/Forever.lua", "keys:taxiNodes"),

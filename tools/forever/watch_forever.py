@@ -52,7 +52,10 @@ API_DOCS = "interface/addons/blizzard_apidocumentationgenerated/"
 # The client tables conUI's data comes from. kind: which IDs in conUI's data
 # (refs.DATA) the table's rows stand for; ref: the column holding that ID
 # (default: the key); label: a column to name a row by ("Table:Column" looks
-# it up in another table); key: the column rows are matched by (default ID).
+# it up in another table, by the ref when there is one: a SpellEffect row is
+# named by its spell, "Hemorrhage (16511)"); key: the column rows are matched
+# by (default ID); only: the data files that count for the table (the trainer
+# lists name spells too, but hold no values a SpellEffect row could change).
 TABLES = [
     {"name": "ItemSparse", "kind": "items", "label": "Display_lang",
      "why": "Items: Name, Qualität, Stufen, Bindung, Preise, Werte"},
@@ -78,6 +81,9 @@ TABLES = [
      "why": "Zaubertexte (die Kampfsimulation liest Ränge und Werte daraus)"},
     {"name": "SpellReagents", "key": "SpellID", "kind": "spells", "label": "SpellName:Name_lang",
      "why": "Zutaten der Rezepte (Data/Forever.lua, crafts)"},
+    {"name": "SpellEffect", "kind": "spells", "ref": "SpellID", "label": "SpellName:Name_lang",
+     "only": ["EldoUI/Modules/Talents/Calc/ForeverData.lua", "EldoUI_LootSim/Data.lua"],
+     "why": "Werte der Zauber (Schaden, Prozente; Talentplaner und Kampfsimulation)"},
     {"name": "GlobalStrings", "key": "BaseTag", "kind": "globals", "label": "BaseTag", "why": "Texte des Spiels"},
 ]
 WATCHED = {t["name"].lower(): t for t in TABLES}
@@ -164,11 +170,24 @@ def compare_tables(client, old, new, names, ours, uses):
             continue
         result["name"] = spec["name"]
         result["why"] = spec["why"]
+        # the ID in conUI's data each row stands for (SpellEffect row -> its SpellID)
+        ref = spec.get("ref")
+        ref_of = {}
+        if ref:
+            for header, rows in (before, after):
+                if ref in header and spec.get("key", "ID") in header:
+                    i, j = header.index(spec.get("key", "ID")), header.index(ref)
+                    for r in rows:
+                        if len(r) > max(i, j):
+                            ref_of[r[i]] = r[j]
         # labels
         labels = {}
         label = spec.get("label")
         if label and ":" in label:
             labels = dict(labels_from(label, old), **labels_from(label, new))
+            if ref:
+                labels = {k: "%s (%s)" % (labels[target], target)
+                          for k, target in ref_of.items() if labels.get(target)}
         elif label:
             for header, rows in (before, after):
                 if label in header and spec.get("key", "ID") in header:
@@ -183,19 +202,13 @@ def compare_tables(client, old, new, names, ours, uses):
         kind = spec.get("kind")
         if kind:
             known = uses.globals if kind == "globals" else ours.get(kind, {})
-            ref = spec.get("ref")
-            ref_of = {}
-            if ref:
-                for header, rows in (before, after):
-                    if ref in header and spec.get("key", "ID") in header:
-                        i, j = header.index(spec.get("key", "ID")), header.index(ref)
-                        for r in rows:
-                            if len(r) > max(i, j):
-                                ref_of[r[i]] = r[j]
             for k in touched:
                 target = ref_of.get(k, k) if ref else k
-                if target in known:
-                    result["ours"][k] = known[target]
+                files = known.get(target)
+                if files and spec.get("only"):
+                    files = [f for f in files if f in spec["only"]]
+                if files:
+                    result["ours"][k] = files
         out.append(result)
     return out, problems
 
