@@ -283,6 +283,7 @@ Modules\TooltipInfo.lua
 Modules\TooltipServices.lua
 Modules\Upgrades.lua
 Modules\MobInfo.lua
+Modules\MarketData.lua
 Modules\Arbitrage.lua
 Modules\CraftProfit.lua
 Modules\Auction.lua

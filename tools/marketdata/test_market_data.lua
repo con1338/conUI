@@ -1,0 +1,208 @@
+-- Offline test of the server prices (EldoUI/Modules/MarketData.lua) and
+-- the data file EldoUI_MarketData/Data.lua. Run from the repository root:
+--   lua5.1 tools/marketdata/test_market_data.lua [Data.lua ...]
+-- Checked:
+--   * the placeholder that ships with conUI reads as "empty", a newer
+--     format as "old", anything else as "bad"
+--   * the hand-written fixture (tools/marketdata/fixtures/Data.lua): every
+--     field of a record, an item not listed in the last scan, the caged pet
+--     item and string keys (pets, never server data), unknown items, a
+--     house key that isn't a market key
+--   * Merge: the newer last price wins, a tie keeps your own, each day's low
+--     is the lower one, neither record changes
+--   * the bargain list: thresholds, read in steps the same as at once, old
+--     data count fewer days
+--   * a full-size file (3 houses x 7,500 items x 14 days, from
+--     make_sample.py) or the files named on the command line (a real one
+--     from the price server): it loads, every line becomes a record, and
+--     the load time and memory are printed (Lua 5.1 here, not the game)
+local ROOT = (arg and arg[0] or ""):match("^(.-)tools/marketdata/") or "./"
+local passed, failed = 0, 0
+local function Check(name, ok, detail)
+	if ok then
+		passed = passed + 1
+	else
+		failed = failed + 1
+		print("FAIL " .. name .. (detail ~= nil and (": " .. tostring(detail)) or ""))
+	end
+end
+
+-- The companion addon as the game would load it: its toc's file, read when
+-- LoadAddOn is called.
+local addonFile
+C_AddOns = {
+	GetAddOnInfo = function(name) if name == "EldoUI_MarketData" and addonFile then return name, "", "", true, nil end end,
+	LoadAddOn = function(name)
+		if name ~= "EldoUI_MarketData" or not addonFile then return false, "MISSING" end
+		local chunk = assert(loadfile(addonFile))
+		chunk()
+		return true
+	end,
+}
+function InCombatLockdown() return false end
+
+local function NewMD(file)
+	addonFile = file
+	EldoUI_MarketData = nil
+	local E = {}
+	assert(loadfile(ROOT .. "EldoUI/Modules/MarketData.lua"))("EldoUI", E)
+	return E.MarketData
+end
+
+-- The placeholder conUI ships.
+do
+	local MD = NewMD(ROOT .. "EldoUI_MarketData/Data.lua")
+	Check("placeholder: empty", MD.Load() == "empty", MD.Status())
+	Check("placeholder: not ready", not MD.Ready() and MD.Record("Region-PvE - Horde", 2589) == nil)
+	Check("placeholder: the global is dropped", EldoUI_MarketData == nil)
+	MD = NewMD(nil)
+	Check("missing addon", MD.Load() == "missing", MD.Status())
+	MD = NewMD(nil)
+	Check("version 2 is old", MD.Adopt({ version = 2, houses = {} }) == "old")
+	Check("not a table is bad", MD.Adopt("x") == "bad")
+	Check("no version is bad", MD.Adopt({ houses = {} }) == "bad")
+end
+
+-- The fixture.
+local DAY, AT = 20432, 1765400400
+local MD = NewMD(ROOT .. "tools/marketdata/fixtures/Data.lua")
+Check("fixture: ok", MD.Load() == "ok", MD.Status())
+local HORDE, NEUTRAL = "Region-PvE - Horde", "Region-PvE - Neutral"
+do
+	local houses = MD.Houses()
+	Check("fixture: two houses (the bad key left out)", #houses == 2 and houses[1].key == HORDE and houses[2].key == NEUTRAL, #houses)
+	Check("fixture: made", MD.Made() == 1765400500)
+	Check("fixture: at", MD.At(HORDE) == AT and MD.At(NEUTRAL) == 1765396800)
+	local r = MD.Record(HORDE, 2589)
+	Check("record: last price", r and r.l == 120 and r.t == AT and r.n == 500 and r.o == 12 and r.server == true)
+	Check("record: days", r and r.d[DAY] == 110 and r.d[DAY - 1] == 130 and r.d[DAY - 2] == nil and r.d[DAY - 3] == 125)
+	Check("record: lowest", r and r.m == 110)
+	Check("record: the same table again", MD.Record(HORDE, 2589) == r)
+	local unlisted = MD.Record(HORDE, 2772)
+	Check("record: not listed in the last scan", unlisted and unlisted.l == 900 and unlisted.t == (DAY - 1) * 86400
+		and unlisted.n == nil and unlisted.d[DAY - 2] == 950 and unlisted.m == 900)
+	Check("record: Lowest only for the last scan", MD.Lowest(HORDE, 2589) == 120 and MD.Lowest(HORDE, 2772) == nil)
+	Check("record: caged pets never", MD.Record(HORDE, 82800) == nil)
+	Check("record: string keys never", MD.Record(HORDE, "p1234") == nil and MD.Record(HORDE, "2589") == nil)
+	Check("record: unknown item", MD.Record(HORDE, 99999) == nil and MD.Record(HORDE, 1.5) == nil)
+	Check("record: unknown market", MD.Record("Region-PvE - Alliance", 2589) == nil)
+	Check("record: other house", MD.Record(NEUTRAL, 2589).l == 150)
+	local keys = MD.Keys(HORDE)
+	table.sort(keys)
+	Check("keys: without the pet cage", table.concat(keys, ",") == "2589,2772,4306,14047", table.concat(keys, ","))
+end
+
+-- Merge.
+do
+	local function Copy(t)
+		local out = {}
+		for k, v in pairs(t) do out[k] = type(v) == "table" and Copy(v) or v end
+		return out
+	end
+	local function Same(a, b)
+		for k, v in pairs(a) do
+			if type(v) == "table" then if type(b[k]) ~= "table" or not Same(v, b[k]) then return false end
+			elseif b[k] ~= v then return false end
+		end
+		for k in pairs(b) do if a[k] == nil then return false end end
+		return true
+	end
+	local server = MD.Record(HORDE, 2589)
+	local serverBefore = Copy(server)
+	-- Your own price from after the server's scan stays.
+	local newer = { l = 140, t = AT + 600, n = 3, d = { [DAY] = 140, [DAY - 5] = 90 }, m = 90 }
+	local newerBefore = Copy(newer)
+	local m = MD.Merge(newer, server)
+	Check("merge: your newer price wins", m.l == 140 and m.t == AT + 600 and m.n == 3 and not m.server)
+	Check("merge: the lower low of each day", m.d[DAY] == 110 and m.d[DAY - 1] == 130 and m.d[DAY - 3] == 125 and m.d[DAY - 5] == 90)
+	Check("merge: lowest of all days", m.m == 90)
+	Check("merge: your record unchanged", Same(newer, newerBefore))
+	Check("merge: the server's record unchanged", Same(server, serverBefore))
+	-- An older price of yours: the server's is newer.
+	local older = { l = 100, t = AT - 7200, d = { [DAY] = 100 }, m = 100 }
+	m = MD.Merge(older, server)
+	Check("merge: the server's newer price wins", m.l == 120 and m.t == AT and m.n == 500 and m.server == true)
+	Check("merge: your lower low of today stays", m.d[DAY] == 100 and m.m == 100)
+	-- A tie keeps your own.
+	m = MD.Merge({ l = 99, t = AT, d = {} }, server)
+	Check("merge: a tie keeps your own", m.l == 99 and not m.server)
+	Check("merge: only one side", MD.Merge(nil, server) == server and MD.Merge(newer, nil) == newer)
+end
+
+-- Bargains.
+do
+	local today = DAY
+	local done, list = MD.Bargains({ market = HORDE, percent = 80, minDays = 5, minCopper = 0, window = 14, today = today })
+	Check("bargains: done at once", done)
+	Check("bargains: 14047 at 75 % of 40000", #list == 1 and list[1].itemID == 14047 and list[1].usual == 40000 and list[1].saving == 10000
+		and list[1].days == 6, #list)
+	_, list = MD.Bargains({ market = HORDE, percent = 70, minDays = 5, minCopper = 0, today = today })
+	Check("bargains: not at 70 %", #list == 0)
+	_, list = MD.Bargains({ market = HORDE, percent = 80, minDays = 7, minCopper = 0, today = today })
+	Check("bargains: too few days", #list == 0)
+	_, list = MD.Bargains({ market = HORDE, percent = 80, minDays = 5, minCopper = 50000, today = today })
+	Check("bargains: too cheap", #list == 0)
+	-- Ten days later only the 4 newest of the server's days count.
+	_, list = MD.Bargains({ market = HORDE, percent = 80, minDays = 5, minCopper = 0, window = 14, today = today + 10 })
+	Check("bargains: old data count fewer days", #list == 0)
+	_, list = MD.Bargains({ market = HORDE, percent = 80, minDays = 3, minCopper = 0, window = 14, today = today + 11 })
+	Check("bargains: 3 days left of old data", #list == 1 and list[1].days == 3, #list)
+	-- In steps of one line.
+	local state, rounds = { market = HORDE, percent = 80, minDays = 5, minCopper = 0, today = today, budget = 1 }, 0
+	repeat
+		rounds = rounds + 1
+		done, list = MD.Bargains(state)
+	until done or rounds > 50
+	Check("bargains: in steps the same", done and #list == 1 and list[1].itemID == 14047 and rounds >= 5, rounds)
+end
+
+-- Full size: a sample of 3 x 7,500 items, or the files given.
+local files = {}
+for index = 1, #arg do files[#files + 1] = arg[index] end
+if #files == 0 then
+	local out = os.tmpname()
+	local ok = os.execute(("python3 %stools/marketdata/make_sample.py %s --at %d"):format(ROOT, out, AT))
+	if ok == 0 or ok == true then files[1] = out else print("make_sample.py did not run; full-size check skipped") end
+end
+for _, file in ipairs(files) do
+	local handle = io.open(file, "rb")
+	local size = handle and handle:seek("end")
+	if handle then handle:close() end
+	collectgarbage("collect")
+	local before = collectgarbage("count")
+	MD = NewMD(file)
+	local started = os.clock()
+	local status = MD.Load()
+	local loaded = os.clock() - started
+	collectgarbage("collect")
+	local memory = collectgarbage("count") - before
+	Check("full size: loads " .. file, status == "ok", status)
+	local houses = MD.Houses()
+	local lines = 0
+	started = os.clock()
+	for _, house in ipairs(houses) do
+		local index = MD.Index(MD.House(house.key))
+		local count, bad = 0, 0
+		for id in pairs(index) do
+			count = count + 1
+			if id ~= 82800 and not MD.Record(house.key, id) then bad = bad + 1 end
+		end
+		lines = lines + count
+		Check("full size: " .. house.key .. " lines = items", not house.count or house.count == count, ("%s / %s"):format(count, house.count))
+		Check("full size: " .. house.key .. " every line a record", bad == 0, bad)
+	end
+	local recordTime = os.clock() - started
+	started = os.clock()
+	local found = 0
+	for _, house in ipairs(houses) do
+		local _, list = MD.Bargains({ market = house.key, percent = 70, minDays = 5, minCopper = 20000, today = math.floor(house.at / 86400) })
+		found = found + #list
+	end
+	local bargainTime = os.clock() - started
+	print(("market data %s: %.0f KB, %d houses, %d items; load %.1f ms, %.0f KB in memory; every record %.0f ms; bargains %.0f ms (%d)")
+		:format(file:match("[^/]+$"), (size or 0) / 1024, #houses, lines, loaded * 1000, memory, recordTime * 1000, bargainTime * 1000, found))
+	if file ~= arg[1] and not arg[1] then os.remove(file) end
+end
+
+print(("Market data: %d passed, %d failed"):format(passed, failed))
+if failed > 0 then os.exit(1) end

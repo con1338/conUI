@@ -137,6 +137,8 @@ check_tests() {
 	lua5.1 tools/auction/test_scan_export.lua || bad+=("$name")
 	name="Auction House: the house of a visit (a goblin auctioneer's nil faction is the neutral house)"; step "$name"
 	lua5.1 tools/auction/test_read_house.lua || bad+=("$name")
+	name="Auction House: prices from the server (EldoUI_MarketData: the placeholder, the file format, merging with your own prices, bargains, a full-size file)"; step "$name"
+	lua5.1 tools/marketdata/test_market_data.lua || bad+=("$name")
 	name="Bags: EldoUI's bag window never runs the game's bag code (F24)"; step "$name"
 	lua5.1 tools/bags/test_game_bag_code.lua || bad+=("$name")
 	name="Bags: the bag window's box in Combat mode, under the other boxes"; step "$name"
@@ -211,6 +213,9 @@ check_load() {
 	[ "${PIPESTATUS[0]}" -eq 0 ] || result=1
 	step "Auction House: the AH Comparison tab drawn offline (overview, ranking, scan, buy list, Sell here)"
 	lua5.1 tools/harness/load_eldoui.lua --extra tools/auction/compare_page_smoke.lua | grep "page smoke"
+	[ "${PIPESTATUS[0]}" -eq 0 ] || result=1
+	step "Auction House: prices from the server in the module (readers, own prices kept, nothing saved, option off, Sniper bargains)"
+	lua5.1 tools/harness/load_eldoui.lua --extra tools/marketdata/auction_smoke.lua | grep "market data smoke"
 	[ "${PIPESTATUS[0]}" -eq 0 ] || result=1
 	step "The offline start catches a broken module"
 	lua5.1 tools/harness/test_harness.lua || result=1

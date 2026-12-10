@@ -50,3 +50,7 @@ The game writes the text as a Lua string: `\"` for a quote, `\\` for a backslash
 | `items` | One row per item, sorted by item ID: item ID, name (`null` when nothing knew it: the scan names an item only when the game has seen it before, so conUI fills the gaps from the game's item cache and its loot data, asks the game for the rest and writes the names that arrive before the reload), quality (0 grey to 5 orange, or `null`), the lowest unit buyout in copper, the units listed and the number of listings. Every seller counts, you too. Listings with a bid only and caged battle pets are left out. |
 
 No character name, account name or anything else about you is in the text.
+
+## The other way: prices from the website
+
+The same program can bring prices back: it fetches the server's latest scans of every auction house and writes them into the folder `EldoUI_MarketData`, which conUI reads at login or after `/reload`. See [Prices from the server](auction-market-data.md) for what conUI does with them and the file's format.

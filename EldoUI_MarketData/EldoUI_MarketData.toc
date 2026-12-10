@@ -1,0 +1,13 @@
+## Interface: 16001
+## Title: |cff33aaffcon|rUI Market Data
+## Notes: Auction prices from your price server, written into Data.lua by a program on your PC. conUI loads it at login when "Prices from the server" is on. Ships empty.
+## Author: Eldodeldo
+## Version: 1.0.0
+## Group: EldoUI
+## Category: User Interface
+## IconTexture: Interface\AddOns\EldoUI\Media\Textures\EldoIcon.tga
+## Dependencies: EldoUI
+## LoadOnDemand: 1
+## X-Format: 1 (docs/wiki/auction-market-data.md in the conUI repository)
+
+Data.lua

@@ -53,6 +53,11 @@ For a commodity the Sniper takes the cheapest units, row by row, the way the auc
 - One search at a time, at most one every **Sniper search interval** seconds (5 to start, at least 2; the game allows 100 searches a minute).
 - Each search also waits for the game's auction house throttle, and a search of your own (Quick Sell's price check, Cancel Undercut's scan) always goes first.
 - The Sniper stops when you click Stop, when the auction house closes, or when the module is switched off. It does not start again by itself.
+- With [prices from the server](auction-market-data.md) for this auction house, items the server's last scan listed at or under their limit are searched first; the others get one search in four, since the server's prices are an hour or more old. A watched item's tooltip in the list shows the server's last price. Without server data the Sniper searches round its list.
+
+## Server bargains
+
+With [prices from the server](auction-market-data.md), **Server bargains** next to *Hits* switches the list to items the server's last scan of this house shows well under their usual price: at most 70 % of it, with at least 5 daily lows and a usual unit price of at least 2 gold (Auction House settings, *Prices from the server*). The biggest savings per unit come first. A click on one puts it on the Sniper with your starting limit, Snipe on, and searches it once if the throttle allows; a right-click opens its limit editor. You buy only after that search in the game, with a click or the Sniper key, one press per step, as for every hit. **Hits** switches back. The age of the server's data shows at the bottom right of the tab, in orange once it is older than 3 hours.
 
 ## Full scan from the Sniper tab
 

@@ -449,6 +449,16 @@ local function NewWorld()
 	local M = { active = true, db = { compareMinMargin = 20, compareMinSilver = 20, compareMaxQty = 20, compareMaxGold = 100,
 		compareMaxAge = 24, compareUnsure = false, compareCandidates = 40, compareInterval = 2, duration = 2 } }
 	function M.SetStatus(_, text) w.status = text; w.statuses[#w.statuses + 1] = text end
+	-- Without server prices the read-only view is the saved prices, and the
+	-- keys are theirs (EldoUI/Modules/MarketData.lua adds the server's).
+	M.Server = {
+		View = function(market) w.store.prices[market] = w.store.prices[market] or {}; return w.store.prices[market] end,
+		Keys = function(market)
+			local keys = {}
+			for key in pairs(w.store.prices[market] or {}) do keys[#keys + 1] = key end
+			return keys
+		end,
+	}
 	function M.Visit() return w.visit end
 	function M.Houses() if w.houses then return w.houses[1], w.houses[2] end end
 	function M.MarketOf(kind) return "Realm - " .. kind end
