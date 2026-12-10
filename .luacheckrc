@@ -16,7 +16,7 @@ ignore = { "2", "3", "4", "5", "6" }
 -- Globals EldoUI writes on purpose.
 globals = {
 	"EldoUI",                                     -- Core/Init.lua: the addon table for plugins
-	"EldoUIDB", "EldoUIErrorsDB", "EldoUIMessagesDB", -- SavedVariables
+	"EldoUIDB", "EldoUIErrorsDB", "EldoUIMessagesDB", "EldoUIAuctionExport", -- SavedVariables
 	"EldoUI_GuideData", "EldoUI_LootData",        -- companion data addons
 	"SLASH_ELDOUI1", "SLASH_ELDOUI2", "SLASH_ELDOUI3",
 	"EldoUI_OnAddonCompartmentClick", "EldoUI_OnAddonCompartmentEnter", "EldoUI_OnAddonCompartmentLeave",

@@ -98,6 +98,7 @@ local M = E:NewModule("Auction", {
 		compareUnsure = false,      -- buy also without a usual price there, and weapons and armor
 		compareCandidates = 40,     -- the most items one check searches
 		compareInterval = 2,        -- seconds between two searches of a check (at least 2)
+		exportScans = false,        -- keep each full scan as JSON for your own website (EldoUIAuctionExport)
 		underprice = 40,
 		rememberPrice = true,       -- use your last posted price when nobody else sells the item
 		defaultTab = "none",        -- open on this EldoUI tab, stored as: none, Shopping, Selling, Cancelling, Sniper, Crafting, Compare (spelling: ok)
@@ -302,12 +303,19 @@ end
 --   vendorItems[itemID] = true: the player buys it at a vendor (Crafting
 --                        Profit never puts it on a buy list)
 --   fullScan, fullScanInfo[realm] = the last full scan and when it ran
+-- EldoUIAuctionExport[realm] (its own saved variable, only with "Save full
+-- scans for a website" on) = the last whole full scan of each house as
+-- JSON text, which a program on your PC sends to your own website after
+-- the game wrote the file (section "Website export" below).
 -- The Profession Planner adds shopping lists to `lists`; the Alts window
 -- and the bags read `chars`. Store() fills a missing part and never
 -- replaces one that is there.
 ---------------------------------------------------------------------------
 E:RegisterStore("auction", { owner = "Auction",
 	shape = "prices, posted and history per realm (other auction houses packed); lists, recent searches, favorites, recipes and watch targets; chars and known recipes per character" })
+-- Its title, shown translated: L["Full scans for your website"]
+E:RegisterStore("EldoUIAuctionExport", { savedVariable = "EldoUIAuctionExport", owner = "Auction", title = "Full scans for your website",
+	shape = "the last whole full scan of each auction house as JSON text, while Save full scans for a website is on" })
 
 local function Store()
 	EldoUIDB.auction = EldoUIDB.auction or {}
@@ -541,10 +549,12 @@ end
 M.RealmKey, M.PackHouse, M.UnpackHouse, M.PackOthers = RealmKey, PackHouse, UnpackHouse, PackOthers
 
 -- Logout: with the module off, this house is packed too (the module
--- on keeps it as it is, for the next visit).
+-- on keeps it as it is, for the next visit). The website export leaves
+-- the file when the module or its switch is off.
 function M.PackAtLogout()
 	local market = RealmKey()
 	if market and not M.active then PackHouse(market) end
+	if not (M.active and M.db and M.db.exportScans) then EldoUIAuctionExport = nil end
 end
 
 -- These run whether the module is on or off.
@@ -2724,6 +2734,81 @@ function M:LastFullScanInfo()
 	return info and info[RealmKey()]
 end
 
+---------------------------------------------------------------------------
+-- Website export (Save full scans for a website): each whole full scan
+-- is kept as one JSON text in EldoUIAuctionExport[market], the newest
+-- of each house. An addon can't send anything or write a file; the game
+-- writes the saved file at a reload, logout or exit, and a program on
+-- the player's PC sends the text on from there. So after a scan the
+-- reload question offers to write it now (a secure /reload button: one
+-- click of the player, never an automatic reload).
+--   {"v":1,"house":"<market>","kind":"Neutral","at":<unix time>,
+--    "listings":<rows read>,
+--    "items":[[itemID,"name" or null,quality or null,lowest unit buyout,
+--              units listed,listings],...]}
+-- Units and listings count every seller, you too. Caged battle pets
+-- (keys "p<species>") are left out.
+---------------------------------------------------------------------------
+do -- the website export's own locals
+	local EXPORT_VERSION = 1
+
+	local function JSONText(text)
+		return '"' .. text:gsub('[%c"\\]', function(c)
+			if c == '"' then return '\\"' end
+			if c == "\\" then return "\\\\" end
+			return ("\\u%04x"):format(c:byte())
+		end) .. '"'
+	end
+	M.JSONText = JSONText
+
+	-- A scan's counts while it is read (nil: the switch is off).
+	function M.NewScanExport()
+		if not (M.db and M.db.exportScans) then return nil end
+		return { units = {}, offers = {}, names = {}, quality = {} }
+	end
+
+	-- One listing of the scan with a unit buyout: `count` units of `key`.
+	function M.CountExport(export, key, name, quality, count)
+		if type(key) ~= "number" then return end
+		export.units[key] = (export.units[key] or 0) + count
+		export.offers[key] = (export.offers[key] or 0) + 1
+		if export.names[key] == nil and type(name) == "string" and name ~= "" and not IsSecret(name) then
+			export.names[key] = name
+			if type(quality) == "number" and not IsSecret(quality) then export.quality[key] = quality end
+		end
+	end
+
+	-- The JSON text of a whole scan: `batch` holds the lowest unit buyout
+	-- of each item (as saved), `export` the counts above.
+	function M.ScanExportText(market, at, listings, batch, export)
+		local keys = {}
+		for key, price in pairs(batch) do
+			if type(key) == "number" and type(price) == "number" then keys[#keys + 1] = key end
+		end
+		table.sort(keys)
+		local rows = {}
+		for index, key in ipairs(keys) do
+			local name, quality = export.names[key], export.quality[key]
+			rows[index] = ("[%.0f,%s,%s,%.0f,%.0f,%.0f]"):format(key, name and JSONText(name) or "null",
+				quality and ("%.0f"):format(quality) or "null", batch[key], export.units[key] or 0, export.offers[key] or 0)
+		end
+		return ('{"v":%d,"house":%s,"kind":%s,"at":%.0f,"listings":%.0f,"items":[%s]}'):format(EXPORT_VERSION,
+			JSONText(market), JSONText(market:match(" %- (%a+)$") or ""), at, listings or 0, table.concat(rows, ","))
+	end
+
+	-- Keeps a whole scan for the website and asks for the reload that
+	-- writes it to the saved file.
+	function M.SaveScanExport(scan)
+		local market = scan.results and scan.results.market
+		if not (scan.export and market) then return end
+		local ok, text = pcall(M.ScanExportText, market, time(), scan.count, scan.batch, scan.export)
+		if not ok or type(text) ~= "string" then return end
+		if type(EldoUIAuctionExport) ~= "table" then EldoUIAuctionExport = {} end
+		EldoUIAuctionExport[market] = text
+		E:ShowReloadPrompt(L["The full scan is saved for your website. It reaches the saved file at the next reload, logout or exit: reload now to send it."])
+	end
+end
+
 -- Saves what a scan read (all of it, or the part read so far).
 local function FinishScan(scan, partial)
 	local items = scan.items or 0
@@ -2735,6 +2820,9 @@ local function FinishScan(scan, partial)
 		Deals:FinishResults(scan.results, "scan")
 		-- The listings of this visit for the AH Comparison (a whole scan only).
 		if scan.depth then Compare:OnScanDepth(scan.results.market, scan.depth) end
+		-- Only a whole scan goes to the website: a part would look like
+		-- items that sold out.
+		M.SaveScanExport(scan)
 	end
 	return items
 end
@@ -2761,6 +2849,7 @@ local function ReadReplicate()
 				if not known then scan.items = scan.items + 1 end
 				scan.batch[key] = unit
 			end
+			if scan.export and unit > 0 then M.CountExport(scan.export, key, name, quality, count) end
 			-- Other sellers' units (the competition) and, for the AH
 			-- Comparison's candidates, their listings of this visit. The
 			-- owner can be nil for a row the game has not filled yet (and
@@ -2822,7 +2911,7 @@ function M:OnReplicateList()
 	local me = E.PlainCall(UnitName, "player")
 	fullScan = { index = 0, count = count, batch = {}, items = 0, results = results, units = {},
 		me = type(me) == "string" and me or nil, depthKeys = depthKeys, depth = depthKeys and {} or nil,
-		baseline = PriceDB(results.market), targets = Deals:WatchTargets() or {} }
+		baseline = PriceDB(results.market), targets = Deals:WatchTargets() or {}, export = M.NewScanExport() }
 	if count == 0 then
 		fullScan = nil
 		Deals:FinishResults(results, "scan")
@@ -9776,6 +9865,8 @@ M.options = {
 		M:Print(L["Recipes forgotten."])
 	end },
 	{ type = "description", label = "Full scan (Shopping List, Sniper and AH Comparison tabs) asks the auction house for every listing at once. The game allows it once every 15 minutes, and it waits while a Sniper purchase is open." },
+	{ type = "toggle", key = "exportScans", label = "Save full scans for a website",
+		desc = "Keeps the last whole full scan of each auction house in the saved file: every item with its lowest unit price, units and listings. A program on your PC can send it on to a website of your own; an addon can't send anything itself. The game writes the file at a reload, logout or exit, so after each scan EldoUI offers a reload. About 300 KB per house; off removes it at the next logout." },
 	{ type = "header", label = "Look" },
 	{ type = "range", unit = "px", key = "rowHeight", label = "Row height", min = 16, max = 28, step = 1, desc = "Height of every list row." },
 	{ type = "range", unit = "px", key = "iconSize", label = "Bag icon size (Quick Sell)", min = 26, max = 48, step = 1, desc = "Size of the item icons in the Quick Sell tab." },

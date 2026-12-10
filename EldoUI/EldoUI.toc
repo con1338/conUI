@@ -9,7 +9,7 @@
 ## AddonCompartmentFunc: EldoUI_OnAddonCompartmentClick
 ## AddonCompartmentFuncOnEnter: EldoUI_OnAddonCompartmentEnter
 ## AddonCompartmentFuncOnLeave: EldoUI_OnAddonCompartmentLeave
-## SavedVariables: EldoUIDB, EldoUIErrorsDB
+## SavedVariables: EldoUIDB, EldoUIErrorsDB, EldoUIAuctionExport
 ## SavedVariablesPerCharacter: EldoUIMessagesDB
 ## Category: User Interface
 ## OptionalDeps: LibSharedMedia-3.0, SharedMedia, WeakAuras_SharedMedia, SharedMediaAdditionalFonts, BigWigs, DBM-Core, DBM-StatusBarTimers
