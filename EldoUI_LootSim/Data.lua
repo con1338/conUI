@@ -15,8 +15,9 @@
 --             channel, finisher (combo points), buff
 --   school    physical, holy, fire, nature, frost, shadow, arcane
 --   hitType   ranged selects the ranged miss table for a direct spell
---   weapon    adds a weapon swing (mult = share of it), normalized = uses
---             the normalized weapon speed
+--   weapon    adds a weapon swing (mult = share of it, daggerMult = the share
+--             with a dagger in the main hand), normalized = uses the
+--             normalized weapon speed
 --   bonus     flat damage on top of the weapon; apPct = percent of attack power
 --   min, max  damage of a spell (dot: total over the duration)
 --   cost      rage, energy or mana; cd = cooldown, cast = cast time (s)
@@ -76,7 +77,8 @@ D.SPELLS = {
 	ROGUE = {
 		sinisterStrike = { id = 1752, kind = "melee", school = "physical", weapon = true, normalized = true, bonus = 68, cost = 45, builder = true, parse = "first" },
 		backstab = { id = 53, kind = "melee", school = "physical", weapon = true, normalized = true, mult = 1.5, bonus = 225, cost = 60, builder = true, dagger = true, parse = "afterPercent" },
-		hemorrhage = { id = 16511, kind = "melee", school = "physical", weapon = true, normalized = true, cost = 35, builder = true },
+		-- Client tables 1.60.1.71346: spell 16511 effect 3 (145 % weapon damage), effect 4 (210 % with a dagger).
+		hemorrhage = { id = 16511, kind = "melee", school = "physical", weapon = true, normalized = true, mult = 1.45, daggerMult = 2.1, cost = 35, builder = true },
 		ambush = { id = 8676, kind = "melee", school = "physical", weapon = true, normalized = true, mult = 2.5, bonus = 290, cost = 60, builder = true, dagger = true, opener = true, parse = "afterPercent" },
 		eviscerate = { id = 2098, kind = "finisher", school = "physical", cost = 35, perPoint = { { 224, 332 }, { 394, 502 }, { 564, 672 }, { 734, 842 }, { 904, 1012 } } },
 		sliceAndDice = { id = 5171, kind = "buff", school = "physical", cost = 25, finisher = true, haste = 0.2, base = 6, perPoint = 3 },
@@ -239,7 +241,8 @@ D.TALENTS = {
 		["Ranged Weapon Specialization"] = { dmg = { "ranged", 0.01 } },
 		["Barrage"] = { dmg = { "spell:multiShot", 0.05 }, dmg2 = { "spell:aimedShot", 0.05 } },
 		-- WoW: Forever's own (client tables of 1.60.1.70862, per rank).
-		["Lone Wolf"] = { special = "loneWolf", per = 0.2 },
+		-- Lone Wolf: one rank, spell 415370 effect 1, 15 % since 1.60.1.71346 (20 % before).
+		["Lone Wolf"] = { special = "loneWolf", per = 0.15 },
 		["Focused Fire"] = { special = "focusedFire", per = 0.01 },
 		["Rapid Killing"] = { cd = { "spell:rapidFire", 60 } },
 		["Careful Aim"] = { special = "carefulAim", per = 0.2 },
@@ -284,7 +287,9 @@ D.TALENTS = {
 		["Lightning Mastery"] = { cast = { "spell:lightningBolt", 0.2 }, cast2 = { "spell:chainLightning", 0.2 } },
 		["Flurry"] = { special = "flurry", values = { 0.1, 0.15, 0.2, 0.25, 0.3 } },
 		["Elemental Weapons"] = { special = "windfuryAP", per = 0.1333 },
-		["Call of Thunder"] = { critChance = { "spell:lightningBolt", 1 }, critChance2 = { "spell:chainLightning", 1 } },
+		-- Client tables 1.60.1.71346: spell 16120, one rank. Effect 0 is +5 % crit for Lightning Bolt and
+		-- Chain Lightning; effect 1 (new in this build, -50 % Mana) is in the cost the reader takes from the game.
+		["Call of Thunder"] = { critChance = { "spell:lightningBolt", { 5 } }, critChance2 = { "spell:chainLightning", { 5 } } },
 	},
 	DRUID = {
 		["Shredding Attacks"] = { cost = { "spell:shred", 6 } },

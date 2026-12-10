@@ -121,6 +121,8 @@ check_tests() {
 	[ "${PIPESTATUS[0]}" -eq 0 ] || bad+=("$name")
 	name="Loot Sim: Judgement rolls as a ranged attack"; step "$name"
 	lua5.1 tools/lootsim/test_judgement.lua || bad+=("$name")
+	name="Loot Sim: WoW: Forever values of build 1.60.1.71346 (Hemorrhage, Lone Wolf, Call of Thunder)"; step "$name"
+	lua5.1 tools/lootsim/test_forever_values.lua || bad+=("$name")
 	name="Auction House: Blizzard's screens come back under EldoUI's pages (F22)"; step "$name"
 	lua5.1 tools/auction/test_native_screens.lua || bad+=("$name")
 	name="Auction House: the Sniper (limits, throttle, stop on close, one step per press, price check, posting again)"; step "$name"
