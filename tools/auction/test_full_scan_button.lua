@@ -139,6 +139,8 @@ local function NewWorld()
 		Show = function() end,
 	}
 	local M = { current = "Sniper" }
+	-- Without server prices the read-only view is the saved prices.
+	M.Server = { View = function() return {} end }
 	function M.SetStatus(_, text) w.status = text; w.statuses[#w.statuses + 1] = text end
 	w.M = M
 	local Sniper = { sent = {} }

@@ -220,6 +220,8 @@ local function NewWorld(market, on)
 		return button
 	end
 	local M = { current = "Shopping", db = { exportScans = on }, active = true }
+	-- Without server prices the read-only view is the saved prices.
+	M.Server = { View = function() return {} end }
 	function M.SetStatus(_, text) w.status = text end
 	w.M = M
 	w.store = {}

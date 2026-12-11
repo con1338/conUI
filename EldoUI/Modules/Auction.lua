@@ -99,6 +99,11 @@ local M = E:NewModule("Auction", {
 		compareCandidates = 40,     -- the most items one check searches
 		compareInterval = 2,        -- seconds between two searches of a check (at least 2)
 		exportScans = false,        -- keep each full scan as JSON for your own website (EldoUIAuctionExport)
+		-- Prices from a price server (EldoUI_MarketData, written by a program on your PC)
+		marketData = true,          -- read them; off: only your own prices count
+		serverDealPercent = 70,     -- a server bargain lies at or under this percent of its usual price
+		serverDealDays = 5,         -- and has at least this many daily lows
+		serverDealGold = 2,         -- and a usual unit price of at least this much gold
 		underprice = 40,
 		rememberPrice = true,       -- use your last posted price when nobody else sells the item
 		defaultTab = "none",        -- open on this EldoUI tab, stored as: none, Shopping, Selling, Cancelling, Sniper, Crafting, Compare (spelling: ok)
@@ -548,6 +553,176 @@ end
 
 M.RealmKey, M.PackHouse, M.UnpackHouse, M.PackOthers = RealmKey, PackHouse, UnpackHouse, PackOthers
 
+---------------------------------------------------------------------------
+-- Server prices (Modules/MarketData.lua): a read-only layer in front of
+-- the saved prices. A program on the PC writes EldoUI_MarketData\Data.lua
+-- from a price server; it loads with a login or /reload. Reading code asks
+-- M.Server.View(market) instead of PriceDB(market) and gets, per key, the
+-- saved record merged with the server's (MarketData.Merge): the newer last
+-- price wins (a price of your own seen after the server's scan stays
+-- yours), each day's low is the lower of both. Nothing of it is ever
+-- written: SavePrice and the packing only see PriceDB, so the saved
+-- variables hold what your own searches and scans brought, no more. Only
+-- item IDs have server data; a caged pet ("p<species>") never does. With
+-- "Prices from the server" off, PriceView is PriceDB.
+---------------------------------------------------------------------------
+-- (A field of M, not a local: this file's main function is at Lua 5.1's
+-- limit of 200 locals and its registers.)
+M.Server = {
+	MD = E.MarketData,
+	OLD = 3 * 3600,                                 -- seconds; older server data get a warning
+	merged = setmetatable({}, { __mode = "k" }),    -- own record -> { server, merged }
+	views = {},
+}
+
+function M.Server.On()
+	return M.Server.MD ~= nil and M.db ~= nil and M.db.marketData ~= false and M.Server.MD.Ready()
+end
+M.ServerOn = M.Server.On
+
+-- The saved prices of a market as they are, without making an empty table.
+function M.Server.Own(market)
+	if type(market) ~= "string" then return end
+	UnpackHouse(market)
+	local db = Store().prices[market]
+	if type(db) == "table" and (not canaccesstable or canaccesstable(db)) then return db end
+end
+
+function M.Server.Record(market, key)
+	local db = M.Server.Own(market)
+	local own = db and db[key]
+	local server = M.Server.On() and M.Server.MD.Record(market, key)
+	if not server then return own end
+	if IsSecret(own) or type(own) ~= "table" or (canaccesstable and not canaccesstable(own)) then return server end
+	-- A server time ahead of this PC's clock doesn't beat your own price;
+	-- once the clock passes it, the merge is made again.
+	local now = time()
+	local future = M.Server.MD.Future(server, now)
+	local cached = M.Server.merged[own]
+	if cached and cached.server == server and cached.future == future then return cached.merged end
+	local merged = M.Server.MD.Merge(own, server, now)
+	M.Server.merged[own] = { server = server, merged = merged, future = future }
+	return merged
+end
+
+-- The prices reading code sees: the saved ones, or, with server data for
+-- that market, a read-only table that merges them key by key. Its pairs()
+-- is empty: PriceKeys lists the keys.
+function M.Server.View(key)
+	key = key or RealmKey()
+	if not key then return end
+	if not M.Server.On() or not M.Server.MD.House(key) then return PriceDB(key) end
+	local view = M.Server.views[key]
+	if not view then
+		view = setmetatable({}, {
+			__index = function(_, item) return M.Server.Record(key, item) end,
+			__newindex = function() error("server prices are read-only") end,
+		})
+		M.Server.views[key] = view
+	end
+	return view
+end
+
+-- Every key with a price at a market: saved ones first, then the server's.
+function M.Server.Keys(market)
+	market = market or RealmKey()
+	local keys, seen = {}, {}
+	for key in pairs(M.Server.Own(market) or {}) do
+		keys[#keys + 1] = key
+		seen[key] = true
+	end
+	if M.Server.On() then
+		for _, id in ipairs(M.Server.MD.Keys(market)) do
+			if not seen[id] then keys[#keys + 1] = id end
+		end
+	end
+	return keys
+end
+M.PriceView, M.PriceKeys = M.Server.View, M.Server.Keys
+
+-- Loads EldoUI_MarketData once (out of combat; at login that is in the
+-- loading screen, which takes the few milliseconds the file needs). Off,
+-- missing or empty: conUI uses only its own prices.
+function M:LoadMarketData()
+	if not M.Server.MD or not self.db or self.db.marketData == false then return end
+	local before = M.Server.MD.Status()
+	if before and before ~= "combat" then return end
+	local started = debugprofilestop and debugprofilestop()
+	local status = M.Server.MD.Load()
+	if status == "combat" and not self.marketDataRetry then
+		self.marketDataRetry = {}
+		E:RegisterEvent("PLAYER_REGEN_ENABLED", function()
+			E:UnregisterEvent("PLAYER_REGEN_ENABLED", M.marketDataRetry)
+			M.marketDataRetry = nil
+			M:LoadMarketData()
+		end, self.marketDataRetry)
+		return
+	end
+	if started then self.marketDataLoadMs = debugprofilestop() - started end
+	wipe(M.Server.views)
+	local sniper = M.pages and M.pages.Sniper
+	if status == "ok" and sniper and sniper.Refresh then sniper:Refresh() end
+end
+
+-- "12 min ago", "2 h ago", "3 days ago".
+function M.AgoText(age)
+	if age < 3600 then return L["%d min ago"]:format(floor(age / 60)) end
+	if age < 2 * 86400 then return L["%d h ago"]:format(floor(age / 3600)) end
+	local days = floor(age / 86400)
+	return E:Plural(days, "%d day ago", "%d days ago"):format(days)
+end
+
+-- "Server data: as of 21:37 (2 h ago)" for a market (nil: none), and
+-- whether they are older than M.Server.OLD.
+function M.MarketDataText(market)
+	if not M.Server.On() then return end
+	local at = M.Server.MD.At(market or RealmKey())
+	if not at then return end
+	if at > time() + M.Server.MD.AHEAD then
+		return L["Server data: as of %s (ahead of your clock)"]:format(E:When(at)), true
+	end
+	local age = max(0, time() - at)
+	return L["Server data: as of %s (%s)"]:format(E:When(at), M.AgoText(age)), age > M.Server.OLD
+end
+
+-- The options page's line about the data file.
+M.Server.STATUS = {
+	missing = E.Key("The folder EldoUI_MarketData is missing. It comes with EldoUI: put it next to the EldoUI folder in Interface\\AddOns."),
+	disabled = E.Key("EldoUI_MarketData is switched off in the addon list."),
+	failed = E.Key("EldoUI_MarketData could not load."),
+	empty = E.Key("No server prices yet: the program on your PC hasn't written EldoUI_MarketData\\Data.lua (or wrote no auction house)."),
+	old = E.Key("The server's prices are in a format this EldoUI doesn't read. Update EldoUI or the program on your PC."),
+	bad = E.Key("The server's price file can't be read."),
+	combat = E.Key("The server's prices load after combat."),
+}
+function M.MarketDataStatusText()
+	if not M.db or M.db.marketData == false then return L["Off: only your own prices count."] end
+	local status = M.Server.MD and M.Server.MD.Status()
+	if status == "ok" then
+		local lines = {}
+		for _, house in ipairs(M.Server.MD.Houses()) do
+			lines[#lines + 1] = L["%s: %d items, as of %s"]:format(house.key, house.count or 0, E:ShortDate(house.at))
+		end
+		if M.marketDataLoadMs then lines[#lines + 1] = L["Read at login in %d ms."]:format(math.ceil(M.marketDataLoadMs)) end
+		return table.concat(lines, "\n")
+	end
+	if status and M.Server.STATUS[status] then return L[M.Server.STATUS[status]] end
+	return L["The server's prices load with the next /reload."]
+end
+
+-- This house has server data (and they are on).
+function M.ServerHouse()
+	return M.Server.On() and M.Server.MD.House(RealmKey()) ~= nil
+end
+
+-- The server's last-scan lowest unit price of a key at this house: price
+-- (nil: not listed then, or no line for it) and whether the house has
+-- server data at all.
+function M.ServerLowest(key)
+	if not M.ServerHouse() then return nil, false end
+	return M.Server.MD.Lowest(RealmKey(), key), true
+end
+
 -- Logout: with the module off, this house is packed too (the module
 -- on keeps it as it is, for the next visit). The website export leaves
 -- the file when the module or its switch is off.
@@ -650,11 +825,13 @@ local function SavePrice(key, price, market, units)
 	end
 	record.m = lowest or price
 	priceHistory[record] = nil
+	M.Server.merged[record] = nil
 	for _, callback in pairs(M.priceListeners) do
 		local ok, err = pcall(callback, key)
 		if not ok then geterrorhandler()(err) end
 	end
 end
+M.SavePrice = SavePrice -- for the offline tests (tools/marketdata/auction_smoke.lua)
 
 -- Lowest price per key seen in one search, saved together.
 local function SaveBatch(batch, market)
@@ -740,7 +917,7 @@ function M:IsSavingPrices()
 end
 
 function M:GetPrice(key)
-	local db = key and PriceDB()
+	local db = key and M.Server.View()
 	local record = db and db[key]
 	return record and record.l, record
 end
@@ -751,7 +928,7 @@ end
 -- HISTORY_DAYS), at (time of the last price). For the gold farm guide.
 function M:GetPriceInfo(itemID)
 	if type(itemID) ~= "number" or IsSecret(itemID) then return end
-	local db = PriceDB()
+	local db = M.Server.View()
 	local record = db and db[itemID]
 	if IsSecret(record) or type(record) ~= "table" or (canaccesstable and not canaccesstable(record)) then return end
 	local history = PriceHistory(record)
@@ -763,8 +940,8 @@ end
 
 -- Does the current market have any saved price (a search or a scan)?
 function M:HasPrices()
-	local db = PriceDB()
-	return db ~= nil and next(db) ~= nil
+	local db = M.Server.Own(RealmKey())
+	return (db ~= nil and next(db) ~= nil) or (M.Server.On() and M.Server.MD.House(RealmKey()) ~= nil) or false
 end
 
 -- Unit value from the current market's saved daily lows.
@@ -774,7 +951,7 @@ function M:GetUsualPrice(link, itemID)
 	local key = DBKeyFromLink(type(link) == "string" and link or nil, itemID)
 	if IsSecret(key) then return end
 	if type(key) ~= "string" and (type(key) ~= "number" or not (key > 0 and key < math.huge) or key % 1 ~= 0) then return end
-	local db = PriceDB()
+	local db = M.Server.View()
 	local history = db and PriceHistory(db[key])
 	return history and history.usual
 end
@@ -2482,7 +2659,7 @@ do
 	end
 
 	function Deals:Usual(key, db)
-		db = db or PriceDB()
+		db = db or M.Server.View()
 		local history = key and db and PriceHistory(db[key])
 		return history and history.usual
 	end
@@ -2985,7 +3162,7 @@ function M:OnReplicateList()
 	local me = E.PlainCall(UnitName, "player")
 	fullScan = { index = 0, count = count, batch = {}, items = 0, results = results, units = {},
 		me = type(me) == "string" and me or nil, depthKeys = depthKeys, depth = depthKeys and {} or nil,
-		baseline = PriceDB(results.market), targets = Deals:WatchTargets() or {}, export = M.NewScanExport() }
+		baseline = M.Server.View(results.market), targets = Deals:WatchTargets() or {}, export = M.NewScanExport() }
 	if count == 0 then
 		fullScan = nil
 		Deals:FinishResults(results, "scan")
@@ -3366,7 +3543,7 @@ do
 		if self.source.selected == "scan" then results = self.scan end
 		local display = {}
 		if results and results.market and results.market == RealmKey() then
-			local prices = PriceDB(results.market)
+			local prices = M.Server.View(results.market)
 			for key, row in pairs(results.rows) do
 				local usual = row.usual
 				if self.source.selected ~= "scan" then usual = self:Usual(key, prices) end
@@ -5234,17 +5411,42 @@ do -- the Sniper's own locals end with its page
 		return list
 	end
 
+	-- Hot: the server's last scan of this house (M.ServerLowest) listed the
+	-- watched item at or under its limit. Buy list orders, caged pets and
+	-- every item while this house has no server data count as hot.
+	function Sniper.Hot(target, limit)
+		if target.order or type(target.key) ~= "number" or not M.ServerLowest then return true end
+		local lowest, known = M.ServerLowest(target.key)
+		if not known then return true end
+		return lowest ~= nil and lowest <= limit
+	end
+
+	Sniper.COLD_EVERY = 4             -- with server data: every 4th search is an item the server shows above its limit
+
 	-- The next item to search, round the list; items without a limit yet (no
 	-- usual price) or whose kind the game doesn't know yet wait their turn.
+	-- With server data for this house the hot items come first: of every
+	-- Sniper.COLD_EVERY searches one goes to the others (round their own
+	-- list), since the server's prices are an hour or more old and a cheap
+	-- listing may have come since. Without hot items the others take every
+	-- turn, without others the hot ones do.
 	function Sniper:NextTarget()
 		local list = self:Targets()
-		for _ = 1, #list do
-			self.cursor = self.cursor % #list + 1
-			local entry = list[self.cursor]
-			local target
-			if entry.order then target = self.OrderTarget(entry.order) else target = self.Target(entry.key) end
-			if target and target.commodity ~= nil and self:Limits(target) then return target end
+		local sorted = M.ServerHouse and M.ServerHouse()
+		local function Pick(field, wantHot)
+			for _ = 1, #list do
+				self[field] = (self[field] or 0) % #list + 1
+				local entry = list[self[field]]
+				local target
+				if entry.order then target = self.OrderTarget(entry.order) else target = self.Target(entry.key) end
+				local limit = target and target.commodity ~= nil and self:Limits(target)
+				if limit and (wantHot == nil or self.Hot(target, limit) == wantHot) then return target end
+			end
 		end
+		if not sorted then return Pick("cursor") end
+		self.round = (self.round or 0) + 1
+		if self.round % Sniper.COLD_EVERY == 0 then return Pick("coldCursor", false) or Pick("cursor", true) end
+		return Pick("cursor", true) or Pick("coldCursor", false)
 	end
 
 	-- Another part of EldoUI hands in what it wants bought (M:SetBuyList).
@@ -6090,6 +6292,39 @@ do -- the Sniper's own locals end with its page
 		self:Stop(L["Sniper stopped: the auction house closed."])
 		wipe(self.hits)
 	end
+	-- A click on a server bargain (Sniper:BargainClick). Left: the item goes
+	-- on the Sniper with the starting limit (an item you watch already keeps
+	-- its own), Snipe on, and is searched once now, only when the throttle
+	-- allows (CanScan) and no purchase step is open (a price to confirm, a
+	-- purchase waiting for its answer): then it waits its turn, which comes
+	-- first while the server lists it under its limit. Right: the limit
+	-- editor only. Neither buys anything; buying is the press after the search.
+	function Sniper:TakeBargain(entry)
+		if not self:Usable() or not entry or not Deals.Whole(entry.itemID, 1) then return end
+		local rule = Deals.Rule(entry.key)
+		if not rule then
+			rule = { percent = Deals.Whole(M.db.snipePercent, 1) and min(100, M.db.snipePercent) or 80, snipe = true }
+		end
+		rule.snipe = true
+		Deals:SetRule(entry.key, rule)
+		local target = self.Target(entry.key)
+		if target and target.commodity ~= nil and self:Limits(target) and not self:PurchaseOpen() and self:CanScan() then
+			self:Search(target, true)
+			M:SetStatus(L["%s is on the Sniper; searching it now."]:format(Deals:Name(entry)))
+		else
+			M:SetStatus(L["%s is on the Sniper. It is searched first while the Sniper runs."]:format(Deals:Name(entry)))
+		end
+		self:Refresh()
+	end
+
+	function Sniper:BargainClick(entry, mouse)
+		if mouse == "RightButton" then
+			if self:Usable() and entry then self:Edit({ key = entry.key, itemID = entry.itemID }) end
+		else
+			self:TakeBargain(entry)
+		end
+	end
+
 	-- Sniper core: end
 
 	---------------------------------------------------------------------------
@@ -6201,7 +6436,29 @@ do -- the Sniper's own locals end with its page
 		self.targets:SetItems(self:TargetRows())
 		self.clear:SetShown(next(self.lists) ~= nil)
 		self:PlaceSession()
-		self.hitList:SetItems(self:HitList())
+		-- Server data: their age at the bottom, the bargain list beside Hits.
+		local ageText, old = M.MarketDataText()
+		self.dataAge:SetText(ageText or "")
+		self.dataAge:SetTextColor(E:TokenColor(old and "warn" or "secondary"))
+		local server = M.ServerHouse()
+		if server then self:UpdateBargains() end
+		local bargains = server and self.showBargains
+		self.bargainTab:SetShown(server)
+		local count = self.bargains and #self.bargains.list
+		if bargains then
+			self.hitsTitle:SetText(L["Server bargains"])
+			self.bargainTab:SetText(L["Hits"])
+		else
+			self.hitsTitle:SetText(L["Hits"])
+			self.bargainTab:SetText(count and L["Server bargains (%d)"]:format(count) or L["Server bargains"])
+		end
+		self.hitList:SetShown(not bargains)
+		self.bargainList:SetShown(bargains or false)
+		if bargains then
+			self.bargainList:SetItems(self:BargainRows())
+		else
+			self.hitList:SetItems(self:HitList())
+		end
 		-- The big button: what the next press (of it or the key) does.
 		local action, what = self:NextAction()
 		local purchase, label, enabled = self.purchase, nil, true
@@ -6381,6 +6638,100 @@ do -- the Sniper's own locals end with its page
 	end
 
 	---------------------------------------------------------------------------
+	-- Server bargains: items the price server's last scan of this house shows
+	-- at or under serverDealPercent % of their usual price (the median of the
+	-- server's daily lows), with at least serverDealDays daily lows and a
+	-- usual unit price of at least serverDealGold gold. Read from the data
+	-- file a few hundred lines per frame. A click puts an item on the Sniper
+	-- (percent limit, Snipe on) and searches it once when the throttle
+	-- allows; buying stays the Sniper's press after that search, as always.
+	---------------------------------------------------------------------------
+	Sniper.BARGAIN_STEP, Sniper.BARGAIN_MAX = 250, 200 -- lines read per frame, rows shown
+
+	function Sniper.BargainSettings()
+		local db = M.db
+		local percent = Deals.Whole(db.serverDealPercent, 1) and min(99, db.serverDealPercent) or 70
+		local days = Deals.Whole(db.serverDealDays, 1) and max(MIN_USUAL_DAYS, min(HISTORY_DAYS, db.serverDealDays)) or 5
+		local gold = type(db.serverDealGold) == "number" and db.serverDealGold >= 0 and db.serverDealGold or 2
+		return percent, days, floor(gold * 10000)
+	end
+
+	-- Data or settings changed: the list is read again when it shows.
+	function Sniper:ServerChanged()
+		self.bargains, self.bargainRun = nil, nil
+		if self.frame and self.frame:IsVisible() then self:Refresh() end
+	end
+
+	-- Starts reading the list (once per house, data and settings); the
+	-- result lands in self.bargains = { key, list }.
+	function Sniper:UpdateBargains()
+		local market = RealmKey()
+		if not (market and M.ServerHouse()) then
+			self.bargains, self.bargainRun = nil, nil
+			return
+		end
+		local percent, days, copper = self.BargainSettings()
+		local key = table.concat({ market, M.Server.MD.At(market) or 0, percent, days, copper, M.db.marketData and 1 or 0 }, ":")
+		if (self.bargains and self.bargains.key == key) or (self.bargainRun and self.bargainRun.key == key) then return end
+		local run = { key = key, state = { market = market, percent = percent, minDays = days, minCopper = copper,
+			window = HISTORY_DAYS, today = Today(), budget = Sniper.BARGAIN_STEP } }
+		self.bargainRun = run
+		local function Step()
+			if self.bargainRun ~= run then return end
+			local done, found = M.Server.MD.Bargains(run.state)
+			if not done then return C_Timer.After(0, Step) end
+			self.bargainRun = nil
+			local list = {}
+			local db = M.Server.View(market)
+			for _, entry in ipairs(found) do
+				-- A price of your own seen after the server's scan wins: an
+				-- item since bought out or listed higher drops out.
+				local record = db and db[entry.itemID]
+				if not (record and not record.server and type(record.t) == "number" and record.t > entry.at
+					and IsPrice(record.l) and record.l * 100 > entry.usual * percent) then
+					entry.key = entry.itemID
+					entry.percentOff = floor((1 - entry.price / entry.usual) * 100 + 0.5)
+					list[#list + 1] = entry
+				end
+			end
+			table.sort(list, function(a, b)
+				if a.saving ~= b.saving then return a.saving > b.saving end
+				return a.itemID < b.itemID
+			end)
+			for index = #list, Sniper.BARGAIN_MAX + 1, -1 do list[index] = nil end
+			self.bargains = { key = key, list = list }
+			if self.frame and self.frame:IsVisible() then self:Refresh() end
+		end
+		Step()
+	end
+
+	-- The data file has no names: they come from the game's item cache (in
+	-- the client's language). Missing ones are asked for, and the list is
+	-- drawn again once, a second later.
+	function Sniper:BargainRows()
+		local rows, missing = {}, false
+		for _, entry in ipairs(self.bargains and self.bargains.list or {}) do
+			entry.itemKey = entry.itemKey or { itemID = entry.itemID, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 }
+			Deals:Describe(entry)
+			if not entry.name and not entry.asked then
+				entry.asked, missing = true, true
+				Call(C_Item.RequestLoadItemDataByID, entry.itemID)
+			end
+			entry.watched = Deals.Rule(entry.key) ~= nil
+			rows[#rows + 1] = entry
+		end
+		if missing then
+			C_Timer.After(1, function() if Sniper.showBargains and Sniper.frame and Sniper.frame:IsVisible() then Sniper:Refresh() end end)
+		end
+		return rows
+	end
+
+	function Sniper:ShowBargains(on)
+		self.showBargains = on and true or false
+		self:Refresh()
+	end
+
+	---------------------------------------------------------------------------
 	-- Typing an item's name: suggestions from what EldoUI already knows (the
 	-- saved prices, the watch list, the known recipes and their materials,
 	-- your bags, and on an English client the loot data's names). Nothing is
@@ -6449,7 +6800,7 @@ do -- the Sniper's own locals end with its page
 		local function Add(id)
 			if Deals.Whole(id, 1) and not seen[id] then seen[id] = true; ids[#ids + 1] = id end
 		end
-		for key in pairs(PriceDB() or {}) do Add(key) end
+		for _, key in ipairs(M.Server.Keys()) do Add(key) end
 		for key in pairs(Deals:WatchTargets() or {}) do Add(key) end
 		for _, professions in pairs(type(Store().known) == "table" and Store().known or {}) do
 			for _, profession in pairs(type(professions) == "table" and professions or {}) do
@@ -6718,6 +7069,12 @@ do -- the Sniper's own locals end with its page
 						Money(entry.order.maxUnit)), E:TokenColor("secondary"))
 					E:TooltipHint(GameTooltip, { L["Right-click"], L["Remove or buy at a vendor"] })
 				else
+					local lowest, known = M.ServerLowest(entry.key)
+					if known and type(entry.key) == "number" then
+						local text = lowest and L["Server's last scan: %s"]:format(Money(lowest)) or L["Server's last scan: not listed"]
+						local good = lowest and entry.limit and lowest <= entry.limit
+						GameTooltip:AddLine(text, E:TokenColor(good and "good" or "secondary"))
+					end
 					E:TooltipHint(GameTooltip, { L["Click"], L["Edit the limit"] }, { L["Right-click"], L["Snipe off or delete"] })
 				end
 				GameTooltip:Show()
@@ -6732,6 +7089,14 @@ do -- the Sniper's own locals end with its page
 		local hitsTitle = Text(frame, 13, "LEFT", true)
 		hitsTitle:SetPoint("TOPLEFT", 0, -208)
 		hitsTitle:SetText(L["Hits"])
+		self.hitsTitle = hitsTitle
+		-- Hits or the server's bargains in the same place (only with server data).
+		local bargainTab = Kit.Button(frame, { text = L["Server bargains"], minWidth = 90, size = E.tokens.size.body })
+		bargainTab:SetPoint("LEFT", hitsTitle, "RIGHT", 10, 0)
+		bargainTab:SetScript("OnClick", function() Sniper:ShowBargains(not Sniper.showBargains) end)
+		Tooltip(bargainTab, L["Server bargains"], L["Items the price server's last scan of this house shows well under their usual price (Options: Prices from the server). A click on one puts it on the Sniper and searches it once; you buy after that search, with a click or the Sniper key, as always."])
+		bargainTab:Hide()
+		self.bargainTab = bargainTab
 		local clear = Kit.Button(frame, { text = L["Clear buy list"], minWidth = 100, size = E.tokens.size.body })
 		clear:SetPoint("TOPRIGHT", 0, -203)
 		clear:SetScript("OnClick", function() Sniper:ClearLists() end)
@@ -6749,7 +7114,7 @@ do -- the Sniper's own locals end with its page
 		self.session:SetWordWrap(false)
 		self.state = Grey(Text(frame, 12, "LEFT"))
 		self.state:SetWordWrap(false)
-		self.state:SetPoint("LEFT", hitsTitle, "RIGHT", 12, 0)
+		self.state:SetPoint("LEFT", bargainTab, "RIGHT", 12, 0)
 		self.state:SetPoint("RIGHT", self.session, "LEFT", -12, 0)
 		self.sessionBeside = nil
 		self:PlaceSession()
@@ -6791,6 +7156,40 @@ do -- the Sniper's own locals end with its page
 		self.hitList:SetPoint("TOPLEFT", 0, -226)
 		self.hitList:SetPoint("BOTTOMRIGHT", 0, 74)
 
+		self.bargainList = CreateListView(frame, {
+			header = true,
+			columns = {
+				{ key = "name", title = "Name", flex = true, icon = function(row) return row.icon end,
+					text = function(row) return Deals:Name(row), QualityColor(row.quality) end,
+					sort = function(row) return Deals:Name(row):lower() end },
+				{ title = "Server price", width = 118, justify = "RIGHT", text = function(row) return Money(row.price) end,
+					sort = function(row) return row.price end },
+				{ title = "Usual", width = 118, justify = "RIGHT", text = function(row) return Money(row.usual) end,
+					sort = function(row) return row.usual end },
+				{ title = "Below", width = 64, justify = "RIGHT", text = function(row) return ("%d %%"):format(row.percentOff) end,
+					sort = function(row) return row.percentOff end },
+				{ title = "Quantity", width = 70, justify = "RIGHT", text = function(row) return row.units and Abbreviate(row.units) or "" end,
+					sort = function(row) return row.units or 0 end },
+				{ title = "Snipe", width = 84, justify = "CENTER", text = function(row)
+					if row.watched then return L["Watched"], E:TokenColor("good") end
+					return L["Add"], E:TokenColor("accent")
+				end },
+			},
+			onClick = function(entry, mouse) Sniper:BargainClick(entry, mouse) end,
+			onEnter = function(entry, row)
+				GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
+				SetItemKeyTooltip(GameTooltip, entry.itemKey)
+				GameTooltip:AddLine(L["Server: %s each, %d %% under the usual %s (%d days)."]:format(Money(entry.price), entry.percentOff,
+					Money(entry.usual), entry.days), E:TokenColor("secondary"))
+				E:TooltipHint(GameTooltip, { L["Click"], L["Snipe and search once"] }, { L["Right-click"], L["Edit the limit"] })
+				GameTooltip:Show()
+			end,
+			empty = L["No server bargains at these settings (Options: Prices from the server)."],
+		})
+		self.bargainList:SetPoint("TOPLEFT", 0, -226)
+		self.bargainList:SetPoint("BOTTOMRIGHT", 0, 74)
+		self.bargainList:Hide()
+
 		local buy = Button(frame, L["Scan the next item"], 420, true, "primary")
 		buy:SetPoint("BOTTOMLEFT", 0, 2)
 		buy:SetScript("OnClick", function() Sniper:Press() end)
@@ -6815,6 +7214,11 @@ do -- the Sniper's own locals end with its page
 		end)
 		cancel:Hide()
 		self.cancel = cancel
+		-- How old the server's prices are (empty without server data).
+		self.dataAge = Text(frame, 12, "RIGHT")
+		self.dataAge:SetWordWrap(false)
+		self.dataAge:SetPoint("BOTTOMRIGHT", 0, 10)
+		self.dataAge:SetPoint("LEFT", buy, "RIGHT", 112, 0)
 
 		local offerBar = CreateFrame("Frame", nil, frame)
 		offerBar:SetPoint("BOTTOMLEFT", 0, 40)
@@ -8069,7 +8473,7 @@ do -- the AH Comparison page's own locals end with its page
 	-- unpacked while the player is at another house, is packed again when
 	-- the auction window closes.
 	function Compare.DB(market)
-		local db = PriceDB(market)
+		local db = M.Server.View(market)
 		if type(market) == "string" and market ~= RealmKey() and market:match(" %- Neutral$") then Compare.unpackedNeutral = market end
 		return db
 	end
@@ -8322,8 +8726,8 @@ do -- the AH Comparison page's own locals end with its page
 		local token = {}
 		self.evaluating = token
 		local keys, seen = {}, {}
-		for key in pairs(hereDB) do keys[#keys + 1] = key; seen[key] = true end
-		for key in pairs(thereDB) do
+		for _, key in ipairs(M.Server.Keys(markets.here)) do keys[#keys + 1] = key; seen[key] = true end
+		for _, key in ipairs(M.Server.Keys(markets.there)) do
 			if not seen[key] then keys[#keys + 1] = key end
 		end
 		local overview = { here = { items = 0 }, there = { items = 0 } }
@@ -9546,11 +9950,23 @@ local AH_EVENTS = {
 -- How old a saved price is: "seen today", "seen 3 days ago". In the
 -- secondary text color, dimmer once it is older than the HISTORY_DAYS the
 -- price memory keeps.
+-- A last price from the server's scan says so, with its age: "(server,
+-- 2 h ago)", in the warning color once it is older than M.Server.OLD.
 local function PriceAge(record)
 	if not (record and type(record.t) == "number") then return "" end
-	local days = max(0, floor((time() - record.t) / 86400))
-	local text = days == 0 and L["seen today"] or E:Plural(days, "seen %d day ago", "seen %d days ago"):format(days)
-	local color = days > HISTORY_DAYS and E.tokens.text.dim or E.tokens.text.secondary
+	local age = max(0, time() - record.t)
+	local days = floor(age / 86400)
+	local text, color
+	if record.server and record.t > time() + M.Server.MD.AHEAD then
+		-- The server's scan lies ahead of this PC's clock: one of the clocks is wrong.
+		text, color = L["server, ahead of your clock"], E.tokens.text.warn
+	elseif record.server then
+		text = L["server, %s"]:format(M.AgoText(age))
+		color = age > M.Server.OLD and E.tokens.text.warn or E.tokens.text.secondary
+	else
+		text = days == 0 and L["seen today"] or E:Plural(days, "seen %d day ago", "seen %d days ago"):format(days)
+	end
+	color = color or (days > HISTORY_DAYS and E.tokens.text.dim or E.tokens.text.secondary)
 	return (" |cff%02x%02x%02x(%s)|r"):format(color[1] * 255, color[2] * 255, color[3] * 255, text)
 end
 M.PriceAge = PriceAge
@@ -9727,6 +10143,7 @@ function M:OnEnable()
 	end
 	HookTooltips()
 	Deals:HookMarketRequests()
+	self:LoadMarketData()
 	-- Events this client doesn't know are skipped instead of failing.
 	local valid = C_EventUtils and C_EventUtils.IsEventValid
 	for event, handler in pairs(AH_EVENTS) do
@@ -9775,6 +10192,8 @@ end
 
 function M:OnProfileChanged()
 	if not self.db then return end
+	self:LoadMarketData()
+	if Sniper.ServerChanged then Sniper:ServerChanged() end
 	for _, fn in ipairs(themed) do pcall(fn) end
 	for text, info in pairs(fontStrings) do ApplyFont(text, info.size, info.header) end
 	for _, strip in ipairs(strips) do strip:Repaint() end
@@ -9912,6 +10331,17 @@ M.options = {
 		desc = "How many of the most promising items Check now searches." },
 	{ type = "range", key = "compareInterval", label = "Comparison check interval", unit = "s", min = 2, max = 30, step = 1,
 		desc = "Seconds between two searches of a check. Each search also waits for the game's auction house throttle." },
+	{ type = "header", label = "Prices from the server" },
+	{ type = "description", label = "A program on your PC (the uploader of your price website) can write the latest prices of every auction house into the folder EldoUI_MarketData. EldoUI reads them at login and after a /reload, since an addon can't read files or the internet while the game runs. Your own prices stay yours: a price you saw after the server's scan wins, and nothing of the server's is saved. Buying stays one click or key press of yours." },
+	{ type = "toggle", key = "marketData", label = "Prices from the server",
+		desc = "Uses the server's prices for usual prices, the tooltip, Quick Sell, Crafting Profit, AH Comparison, disenchant values, the gold farm guide and the Sniper. Off: only your own prices count (the memory frees at the next reload)." },
+	{ type = "description", label = function() return M.MarketDataStatusText() end },
+	{ type = "range", key = "serverDealPercent", label = "Server bargains at most", unit = "%", min = 10, max = 95, step = 1, dependsOn = "marketData",
+		desc = "The Sniper's Server bargains list shows items the server's last scan has at or under this share of their usual price." },
+	{ type = "range", key = "serverDealDays", label = "Server bargains: days of prices", min = 3, max = 14, step = 1, dependsOn = "marketData",
+		desc = "A server bargain needs at least this many daily lows, so a usual price of one odd day doesn't count." },
+	{ type = "range", key = "serverDealGold", label = "Server bargains: least usual price", unit = "gold", min = 0, max = 1000, softMax = 100, step = 0.5, dependsOn = "marketData",
+		desc = "A server bargain's usual unit price is at least this much gold, so small change stays off the list." },
 	{ type = "header", label = "Tooltip" },
 	{ type = "toggle", key = "tooltip", label = "Auction price line",
 		disabled = function()

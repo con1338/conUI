@@ -31,6 +31,9 @@
 --     of a pressed search
 --   * buy lists of other parts of EldoUI (M:SetBuyList): searched, locked,
 --     price checked and bought with the same key
+--   * with server prices (EldoUI_MarketData): items the server lists at or
+--     under their limit are searched first, the others one search in four,
+--     and nothing is bought without a press
 local ROOT = (arg and arg[0] or ""):match("^(.-)tools/auction/") or "./"
 
 local function ReadFile(path)
@@ -1560,6 +1563,139 @@ do
 	w.M.FullScanPending = function() return false end
 	w.Sniper:Press()
 	Check("scan: after it, the press asks the price", #w.Calls("StartCommoditiesPurchase") == 1)
+end
+
+-- Server data (EldoUI_MarketData) set the search order: items the server's
+-- last scan lists at or under their limit come first, the others get one
+-- search in Sniper.COLD_EVERY, never none. Without server data the plain
+-- round stays. Searching is all they change: no press, no purchase.
+do
+	local ORE2, CLOTH2 = 2772, 2589
+	local function OrderWorld(server)
+		local w = NewWorld()
+		w.usual[ORE2], w.usual[CLOTH2] = 1000, 1000
+		w.commodity[ORE2], w.commodity[CLOTH2] = true, true
+		w.store.watch[MAGEWEAVE] = { pct = 80, snipe = true }   -- limit 800
+		w.store.watch[SWORD] = { pct = 80, snipe = true }       -- limit 40000
+		w.store.watch[ORE2] = { pct = 80, snipe = true }        -- limit 800
+		w.store.watch[CLOTH2] = { pct = 80, snipe = true }      -- limit 800
+		if server then
+			w.M.ServerHouse = function() return true end
+			w.M.ServerLowest = function(key) return server[key], true end
+		end
+		return w
+	end
+	local function Order(w, count)
+		w.Sniper:Start()
+		for _ = 2, count do
+			w.Answer()
+			w.Advance(5)
+		end
+		w.Answer()
+		local list = {}
+		for _, search in ipairs(w.searches) do list[#list + 1] = search.itemID end
+		return list
+	end
+	-- Mageweave at 700 and the sword at 30000 lie under their limits; the
+	-- ore at 900 lies above, the cloth wasn't listed.
+	local w = OrderWorld({ [MAGEWEAVE] = 700, [SWORD] = 30000, [ORE2] = 900 })
+	local order = Order(w, 12)
+	local hot, cold = 0, 0
+	for index, id in ipairs(order) do
+		if id == MAGEWEAVE or id == SWORD then hot = hot + 1 else cold = cold + 1 end
+		if index % 4 ~= 0 then Check("server order: search " .. index .. " is a hot item", id == MAGEWEAVE or id == SWORD, id) end
+	end
+	Check("server order: 12 searches", #order == 12, #order)
+	Check("server order: 9 hot, 3 others", hot == 9 and cold == 3, hot .. "/" .. cold)
+	local seenOre, seenCloth = false, false
+	for _, id in ipairs(order) do
+		if id == ORE2 then seenOre = true elseif id == CLOTH2 then seenCloth = true end
+	end
+	Check("server order: the others are searched too", seenOre and seenCloth)
+	Check("server order: nothing bought", #w.protected == 0)
+	-- Only items above their limits: every search goes to them, round the list.
+	w = OrderWorld({ [MAGEWEAVE] = 5000, [SWORD] = 90000, [ORE2] = 900 })
+	order = Order(w, 8)
+	local counts = {}
+	for _, id in ipairs(order) do counts[id] = (counts[id] or 0) + 1 end
+	Check("server order: no hot item, all take turns", counts[MAGEWEAVE] == 2 and counts[SWORD] == 2 and counts[ORE2] == 2 and counts[CLOTH2] == 2)
+	-- Without server data: the plain round, each item in turn.
+	w = OrderWorld(nil)
+	order = Order(w, 8)
+	counts = {}
+	for _, id in ipairs(order) do counts[id] = (counts[id] or 0) + 1 end
+	Check("server order: without server data the plain round", counts[MAGEWEAVE] == 2 and counts[SWORD] == 2 and counts[ORE2] == 2
+		and counts[CLOTH2] == 2 and order[1] ~= order[2])
+	-- A search the server put first still buys only after a press.
+	w = OrderWorld({ [MAGEWEAVE] = 700 })
+	w.commodityRows[MAGEWEAVE] = { Row(700, 10) }
+	w.Sniper:Start()
+	w.Answer()
+	w.Advance(2)
+	Check("server order: a hit waits for a press", w.Sniper.hits[MAGEWEAVE] ~= nil and #w.protected == 0)
+end
+
+-- A click on a server bargain (Sniper:BargainClick). Left: on the Sniper
+-- and one search, only when the throttle allows and no purchase step is
+-- open. Right: the limit editor only. Never a purchase.
+do
+	local function BargainWorld()
+		local w = NewWorld()
+		w.edits = {}
+		function w.Sniper.Edit(_, row) w.edits[#w.edits + 1] = row end
+		return w
+	end
+	local entry = { key = MAGEWEAVE, itemID = MAGEWEAVE }
+	-- Left click, throttle ready: on the Sniper with the starting limit, searched once.
+	local w = BargainWorld()
+	w.Sniper:BargainClick(entry, "LeftButton")
+	local rule = w.store.watch[MAGEWEAVE]
+	Check("bargain: on the Sniper at the starting limit", type(rule) == "table" and rule.pct == 80 and rule.snipe == true)
+	Check("bargain: searched once", #w.searches == 1 and w.searches[1].itemID == MAGEWEAVE, #w.searches)
+	Check("bargain: no purchase", #w.protected == 0)
+	-- The answer shows a hit; still no purchase without a press.
+	w.commodityRows[MAGEWEAVE] = { Row(700, 10) }
+	w.Answer()
+	w.Advance(1)
+	Check("bargain: the search's hit waits for a press", w.Sniper.hits[MAGEWEAVE] ~= nil and #w.protected == 0)
+	-- A second click right after: the throttle (2 s) stops the search, the item stays.
+	w.Sniper:BargainClick(entry, "LeftButton")
+	Check("bargain: no search inside the throttle", #w.searches == 1, #w.searches)
+	-- The game's throttle not ready: on the Sniper, no search.
+	w = BargainWorld()
+	w.ready = false
+	w.Sniper:BargainClick(entry, "LeftButton")
+	Check("bargain: throttle not ready, no search", #w.searches == 0 and w.store.watch[MAGEWEAVE] ~= nil, #w.searches)
+	-- An item already watched keeps its own limit; Snipe goes on.
+	w = BargainWorld()
+	w.store.watch[MAGEWEAVE] = 650
+	w.Sniper:BargainClick(entry, "LeftButton")
+	rule = w.store.watch[MAGEWEAVE]
+	Check("bargain: a watched item keeps its limit", type(rule) == "table" and rule.p == 650 and rule.snipe == true and rule.pct == nil)
+	-- Right click: the editor, nothing else.
+	w = BargainWorld()
+	w.Sniper:BargainClick(entry, "RightButton")
+	Check("bargain: right click opens the editor", #w.edits == 1 and w.edits[1].key == MAGEWEAVE)
+	Check("bargain: right click changes and searches nothing", w.store.watch[MAGEWEAVE] == nil and #w.searches == 0 and #w.protected == 0)
+	-- A purchase step open (a commodity's price asked for): the click only adds.
+	w = MageweaveWorld()
+	w.edits = {}
+	function w.Sniper.Edit(_, row) w.edits[#w.edits + 1] = row end
+	Hit(w)
+	w.Sniper:Press()
+	Check("bargain: a price check is open", w.Sniper.purchase ~= nil and #w.Calls("StartCommoditiesPurchase") == 1)
+	w.Advance(3)
+	local searches = #w.searches
+	w.usual[SWORD] = 50000
+	w.Sniper:BargainClick({ key = SWORD, itemID = SWORD }, "LeftButton")
+	Check("bargain: no search while a purchase step is open", #w.searches == searches and w.store.watch[SWORD] ~= nil, #w.searches - searches)
+	Check("bargain: the open purchase is untouched", w.Sniper.purchase ~= nil and #w.Calls("ConfirmCommoditiesPurchase") == 0
+		and #w.Calls("PlaceBid") == 0)
+	-- Static: the click path reaches no purchase or post.
+	local click = Between(AUCTION, "function Sniper:TakeBargain(", "-- Sniper core: end", "bargain click")
+	for _, call in ipairs({ "Step", "Buy", "Confirm", "Post", "PlaceBid", "Commodit" }) do
+		Check("bargain: the click never calls " .. call, not click:find(call .. "(", 1, true) and not click:find(":" .. call, 1, true), call)
+	end
 end
 
 print(("Auction sniper: %d passed, %d failed"):format(passed, failed))
