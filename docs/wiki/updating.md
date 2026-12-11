@@ -10,7 +10,7 @@ Version 0.7.1000 starts a fresh conUI profile. Earlier conUI profiles and preset
 
 1. Close the game.
 2. Delete the old `EldoUI`, `EldoUI_LootData`, `EldoUI_GuideData`, `EldoUI_LootSim`, `EldoUI_Emoji`, `EldoUI_Locale_deDE`, `EldoUI_MarketData` and `EldoUI_GroupBoard` folders in `Interface\AddOns`, and `EldoUI_Locale_daDK` if it is still there (conUI no longer ships Danish texts). (Unzipping over them works too, but deleting first makes sure no removed file stays behind.)
-3. Unzip the new `conUI-<version>.zip` into `Interface\AddOns`. `EldoUI_MarketData` comes back empty; the uploader program writes the server prices again within its next run, and `/reload` reads them.
+3. Unzip the new `conUI-<version>.zip` into `Interface\AddOns`. `EldoUI_MarketData` comes back empty; the uploader program writes the server prices again within a minute or so, and `/reload` reads them.
 4. Start the game. `/eui whatsnew` shows what changed.
 
 Releases are listed on the [GitHub releases page](https://github.com/con1338/conUI/releases), and the [changelog](../../CHANGELOG.md) lists what changed in each version.

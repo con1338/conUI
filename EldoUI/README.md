@@ -43,7 +43,7 @@ The [module list](docs/wiki/modules.md) describes every module and shows which o
 
 1. Download `EldoUI-<version>.zip` from the [releases page](https://github.com/Eldodeldo/EldoUI/releases).
 2. Close the game and unzip the file into `World of Warcraft\_forever_\Interface\AddOns`. The WoW: Forever beta used the folder `_classic_beta_`; if you played the beta, install EldoUI again into `_forever_`.
-3. Check that these folders sit directly in `AddOns`: `EldoUI`, `EldoUI_LootData`, `EldoUI_GuideData`, `EldoUI_LootSim`, and `EldoUI_Emoji`. conUI's release zip ([con1338/conUI](https://github.com/con1338/conUI/releases), see its README) adds `EldoUI_Locale_deDE` and `EldoUI_GroupBoard`.
+3. Check that these folders sit directly in `AddOns`: `EldoUI`, `EldoUI_LootData`, `EldoUI_GuideData`, `EldoUI_LootSim`, and `EldoUI_Emoji`. conUI's release zip ([con1338/conUI](https://github.com/con1338/conUI/releases), see its README) adds `EldoUI_Locale_deDE`, `EldoUI_GroupBoard` and `EldoUI_MarketData`.
 4. Start the game, make sure **EldoUI** is ticked in the AddOns list, and log in.
 
 The companion folders load only when you need them: the Loot Guide data, the guides, the gear simulator, the chat emoji, and in conUI the German texts.
