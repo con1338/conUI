@@ -72,7 +72,7 @@ jobs:
         run: |
           interface=$(sed -n 's/^## Interface: *\([0-9]*\).*/\1/p' EldoUI/EldoUI.toc)
           cat > notes.md <<EOF
-          conUI ${VERSION}: EldoUI ${VERSION%-p*} mit den Ergänzungen dieses Forks: deutsches Sprachpaket (EldoUI_Locale_deDE) und Gruppen-Pinnwand (EldoUI_GroupBoard).
+          conUI ${VERSION}: EldoUI ${VERSION%-p*} mit den Ergänzungen dieses Forks: deutsches Sprachpaket (EldoUI_Locale_deDE), Gruppen-Pinnwand (EldoUI_GroupBoard) und Preise vom eigenen Preisserver (EldoUI_MarketData).
 
           **Installieren:** Spiel schließen, die alten EldoUI-Ordner in \`World of Warcraft\\_forever_\\Interface\\AddOns\` löschen und \`$(basename "$ZIP")\` dorthin entpacken. Die Einstellungen im Ordner \`WTF\` bleiben erhalten.
 

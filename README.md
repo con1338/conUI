@@ -77,12 +77,12 @@ The [module list](docs/wiki/modules.md) describes every module and shows which o
 
 ## Install
 
-1. Download `conUI-<version>.zip` from the [releases page](https://github.com/con1338/conUI/releases). It holds EldoUI's folders with this fork's changes, the German pack and the group board.
+1. Download `conUI-<version>.zip` from the [releases page](https://github.com/con1338/conUI/releases). It holds EldoUI's folders with this fork's changes, the German pack, the group board and the folder for the server prices.
 2. Close the game and unzip the file into `World of Warcraft\_forever_\Interface\AddOns`. The WoW: Forever beta used the folder `_classic_beta_`; if you played the beta, install conUI again into `_forever_`.
-3. Check that these folders sit directly in `AddOns`: `EldoUI`, `EldoUI_LootData`, `EldoUI_GuideData`, `EldoUI_LootSim`, `EldoUI_Emoji`, and `EldoUI_Locale_deDE`. The fork's group board plugin, `EldoUI_GroupBoard`, goes there too if you want it.
+3. Check that these folders sit directly in `AddOns`: `EldoUI`, `EldoUI_LootData`, `EldoUI_GuideData`, `EldoUI_LootSim`, `EldoUI_Emoji`, `EldoUI_Locale_deDE` and `EldoUI_MarketData`. The fork's group board plugin, `EldoUI_GroupBoard`, goes there too if you want it. `EldoUI_MarketData` holds the auction prices from your price server (see [Prices from the server](docs/wiki/auction-market-data.md)); without the uploader program it stays empty, which does no harm.
 4. Start the game, make sure **conUI** is ticked in the AddOns list (this fork's name for EldoUI), and log in.
 
-The five companion folders load only when you need them: the Loot Guide data, the guides, the gear simulator, the chat emoji, and the German texts.
+The six companion folders load only when you need them: the Loot Guide data, the guides, the gear simulator, the chat emoji, the German texts, and the server prices (with *Prices from the server* on).
 
 ### Updating
 
