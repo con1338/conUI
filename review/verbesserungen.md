@@ -24,6 +24,7 @@ Boss-Mod oder Nameplate-Scripting wie in Plater sind deshalb nicht machbar.
 | B10 | Wowhead-Links in der Spielsprache (Wunsch des Nutzers) | klein | umgesetzt | `7213a3d` |
 | B11 | Absitzen und Aufstehen bei Fehlermeldung (einschaltbar) | klein | offen | |
 | B12 | Ausrüstungsset nach dem Kampf anlegen (einschaltbar) | klein | umgesetzt | `9cdd6aa`, `dd84be6` |
+| B13 | Muscheln von selbst öffnen, gewählte Beute liegen lassen („Nie plündern“) (Wunsch des Nutzers) | mittel | umgesetzt, im Spiel ungetestet | |
 | C1 | Masque auch für Auren, Combat HUD, ConsumableBar, Totems, Quickdraw | klein–mittel | teilweise | `5753197`, `575bafc` |
 | C2 | Info-Bar stellt ihre Blöcke als LDB-Objekte bereit | klein | umgesetzt | `98cb929` |
 | C3 | Doku veraltet: README, CHANGELOG, CONTRIBUTING | klein | umgesetzt | `7781b25` |
@@ -752,6 +753,78 @@ Die Befunde und was daraus wurde (Korrekturen in `f90e7f1`):
 | 8 | B6: keine Ersatznamen ohne Zauber-API, Namen bei jeder Aura neu gelesen | klein | behoben |
 | 9 | B6: Makro mit Essen und Trinken bei voller Gesundheit gab ein Signal zu viel | klein | behoben (eine Sekunde Wartezeit) |
 | 10 | B8: Liest `GetQuestLogRewardXP(questID)` wirklich die genannte Quest? | klein | im Spiel prüfen (die EP-Leiste nutzt denselben Aufruf) |
+
+**B13 – Muscheln öffnen und Beute liegen lassen (umgesetzt, 12.12.2026, Wunsch des Nutzers):**
+- Wunsch: Muscheln vom Angeln sollen sich von selbst öffnen, wie mit dem Addon Angleur. Fisch, der nichts wert ist,
+  soll gar nicht erst in den Taschen landen, in den Optionen auswählbar und für jede Beute.
+- Neu: `Modules/LootFilter.lua`, ein Teil des Moduls Beute (Reiter „Beutefilter“ vor „Würfe“). Beide Schalter handeln
+  für den Spieler (`acts`) und sind standardmäßig aus. Standards in `Modules/Loot.lua`, die Datei steht in der
+  `EldoUI.toc` direkt nach `Loot.lua`: nach dem Kopieren das Spiel ganz neu starten.
+- „Behälter öffnen“: öffnet die vier Muscheln von Forever (5523, 5524, 7973, 15874, geprüft in ItemSparse von Build
+  71346) oder mit „Jeder Behälter“ alles, was der Taschen-Cache als Beute-Gegenstand kennt (`hasLoot`). Nie:
+  verschlossene Kassetten (Tooltip-Zeile „Verschlossen“, dazu eine feste Liste der 24 Forever-Gegenstände mit Schloss),
+  die Liste „Geschlossen lassen“. Einer nach dem anderen, nur mit freiem Taschenplatz, nie im Kampf, beim Zaubern oder
+  Angeln, während einer Beute, tot, mit etwas am Mauszeiger oder bei Händler, Bank, Briefkasten, Handel, Gildenbank
+  oder Auktionshaus (dort würde `UseContainerItem` verkaufen, einlagern oder anhängen). Zwischen zwei Würfen öffnet
+  die nächste Muschel gleich nach der Beute des Schwimmers; nach einem Wurf ohne Beute wartet es 0,6 s auf sie. Ein
+  Stapel öffnet nacheinander. Ein Behälter, dessen Inhalt nicht passt, wartet auf einen Platz mehr oder einen anderen
+  Stapel; einer ohne Beute bekommt nach 20 s noch einen Versuch. Blockiert das Spiel den Aufruf
+  (`ADDON_ACTION_BLOCKED`/`FORBIDDEN`, auf Forever als „UNKNOWN()“, siehe `review/fehler.md` F22, F24), steht das
+  einmal im Chat, und es versucht es erst nach dem nächsten Spiel-Update wieder.
+- „Nie plündern“: Gegenstände der Liste (Name, Link oder ID, oder aus der letzten Beute gewählt) und mit
+  „Auch graue Gegenstände“ alles Schlechte bleiben in jeder Beute liegen. Das Spiel plündert automatisch in C, ein
+  Addon kann das nicht filtern. Darum hält EldoUI dafür die Spieleinstellung `autoLootDefault` auf aus (über `E:SetCVar`, mit
+  dem Wert des Spielers im Schnappschuss) und plündert selbst mit `LootSlot`. Bleiben nur gelistete Gegenstände, schließt
+  es die Beute. Geld, Währungen und der Inhalt eines Behälters (eine Muschel behält sonst den Rest) werden immer
+  genommen. Wurf-Gegenstände, die des Plündermeisters und unlesbare Plätze bleiben unberührt. Umschalt nimmt alles
+  (Spielregel); von Hand plündern geht solange nicht. Schalter aus, Modul aus oder ein Start mit „Nie plündern“ aus
+  geben dem Spieler seine Einstellung zurück. Die Einstellung gilt für den ganzen Account: Hat der Spieler sie ohne
+  EldoUI wieder eingeschaltet, hält EldoUI sie beim nächsten Start wieder aus.
+- Braucht „Automatisch plündern“ des Spiels. Wartet der Schalter darauf (oder auf EldoUIs Fenster
+  „Spieleinstellungen“, das die Einstellung schon geändert hat), startet er sofort, sobald sie sich ändert.
+- Grenze: Eine Leiche, auf der etwas liegen bleibt, lässt sich nicht kürschnern. Wer EldoUI löscht, während „Nie
+  plündern“ an ist, muss „Automatisch plündern“ selbst wieder einschalten.
+- Beide Schalter stehen auch auf der Seite „Komfortfunktionen“ und im Einrichtungsschritt (`E:RegisterConvenience`).
+  Der Besitzer der Einstellung heißt wie das Modul („Loot“), so nennt EldoUIs Fenster „Spieleinstellungen“ ihn „Beute“.
+- Upstream-Dateien (D1): `Loot.lua` (Standards, drei Aufrufe), `Fishing.lua` (nur der Kopfkommentar). Deutsche
+  Texte in `EldoUI_Locale_deDE/ModulesAL.lua` (35 Texte).
+- Test: `tools/loot/test_loot_filter.lua` (läuft in `tools/ci/check_all.sh tests`, 194 Prüfungen). Er lädt die echte
+  `LootFilter.lua`, die echten Standards aus `Loot.lua` und den CVar-Teil von `Core/Blizzard.lua` in ein Modell des
+  Spiels (Beute, Taschen mit Stapeln und spätem Taschen-Update, Behälter, Interaktionen, Zauber, Kampf, Timer,
+  Events). Gegenproben: Jede Korrektur der Gegenprüfung, die Behälter-Regel, die Fenster-Sperre und das Warten auf
+  die Einstellung, einzeln zurückgedreht, lassen ihn fehlschlagen.
+- Offen, nur im Spiel zu klären: ob `C_Container.UseContainerItem` auf Forever ohne Tastendruck läuft. Die
+  API-Beschreibung von Forever (`ContainerDocumentation.lua`, Zweig `forever`) markiert es nicht als eingeschränkt
+  (`HasRestrictions` fehlt, anders als etwa bei `CancelSpellByID`; nur `SecretArguments = "AllowedWhenUntainted"`).
+  Die Sperren in F22 und F24 trafen Ruhestein, Rezepte und das Handelsfenster, also Benutzen mit Zauber oder Ziel.
+  Eine Muschel wirkt keinen Zauber. Blockt das Spiel trotzdem, wäre der Weg wie bei Angleur: die Angel-Taste
+  (Angelmodus) öffnet die nächste Muschel vor dem nächsten Wurf, per sicherem Knopf.
+- Im Spiel prüfen (nach einem Neustart des Spiels):
+  - `/eui` › Beute › Beutefilter › „Behälter öffnen“ an. Eine Muschel angeln. Erwartung: Sie öffnet sich kurz nach
+    dem Plündern von selbst, ihr Inhalt landet in den Taschen. Beim Händler, im Kampf oder beim Angeln wartet sie.
+  - Unter „Nie plündern“ „Diese Gegenstände liegen lassen“ an, einen Fisch über „Aus Eurer letzten Beute
+    hinzufügen“ wählen. Erwartung: Der Fisch bleibt im Schwimmer, alles andere kommt in die Taschen, und das
+    Beutefenster schließt sich von selbst. „Automatisch plündern“ steht in den Spieloptionen solange auf aus.
+  - Mit Umschalt plündern: Alles wird genommen. Den Schalter wieder aus: „Automatisch plündern“ ist wieder an.
+  - Danach `/eui errors`: keine Lua-Fehler.
+
+**Gegenprüfung von B13 (12.12.2026, Wunsch des Nutzers):** Ein unabhängiger Prüf-Agent las den Code, prüfte die
+API gegen den Blizzard-Code von Forever (Zweig `forever`) und ließ alle Prüfungen laufen (grün, ganzes Addon lädt
+ohne Fehler, Modul an und aus). Er fand keine Lua-Fehler und keine Änderung der Einstellung im Kampf. Die Befunde und
+was daraus wurde (jeder behobene Fall steht im Test und schlägt gegen den alten Stand fehl):
+
+| # | Befund | Schwere | Ergebnis |
+|---|---|---|---|
+| 1 | Forever meldet einen blockierten C_Container-Aufruf als „UNKNOWN()“: Die Blockade wurde nie erkannt, jeder Behälter wurde weiter versucht | mittel–hoch | behoben: eine Blockade während des Aufrufs zählt |
+| 2 | Ein Stapel Behälter öffnete nur einmal; kam das Taschen-Update spät, blieb eine neue Muschel im selben Platz zu | mittel | behoben: Stapelgröße zählt, alte Marken fallen mit dem Taschen-Update |
+| 3 | War „Automatisch plündern“ ohne EldoUI wieder an, tat „Nie plündern“ still nichts | mittel–niedrig | behoben: Start und Optionswechsel halten sie wieder aus |
+| 4 | Eine Leiche, geplündert während eine Muschel versucht wurde, galt als Muschel: Gelistetes wurde genommen | niedrig–mittel | behoben: das Flag des Spiels zählt |
+| 5 | Ein Platz mit unlesbarem Typ galt als leer, die Beute konnte sich mit einem Gegenstand darin schließen | niedrig | behoben: wartet |
+| 6 | Das Fenster „Spieleinstellungen“ zeigte den Besitzer als „lootFilter“ | niedrig | behoben: Besitzer „Loot“ |
+| 7 | Von Hand plündern geht während „Nie plündern“ nicht, ohne dass die Option es sagt | niedrig | Beschreibung ergänzt (Spielregel, nicht änderbar) |
+| 8 | Beim schnellen Angeln öffneten Muscheln erst nach dem Angeln | niedrig | behoben: gleich nach der Beute des Schwimmers |
+| 9 | Nicht auf der Seite „Komfortfunktionen“; Kopfkommentar „nichts im Kampf“ falsch; „seit dem Einloggen“ stimmt nach /reload nicht | niedrig | behoben |
+| 10 | Ein Shift-Plündern, solange das Halten noch auf das Kampfende wartet, plünderte EldoUI | sehr niedrig | behoben |
 
 **Schon vorhanden:** Damage-Meter-Skin, Encounter Timeline, Fokus- und Boss-Frames, frei belegbare Datenleisten
 (`RegisterDataText`), Profile pro Charakter und Talentgruppe, Nameplate-Farbregeln, 67 Tags, Aurenfilter-Editor,

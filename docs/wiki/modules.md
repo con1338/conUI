@@ -21,7 +21,7 @@ Each module name links to its section in the showcase.
 | [XP and Reputation Bars](../showcase/features/interface.md#xp-and-reputation-bars) | Experience, rested XP, reputation, honor and pet experience bars in one movable stack. | `statusbars` | On |
 | [Micro Menu and Bag Bar](../showcase/features/interface.md#micro-menu-and-bag-bar) | Move, resize and restyle Blizzard's micro menu and bag bar, or fold them into the Info Bar and bag window. | `micromenu` | On |
 | [Alerts and Banners](../showcase/features/interface.md#alerts-and-banners) | Toasts, banners, talking head, raid warnings, red error text, zone text, ready checks and cutscenes. | `notifications` | On |
-| [Loot](../showcase/features/interface.md#loot) | Loot window, group roll bars, loot history and loot toasts in the conUI look. | `loot` | On |
+| [Loot](../showcase/features/interface.md#loot) | Loot window, group roll bars, loot history and loot toasts in the conUI look. Optional: open clams and other containers by themselves, and leave items you list in the loot. | `loot` | On |
 | [Character Panel](../showcase/features/interface.md#character-panel) | The character window, its slots and side panels in the conUI look. | `character` | On |
 | [Friends and Social](../showcase/features/interface.md#friends-and-social) | Friends, guild, calendar, group finder and PvP windows in the conUI look, with class colors, a friends search and movable windows. | `social` | On |
 | [NPC Windows](../showcase/features/interface.md#npc-windows) | Quest, gossip and other NPC dialogs, the pet stable and the barber shop in the conUI look. | `npcwindows` | On |

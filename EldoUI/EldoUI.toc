@@ -255,6 +255,7 @@ Modules\QoL\BagSpace.lua
 Modules\Quickdraw.lua
 Modules\Messages.lua
 Modules\Loot.lua
+Modules\LootFilter.lua
 Modules\NPCWindows.lua
 Modules\Alerts.lua
 Modules\Notifications\Core.lua

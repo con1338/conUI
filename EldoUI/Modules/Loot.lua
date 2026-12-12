@@ -22,6 +22,9 @@
 --   * Toasts and loot feed: items, money, reputation, currencies and
 --     skill-ups as cards or as a compact feed (EldoUI_LootFeed), repeats
 --     merged, matched through the client's localized strings.
+--   * Loot filter (Modules/LootFilter.lua, off until chosen): opens clams
+--     and other containers in the bags, and leaves the items on a list
+--     behind (EldoUI does the auto loot meanwhile).
 -- Written from scratch for EldoUI; no code or media from other addons.
 local _, E = ...
 local L = E.L
@@ -67,6 +70,20 @@ local M = E:NewModule("Loot", {
 		lootNewLook = true,     -- "New look" for an appearance you have not collected (Appearances)
 		lootQuestStart = true,  -- "Starts a quest" on items that begin a quest
 		blizzScale = 1,         -- Blizzard loot window scale (Move switch)
+		-- Loot filter (Modules/LootFilter.lua): both act for the player, off until chosen
+		openContainers = false, -- opens clams (or every container) from the bags, one at a time
+		openWhat = "clams",     -- clams | all
+		keepClosed = {},        -- [itemID] = true: never opened for you
+		keepClosedAdd = "",     -- option input: an item to add
+		keepClosedRemove = "",  -- option select: an item to remove
+		openBlocked = "",       -- client build on which the game refused to open one ("" = none)
+		skipLoot = false,       -- leaves the listed items behind; EldoUI does the auto loot meanwhile
+		skipItems = {},         -- [itemID] = true: left behind
+		skipPoor = false,       -- every gray item too
+		skipNotice = false,     -- one chat line per loot with what stayed behind
+		skipAdd = "",           -- option input: an item to add
+		skipRemove = "",        -- option select: an item to remove
+		skipRecent = "",        -- option select: an item from this session's loot to add
 		-- Rolls
 		rollMode = "blizzard",  -- mirror of the group-loot-rolls switches
 		rolls = true,           -- v0.5.0 setting, read once by the update
@@ -3669,6 +3686,7 @@ function M:Apply()
 	self:ApplyBindConfirmations()
 	self:ApplyRolls()
 	self:ApplyToasts()
+	if self.ApplyLootFilter then self:ApplyLootFilter() end
 end
 
 function M:OnInitialize()
@@ -3688,6 +3706,8 @@ end
 
 function M:OnDisable()
 	self:ApplyBindConfirmations()
+	-- Open containers and Never loot stop; the game's Auto Loot comes back.
+	if self.ApplyLootFilter then self:ApplyLootFilter() end
 	self:EndLootRoomNotice()
 	self:ClearGains()
 	if self.lootFrame then self.lootFrame:Hide() end
@@ -3720,6 +3740,8 @@ E:RegisterBlizzardHandler(LOOT_ID, {
 		SetBlizzardLootEvents(true)
 		if M.lootFrame then M.lootFrame:Hide() end
 		M:UnregisterEvent("LOOT_READY")
+		-- Never loot needs this element: the game's Auto Loot comes back.
+		if M.ApplyLootFilter then M:ApplyLootFilter() end
 		if LootFrame and blizzLootScale then
 			-- The plain widget method: Edit Mode's override never runs from EldoUI.
 			E.BlizzardKeep.SetScale(LootFrame, blizzLootScale)

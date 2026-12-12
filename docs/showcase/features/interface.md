@@ -44,7 +44,7 @@ Toasts, banners and the talking head, raid warnings, the red error text, zone te
 
 ## Loot
 
-The loot window, group roll bars, loot history and loot toasts in the conUI look. Rolls stay fully manual: conUI never rolls for you. A loot feed mode turns the toasts into a running list.
+The loot window, group roll bars, loot history and loot toasts in the conUI look. Rolls stay fully manual: conUI never rolls for you. A loot feed mode turns the toasts into a running list. The Loot filter tab can open the clams you fish up (or every container) from your bags by themselves, and Never loot leaves the items you list, or every gray item, in the loot so they never reach your bags. Both are off by default.
 
 ## Character Panel
 
