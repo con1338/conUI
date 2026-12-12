@@ -14,6 +14,10 @@
 --     data count fewer days
 --   * the byte-exact rules (layout lines, d0 with the scan's price, order,
 --     fields) for the example, the sample and every file given
+--   * the optional pattern hints (fixtures/hints.lua, from the price
+--     server's renderer): every field, a hint line or block that doesn't
+--     fit is left out and never changes the status, the 14 days, the most
+--     lines a house; their byte-exact rules and broken blocks
 --   * a full-size file (3 houses x 7,500 items x 14 days, from
 --     make_sample.py) or the files named on the command line (a real one
 --     from the price server): it loads, every line becomes a record, and
@@ -232,7 +236,12 @@ local function Strict(path)
 		if not text:match("\n\t},\n}\n%-%- end\n$") then Problem("the end is not TAB}, / } / -- end") end
 	end
 	if text:find("[=[", 1, true) or text:find("[==[", 1, true) then Problem("another long-bracket level") end
+	-- The optional hints block stands between the houses and the end.
+	local hintsAt = text:find("\n\thints = {\n", 1, true)
+	local hintsText = hintsAt and text:sub(hintsAt + 1)
+	text = hintsAt and text:sub(1, hintsAt) or text
 	local lastKey
+	local houseKeys = {}
 	-- (The pattern takes no LF before a house: two houses in a row share
 	-- the LF between them, and one taking it would hide the next.)
 	local houses, seen = select(2, text:gsub("\n\t\t{ key = ", "")), 0
@@ -243,6 +252,7 @@ local function Strict(path)
 			if not key:match("^.+ %- [AHN]%a+$") then Problem("key: " .. key) end
 			if lastKey and key <= lastKey then Problem("houses not in key order: " .. key) end
 			lastKey = key
+			houseKeys[key] = true
 			if tonumber(day) ~= math.floor(tonumber(at) / 86400) then Problem(key .. ": day is not floor(at / 86400)") end
 			local count, lastId = 0, nil
 			for line in data:gmatch("([^\n]*)\n") do
@@ -275,6 +285,44 @@ local function Strict(path)
 	end
 	if seen ~= houses then Problem(("%d houses, %d of them in the house form"):format(houses, seen)) end
 	if not lastKey and not placeholder then Problem("no house found") end
+	if hintsText then
+		if placeholder then Problem("the placeholder has hints") end
+		-- Only hint entries between TAB hints = { and TAB}, before the end.
+		local rest = hintsText:gsub('\t\t{ key = "[^"\n]+", run = %d+, data = %[%[\n[%d,\n]-%]%] },\n', "")
+		if rest ~= "\thints = {\n\t},\n}\n-- end\n" then Problem("hints: the block holds something besides hint entries") end
+		local entries, seenHints, lastHints = select(2, hintsText:gsub("\n\t\t{ key = ", "")), 0, nil
+		-- (No LF before an entry: see the houses above.)
+		for key, run, data in hintsText:gmatch('\t\t{ key = "([^"\n]+)", run = (%d+), data = %[%[\n(.-)%]%] },\n') do
+			seenHints = seenHints + 1
+			if not houseKeys[key] then Problem("hints for a house the file doesn't have: " .. key) end
+			if lastHints and key <= lastHints then Problem("hints not in key order: " .. key) end
+			lastHints = key
+			if run:match("^0") then Problem(key .. ": hints run " .. run) end
+			if data == "" then Problem(key .. ": hints without lines (the house is left out then)") end
+			local last
+			for line in data:gmatch("([^\n]*)\n") do
+				local id, kind, a, b, _, profit = line:match("^([1-9]%d*),([1-5]),(%d+),(%d+),([12]),(%d*)$")
+				if not id then
+					Problem(key .. ": hint line " .. line)
+				elseif line:match(",0%d") or profit:match("^0") then
+					Problem(key .. ": leading zero or no profit: " .. line)
+				else
+					local order = { tonumber(id), tonumber(kind), tonumber(a), tonumber(b) }
+					-- Sorted by id, kind, a, b; the same four twice is not.
+					local before = not last
+					for index = 1, last and 4 or 0 do
+						if order[index] ~= last[index] then
+							before = last[index] < order[index]
+							break
+						end
+					end
+					if not before then Problem(key .. ": hint lines not in order (or twice) at " .. line) end
+					last = order
+				end
+			end
+		end
+		if seenHints ~= entries then Problem(("%d hint entries, %d of them in the hints form"):format(entries, seenHints)) end
+	end
 	return problems
 end
 
@@ -345,6 +393,108 @@ do
 	else
 		Check("empty houses: make_sample.py runs", false)
 	end
+end
+
+-- Pattern hints (optional): fixtures/hints.lua is what the price server's
+-- renderer writes (wow-auktionen: tests/fixtures/marketdata-hints.lua).
+do
+	local file = ROOT .. "tools/marketdata/fixtures/hints.lua"
+	local problems = Strict(file)
+	Check("hints: the server's file keeps the rules", #problems == 0, table.concat(problems, "; "))
+	local MDh = NewMD(file)
+	Check("hints: ok", MDh.Load() == "ok", MDh.Status())
+	local A, H, N, RUN = "Mal'Ganis.EU - Alliance", HORDE, NEUTRAL, 1796890000
+	local list = MDh.Hints(A, 1, RUN + 60)
+	Check("hints: weekday and demand for item 1", list and #list == 2
+		and list[1].kind == 1 and list[1].a == 2 and list[1].b == 6 and list[1].verdict == 1 and list[1].profit == 12737
+		and list[2].kind == 5 and list[2].a == 18 and list[2].b == 22 and list[2].verdict == 2 and list[2].profit == nil)
+	list = MDh.Hints(A, 19019, RUN)
+	Check("hints: houses", list and #list == 1 and list[1].kind == 3 and list[1].a == 3 and list[1].b == 100 and list[1].profit == 8478)
+	list = MDh.Hints(N, 2589, RUN)
+	Check("hints: dip", list and #list == 1 and list[1].kind == 4 and list[1].a == 70 and list[1].b == 24 and list[1].verdict == 2)
+	Check("hints: none for others", MDh.Hints(A, 2589, RUN) == nil and MDh.Hints(H, 2589, RUN) == nil and MDh.Hints(A, "1", RUN) == nil)
+	local run, count = MDh.HintsRun(A)
+	Check("hints: run and count", run == RUN and count == 4 and MDh.HintsRun(H) == nil)
+	Check("hints: 14 days, not longer", MDh.Hints(A, 1, RUN + 14 * 86400) ~= nil and MDh.Hints(A, 1, RUN + 14 * 86400 + 1) == nil)
+	Check("hints: the prices as without", MDh.Record(N, 2589).l == 40 and MDh.Record(A, 4711).d[20797 - 13] == 5)
+	local MDx = NewMD(ROOT .. "tools/marketdata/fixtures/example.lua")
+	Check("hints: none in a file without", MDx.Load() == "ok" and MDx.Hints(HORDE, 2589, AT) == nil and MDx.HintsRun(HORDE) == nil)
+
+	-- What doesn't fit is left out; the status never changes.
+	local MDb = NewMD(nil)
+	local house = { key = HORDE, at = AT, day = DAY, items = 1, data = "2589,120,500,12,110\n" }
+	local lines = table.concat({
+		"2589,1,2,6,1,500",      -- ok
+		"2589,1,0,6,1,",         -- no weekday 0
+		"2589,1,8,6,1,",         -- or 8
+		"2589,2,24,1,1,",        -- no hour 24
+		"2589,3,4,50,1,",        -- no house 4
+		"2589,3,1,101,1,",       -- over 100 %
+		"2589,4,0,24,1,",        -- a dip under 0 %
+		"2589,4,70,169,1,",      -- more than a week
+		"2589,5,22,24,2,",       -- ok: until midnight
+		"2589,6,1,1,1,",         -- no kind 6
+		"2589,2,5,20,3,",        -- no verdict 3
+		"2589,2,5,20,1,x",       -- not a number
+		"2589,2,5,20,1",         -- a field short
+		"2589,2,5,20,1,5,6",     -- a field more
+		"82800,2,5,20,1,",       -- the pet cage
+		"0,2,5,20,1,",           -- no item 0
+		"2589,2,5,20,1,0",       -- ok, without a profit
+	}, "\n") .. "\n"
+	Check("hints: a bad block keeps the status", MDb.Adopt({ version = 1, houses = { house }, hints = {
+		{ key = HORDE, run = AT, data = lines },
+		{ key = "Region-PvE - Alliance", run = AT, data = "2589,2,5,20,1,\n" },
+		{ key = HORDE, run = "x", data = "4711,2,5,20,1,\n" },
+		"x",
+	} }) == "ok")
+	list = MDb.Hints(HORDE, 2589, AT)
+	Check("hints: only the lines that fit", list and #list == 3 and list[1].kind == 1 and list[1].profit == 500
+		and list[2].kind == 5 and list[2].b == 24 and list[3].kind == 2 and list[3].profit == nil, list and #list)
+	Check("hints: none for a house the file doesn't have", MDb.Hints("Region-PvE - Alliance", 2589, AT) == nil)
+	Check("hints: an entry without a whole run is left out", MDb.Hints(HORDE, 4711, AT) == nil)
+	Check("hints: hints that aren't a table", MDb.Adopt({ version = 1, houses = { house }, hints = "x" }) == "ok"
+		and MDb.Hints(HORDE, 2589, AT) == nil and MDb.HintsRun(HORDE) == nil)
+	local many = {}
+	for id = 1, MDb.HINT_MAX + 100 do many[id] = id .. ",2,5,20,1," end
+	MDb.Adopt({ version = 1, houses = { house }, hints = { { key = HORDE, run = AT, data = table.concat(many, "\n") .. "\n" } } })
+	Check("hints: at most HINT_MAX lines a house", select(2, MDb.HintsRun(HORDE)) == MDb.HINT_MAX
+		and MDb.Hints(HORDE, MDb.HINT_MAX, AT) and MDb.Hints(HORDE, MDb.HINT_MAX + 1, AT) == nil)
+	Check("hints: version 2 has none", MDb.Adopt({ version = 2, houses = { house }, hints = { { key = HORDE, run = AT, data = "1,2,5,20,1,\n" } } }) == "old"
+		and MDb.Hints(HORDE, 1, AT) == nil)
+
+	-- The byte-exact rules catch broken blocks.
+	local handle = assert(io.open(file, "rb"))
+	local text = handle:read("*a"):gsub("\r\n", "\n")
+	handle:close()
+	-- (from nil: the file as it is, which keeps the rules.)
+	local function Broken(name, from, to)
+		local changed, n = text, 1
+		if from then changed, n = text:gsub(from, to, 1) end
+		if n ~= 1 then
+			Check("hints: " .. name .. " (the change didn't apply)", false)
+			return
+		end
+		local out = os.tmpname()
+		local write = assert(io.open(out, "wb"))
+		write:write(changed)
+		write:close()
+		local found = Strict(out)
+		if from then
+			Check("hints: " .. name .. " breaks the rules", #found > 0)
+		else
+			Check("hints: " .. name .. " keeps the rules", #found == 0, table.concat(found, "; "))
+		end
+		os.remove(out)
+	end
+	Broken("the file with LF")
+	Broken("lines out of order", "1,1,2,6,1,12737\n1,5,18,22,2,\n", "1,5,18,22,2,\n1,1,2,6,1,12737\n")
+	Broken("a line twice", "4711,2,5,20,1,5811\n", "4711,2,5,20,1,5811\n4711,2,5,20,1,5811\n")
+	Broken("a leading zero", "4711,2,5,20", "4711,2,05,20")
+	Broken("kind 6", "4711,2,", "4711,6,")
+	Broken("a letter", "8478\n", "8478x\n")
+	Broken("a house the file doesn't have", '{ key = "Region%-PvE %- Neutral", run', '{ key = "Region-PvE - Other", run')
+	Broken("houses after hints", "\t},\n\thints = {\n", "\t},\n\thints = {\n\t},\n\thouses = {\n")
 end
 
 -- Full size: a sample of 3 x 7,500 items, or the files given.

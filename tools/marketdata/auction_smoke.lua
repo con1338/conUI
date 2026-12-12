@@ -11,6 +11,8 @@
 --   * the saved variables stay exactly as they were: nothing of the server
 --     is written, no table is made for another house
 --   * the option off: only your own prices, as before
+--   * the pattern hints: the tooltip rows' texts, this house only, their
+--     option and the server option off
 --   * the Sniper page: the age line, the bargain list (read over frames)
 --   * a file from two days ago and one a day ahead of the PC's clock; a
 --     price saved after a merge (SavePrice drops the cached merge); the
@@ -56,6 +58,11 @@ C_Timer.After(0, function()
 	EldoUI_MarketData = { version = 1, made = at + 300, days = 14, houses = {
 		{ key = market, at = at, day = math.floor(at / 86400), items = 5, data = data },
 		{ key = other, at = at, day = math.floor(at / 86400), items = 1, data = "2589,150,40,2,150,160,155\n" },
+	}, hints = {
+		-- Runecloth: buy Tuesday, sell Saturday (strong, 1g 27s 37c); buy
+		-- here, sell in the neutral house (medium). Linen only in the other house.
+		{ key = market, run = now - 3600, data = "14047,1,2,6,1,12737\n14047,3,3,85,2,\n" },
+		{ key = other, run = now - 3600, data = "2589,2,5,20,1,\n" },
 	} }
 	MD.Reset()
 	M:LoadMarketData()
@@ -95,6 +102,34 @@ C_Timer.After(0, function()
 	if not M.ServerHouse() or M.ServerLowest(14047) ~= 30000 then Fail("ServerLowest") end
 	local text, old = M.MarketDataText()
 	if not text or old then Fail("the age line (2 h old should not warn): " .. tostring(text)) end
+	-- Pattern hints: text for the tooltip's Pattern rows, this house only.
+	local L = E.L
+	local hints = M.Server.Hints(14047)
+	if not (hints and #hints == 2) then Fail("hints: two for runecloth, got " .. tostring(hints and #hints)) end
+	-- (The harness's money text is empty: a stand-in for the profit.)
+	local realMoney = E.TooltipMoney
+	E.TooltipMoney = function(_, copper) return copper .. "c" end
+	local first = M.Server.HintText(hints[1])
+	E.TooltipMoney = realMoney
+	local want = L["buy on %s, sell on %s"]:format(L["Tuesday"], L["Saturday"]) .. " · " .. L["rated strong"] .. " · "
+		.. L["on average %s profit per unit"]:format("12737c")
+	if first ~= want then Fail("hints: weekday text: " .. tostring(first)) end
+	want = L["buy here, sell in the neutral auction house (%d %% of the days)"]:format(85) .. " · " .. L["rated medium"]
+	if M.Server.HintText(hints[2]) ~= want then Fail("hints: house text: " .. tostring(M.Server.HintText(hints[2]))) end
+	for _, case in ipairs({
+		{ { kind = 2, a = 5, b = 20, verdict = 1 }, L["buy around %d:00, sell around %d:00 (Berlin time)"]:format(5, 20) },
+		{ { kind = 4, a = 70, b = 24, verdict = 2 }, L["buy under %d %% of the usual price, sell %d h later"]:format(70, 24) },
+		{ { kind = 5, a = 22, b = 24, verdict = 2 }, L["most sales between %d:00 and %d:00 (Berlin time)"]:format(22, 0) },
+	}) do
+		local got = M.Server.HintText(case[1])
+		if not (got and got:find(case[2], 1, true) == 1) then Fail("hints: kind " .. case[1].kind .. ": " .. tostring(got)) end
+	end
+	if M.Server.HintText({ kind = 9, a = 1, b = 1, verdict = 1 }) ~= nil then Fail("hints: an unknown kind has a text") end
+	if M.Server.Hints(2589) ~= nil then Fail("hints: the other house's hint shows here") end
+	if M.Server.Hints("p1234") ~= nil or M.Server.Hints(nil) ~= nil then Fail("hints: a key that isn't an item ID") end
+	M.db.tooltipHints = false
+	if M.Server.Hints(14047) ~= nil then Fail("hints: shown with the option off") end
+	M.db.tooltipHints = true
 	-- The other house (AH Comparison reads it through the same view).
 	local view = M.PriceView(other)
 	if not (view[2589] and view[2589].l == 150) then Fail("the other house's server price") end
@@ -132,6 +167,7 @@ C_Timer.After(0, function()
 		if M:GetPrice(14047) ~= nil then Fail("off: no server price") end
 		if M:GetUsualPrice(nil, 14047) ~= nil then Fail("off: no usual price") end
 		if M.MarketDataText() ~= nil then Fail("off: no age line") end
+		if M.Server.Hints(14047) ~= nil then Fail("off: no pattern hints") end
 		M.db.marketData = true
 		if M:GetPrice(14047) ~= 30000 then Fail("on again") end
 		-- Old data warn.
