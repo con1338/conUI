@@ -104,6 +104,7 @@ local M = E:NewModule("Auction", {
 		serverDealPercent = 70,     -- a server bargain lies at or under this percent of its usual price
 		serverDealDays = 5,         -- and has at least this many daily lows
 		serverDealGold = 2,         -- and a usual unit price of at least this much gold
+		tooltipHints = true,        -- the server's pattern hints as Pattern rows in the tooltip
 		underprice = 40,
 		rememberPrice = true,       -- use your last posted price when nobody else sells the item
 		defaultTab = "none",        -- open on this EldoUI tab, stored as: none, Shopping, Selling, Cancelling, Sniper, Crafting, Compare (spelling: ok)
@@ -10182,6 +10183,41 @@ local function CraftingText(link, id)
 	return text
 end
 
+-- "Pattern" rows: the price server's hints for an item at this auction
+-- house (MarketData.Hints), from its look back at its own scans. Text
+-- only; nothing acts on them. (Fields of M.Server: no locals left here.)
+M.Server.WEEKDAYS = { E.Key("Monday"), E.Key("Tuesday"), E.Key("Wednesday"), E.Key("Thursday"), E.Key("Friday"),
+	E.Key("Saturday"), E.Key("Sunday") }
+M.Server.SELL_IN = { E.Key("buy here, sell in the Alliance auction house (%d %% of the days)"),
+	E.Key("buy here, sell in the Horde auction house (%d %% of the days)"),
+	E.Key("buy here, sell in the neutral auction house (%d %% of the days)") }
+
+function M.Server.Hints(id)
+	if IsSecret(id) or type(id) ~= "number" or not (M.db and M.db.tooltipHints ~= false and M.Server.On()) then return end
+	return M.Server.MD.Hints(RealmKey(), id)
+end
+
+function M.Server.HintText(hint)
+	local kind, a, b = hint.kind, hint.a, hint.b
+	local text
+	if kind == 1 then
+		text = L["buy on %s, sell on %s"]:format(L[M.Server.WEEKDAYS[a]], L[M.Server.WEEKDAYS[b]])
+	elseif kind == 2 then
+		text = L["buy around %d:00, sell around %d:00 (Berlin time)"]:format(a, b)
+	elseif kind == 3 then
+		text = L[M.Server.SELL_IN[a]]:format(b)
+	elseif kind == 4 then
+		text = L["buy under %d %% of the usual price, sell %d h later"]:format(a, b)
+	elseif kind == 5 then
+		text = L["most sales between %d:00 and %d:00 (Berlin time)"]:format(a, b % 24)
+	end
+	if not text then return end
+	text = text .. " · " .. (hint.verdict == 1 and L["rated strong"] or L["rated medium"])
+	local profit = hint.profit and TipMoney(hint.profit)
+	if profit and profit ~= "" then text = text .. " · " .. L["on average %s profit per unit"]:format(profit) end
+	return text
+end
+
 -- Is a vendor price on this tooltip already? The game's own money line, or
 -- the Tooltip module's Value row with its vendor piece.
 local function TooltipShowsVendor(tooltip)
@@ -10199,7 +10235,7 @@ local function HookTooltips()
 	-- show as plain rows while the Tooltip module is off.
 	E:RegisterTooltipValue("auction", { order = 20, item = function(_, link, id, count) return AuctionValueText(link, id, count) end })
 	E:RegisterTooltipSection("auction", { order = 31, title = "Auction",
-		desc = "Auction price (when the Value row is off), vendor price where the tooltip has none, disenchant value and crafting cost from EldoUI's Auction House module.",
+		desc = "Auction price (when the Value row is off), vendor price where the tooltip has none, disenchant value, crafting cost and the price server's pattern hints from EldoUI's Auction House module.",
 		item = function(tooltip, link, id, add, info)
 			if not M.active then return end
 			if not E:TooltipSectionShown("value") then
@@ -10218,6 +10254,10 @@ local function HookTooltips()
 			if value then add(L["Disenchant"], TipMoney(value)) end
 			local craft = CraftingText(link, id)
 			if craft then add(L["Craft"], craft) end
+			for _, hint in ipairs(M.Server.Hints(id) or {}) do
+				local text = M.Server.HintText(hint)
+				if text then add(L["Pattern"], text) end
+			end
 		end })
 end
 M.HookTooltips = HookTooltips
@@ -10472,6 +10512,8 @@ M.options = {
 		desc = "A server bargain needs at least this many daily lows, so a usual price of one odd day doesn't count." },
 	{ type = "range", key = "serverDealGold", label = "Server bargains: least usual price", unit = "gold", min = 0, max = 1000, softMax = 100, step = 0.5, dependsOn = "marketData",
 		desc = "A server bargain's usual unit price is at least this much gold, so small change stays off the list." },
+	{ type = "toggle", key = "tooltipHints", label = "Pattern hints in the tooltip", dependsOn = "marketData",
+		desc = "The price server can look back at its scans for patterns: a weekday or hour when an item is cheaper, a house where it sells for more, a dip that came back. Those it rates strong or medium show as Pattern rows in the item's tooltip, for this auction house, up to 14 days after the server's look. Hints only: nothing is bought or sold by them, and a pattern of the past can end." },
 	{ type = "header", label = "Tooltip" },
 	{ type = "toggle", key = "tooltip", label = "Auction price line",
 		disabled = function()

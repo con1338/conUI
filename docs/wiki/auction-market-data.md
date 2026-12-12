@@ -20,6 +20,7 @@ Prices from the server are therefore one to two hours old, plus the time since y
 - The line under it says what conUI found: each auction house with its number of items and when the server scanned it, or why there is nothing (no file yet, the folder is missing or switched off in the addon list, a format this conUI doesn't read).
 - The tooltip's auction price says where it comes from: *(server, 2 h ago)* for a price from the server's scan, in orange once the data are older than 3 hours; *(seen today)* for one of your own.
 - The Sniper tab shows *Server data: as of 21:37 (2 h ago)* at the bottom right, in orange once older than 3 hours.
+- **Pattern** rows in an item's tooltip: when the price server has looked back at its scans for patterns, the ones it rates strong or medium show for the auction house you are at, such as *buy on Tuesday, sell on Saturday · rated strong · on average 1g 27s profit per unit*. They are hints from the past only: nothing is bought, sold or posted by them, and a pattern can end. They show for 14 days after the server's look; *Pattern hints in the tooltip* under Prices from the server turns them off. See [Pattern hints](#pattern-hints-optional) below.
 
 ### Your own prices stay yours
 
@@ -180,8 +181,69 @@ Read: in the Horde house, Linen Cloth (2589) was listed at 120 copper each, 500 
 
 How conUI reads a line: `price`, `units`, `offers` and the time `at` become the item's last price; without a price in the last scan, the newest daily low stands in, dated to the start of its day. The daily lows join the item's own daily lows (the lower one of each day). Days older than 14 days before today don't count, so old data count fewer days.
 
+### Pattern hints (optional)
+
+A writer may add a `hints` table after `houses`: the patterns a price server found in its own scans, for the tooltip's **Pattern** rows. It is part of format 1 and optional: a file without it is read as before, and a conUI without hints ignores it (it reads only the fields it knows). Only numbers, no text: conUI writes the words itself, in the player's language.
+
+```
+<TAB>},
+<TAB>hints = {
+<TAB><TAB>{ key = "<key>", run = <run>, data = [[
+<hint line>
+]] },
+<TAB><TAB>{ key = ... (the next house, same form) ... ]] },
+<TAB>},
+}
+-- end
+```
+
+- It stands between the houses' closing `<TAB>},` and the file's `}`, at most once. Without hints for any house the block is left out (a block without entries is not written).
+- `key`: a house of this file (same form and byte order as in `houses`), each at most once; a house without hints has no entry. `run`: when the server looked for the patterns, Unix seconds. conUI shows a house's hints for 14 days after `run`.
+- `data`: one line per hint, `id,kind,a,b,verdict,profit`, each ending in LF, the same rules for numbers as above (here `0` is a real value: hour 0). Sorted by `id`, `kind`, `a`, `b` ascending; the same four at most once. An item can have several lines.
+
+| Field | Meaning |
+|---|---|
+| `id` | The item ID (never 82800). |
+| `kind` | 1 weekday, 2 hour, 3 houses, 4 dip, 5 demand (below). |
+| `a`, `b` | Depend on `kind`. |
+| `verdict` | 1 strong, 2 medium. Weaker patterns are not written. |
+| `profit` | The mean profit per unit in copper after the house's cut when the server played the pattern through its past days. Empty when it has none (or none above 0). |
+
+| `kind` | `a` | `b` | The row reads |
+|---|---|---|---|
+| 1 weekday | the day to buy, 1 Monday … 7 Sunday | the day to sell | *buy on Tuesday, sell on Saturday* |
+| 2 hour | the hour to buy, 0–23 | the hour to sell, 0–23 | *buy around 5:00, sell around 20:00 (Berlin time)* |
+| 3 houses | the house to sell in: 1 Alliance, 2 Horde, 3 neutral | the share of the days it held, 0–100 | *buy here, sell in the neutral auction house (85 % of the days)* |
+| 4 dip | buy under this % of the usual price, 1–99 | sell this many hours later, 1–168 | *buy under 70 % of the usual price, sell 24 h later* |
+| 5 demand | the first hour of the four with the most sales, 0–23 | the end of them, 0–24 | *most sales between 18:00 and 22:00 (Berlin time)* |
+
+Days and hours are Berlin time (the server time of the EU realms). A hint of kind 3 stands under the house to buy in. Each row ends with the verdict and, with a `profit`, *on average 1g 27s profit per unit*.
+
+What conUI does with hints that don't fit: a line with another number of fields, a `kind` other than 1–5, an `a` or `b` out of its range, a `verdict` other than 1 or 2, or item 82800 is left out; an entry without a string `key` of a house in this file or without a whole number `run` is left out; at most 500 lines a house count. None of it changes the status or the prices.
+
+**Example** (`tools/marketdata/fixtures/hints.lua`, written by the price server's renderer), after its houses:
+
+```lua
+	hints = {
+		{ key = "Mal'Ganis.EU - Alliance", run = 1796890000, data = [[
+1,1,2,6,1,12737
+1,5,18,22,2,
+4711,2,5,20,1,5811
+19019,3,3,100,1,8478
+]] },
+		{ key = "Region-PvE - Neutral", run = 1796890000, data = [[
+2589,4,70,24,2,17952
+]] },
+	},
+}
+-- end
+```
+
+Read: in the Alliance house of Mal'Ganis, item 1 was cheapest on Tuesdays and dearest on Saturdays (strong, 1g 27s 37c a unit on average), and sold most between 18:00 and 22:00 (medium). Item 19019 bought there sold for more in the neutral house on all days (strong). In the neutral house, Linen Cloth bought under 70 % of its usual price sold 24 hours later for 1g 79s 52c more a unit on average (medium).
+
 ## For developers
 
-- `EldoUI/Modules/MarketData.lua` reads the file (`E.MarketData`: `Load`, `Record(market, itemID)`, `Lowest`, `Keys`, `Bargains`, `Merge`).
+- `EldoUI/Modules/MarketData.lua` reads the file (`E.MarketData`: `Load`, `Record(market, itemID)`, `Lowest`, `Keys`, `Bargains`, `Merge`, `Hints(market, itemID)`, `HintsRun(market)`).
+- The tooltip's Pattern rows come from `M.Server.Hints(itemID)` and `M.Server.HintText(hint)` in the Auction module.
 - The Auction module puts a read-only layer in front of its saved prices (`M.PriceView(market)`, `M.PriceKeys(market)`); the public calls `GetPrice`, `GetPriceInfo`, `GetUsualPrice` and `HasPrices` go through it. Writing (`SavePrice`, packing other houses) never sees server data.
 - Tests: `lua5.1 tools/marketdata/test_market_data.lua [Data.lua ...]` (format, merge, bargains, a full-size sample or a real file), `lua5.1 tools/harness/load_eldoui.lua --extra tools/marketdata/auction_smoke.lua` (the module with server data), and the search order in `tools/auction/test_sniper.lua`. `python3 tools/marketdata/make_sample.py OUT.lua` writes a made-up file of realistic size.

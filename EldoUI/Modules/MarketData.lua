@@ -9,7 +9,8 @@
 --
 -- The file's format is the contract between the two projects
 -- (docs/wiki/auction-market-data.md): a global EldoUI_MarketData =
--- { version = 1, made, days, houses = { { key, at, day, items, data } } }.
+-- { version = 1, made, days, houses = { { key, at, day, items, data } } },
+-- optionally with hints = { { key, run, data } } (MD.Hints).
 -- Each house's data is ONE long string, one line per item:
 --   id,price,units,offers,d0,d1,...
 -- price/units/offers: lowest unit buyout, units and listings in the house's
@@ -39,7 +40,8 @@ MD.MAX_DAYS = 60             -- daily lows further back are ignored
 -- status: nil (not asked yet), "ok", "empty" (the placeholder or no
 -- houses), "missing", "disabled", "failed", "combat", "old" (a version
 -- this conUI doesn't read), "bad" (not the expected shape)
-local status, data, houses
+-- hints: the optional pattern hints per house key (MD.Hints).
+local status, data, houses, hints
 
 local function Whole(value)
 	return type(value) == "number" and value >= 0 and value < math.huge and floor(value) == value
@@ -55,10 +57,55 @@ local function ReadHouse(raw)
 		records = setmetatable({}, { __mode = "v" }), index = nil }
 end
 
+-- Pattern hints (optional in format 1, docs/wiki/auction-market-data.md):
+-- per house one line per pattern, id,kind,a,b,verdict,profit. Kinds:
+-- 1 weekday (a, b: buy and sell day, 1 Monday ... 7 Sunday), 2 hour (a, b:
+-- buy and sell hour), 3 houses (a: the house to sell in, 1 Alliance,
+-- 2 Horde, 3 neutral; b: percent of the days it held), 4 dip (a: buy under
+-- a % of the usual price, b: sell after b hours), 5 demand (a, b: first
+-- hour and end of the four hours with the most sales). Hours in Berlin
+-- time. verdict 1 strong, 2 medium; profit: the mean profit per unit in
+-- the server's backtest, copper after the cut (empty: none). Only hints
+-- in range are kept, at most MD.HINT_MAX lines per house; a hints block
+-- that doesn't fit is left out and never changes the status.
+MD.HINT_MAX = 500
+MD.HINT_AGE = 14 * 86400     -- older hints are not shown
+local HINT_RANGE = {
+	{ 1, 7, 1, 7 },          -- weekday
+	{ 0, 23, 0, 23 },        -- hour
+	{ 1, 3, 0, 100 },        -- houses
+	{ 1, 99, 1, 168 },       -- dip
+	{ 0, 23, 0, 24 },        -- demand
+}
+
+local function ReadHints(raw)
+	if type(raw) ~= "table" then return end
+	local key, run, text = raw.key, raw.run, raw.data
+	if type(key) ~= "string" or not key:find(" %- ") or not Whole(run) or type(text) ~= "string" then return end
+	local byItem, count = {}, 0
+	for line in gmatch(text, "[^\n]+") do
+		if count >= MD.HINT_MAX then break end
+		local id, kind, a, b, verdict, profit = line:match("^(%d+),(%d),(%d+),(%d+),(%d),(%d*)$")
+		id, kind, a, b, verdict, profit = tonumber(id), tonumber(kind), tonumber(a), tonumber(b), tonumber(verdict), tonumber(profit)
+		local range = kind and HINT_RANGE[kind]
+		if range and id >= 1 and id ~= MD.PET_CAGE and a >= range[1] and a <= range[2] and b >= range[3] and b <= range[4]
+			and (verdict == 1 or verdict == 2) then
+			count = count + 1
+			local list = byItem[id]
+			if not list then
+				list = {}
+				byItem[id] = list
+			end
+			list[#list + 1] = { kind = kind, a = a, b = b, verdict = verdict, profit = profit and profit > 0 and profit or nil }
+		end
+	end
+	if count > 0 then return { key = key, run = run, items = byItem, count = count } end
+end
+
 -- Takes the companion addon's table over (and drops the global, so only
 -- this copy stays in memory). Returns the status.
 function MD.Adopt(raw)
-	data, houses = nil, nil
+	data, houses, hints = nil, nil, nil
 	if type(raw) ~= "table" then
 		status = "bad"
 		return status
@@ -74,6 +121,13 @@ function MD.Adopt(raw)
 	end
 	data = { made = Whole(raw.made) and raw.made or nil, days = Whole(raw.days) and raw.days or nil }
 	houses = list
+	hints = {}
+	if type(raw.hints) == "table" then
+		for _, entry in ipairs(raw.hints) do
+			local house = ReadHints(entry)
+			if house and list[house.key] then hints[house.key] = house end
+		end
+	end
 	status = next(list) and "ok" or "empty"
 	return status
 end
@@ -222,6 +276,24 @@ function MD.Lowest(market, key)
 	if record and record.t == MD.At(market) then return record.l, record.t end
 end
 
+-- The pattern hints of an item at a market: a list of { kind, a, b,
+-- verdict, profit } in the file's order, or nil (none, or the server's
+-- run older than MD.HINT_AGE before now). Read-only. Hints only, from the
+-- server's look back at its own scans: nothing acts on them.
+function MD.Hints(market, key, now)
+	if type(key) ~= "number" or not hints or type(market) ~= "string" then return end
+	local house = hints[market]
+	if not house or house.run < (now or time()) - MD.HINT_AGE then return end
+	return house.items[key]
+end
+
+-- When the server's pattern run behind a market's hints ran, and how many
+-- hints it has (nil: none).
+function MD.HintsRun(market)
+	local house = hints and type(market) == "string" and hints[market]
+	if house then return house.run, house.count end
+end
+
 -- Every item ID of a market (for name suggestions), in no order.
 function MD.Keys(market)
 	local house = MD.House(market)
@@ -354,5 +426,5 @@ end
 
 -- Test hook: forget everything (the offline tests load several files).
 function MD.Reset()
-	status, data, houses = nil, nil, nil
+	status, data, houses, hints = nil, nil, nil, nil
 end
