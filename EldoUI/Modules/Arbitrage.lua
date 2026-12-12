@@ -35,8 +35,11 @@
 --     it ("allowUnsure" lets the last two through, off to start).
 --   * A picked row that is not good (AR.Pick): with data that is not sure,
 --     its units under maxUnit; with a profit under the thresholds, only
---     the units at or under its own cheapest price. Never a row at a loss,
---     without anything to buy or without a sale price.
+--     the units at or under its own cheapest price. From saved prices only
+--     (no current listings), the units the saved data last saw (or the
+--     most units when it doesn't know), as the Sniper's own search finds
+--     them. Never a row at a loss, without anything to buy or without a
+--     sale price.
 --   * Both directions use the same sums: which way pays follows from the
 --     prices and the two cuts, nothing prefers a house.
 local _, E = ...
@@ -195,14 +198,15 @@ function AR.Evaluate(ctx, item)
 		end
 	elseif item.elsewhere then
 		reason = "elsewhere"
-	elseif not here.checked then
-		reason = "unchecked"
 	elseif not sale.fresh then
 		reason = "stale"
 	elseif not sale.basis and not settings.allowUnsure then
 		reason = "nobasis"
 	elseif item.variants and not settings.allowUnsure then
 		reason = "variants"
+	elseif not here.checked then
+		-- Last: the selling side's doubts say more than "not checked".
+		reason = "unchecked"
 	end
 	result.reason = reason
 	if not reason then
@@ -220,10 +224,13 @@ end
 
 -- What a buy list takes of a row the player picked: { quantity, maxUnit,
 -- cost, profit }, nil when it can't be bought. A good row, and a row whose
--- data is not sure (not checked, old or unsure prices there): its units
--- under maxUnit, as when it were good. A row that has a profit but misses
--- the thresholds (margin, gold): the units at or under its own cheapest
--- price, never higher, so the Sniper pays at most what the row shows.
+-- data is not sure (old or unsure prices there): its units under maxUnit,
+-- as when it were good. A row that has a profit but misses the thresholds
+-- (margin, gold): at most its own cheapest price, never higher, so the
+-- Sniper pays at most what the row shows. A row without current listings
+-- (saved prices only): the units there are not known, so up to the most
+-- units; the Sniper's own search buys only what is listed at or under
+-- maxUnit (cost and profit then count at the saved price, an estimate).
 -- Never a row at a loss, without anything to buy or without a sale price,
 -- nor one bought at the other house.
 function AR.Pick(result, rows, settings)
@@ -243,6 +250,13 @@ function AR.Pick(result, rows, settings)
 		end
 	elseif ECONOMIC[reason] then
 		return
+	end
+	local here = result.item.here
+	if quantity > 0 and maxUnit > 0 and not (here and here.checked) then
+		-- The units the saved data last saw listed, when it knows them.
+		local known = here and here.units
+		quantity = type(known) == "number" and known >= 1 and min(settings.maxQty, floor(known)) or settings.maxQty
+		cost = quantity * min(maxUnit, result.unit or maxUnit)
 	end
 	if quantity <= 0 or maxUnit <= 0 then return end
 	return { quantity = quantity, maxUnit = maxUnit, cost = cost, profit = quantity * sale.net - cost }

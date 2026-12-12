@@ -57,7 +57,11 @@ C_Timer.After(0, function()
 	Compare:OnShow()
 	for _ = 1, 20 do if Compare.evaluating then Compare:Evaluate() end end
 	if not (Compare.list and #Compare.list >= 1) then Fail("no ranking from the saved prices") end
-	if Compare:Usable() then Fail("a buy list from saved prices") end
+	-- Saved prices only: a buy list of picked rows, so the summary asks for a pick.
+	if not Compare:Usable() then Fail("saved prices make no buy list of picks") end
+	if not tostring(Compare.summary:GetText()):find(L["click the rows the Sniper should buy"], 1, true) then
+		Fail("the summary does not ask for a pick: " .. tostring(Compare.summary:GetText()))
+	end
 	if Compare.overviewText:GetText() == "" then Fail("no overview") end
 	-- A full scan of this visit: 30 ore at 1g from others (the harness's
 	-- game doesn't know the ore is a commodity: the test says so).
@@ -172,7 +176,7 @@ C_Timer.After(0, function()
 	Compare:Evaluate()
 	for _ = 1, 20 do if Compare.evaluating then Compare:Evaluate() end end
 	Compare:Refresh()
-	if Compare:Usable() then Fail("a buy list from a check two hours old") end
+	if Compare.list.source ~= nil then Fail("a ranking from a check two hours old") end
 	if not tostring(Compare.state:GetText()):find("older than 60 min", 1, true) then Fail("the state does not say the check is too old: " .. tostring(Compare.state:GetText())) end
 	-- Ten minutes old: it counts.
 	arb.checks[markets.here].at = time() - 600
@@ -187,7 +191,7 @@ C_Timer.After(0, function()
 	Compare:Refresh()
 	for _ = 1, 20 do if Compare.evaluating then Compare:Evaluate() end end
 	Compare:Refresh()
-	if Compare.list == shown or Compare:Usable() then Fail("a ranking whose check grew too old was not counted again") end
+	if Compare.list == shown or Compare.list.source ~= nil then Fail("a ranking whose check grew too old was not counted again") end
 	if not tostring(Compare.state:GetText()):find("older than 60 min", 1, true) then Fail("the state does not say the check grew too old: " .. tostring(Compare.state:GetText())) end
 	arb.checks[markets.here] = nil
 	Compare.depth = scanned
