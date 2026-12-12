@@ -32,7 +32,10 @@
 -- after a session was saved; Fishing itself depends on no listener.
 --
 -- Never built (they act for the player): auto-equip and auto-lure chains,
--- auto-open clams, auto-recast, AFK fishing. Loot is the game's own auto-loot.
+-- auto-recast, AFK fishing. Loot is the game's own auto-loot. Clams open
+-- with the Loot module's Open containers, and worthless fish stay in the
+-- bobber with its Never loot list (Modules/LootFilter.lua, both off until
+-- chosen).
 --
 -- Data: fishing casts and lure enchantments are checked against the WoW:
 -- Forever client tables of build 1.60.1.71139.
