@@ -100,7 +100,7 @@ The offer shows only while *sale price × units − the house's cut − the depo
 
 ## Buy lists from other parts of conUI
 
-Other parts of conUI can hand the Sniper a list of things to buy, which the same key then works off: each order is searched with the watched items, found listings become hits, and they are bought with the same lock, price check and session gold limit. Orders show in the item list as *Buy list*. Bought items from a list are not offered for posting again.
+Other parts of conUI can hand the Sniper a list of things to buy, which the same key then works off: each order is searched with the watched items, found listings become hits, and they are bought with the same lock, price check and session gold limit. Orders show in the item list as *Buy list*. When an order's search finds nothing at or under its price, its row reads *too dear* (others list it only dearer; the tooltip has the cheapest price seen) or *not listed* (others list none), in orange, and a line in chat says so once, again only when that changes; a search that finds it in reach again clears it. Bought items from a list are not offered for posting again.
 
 ```lua
 local auction = EldoUI.modules.Auction -- in conUI's own code: E.modules.Auction

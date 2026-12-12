@@ -29,6 +29,8 @@
 --   * the Sniper key (Sniper:Press): confirm before buy before scan, one
 --     action per press and never two, the lock for new hits, the throttle
 --     of a pressed search
+--   * a buy list order out of reach keeps what its search saw (too dear,
+--     not listed), said once in chat per change, cleared by a hit
 --   * buy lists of other parts of EldoUI (M:SetBuyList): searched, locked,
 --     price checked and bought with the same key
 --   * with server prices (EldoUI_MarketData): items the server lists at or
@@ -977,6 +979,49 @@ do
 	Check("list: the session's gold limits a list too", w.Sniper.hits[id].quantity == 8)
 	w.Sniper:SetList("craft", {})
 	Check("list: a new list drops the old one's hits", w.Sniper.hits[id] == nil)
+end
+
+-- A buy list order out of reach: its search finds nothing at or under its
+-- price. The order keeps what was there; chat says it once per change.
+do
+	local w = NewWorld()
+	local ORE = 2772
+	w.commodity[ORE] = true
+	w.commodityRows[ORE] = { Row(1200, 8, { containsOwnerItem = true, numOwnerItems = 8 }), Row(1300, 5), Row(1500, 30) }
+	local order = w.Sniper:SetList("arbitrage", { { itemID = ORE, quantity = 3, maxUnit = 1100, name = "Iron Ore" } })[1]
+	Press(w)
+	w.Answer()
+	Check("miss: no hit over the order's price", w.Sniper.hits["o:" .. order.id] == nil)
+	Check("miss: the cheapest of others is kept", order.miss and order.miss.cheapest == 1300, order.miss and order.miss.cheapest)
+	local prints = #w.prints
+	Check("miss: a line in chat", w.prints[prints] and w.prints[prints]:find("Iron Ore is listed from", 1, true) ~= nil, w.prints[prints])
+	Check("miss: and on the status line", w.status and w.status:find("over its most", 1, true) ~= nil, w.status)
+	w.Advance(5)
+	Press(w)
+	w.Answer()
+	Check("miss: said once while it stays too dear", #w.prints == prints, w.prints[#w.prints])
+	-- Gone: others list none (your own stay out).
+	w.commodityRows[ORE] = { Row(1200, 8, { containsOwnerItem = true, numOwnerItems = 8 }) }
+	w.Advance(5)
+	Press(w)
+	w.Answer()
+	Check("miss: not listed by others", order.miss and order.miss.cheapest == nil)
+	Check("miss: a line for the change", #w.prints == prints + 1 and w.prints[#w.prints]:find("don't list Iron Ore", 1, true) ~= nil, w.prints[#w.prints])
+	Check("miss: kept for this house", order.miss.market == "Realm - Horde")
+	-- At another house the same state is news again.
+	w.env.RealmKey = function() return "Realm - Neutral" end
+	w.Advance(5)
+	Press(w)
+	w.Answer()
+	Check("miss: said again at another house", #w.prints == prints + 2 and order.miss.market == "Realm - Neutral", #w.prints)
+	w.env.RealmKey = function() return "Realm - Horde" end
+	-- Back in reach: a hit, the note goes.
+	w.commodityRows[ORE] = { Row(1000, 5) }
+	w.Advance(5)
+	Press(w)
+	w.Answer()
+	Check("miss: cleared by a hit", order.miss == nil and w.Sniper.hits["o:" .. order.id] ~= nil)
+	Check("miss: nothing bought by itself", #w.Calls("ConfirmCommoditiesPurchase") == 0)
 end
 
 ---------------------------------------------------------------------------

@@ -20,9 +20,13 @@
 --   * rows from the cheapest up to maxUnit and the most units; item stacks
 --     never bought but counted as competition; your own units taken out of
 --     mixed commodity rows
---   * no buy list from saved prices, while a check runs, while the ranking
---     is counted again or after the window closed; searches that failed
---     or were not made are not bought unless picked
+--   * every item with a profit at the saved prices is ranked (counted over
+--     several frames); Check now searches only the first `candidates`
+--   * from saved prices only a buy list of picked rows (up to the most
+--     units, at most the price that still pays or the saved price under
+--     the margin); none while a check runs, while the ranking is counted
+--     again or after the window closed; searches that failed or were not
+--     made are not bought unless picked
 --   * the check is kept: the next visit and a reload rank with it until it
 --     is older than the check age; a full scan's listings as long; what was
 --     bought from them counts until the next check
@@ -643,9 +647,9 @@ do
 		table.concat(C.candidates, ","))
 	Check("saved: a ranking at once", C.list and #C.list == 2)
 	Check("saved: from saved prices, not checked", Find(C.list, ORE).reason == "unchecked")
-	Check("saved: no buy list from saved prices", not C:Usable())
+	Check("saved: a ranking from saved prices may make a buy list of picks", C.list.source == nil and C:Usable())
 	C:MakeBuyList()
-	Check("saved: Make buy list does nothing", #w.buyLists == 0)
+	Check("saved: nothing picked, no buy list", #w.buyLists == 0 and w.status:find("No row is checked", 1, true) ~= nil, w.status)
 	Check("overview: both houses counted", C.overview.here.items == 4 and C.overview.there.items == 4)
 	Check("overview: the newest price there", C.overview.there.newest == 1700000000 + 100 - 2 * HOUR)
 	Check("reverse: the other direction from saved prices", C.reverse and #C.reverse == 0, C.reverse and #C.reverse)
@@ -924,13 +928,106 @@ do
 	w.M.db.compareMaxGold = 1
 	w.Evaluate()
 	C:MakeBuyList()
-	Check("most gold: no order fits 1g", #w.buyLists == 1 and w.status:find("No row pays", 1, true) ~= nil, w.status)
+	Check("most gold: no order fits 1g, the status says so", #w.buyLists == 1 and w.status:find("most gold per buy list", 1, true) ~= nil, w.status)
 	w.M.db.compareMaxGold = 3
 	w.Evaluate()
 	C:MakeBuyList()
 	handed = w.buyLists[#w.buyLists]
 	Check("most gold: fewer units", #handed.orders == 1 and handed.orders[1].quantity == 2, handed.orders[1] and handed.orders[1].quantity)
 	Check("most gold: the status says what did not fit", w.status:find("did not fit", 1, true) ~= nil, w.status)
+end
+
+-- The ranking shows every item with a profit at the saved prices; Check
+-- now searches only the most promising `candidates` of them.
+do
+	local w = NewWorld()
+	Market(w)
+	w.M.db.compareCandidates = 1
+	for id = 20001, 20500 do
+		w.Price(HERE, id, 1000, nil, 7, 0, 1)
+		w.Price(THERE, id, 1600 + id - 20001, 1600 + id - 20001, 7, HOUR)
+	end
+	w.Evaluate()
+	local C = w.Compare
+	Check("all rows: every item with a profit is ranked", #C.list == 502, #C.list)
+	Check("all rows: the check searches only the best one", #C.candidates == 1 and C.candidates[1] == ORE, C.candidates[1])
+	Check("all rows: counted over several frames", C.list.market == HERE and not C.evaluating)
+	C:Check()
+	w.Run(20)
+	Check("all rows: one search", #w.searches == 1 and w.searches[1].itemID == ORE, #w.searches)
+end
+
+-- Saved prices only: a picked row goes on the buy list without a check, up
+-- to the most units; the Sniper's own search decides what it buys.
+do
+	local w = NewWorld()
+	Market(w)
+	local MARGIN = 9998
+	w.commodity[MARGIN] = true
+	-- 1.3g here against 1.6g there: a profit, under the 20 % margin.
+	w.Price(HERE, MARGIN, 13000, nil, 7, 0, 3)
+	w.Price(THERE, MARGIN, 16000, 15000, 7, HOUR)
+	w.Evaluate()
+	local C = w.Compare
+	local maxQty = C.Settings().maxQty
+	local ore, margin = Find(C.list, ORE), Find(C.list, MARGIN)
+	Check("saved pick: from saved prices only", C.list.source == nil and ore.reason == "unchecked" and margin.reason == "margin")
+	C:TogglePick(ore)
+	Check("saved pick: the ore picked", C.picked[ORE] == true and w.status:find("picked", 1, true) ~= nil, w.status)
+	Check("saved pick: the units last seen (30), at most the most units", ore.pick.quantity == maxQty and ore.pick.maxUnit == 11875,
+		ore.pick.quantity)
+	C:TogglePick(margin)
+	Check("saved pick: under the margin at most its saved price, the 3 units last seen", C.picked[MARGIN] == true
+		and margin.pick.maxUnit == 13000 and margin.pick.quantity == 3, margin.pick.quantity)
+	w.Evaluate()
+	Check("saved pick: the picks stay when counted again", C.picked[ORE] == true and C.picked[MARGIN] == true and C:Usable())
+	C:MakeBuyList()
+	local handed = w.buyLists[#w.buyLists]
+	local orders = {}
+	for _, order in ipairs(handed and handed.orders or {}) do orders[order.itemID] = order end
+	Check("saved pick: a buy list of both", handed and #handed.orders == 2 and orders[ORE].maxUnit == 11875 and orders[MARGIN].maxUnit == 13000,
+		handed and #handed.orders)
+	Check("saved pick: the units fit the most gold per list", orders[ORE].quantity >= 1 and orders[ORE].quantity <= maxQty)
+	Check("saved pick: nothing bought by the page", #w.protected == 0)
+	-- Close and come back: the picks stay at this house.
+	C:OnClosed()
+	w.visit = w.visit + 1
+	w.Evaluate()
+	Check("saved pick: kept for the next visit here", C.picked[ORE] == true and C:Usable())
+end
+
+-- From the review: what was bought counts only for a while; the selling
+-- side's doubts show before "not checked"; an unknown unit count takes
+-- the most units.
+do
+	local w = NewWorld()
+	Market(w)
+	w.Evaluate()
+	local C = w.Compare
+	local helm = Find(C.list, HELM)
+	Check("doubts: the helm (armor) from saved prices says variants", helm.reason == "variants" and not helm.item.here.checked, helm.reason)
+	-- 20 ore bought from a buy list of saved prices.
+	C:TogglePick(Find(C.list, ORE))
+	C:MakeBuyList()
+	w.M:OnBuyListBought(w.list[1], { quantity = 20, total = 20 * GOLD }, true)
+	w.Evaluate()
+	local made = #w.buyLists
+	C:MakeBuyList()
+	Check("bought: the most units are reached for now", #w.buyLists == made and w.status:find("most units per item already", 1, true) ~= nil, w.status)
+	-- An hour later the purchase no longer blocks a new pick.
+	w.now = w.now + 61 * 60
+	w.Evaluate()
+	C:MakeBuyList()
+	Check("bought: a new buy list after the check age", #w.buyLists == made + 1, #w.buyLists)
+	Check("bought: the old count is dropped", next(C:Already(HERE)) == nil and next(C.Arb().already[HERE] or {}) == nil)
+	-- A saved price without a unit count: the most units.
+	local NOUNITS = 9997
+	w.commodity[NOUNITS] = true
+	w.Price(HERE, NOUNITS, GOLD, nil, 7, 0)
+	w.Price(THERE, NOUNITS, 16000, 15000, 7, HOUR)
+	w.Evaluate()
+	local row = Find(C.list, NOUNITS)
+	Check("units unknown: the most units", row and row.pick and row.pick.quantity == C.Settings().maxQty, row and row.pick and row.pick.quantity)
 end
 
 -- Rows under the thresholds and at a loss after a check.
