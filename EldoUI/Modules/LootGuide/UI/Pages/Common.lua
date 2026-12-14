@@ -616,7 +616,8 @@ function P.BossLootRows(boss)
 			rows[#rows + 1] = row
 		else
 			local data = P.ChanceData(drop.chance, boss.npc, drop.itemID)
-			rows[#rows + 1] = { itemID = drop.itemID, chance = data.chance, seen = data.seen,
+			-- rawChance: the data's chance even while Drop chances hides it (the map sorts by it).
+			rows[#rows + 1] = { itemID = drop.itemID, chance = data.chance, seen = data.seen, rawChance = drop.chance,
 				sub = drop.questOnly and L["Only while on the quest"] or nil, questOnly = drop.questOnly }
 		end
 	end

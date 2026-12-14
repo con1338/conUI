@@ -16,7 +16,8 @@
 --     you saw drop keeps "seen x/y" on the guide's row (one row, confirmed),
 --     your other characters' count shows on that row too, and a drop the
 --     guides do not list still gets its own row
---   * the dungeon map's boss panel: the same rows as the Journal
+--   * the dungeon map's boss panel: the same rows as the Journal; a Classic
+--     boss keeps the data's order (most likely first) while chances are hidden
 --   * LG:ForeverItemSources and the tooltip: the boss and dungeon, "per
 --     guides, unconfirmed" and never a chance, after the Classic data's
 --     drops; with seen counts off only the guides' rows. Only what you saw
@@ -290,6 +291,28 @@ end
 items, _, mapTexts = SidePanel("forever:dalaran", wraithIndex)
 Is(#items, 0, "dungeon map, Mana Wraith: no rows")
 Check(Find(mapTexts, "Qualität") ~= nil, "dungeon map, Mana Wraith: the empty line: " .. tostring(mapTexts[1]))
+-- A Classic boss keeps the data's order (most likely first) while Drop
+-- chances hides the chance, as before the panel used the Journal's rows.
+local vanIndex, vanChance
+for index, boss in ipairs(LG:InstanceLoot("deadmines").bosses) do
+	if boss.npc == 639 then
+		vanIndex, vanChance = index, {}
+		for _, drop in ipairs(boss.loot) do vanChance[drop.itemID] = drop.chance end
+	end
+end
+Check(vanIndex ~= nil, "dungeon map: Edwin VanCleef in the Deadmines")
+local savedRates = LG.db.dropRates
+for _, mode in ipairs({ "both", "off" }) do
+	LG.db.dropRates = mode
+	items = SidePanel("deadmines", vanIndex or 1)
+	Check(#items > 1, "dungeon map, VanCleef (" .. mode .. "): rows")
+	for index = 2, #items do
+		local before, after = vanChance and vanChance[items[index - 1].itemID], vanChance and vanChance[items[index].itemID]
+		Check(before and after and P.IsUpgrade(items[index - 1].itemID) == P.IsUpgrade(items[index].itemID)
+			and before >= after, ("dungeon map, VanCleef (%s): row %d by the data's chance"):format(mode, index))
+	end
+end
+LG.db.dropRates = savedRates
 
 ---------------------------------------------------------------------------
 -- 4. Item sources and the tooltip

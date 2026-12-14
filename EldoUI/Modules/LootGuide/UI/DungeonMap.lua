@@ -195,7 +195,8 @@ local function DrawSide(boss)
 	table.sort(rows, function(a, b)
 		local ua, ub = P.IsUpgrade(a.itemID), P.IsUpgrade(b.itemID)
 		if ua ~= ub then return ua end
-		local ca, cb = a.chance or 0, b.chance or 0
+		-- The data's chance, also while Drop chances hides it, as before.
+		local ca, cb = a.rawChance or a.chance or 0, b.rawChance or b.chance or 0
 		if ca ~= cb then return ca > cb end
 		return a.itemID < b.itemID
 	end)
