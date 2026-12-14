@@ -7,8 +7,11 @@
 -- client.
 --
 -- The level ranges and zones are the ones the game gave when it announced
--- the nine dungeons. The bosses and their loot are not listed here: each
--- boss is added when you defeat it, with the items you see it drop.
+-- the nine dungeons. The bosses are not listed here: they come from the
+-- client's encounter list (Data/ForeverDungeons.lua). Their loot is what
+-- community guides list for each boss (Data/ForeverDungeonLoot.lua: no
+-- chances, unconfirmed) and the items you see each boss drop, which
+-- confirm the guides' rows.
 --
 --   key      the Journal's key for the dungeon
 --   map      the instance's map ID (GetInstanceInfo's instanceID and the
@@ -301,15 +304,118 @@ local function ObservedItem(itemID)
 	return data and data.items[itemID]
 end
 
-function LG:HasForeverItemSource(itemID)
-	return ObservedItem(itemID) ~= nil
+---------------------------------------------------------------------------
+-- What the guides list: each boss's loot, unconfirmed
+---------------------------------------------------------------------------
+-- Data/ForeverDungeonLoot.lua names the items community guides list for
+-- each boss, by map and encounter, with the sites that list them. No
+-- chance: a guide row is a possible drop until you see the boss drop it.
+local guideItems -- itemID -> { { dungeon, encounter, sources } }
+
+-- The guides' bosses of a dungeon of LG.FOREVER: { [encounterID] = { { itemID, "letters" } } }.
+local function GuideBosses(def)
+	local data = E.ForeverDungeonLoot
+	local dungeon = def and def.map and type(data) == "table" and type(data.dungeons) == "table" and data.dungeons[def.map]
+	return type(dungeon) == "table" and type(dungeon.bosses) == "table" and dungeon.bosses or nil
 end
 
-function LG:ForeverItemSources(itemID)
-	local item = ObservedItem(itemID)
-	if not item then return end
-	local list = {}
-	for _, row in pairs(item) do list[#list + 1] = row end
+local function GuideIndex()
+	if guideItems then return guideItems end
+	guideItems = {}
+	for _, def in ipairs(LG.FOREVER) do
+		for encounter, items in pairs(GuideBosses(def) or {}) do
+			for _, item in ipairs(items) do
+				local list = guideItems[item[1]] or {}
+				list[#list + 1] = { dungeon = def, encounter = encounter, sources = item[2] }
+				guideItems[item[1]] = list
+			end
+		end
+	end
+	return guideItems
+end
+
+-- The guide rows of one boss: { { itemID, guide = "letters" } }.
+local function GuideLoot(bosses, encounter)
+	local loot = {}
+	for _, item in ipairs(bosses and bosses[encounter] or {}) do
+		loot[#loot + 1] = { itemID = item[1], guide = item[2] }
+	end
+	return loot
+end
+
+-- The sites behind a guide row ("mw" -> "Method, wowtbc.gg"), in the
+-- file's order; site names stay as the sites write them.
+function LG:ForeverGuideSites(letters)
+	local sources = E.ForeverDungeonLoot and E.ForeverDungeonLoot.sources or {}
+	local names = {}
+	for letter in tostring(letters or ""):gmatch(".") do
+		local source = sources[letter]
+		if type(source) == "table" and source.site then names[#names + 1] = source.site end
+	end
+	return table.concat(names, ", ")
+end
+
+-- How many items the guides list for a dungeon's bosses (0 for none).
+function LG:ForeverGuideCount(key)
+	for _, def in ipairs(self.FOREVER) do
+		if def.key == key then
+			local count = 0
+			for _, items in pairs(GuideBosses(def) or {}) do count = count + #items end
+			return count
+		end
+	end
+	return 0
+end
+
+-- The boss's name: as your characters saw it in your language, else the
+-- client's encounter list (English).
+local function BossName(def, encounter)
+	local data = Observations()
+	local seen = data and data.dungeons[def.key] and data.dungeons[def.key][encounter]
+	if seen then return seen.name end
+	local roster = E.ForeverDungeons and def.map and E.ForeverDungeons[def.map]
+	for _, row in ipairs(roster and roster.bosses or {}) do
+		if row.id == encounter then return row.name end
+	end
+	return tostring(encounter)
+end
+
+function LG:HasForeverGuideSource(itemID)
+	return GuideIndex()[tonumber(itemID)] ~= nil
+end
+
+function LG:HasForeverItemSource(itemID)
+	itemID = tonumber(itemID)
+	return itemID ~= nil and (ObservedItem(itemID) ~= nil or GuideIndex()[itemID] ~= nil)
+end
+
+-- Where an item drops in the Forever dungeons, most seen first:
+--   { kind = "observed", dungeon, encounter, name, count, guide }  seen by
+--     your characters (count drops); guide: the letters of the sites that
+--     list it for that boss too, or nil
+--   { kind = "guide", dungeon, encounter, name, count = 0, guide }  only
+--     the guides list it: unconfirmed, no chance
+-- guideOnly (seen counts off): only the guides' rows, a boss you saw drop
+-- it among them as a guide row. nil when there is none.
+function LG:ForeverItemSources(itemID, guideOnly)
+	itemID = tonumber(itemID)
+	local item = itemID and not guideOnly and ObservedItem(itemID)
+	local guide = itemID and GuideIndex()[itemID]
+	if not item and not guide then return end
+	local list, byBoss = {}, {}
+	for key, row in pairs(item or {}) do
+		local copy = { kind = "observed", dungeon = row.dungeon, encounter = row.encounter, name = row.name, count = row.count }
+		list[#list + 1], byBoss[key] = copy, copy
+	end
+	for _, entry in ipairs(guide or {}) do
+		local row = byBoss[entry.dungeon.key .. ":" .. entry.encounter]
+		if row then
+			row.guide = entry.sources
+		else
+			list[#list + 1] = { kind = "guide", dungeon = entry.dungeon, encounter = entry.encounter,
+				name = BossName(entry.dungeon, entry.encounter), count = 0, guide = entry.sources }
+		end
+	end
 	table.sort(list, function(a, b)
 		if a.count ~= b.count then return a.count > b.count end
 		if a.dungeon ~= b.dungeon then return a.dungeon.key < b.dungeon.key end
@@ -550,16 +656,21 @@ end
 LG:Listen("LOOT_OPENED", "forever", function() LG:ReadForeverLootWindow() end)
 
 -- The roster belongs to the dungeon's map. The encounter ID joins what
--- the player saw to each row while retaining the client's order.
+-- the player saw and what the guides list to each row while retaining the
+-- client's order.
+--   loot      the guides' rows { itemID, guide = "letters" }: no chance,
+--             unconfirmed (LG:ForeverGuideSites names the sites)
+--   seenLoot  { [itemID] = drops } you saw, in `kills` kills
+--   otherLoot { [itemID] = { count, characters } } your other characters saw
 function LG:ForeverLoot(key)
 	local result = { bosses = {}, trash = {} }
 	local data = Observations()
 	local observed = data and data.dungeons[key] or {}
-	local listed = {}
+	local listed, guide = {}, nil
 	local function Add(encounter, fallback, boss)
 		local mine = boss and boss.mine
 		result.bosses[#result.bosses + 1] = {
-			encounter = encounter, name = mine and mine.name or fallback, loot = {},
+			encounter = encounter, name = mine and mine.name or fallback, loot = GuideLoot(guide, encounter),
 			seenLoot = mine and mine.drops or {}, kills = mine and mine.kills or 0,
 			learned = mine ~= nil, otherLoot = boss and boss.others,
 		}
@@ -567,6 +678,7 @@ function LG:ForeverLoot(key)
 	end
 	for _, dungeon in ipairs(self.FOREVER) do
 		if dungeon.key == key then
+			guide = GuideBosses(dungeon)
 			local reference = E.ForeverDungeons and E.ForeverDungeons[dungeon.map]
 			if reference and #reference.bosses > 0 then
 				result.roster = true

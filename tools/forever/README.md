@@ -206,6 +206,9 @@ noch in keiner Datei stehen. Scheitert ein Generator an dem Build oder warnt er,
   eine gleichnamige Methode von conUI selbst meint: lieber eine Stelle zu viel ansehen.
 - Was der Server ändert (Hotfixes, Dropchancen, Skripte, Events), steht in keiner Clientdatei. Das zeigen nur das
   Spiel und die Meldungen der Spieler (Journal → „Report new content“).
+- `EldoUI/Data/ForeverDungeonLoot.lua` (Bossbeute der neun Forever-Dungeons laut Guides, unbestätigt) wird von Hand
+  gepflegt. Die meisten ihrer Items stehen nicht in der ItemSparse-Tabelle des Builds, nur in den Hotfix-Zeilen des
+  Servers (bei wago.tools unter `/hotfixes`). Ändert ein Hotfix sie, meldet der Wächter das nicht.
 - Der Wächter sagt, *was* sich geändert hat, nicht *ob* conUI dadurch kaputtgeht. 🟡 heißt „ansehen“, nicht
   „Fehler“.
 - 🔵 lässt sich nur zum Teil beheben: Neun Dateien schreibt `generate.py` neu (siehe „Daten neu erzeugen“).

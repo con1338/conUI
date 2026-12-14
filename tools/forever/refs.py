@@ -24,6 +24,8 @@ DATA = {
         ("EldoUI/Data/ForeverQuestStarters.lua", "keys"),
         ("EldoUI/Data/Forever.lua", "keys:items"),
         ("EldoUI/Data/ForeverGold.lua", "keys:items"),
+        # the guides' boss loot: { itemID, "letters" } (hand-kept, unconfirmed)
+        ("EldoUI/Data/ForeverDungeonLoot.lua", r"\{\s*(\d+)\s*,\s*\"[a-z]+\"\s*\}"),
     ],
     "quests": [
         ("EldoUI_LootData/Quests.lua", "keys"),
