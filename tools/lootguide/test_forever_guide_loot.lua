@@ -16,12 +16,16 @@
 --     you saw drop keeps "seen x/y" on the guide's row (one row, confirmed),
 --     your other characters' count shows on that row too, and a drop the
 --     guides do not list still gets its own row
+--   * the dungeon map's boss panel: the same rows as the Journal
 --   * LG:ForeverItemSources and the tooltip: the boss and dungeon, "per
---     guides, unconfirmed" and never a chance; with seen counts off only the
---     guides' rows
+--     guides, unconfirmed" and never a chance, after the Classic data's
+--     drops; with seen counts off only the guides' rows. Only what you saw
+--     makes the Loot Guide "know" an item (Mob and Loot Info's own drops
+--     step aside), never a guide row
 --   * the item page names the boss and opens it in the Journal; the instance
 --     says its loot is from the guides; the Wishlist groups a guide item
 --     under its dungeon
+--   * no Classic loot carried over: no guide item drops in EldoUI_LootData
 local ROOT = (arg and arg[0] or ""):match("^(.-)tools/lootguide/") or "./"
 
 local passed, failed = 0, 0
@@ -118,7 +122,24 @@ for _, def in ipairs(LG.FOREVER) do
 	Check(DATA.dungeons[def.map] ~= nil, def.key .. " has guide loot")
 	Check(LG:ForeverGuideCount(def.key) > 0, def.key .. ": LG:ForeverGuideCount")
 end
-Is(total, 199, "boss rows in all")
+Is(total, 197, "boss rows in all")
+-- No Classic loot a site carried over: no guide item is a Classic drop.
+local classic = 0
+for _, dungeon in pairs(DATA.dungeons) do
+	for _, items in pairs(dungeon.bosses) do
+		for _, item in ipairs(items) do
+			for _, source in ipairs(LG:ItemSources(item[1]) or {}) do
+				if source.kind == "npc" or source.kind == "object" then
+					classic = classic + 1
+					print("a Classic drop: " .. item[1])
+				end
+			end
+		end
+	end
+end
+Is(classic, 0, "no guide item drops in the Classic loot data")
+Check(#(LG:ItemSources(6641) or {}) > 0, "the check sees a Classic drop (Haunting Blade, Deathsworn Captain)")
+Check(not LG:HasForeverGuideSource(6641) and not LG:HasForeverGuideSource(6642), "Haunting Blade and Phantom Armor are not guide loot")
 Is(LG:ForeverGuideCount("forever:alcaz"), 19, "Alcaz Prison: 19 items")
 Is(LG:ForeverGuideCount("deadmines"), 0, "a Classic dungeon: none")
 Is(LG:ForeverGuideSites("mwt"), "Method, wowtbc.gg, timesaver.gg", "the sites by their letters")
@@ -150,7 +171,7 @@ local captain
 for _, boss in ipairs(LG:InstanceLoot("forever:lordaeron").bosses) do
 	if boss.encounter == 3408 then captain = boss end
 end
-Check(captain and #captain.loot == 2, "Lordaeron Captain: the one site's two items")
+Check(captain and #captain.loot == 0, "Lordaeron Captain: no guide loot (the one site's Classic items stay out)")
 local wraith
 for _, boss in ipairs(LG:InstanceLoot("forever:dalaran").bosses) do
 	if boss.encounter == 3312 then wraith = boss end
@@ -163,16 +184,17 @@ Is((LG:Confidence("deadmines")), "classic", "a Classic dungeon stays Classic")
 ---------------------------------------------------------------------------
 -- 3. The Journal: guide rows, and what your characters saw on them
 ---------------------------------------------------------------------------
--- Another character saw Grips of Control once; this one killed Wrex twice
--- and saw the Willcrusher once and an item no guide lists.
+-- Another character saw Grips of Control and the Keyring once; this one
+-- killed Wrex twice and saw the Willcrusher, the Keyring and an item no
+-- guide lists once each.
 local UNLISTED = 299999
 EldoUIDB.lootGuide["Twink - Realm"] = { forever = { ["forever:alcaz"] = {
 	bosses = { [WREX] = { name = "Aufseher Wrex", order = 1, kills = 1 } },
-	loot = { [WREX] = { [GRIPS] = 1 } } } } }
+	loot = { [WREX] = { [GRIPS] = 1, [KEYRING] = 1 } } } } }
 local char = LG:Char()
 char.forever = { ["forever:alcaz"] = {
 	bosses = { [WREX] = { name = "Aufseher Wrex", order = 1, kills = 2 } },
-	loot = { [WREX] = { [WILLCRUSHER] = 1, [UNLISTED] = 1 } } } }
+	loot = { [WREX] = { [WILLCRUSHER] = 1, [KEYRING] = 1, [UNLISTED] = 1 } } } }
 
 local journal = LG:GetPage("journal")
 local page = journal.create(UIParent)
@@ -205,7 +227,12 @@ Check(rows[GRIPS] and rows[GRIPS].seen == nil, "Grips: no count of yours")
 Check(rows[PINKY] and rows[PINKY].badge:find("unbestätigt", 1, true), "Pinky Ring: unconfirmed")
 Is(rows[PINKY] and rows[PINKY].sub, "Laut Guides, unbestätigt: Method, wowtbc.gg, timesaver.gg", "Pinky Ring: the sites")
 Check(rows[PINKY] and rows[PINKY].chance == nil and rows[PINKY].seen == nil, "Pinky Ring: no chance, no count")
-Is(rows[KEYRING] and rows[KEYRING].sub, "Laut Guides, unbestätigt: Method", "Keyring: one site")
+-- Seen by you and by your other character: one row with both.
+Is(Count(KEYRING), 1, "Keyring: one row")
+Is(rows[KEYRING] and rows[KEYRING].seen, "gesehen 1/2", "Keyring: your count on the guide row")
+Is(rows[KEYRING] and rows[KEYRING].sub, "Laut Guides  ·  1-mal auf 1 anderem Charakter gesehen", "Keyring: your other character's count too")
+Check(rows[KEYRING] and rows[KEYRING].badge:find("Forever", 1, true) and not rows[KEYRING].badge:find("unbestätigt", 1, true), "Keyring: confirmed")
+Check(rows[KEYRING] and rows[KEYRING].chance == nil and rows[KEYRING].guide == "m", "Keyring: no chance, still the guide's row")
 Is(Count(UNLISTED), 1, "a drop the guides do not list: its own row")
 Is(rows[UNLISTED] and rows[UNLISTED].seen, "gesehen 1/2", "the unlisted drop: your count")
 Is(#(shownRows or {}), 5, "four guide rows and the unlisted drop")
@@ -216,7 +243,53 @@ Is(LG:UI().journal.boss, 5, "Blazeroar is the fifth boss")
 Is(#(shownRows or {}), 4, "Blazeroar: four guide rows")
 for _, row in ipairs(shownRows or {}) do
 	Check(row.badge and row.badge:find("unbestätigt", 1, true) and row.chance == nil, "Blazeroar: unconfirmed, no chance: " .. tostring(row.itemID))
+	if row.itemID == 276890 then Is(row.sub, "Laut Guides, unbestätigt: Method", "Zarla's Journal: one site") end
 end
+
+---------------------------------------------------------------------------
+-- 3b. The dungeon map's boss panel: the Journal's rows
+---------------------------------------------------------------------------
+local P = LG.PageKit
+local function SidePanel(key, index)
+	local items, texts = {}, {}
+	local flowItem, flowText = P.FlowItem, P.FlowText
+	P.FlowItem = function(flow, data, ...) items[#items + 1] = data return flowItem(flow, data, ...) end
+	P.FlowText = function(flow, text, ...) texts[#texts + 1] = text return flowText(flow, text, ...) end
+	local fine, problem = pcall(LG.OpenDungeonMap, LG, key, index)
+	P.FlowItem, P.FlowText = flowItem, flowText
+	Check(fine, "the dungeon map opens " .. key .. ": " .. tostring(problem))
+	local window = LG:DungeonMapWindow()
+	Check(window and window.side:IsShown(), key .. ": the boss panel shows")
+	if window then window:Hide() end
+	local byID = {}
+	for _, data in ipairs(items) do byID[data.itemID] = data end
+	return items, byID, texts
+end
+local items, mapRows = SidePanel("forever:alcaz", 1)
+Is(#items, 5, "dungeon map, Overseer Wrex: four guide rows and the unlisted drop")
+Check(mapRows[PINKY] and mapRows[PINKY].badge and mapRows[PINKY].badge:find("unbestätigt", 1, true), "dungeon map, Pinky Ring: unconfirmed")
+Is(mapRows[PINKY] and mapRows[PINKY].sub, "Laut Guides, unbestätigt: Method, wowtbc.gg, timesaver.gg", "dungeon map, Pinky Ring: the sites")
+Check(mapRows[PINKY] and mapRows[PINKY].chance == nil and mapRows[PINKY].seen == nil, "dungeon map, Pinky Ring: no chance, no count")
+Is(mapRows[WILLCRUSHER] and mapRows[WILLCRUSHER].seen, "gesehen 1/2", "dungeon map, Willcrusher: your count confirms the row")
+Check(mapRows[WILLCRUSHER] and mapRows[WILLCRUSHER].badge:find("Forever", 1, true) and not mapRows[WILLCRUSHER].badge:find("unbestätigt", 1, true),
+	"dungeon map, Willcrusher: confirmed")
+Is(mapRows[WILLCRUSHER] and mapRows[WILLCRUSHER].sub, "Laut Guides, von Euch gesehen", "dungeon map, Willcrusher: the line under it")
+Is(mapRows[GRIPS] and mapRows[GRIPS].sub, "Laut Guides  ·  1-mal auf 1 anderem Charakter gesehen", "dungeon map, Grips: your other character's count")
+Is(mapRows[KEYRING] and mapRows[KEYRING].seen, "gesehen 1/2", "dungeon map, Keyring: your count")
+Is(mapRows[UNLISTED] and mapRows[UNLISTED].seen, "gesehen 1/2", "dungeon map, the unlisted drop: its own row")
+items = SidePanel("forever:alcaz", 5)
+Is(#items, 4, "dungeon map, Blazeroar: four guide rows")
+for _, data in ipairs(items) do
+	Check(data.badge and data.badge:find("unbestätigt", 1, true) and data.chance == nil, "dungeon map, Blazeroar: unconfirmed, no chance: " .. tostring(data.itemID))
+end
+local mapTexts
+local wraithIndex
+for index, boss in ipairs(LG:InstanceLoot("forever:dalaran").bosses) do
+	if boss.encounter == 3312 then wraithIndex = index end
+end
+items, _, mapTexts = SidePanel("forever:dalaran", wraithIndex)
+Is(#items, 0, "dungeon map, Mana Wraith: no rows")
+Check(Find(mapTexts, "Qualität") ~= nil, "dungeon map, Mana Wraith: the empty line: " .. tostring(mapTexts[1]))
 
 ---------------------------------------------------------------------------
 -- 4. Item sources and the tooltip
@@ -258,7 +331,18 @@ for _, mode in ipairs({ "both", "seen", "classic", "off" }) do
 		mode .. ": the tooltip names the boss and the dungeon: " .. tostring(tip[1] and tip[1].left))
 	Check(tip[1] and tip[1].right:find("laut Guides, unbestätigt", 1, true) and not tip[1].right:find("%", 1, true),
 		mode .. ": unconfirmed, no chance: " .. tostring(tip[1] and tip[1].right))
-	Check(LG:ShowsForeverItemSource(PINKY) and LG:KnowsItem(PINKY), mode .. ": the Loot Guide knows the source")
+	-- Only what you saw makes the Loot Guide "know" an item, so Mob and
+	-- Loot Info's own drops (what you looted; MobInfo asks E:LootGuideKnows)
+	-- still show beside a guide row. The offline game has the Blizzard
+	-- tooltip switch off, so the source lines count as shown here.
+	local sectionShown = E.TooltipSectionShown
+	E.TooltipSectionShown = function() return true end
+	Check(not LG:ShowsForeverItemSource(PINKY) and not LG:KnowsItem(PINKY) and not E:LootGuideKnows(PINKY),
+		mode .. ": a guide row does not hide Mob and Loot Info's drops")
+	local seenOn = mode == "both" or mode == "seen"
+	Is(LG:KnowsItem(WILLCRUSHER), seenOn, mode .. ": the Willcrusher you saw: known with seen counts on")
+	Is(E:LootGuideKnows(WILLCRUSHER), seenOn, mode .. ": E:LootGuideKnows the same")
+	E.TooltipSectionShown = sectionShown
 end
 LG.db.dropRates = "both"
 local tip = Tip(WILLCRUSHER)
@@ -269,21 +353,55 @@ Check(tip[1] and tip[1].right:find("laut Guides", 1, true), "Willcrusher with se
 Check(not LG:ShowsForeverItemSource(UNLISTED), "seen counts off: the unlisted drop shows no source")
 LG.db.dropRates = "both"
 
+-- A guide row comes after the Classic data's drops: a guide that also
+-- lists a Classic item (only for this check) does not push its 60 % line
+-- into the Shift lines.
+local guideData = E.ForeverDungeonLoot
+local lordaeron = {}
+for field, value in pairs(guideData.dungeons[2999]) do lordaeron[field] = value end
+lordaeron.bosses = setmetatable({ [3408] = { { 6641, "w" } } }, { __index = guideData.dungeons[2999].bosses })
+E.ForeverDungeonLoot = { sources = guideData.sources, dungeons = setmetatable({ [2999] = lordaeron }, { __index = guideData.dungeons }) }
+Check(LG:HasForeverGuideSource(6641), "the test row is read")
+tip = Tip(6641)
+Check(#tip >= 2, "Haunting Blade: the Classic drop and the guide row")
+Check(tip[1] and tip[1].right:find("60", 1, true) and not tip[1].right:find("Guides", 1, true), "Haunting Blade: the Classic 60 % first: " .. tostring(tip[1] and tip[1].right))
+Check(tip[#tip] and tip[#tip].right:find("laut Guides, unbestätigt", 1, true), "Haunting Blade: the guide row last: " .. tostring(tip[#tip] and tip[#tip].right))
+LG:ClearTooltipCache()
+local plain = {}
+section({ GetName = function() return "GameTooltip" end }, nil, 6641, function(left, right) plain[#plain + 1] = { left = left or "", right = right or "" } end, { shift = false })
+Check(#plain == 1 and plain[1].right:find("60", 1, true), "Haunting Blade without Shift: the Classic line: " .. tostring(plain[1] and plain[1].right))
+E.ForeverDungeonLoot = guideData
+Check(not LG:HasForeverGuideSource(6641), "the data is back")
+
 ---------------------------------------------------------------------------
 -- 5. The item page, the route and the Wishlist
 ---------------------------------------------------------------------------
-local P = LG.PageKit
 local itemDef = LG:GetPage("item")
 local itemPage = itemDef.create(UIParent)
 local pill
 local setLabel = itemPage.pill.SetLabel
 itemPage.pill.SetLabel = function(self, label, ...) pill = label return setLabel(self, label, ...) end
 local opened
+local tips = {}
+-- The lines a FlowLine's tooltip adds (TipText), without the click hint.
+local function TipLines(fn)
+	local lines = {}
+	local tipText, hint = E.UIKit.TipText, LG.Kit.TooltipHint
+	E.UIKit.TipText = function(_, text) lines[#lines + 1] = text end
+	LG.Kit.TooltipHint = function() end
+	if type(fn) == "function" then pcall(fn, GameTooltip) end
+	E.UIKit.TipText, LG.Kit.TooltipHint = tipText, hint
+	return lines
+end
 local function Draw(itemID)
 	local texts, clicks = {}, {}
 	local flowText, flowLine, flowCaption = P.FlowText, P.FlowLine, P.FlowCaption
 	P.FlowText = function(flow, text, ...) texts[#texts + 1] = text return flowText(flow, text, ...) end
-	P.FlowLine = function(flow, text, onClick, ...) texts[#texts + 1] = text clicks[text] = onClick return flowLine(flow, text, onClick, ...) end
+	P.FlowLine = function(flow, text, onClick, ...)
+		texts[#texts + 1] = text
+		clicks[text], tips[text] = onClick, select(3, ...)
+		return flowLine(flow, text, onClick, ...)
+	end
 	P.FlowCaption = function(flow, text, ...) texts[#texts + 1] = text return flowCaption(flow, text, ...) end
 	local fine, problem = pcall(itemDef.show, itemPage, itemID)
 	P.FlowText, P.FlowLine, P.FlowCaption = flowText, flowLine, flowCaption
@@ -291,8 +409,9 @@ local function Draw(itemID)
 	return texts, clicks
 end
 local texts, clicks = Draw(PINKY)
-Check(Find(texts, "In Dungeons von WoW: Forever"), "Pinky Ring: the Forever dungeons caption")
+Check(Find(texts, "In Forever-Dungeons"), "Pinky Ring: the Forever dungeons caption")
 local line = Find(texts, "Aufseher Wrex")
+Is(line and TipLines(tips[line])[1], "Laut Guides, unbestätigt: Method, wowtbc.gg, timesaver.gg", "Pinky Ring: its tooltip names the sites, unconfirmed")
 Check(line and line:find("laut Guides, unbestätigt", 1, true) and not line:find("%", 1, true), "Pinky Ring: the boss, unconfirmed, no chance: " .. tostring(line))
 Check(not Find(texts, "Keine bekannte Quelle"), "Pinky Ring: not \"no known source\"")
 Is(pill, "Beute aus Dungeon oder Schlachtzug", "Pinky Ring: a dungeon drop")
@@ -306,6 +425,7 @@ Check(key == "journal" and arg.key == "forever:alcaz" and arg.encounter == WREX,
 texts = Draw(WILLCRUSHER)
 line = Find(texts, "Aufseher Wrex")
 Check(line and line:find("1 von Euch gesehen", 1, true), "Willcrusher: seen by you on the item page: " .. tostring(line))
+Is(line and TipLines(tips[line])[1], "Laut Guides: Method, wowtbc.gg, timesaver.gg", "Willcrusher: seen, so its tooltip no longer says unconfirmed")
 
 local place = LG:WishPlace(PINKY)
 Check(place.kind == "instance" and place.key == "forever:alcaz" and place.encounter == WREX and place.guide == true and place.chance == 0,
@@ -313,20 +433,28 @@ Check(place.kind == "instance" and place.key == "forever:alcaz" and place.encoun
 place = LG:WishPlace(WILLCRUSHER)
 Check(place.kind == "instance" and place.key == "forever:alcaz" and not place.guide, "the Willcrusher: seen, not only the guides")
 
--- Every item's tooltip row of every dungeon: a boss, never a chance.
-local bad = 0
+-- Every row of the file: its item names that boss of that dungeon, with
+-- the same sites, as a guide row without a chance.
+local bad, checked = 0, 0
 LG.db.dropRates = "both"
 for map, dungeon in pairs(DATA.dungeons) do
-	for _, items in pairs(dungeon.bosses) do
-		for _, item in ipairs(items) do
-			for _, row in ipairs(LG:ForeverItemSources(item[1]) or {}) do
-				if row.chance ~= nil or row.dungeon.map ~= map and not DATA.dungeons[row.dungeon.map] then bad = bad + 1 end
+	for encounter, bossItems in pairs(dungeon.bosses) do
+		for _, item in ipairs(bossItems) do
+			local found = false
+			for _, row in ipairs(LG:ForeverItemSources(item[1], true) or {}) do
+				if row.chance ~= nil or row.kind ~= "guide" then bad = bad + 1 end
+				if row.dungeon.map == map and row.encounter == encounter and row.guide == item[2] then found = true end
 			end
-			if not LG:HasForeverGuideSource(item[1]) then bad = bad + 1 end
+			if not found then
+				bad = bad + 1
+				print(("item %d: no guide row for encounter %d"):format(item[1], encounter))
+			end
+			checked = checked + 1
 		end
 	end
 end
-Is(bad, 0, "every guide item has a Forever source without a chance")
+Is(checked, 197, "every row of the file checked")
+Is(bad, 0, "every guide row: its boss and dungeon, its sites, never a chance")
 
 local errors = World.errors and #World.errors or 0
 Is(errors, 0, "no Lua errors")

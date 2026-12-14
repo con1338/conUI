@@ -167,7 +167,7 @@ check_tests() {
 	name="Loot Guide: the Gold farming page (scan or not, groups, filters, tooltip, Map, creature page, combat)"; step "$name"
 	lua5.1 tools/lootguide/test_gold_page.lua | tail -n 2
 	[ "${PIPESTATUS[0]}" -eq 0 ] || bad+=("$name")
-	name="Loot Guide: Forever dungeon loot from the guides, unconfirmed (data, Journal with your seen counts, tooltip, item page)"; step "$name"
+	name="Loot Guide: Forever dungeon loot from the guides, unconfirmed (data, Journal and dungeon map with your seen counts, tooltip, item page)"; step "$name"
 	lua5.1 tools/lootguide/test_forever_guide_loot.lua || bad+=("$name")
 	name="Trade Board and Group Board: German chat words, English lines unchanged"; step "$name"
 	lua5.1 tools/chat/test_board_words.lua || bad+=("$name")

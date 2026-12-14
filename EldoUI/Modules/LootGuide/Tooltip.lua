@@ -174,24 +174,28 @@ local function ObservedDropsOn()
 	return mode == "seen" or mode == "both"
 end
 
--- WoW: Forever dungeon bosses: what your characters saw (with seen counts
--- on) and what the guides list (always, marked unconfirmed). A boss you
--- saw drop it and the guides list counts as seen; with seen counts off it
--- shows as the guides' row.
+-- Does the tooltip show a WoW: Forever boss your characters saw drop the
+-- item (seen counts on)? KnowsItem asks this, so Mob and Loot Info's own
+-- observed drops step aside only for what you saw: a row only the guides
+-- list (unconfirmed) never hides them.
 function LG:ShowsForeverItemSource(itemID)
-	if not SourceOn("drops") then return false end
-	if ObservedDropsOn() then return self:HasForeverItemSource(itemID) end
-	return self:HasForeverGuideSource(itemID)
+	return SourceOn("drops") and ObservedDropsOn() and self:HasForeverSeenSource(itemID)
 end
 
--- The drop sources (not quest rewards) of an item, best first.
+-- The drop sources (not quest rewards) of an item, best first: WoW:
+-- Forever bosses you saw drop it (seen counts on), the loot data's drops,
+-- then the bosses only the guides list (unconfirmed, always shown).
 local function Drops(itemID)
-	local drops = LG:ForeverItemSources(itemID, not ObservedDropsOn()) or {}
+	local drops, guides = {}, {}
+	for _, entry in ipairs(LG:ForeverItemSources(itemID, not ObservedDropsOn()) or {}) do
+		if entry.kind == "guide" then guides[#guides + 1] = entry else drops[#drops + 1] = entry end
+	end
 	local list, more
 	if LG:HasData() then list, more = LG:ItemSources(itemID) end
 	for _, entry in ipairs(list or {}) do
 		if entry.kind == "npc" or entry.kind == "object" or entry.kind == "world" then drops[#drops + 1] = entry end
 	end
+	for _, entry in ipairs(guides) do drops[#drops + 1] = entry end
 	return drops, more or 0
 end
 

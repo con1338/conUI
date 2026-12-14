@@ -89,7 +89,9 @@ end
 ---------------------------------------------------------------------------
 -- Bosses of the shown instance and their places
 ---------------------------------------------------------------------------
--- { { index, encounter, npc, name, level, loot, world = { x, y } or nil } }
+-- { { index, encounter, npc, name, level, loot, world = { x, y } or nil } };
+-- a WoW: Forever boss also has seenLoot, kills and otherLoot (LG:ForeverLoot)
+-- for its loot rows (P.BossLootRows).
 local function Bosses(key)
 	local list = {}
 	local info = LG:InstanceInfo(key)
@@ -97,7 +99,8 @@ local function Bosses(key)
 	local map = info.forever and info.forever.map or info.map
 	for index, boss in ipairs(LG:InstanceLoot(key).bosses) do
 		local entry = { index = index, encounter = boss.encounter, npc = boss.npc, name = boss.name,
-			level = boss.level, loot = boss.loot, rare = boss.rare }
+			level = boss.level, loot = boss.loot, rare = boss.rare,
+			seenLoot = boss.seenLoot, kills = boss.kills, otherLoot = boss.otherLoot }
 		local kind, id = boss.npc and "npc" or "object", boss.npc or boss.object
 		for _, point in ipairs(id and LG:SpawnPoints(kind, id) or {}) do
 			if point.map == map then
@@ -182,20 +185,25 @@ local function DrawSide(boss)
 	P.FlowCaption(flow, ("%d. %s"):format(boss.index, boss.name or "?"), boss.level and ((L["Level %d"]):format(boss.level)) or nil)
 	local minQuality = tonumber(LG.db.minQuality) or 0
 	local shown = 0
+	-- The Journal's rows (P.BossLootRows): a WoW: Forever boss's guide rows
+	-- say "unconfirmed" and name their sites, and what you saw confirms them.
 	local rows = {}
-	for _, drop in ipairs(boss.loot or {}) do
-		local record = LG:ItemRecord(drop.itemID)
-		if not record or (record.quality or 0) >= minQuality then rows[#rows + 1] = drop end
+	for _, row in ipairs(P.BossLootRows(boss)) do
+		local record = LG:ItemRecord(row.itemID)
+		if not record or (record.quality or 0) >= minQuality then rows[#rows + 1] = row end
 	end
 	table.sort(rows, function(a, b)
 		local ua, ub = P.IsUpgrade(a.itemID), P.IsUpgrade(b.itemID)
 		if ua ~= ub then return ua end
-		return (a.chance or 0) > (b.chance or 0)
+		local ca, cb = a.chance or 0, b.chance or 0
+		if ca ~= cb then return ca > cb end
+		return a.itemID < b.itemID
 	end)
-	for _, drop in ipairs(rows) do
-		local data = P.ChanceData(drop.chance, boss.npc, drop.itemID)
-		P.FlowItem(flow, { itemID = drop.itemID, chance = data.chance, seen = data.seen, badge = LG:PhaseBadge(drop.itemID),
-			onClick = function() P.OpenItem(drop.itemID) end })
+	for _, row in ipairs(rows) do
+		local itemID, phase = row.itemID, LG:PhaseBadge(row.itemID)
+		P.FlowItem(flow, { itemID = itemID, chance = row.chance, seen = row.seen, sub = row.sub,
+			badge = row.badge and phase and (row.badge .. "  " .. phase) or row.badge or phase,
+			onClick = function() P.OpenItem(itemID) end })
 		shown = shown + 1
 	end
 	if shown == 0 then P.FlowText(flow, L["No known drops at your quality setting."], 11, "secondary") end
@@ -528,7 +536,7 @@ LG:On("dungeonmap", function(changed)
 	if not (window and window:IsShown()) then return end
 	if changed.settings or changed.data or changed.gear then LG:ShowDungeonMapFloor(window.floor) end
 	if changed.forever or changed.dungeonBossKills then RefreshBossList() end
-	if window.side:IsShown() and window.canvas.selected and (changed.wishlist or changed.gear or changed.items) then
+	if window.side:IsShown() and window.canvas.selected and (changed.wishlist or changed.gear or changed.items or changed.forever) then
 		for _, boss in ipairs(Bosses(window.key)) do
 			if boss.index == window.canvas.selected then DrawSide(boss) end
 		end

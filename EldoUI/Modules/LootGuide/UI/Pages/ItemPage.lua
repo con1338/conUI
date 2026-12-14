@@ -252,15 +252,18 @@ local function DrawItem(page)
 		end
 	end
 	if #forever > 0 then
-		P.FlowCaption(flow, L["In WoW: Forever dungeons"], tostring(#forever))
+		P.FlowCaption(flow, L["In Forever dungeons"], tostring(#forever))
 		for _, entry in ipairs(forever) do
 			local where = LG:DataName("instance", entry.dungeon.map, entry.dungeon.name)
 			local status = entry.kind == "observed" and (L["%d seen by you"]):format(entry.count) or L["per guides, unconfirmed"]
 			local text = entry.name .. "  " .. E:TextHex("secondary") .. where .. "  ·  " .. status .. "|r"
-			local key, encounter, guide = entry.dungeon.key, entry.encounter, entry.guide
+			local key, encounter = entry.dungeon.key, entry.encounter
+			-- The sites: unconfirmed, unless you saw the boss drop it.
+			local sites = entry.guide and LG:ForeverGuideSites(entry.guide)
+			sites = sites and (entry.kind == "observed" and L["Per guides: %s"] or L["Per guides, unconfirmed: %s"]):format(sites)
 			P.FlowLine(flow, text, function() LG:Open("journal", { key = key, encounter = encounter }) end, nil, where,
 				function(tip)
-					if guide then E.UIKit.TipText(tip, (L["Per guides, unconfirmed: %s"]):format(LG:ForeverGuideSites(guide))) end
+					if sites then E.UIKit.TipText(tip, sites) end
 					Kit.TooltipHint(tip, { L["Click"], L["open it in the Journal"] })
 				end)
 		end

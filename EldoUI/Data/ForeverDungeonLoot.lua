@@ -1,5 +1,7 @@
 -- WoW: Forever's own dungeons: the loot community guides list for each boss.
--- Kept by hand, not generated. Unconfirmed: what the guides say, with the
+-- Kept by hand, not generated. Licensed Apache-2.0: our own list of which
+-- guide names which item for which boss, no classic-db data and no data of
+-- Wowhead or another addon. Unconfirmed: what the guides say, with the
 -- sites that say it and without a drop chance. The Loot Guide shows each item
 -- as "per guides, unconfirmed"; what you see a boss drop yourself
 -- (Modules/LootGuide/Forever.lua) is what confirms it.
@@ -8,6 +10,10 @@
 --   * Only community guide sites, each named in `sources`, with the day the
 --     lists were read. Never Wowhead and never another addon's data (the same
 --     rule as the Journal's data reports, docs/wiki/journal-data-reports.md).
+--     Method and timesaver.gg link their items to Wowhead's tooltips, so
+--     their lists may come from there; Wowhead itself was never read, and
+--     every item ID was checked again against Forever's own client data
+--     (below).
 --   * No chances: the sites give none we could use, and a list is not a chance.
 --   * Every item ID is checked against WoW: Forever's ItemSparse of build
 --     1.60.1.71346, with the same English name: the table in the client files
@@ -18,6 +24,12 @@
 --     by encounter ID. Rare elites, trash and a boss the client has no
 --     encounter for (Bossman Toof in Krol'dok Stronghold) stay out: the game
 --     confirms only encounters (ENCOUNTER_END).
+--   * No Classic loot a site carried over: wowtbc.gg lists Haunting Blade and
+--     Phantom Armor for a "Deathsworn Captain" in Ruins of Lordaeron. That is
+--     classic-db's loot of the Classic Shadowfang Keep rare Deathsworn
+--     Captain (60 % and 40 %), above the dungeon's item levels, on one site
+--     only, and its match to the Lordaeron Captain was by elimination, so
+--     the Lordaeron Captain has no guide loot here.
 --
 -- Where a guide names a boss differently from the client's encounter list,
 -- the comment after the boss says so. How each was matched:
@@ -25,9 +37,6 @@
 --     not name, second in both lists; a fire boss ("Fang of Magmatus").
 --   The Butcher = The Baron (Ruins of Lordaeron): the one encounter left; its
 --     loot is the abomination's (Meathook Slicer, Abomination Bones).
---   Lordaeron Captain = Deathsworn Captain (Ruins of Lordaeron): the one
---     captain; one site only, and its two items are Classic items (Haunting
---     Blade, Phantom Armor).
 --   Mana Elemental = Arcanic Enigma (City of Dalaran): an arcane elemental
 --     with two Mana Phantoms; mmonster.co's guide says the game's encounter
 --     list calls it the Mana Elemental. No guide lists the Mana Wraith.
@@ -99,10 +108,7 @@ E.ForeverDungeonLoot = {
 					{ 271205, "mwt" }, -- Abomination Bones
 					{ 271206, "mwt" }, -- Leftover Abomination Skin
 				},
-				[3408] = { -- Lordaeron Captain (the guides: Deathsworn Captain)
-					{ 6641, "w" }, -- Haunting Blade
-					{ 6642, "w" }, -- Phantom Armor
-				},
+				-- [3408] Lordaeron Captain: no guide loot (wowtbc.gg's two Classic items stay out, see the head)
 				[3411] = { -- Viktor the Vile
 					{ 271211, "mwt" }, -- Vilewalkers
 					{ 271212, "mwt" }, -- Bloodied Chestwraps

@@ -12,6 +12,8 @@
 --   P.InstanceStats(key)      upgrades, wished, quests open/done, known drops
 --   P.LevelText(info)         "17-26" colored green / yellow / gray
 --   P.SourceLine(entry)       "Ras Frostwhisper · Scholomance" for a source
+--   P.BossLootRows(boss)      a boss's loot rows (Journal, dungeon map), WoW:
+--                             Forever guide rows marked unconfirmed
 --   P.QuestRowText(row)       name, level and tags for a quest row
 --   P.Back(parent, label, fn) a "< Back" link
 -- Toggle and link labels, captions and line buttons may come as English
@@ -591,6 +593,71 @@ function P.ChanceData(chance, npc, itemID)
 		if drops and kills then data.seen = (L["seen %d/%d"]):format(drops, kills) end
 	end
 	return data
+end
+
+-- A boss's loot rows, as the Journal and the dungeon map show them:
+-- { itemID, chance, seen, badge, sub, questOnly, guide }.
+--   * the data's drops with their chance and what you saw (P.ChanceData)
+--   * drops you saw that the data does not list ("Forever" tag)
+--   * a WoW: Forever boss (LG:ForeverLoot): the guides' rows with no
+--     chance, "unconfirmed" and their sites; what you saw it drop and what
+--     your other characters saw join the same row and confirm it, and a
+--     drop no guide lists gets a row of its own
+function P.BossLootRows(boss)
+	local rows, known, guided = {}, {}, {}
+	local unconfirmed = E:TextHex("dim") .. L["unconfirmed"] .. "|r"
+	local forever = Kit.Hex(unpack(Kit.WARN)) .. L["Forever"] .. "|r"
+	for _, drop in ipairs(boss.loot or {}) do
+		known[drop.itemID] = true
+		if drop.guide then
+			local row = { itemID = drop.itemID, guide = drop.guide,
+				sub = (L["Per guides, unconfirmed: %s"]):format(LG:ForeverGuideSites(drop.guide)), badge = unconfirmed }
+			guided[drop.itemID] = row
+			rows[#rows + 1] = row
+		else
+			local data = P.ChanceData(drop.chance, boss.npc, drop.itemID)
+			rows[#rows + 1] = { itemID = drop.itemID, chance = data.chance, seen = data.seen,
+				sub = drop.questOnly and L["Only while on the quest"] or nil, questOnly = drop.questOnly }
+		end
+	end
+	-- Drops you saw that the data does not list.
+	local seenItems, kills = LG:SeenItems(boss.npc)
+	for itemID, drops in pairs(seenItems or {}) do
+		itemID = tonumber(itemID)
+		if itemID and not known[itemID] then
+			rows[#rows + 1] = { itemID = itemID, seen = (L["seen %d/%d"]):format(tonumber(drops) or 0, kills or 0), badge = forever }
+		end
+	end
+	-- A WoW: Forever boss: what you saw it drop for your group. On a guide
+	-- row it confirms the row: your count and the "Forever" tag replace
+	-- "unconfirmed".
+	local personal = {}
+	for itemID, drops in pairs(boss.seenLoot or {}) do
+		local seenText = (L["seen %d/%d"]):format(drops, boss.kills or 0)
+		local row = guided[itemID]
+		if row then
+			row.seen, row.badge, row.sub = seenText, forever, L["Per guides, seen by you"]
+			personal[itemID] = row
+		elseif not known[itemID] then
+			known[itemID] = true
+			row = { itemID = itemID, seen = seenText, badge = forever }
+			personal[itemID] = row
+			rows[#rows + 1] = row
+		end
+	end
+	for itemID, observation in pairs(boss.otherLoot or {}) do
+		local text = E:Plural(observation.characters, "%d seen on %d other character", "%d seen on %d other characters")
+			:format(observation.count, observation.characters)
+		local row = personal[itemID] or guided[itemID]
+		if row then
+			-- Seen by another character of yours: the guide row is confirmed.
+			if row.guide and not row.seen then row.badge = forever end
+			row.sub = row.guide and (L["Per guides"] .. "  ·  " .. text) or text
+		elseif not known[itemID] then
+			rows[#rows + 1] = { itemID = itemID, sub = text, badge = forever }
+		end
+	end
+	return rows
 end
 
 ---------------------------------------------------------------------------
