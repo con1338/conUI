@@ -32,6 +32,9 @@ end
 -- Where an item is best got: one place per item.
 -- { kind = "instance", key, boss, npc, chance } | { kind = "world", npc,
 -- name, chance, minLevel, maxLevel } | { kind = "worlddrop" } | { kind = "other", entry }
+-- A WoW: Forever dungeon boss counts when nothing else is known: { kind =
+-- "instance", key, boss, encounter, chance = 0, guide } (guide: only the
+-- guides list it, unconfirmed).
 ---------------------------------------------------------------------------
 function LG:WishPlace(itemID)
 	local sources = self:ItemSources(itemID) or {}
@@ -51,6 +54,13 @@ function LG:WishPlace(itemID)
 		elseif (entry.kind == "quest" or entry.kind == "choice") and not quest then
 			local key = self:QuestInstance(entry.id)
 			if key and self:InstanceInfo(key) then quest = { kind = "instance", key = key, quest = entry.id, chance = 0 } end
+		end
+	end
+	if not (instance or quest or world or worldDrop) then
+		local forever = (self:ForeverItemSources(itemID) or {})[1]
+		if forever and self:InstanceInfo(forever.dungeon.key) then
+			instance = { kind = "instance", key = forever.dungeon.key, boss = forever.name, encounter = forever.encounter,
+				chance = 0, guide = forever.kind == "guide" }
 		end
 	end
 	return instance or quest or world or worldDrop or { kind = "other", entry = sources[1] }
@@ -92,6 +102,7 @@ local function Rows(hideObsolete)
 			local line
 			if place.kind == "instance" and place.boss then
 				line = place.boss
+				if place.guide then line = line .. "  " .. E:TextHex("secondary") .. L["per guides, unconfirmed"] .. "|r" end
 			elseif place.kind == "instance" and place.quest then
 				line = (L["Quest reward: %s"]):format(LG:QuestTitle(place.quest) or ("#" .. place.quest))
 			else

@@ -6,8 +6,10 @@
 --   lootPlan   (order 12, always)  "Best in Slot", plan sets, "On your
 --              wishlist", a short item note, "Alt-click: item check"
 --   lootSource (order 48, always)  where it drops: "Ras Frostwhisper ·
---              Scholomance   12%" (+2 more); rare and world mobs with rank and
---              level; random world drops with their level band; "Vendor:
+--              Scholomance   12%" (+2 more); a WoW: Forever boss with what
+--              you saw ("3 seen by you") or what the guides list ("per
+--              guides, unconfirmed", never a chance); rare and world mobs
+--              with rank and level; random world drops with their level band; "Vendor:
 --              <npc> · <zone>   <cost>". With Shift: up to three sources and
 --              three vendors, each drop with what you saw drop yourself.
 --   lootQuests (order 49, shift)   "Reward from", "Needed for", "Starts"
@@ -116,6 +118,8 @@ end
 ---------------------------------------------------------------------------
 local function ChanceRight(entry, itemID)
 	if entry.kind == "observed" then return (L["%d seen by you"]):format(entry.count) end
+	-- A WoW: Forever boss the guides name: never a chance.
+	if entry.kind == "guide" then return Hex(GREY) .. L["per guides, unconfirmed"] .. "|r" end
 	local mode = LG.db and LG.db.dropRates or "both"
 	if mode == "off" then return end
 	local Kit = LG.Kit
@@ -145,7 +149,7 @@ local function SourceLeft(entry)
 	end
 	local name = entry.name or (entry.kind == "npc" and L["NPC #%s"]:format(tostring(entry.id))) or L["Container"]
 	local where
-	if entry.kind == "observed" then
+	if entry.kind == "observed" or entry.kind == "guide" then
 		where = LG:DataName("instance", entry.dungeon.map, entry.dungeon.name)
 	elseif entry.instance then
 		where = LG:InstanceName(entry.instance)
@@ -170,18 +174,28 @@ local function ObservedDropsOn()
 	return mode == "seen" or mode == "both"
 end
 
+-- Does the tooltip show a WoW: Forever boss your characters saw drop the
+-- item (seen counts on)? KnowsItem asks this, so Mob and Loot Info's own
+-- observed drops step aside only for what you saw: a row only the guides
+-- list (unconfirmed) never hides them.
 function LG:ShowsForeverItemSource(itemID)
-	return SourceOn("drops") and ObservedDropsOn() and self:HasForeverItemSource(itemID)
+	return SourceOn("drops") and ObservedDropsOn() and self:HasForeverSeenSource(itemID)
 end
 
--- The drop sources (not quest rewards) of an item, best first.
+-- The drop sources (not quest rewards) of an item, best first: WoW:
+-- Forever bosses you saw drop it (seen counts on), the loot data's drops,
+-- then the bosses only the guides list (unconfirmed, always shown).
 local function Drops(itemID)
-	local drops = ObservedDropsOn() and LG:ForeverItemSources(itemID) or {}
+	local drops, guides = {}, {}
+	for _, entry in ipairs(LG:ForeverItemSources(itemID, not ObservedDropsOn()) or {}) do
+		if entry.kind == "guide" then guides[#guides + 1] = entry else drops[#drops + 1] = entry end
+	end
 	local list, more
 	if LG:HasData() then list, more = LG:ItemSources(itemID) end
 	for _, entry in ipairs(list or {}) do
 		if entry.kind == "npc" or entry.kind == "object" or entry.kind == "world" then drops[#drops + 1] = entry end
 	end
+	for _, entry in ipairs(guides) do drops[#drops + 1] = entry end
 	return drops, more or 0
 end
 

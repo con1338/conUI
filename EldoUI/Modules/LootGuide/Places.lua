@@ -8,8 +8,10 @@
 --                               or everything when LootData is missing)
 --   LG:InstanceInfo(key)        one entry of that list
 --   LG:InstanceLoot(key)        { bosses = { { npc, name, rare, loot = { { itemID, chance, questOnly } } } },
---                                 trash = { { itemID, chance, npc } } }
---   LG:Confidence(key)          "classic", "seen", "none", "announced",
+--                                 trash = { { itemID, chance, npc } } }; a WoW:
+--                               Forever dungeon's bosses come from LG:ForeverLoot,
+--                               their loot rows { itemID, guide } without a chance
+--   LG:Confidence(key)          "classic", "guide", "none", "announced",
 --                               "notforever" + label
 --   LG:ItemOffForever(itemID)   every source is a raid or world boss not in
 --                               WoW: Forever yet
@@ -447,6 +449,8 @@ function LG:Confidence(key)
 	if info.status == "classic" and self:HasData() then return "classic", L["Classic data"] end
 	if info.status == "announced" then return "announced", L["Announced"] end
 	if info.status == "notforever" then return "notforever", L["Not in WoW: Forever yet"] end
+	-- A WoW: Forever dungeon whose bosses' loot the guides list (unconfirmed).
+	if info.forever and self:ForeverGuideCount(key) > 0 then return "guide", L["Drops per guides, unconfirmed"] end
 	if info.status == "forever" or info.status == "live" then return "none", L["No drops known yet"] end
 	return "none", L["No drops known yet"]
 end

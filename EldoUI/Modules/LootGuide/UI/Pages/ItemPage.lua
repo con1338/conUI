@@ -2,14 +2,15 @@
 --
 --   LG:ItemRoute(itemID)  where opening an item goes: its item page when
 --                         it drops in the open world (or is a random world
---                         drop), else the boss in the Journal, else the
---                         quest, else a search for its name
+--                         drop), else the boss in the Journal (a WoW: Forever
+--                         boss too), else the quest, else a search for its name
 --
 -- Item page (hidden page "item"): sidebar with icon, name, slot, required
 -- level, wishlist and Try on; a source pill; drops from open-world mobs
 -- with a camp-cycling Map button, the random world drop band, dungeon and
--- raid sources (open the Journal), quest rewards (dungeon quests open the
--- Journal; others show the giver, zone and a Map button, dimmed when not
+-- raid sources (open the Journal), WoW: Forever dungeon bosses (what you saw,
+-- or "per guides, unconfirmed"; open the Journal), quest rewards (dungeon
+-- quests open the Journal; others show the giver, zone and a Map button, dimmed when not
 -- for you), vendors and crafts, "no known source" and the Classic footnote.
 -- LootData names the best 8 drops; hidden drops as good as the weakest of
 -- them (from 1 %, at most 8) are listed too (LG:MoreDrops), and a line
@@ -61,6 +62,12 @@ function LG:ItemRoute(itemID)
 		end
 	end
 	if bestBoss and self:IsPageOn("journal") then return "journal", { key = bestBoss.instance, npc = bestBoss.id } end
+	-- A WoW: Forever boss (seen or per guides), the most seen first.
+	local forever = self:ForeverItemSources(itemID)
+	local first = forever and forever[1]
+	if first and self:InstanceInfo(first.dungeon.key) and self:IsPageOn("journal") then
+		return "journal", { key = first.dungeon.key, encounter = first.encounter }
+	end
 	for _, entry in ipairs(sources) do
 		if entry.kind == "quest" or entry.kind == "choice" then
 			if entry.seenSource then return "item", itemID end
@@ -102,8 +109,8 @@ end
 ---------------------------------------------------------------------------
 -- Item page
 ---------------------------------------------------------------------------
-local function SourcePill(sources)
-	local kinds = {}
+local function SourcePill(sources, forever)
+	local kinds = { instance = forever or nil }
 	for _, entry in ipairs(sources) do
 		if entry.kind == "world" then kinds.world = true
 		elseif (entry.kind == "npc" or entry.kind == "object") and entry.instance then kinds.instance = true
@@ -193,7 +200,10 @@ local function DrawItem(page)
 	-- (LG:ListedItemSources); the line under it names how many are left.
 	local sources, more, best, same = LG:ListedItemSources(itemID)
 	sources = sources or {}
-	local pill, color = SourcePill(sources)
+	-- WoW: Forever dungeon bosses: seen counts follow the Drop chances option.
+	local dropRates = LG.db.dropRates
+	local forever = LG:ForeverItemSources(itemID, dropRates ~= "seen" and dropRates ~= "both") or {}
+	local pill, color = SourcePill(sources, #forever > 0)
 	page.pill:SetLabel(pill, unpack(color))
 
 	-- Drops from open-world mobs and objects.
@@ -239,6 +249,23 @@ local function DrawItem(page)
 			local text = (entry.name or L["NPC %s"]:format(tostring(entry.id))) .. "  " .. E:TextHex("secondary") .. info.name .. "|r" .. ChanceText(entry, itemID)
 			P.FlowLine(flow, text, function() LG:Open("journal", { key = entry.instance, npc = entry.id }) end, nil,
 				info.name, function(tip) Kit.TooltipHint(tip, { L["Click"], L["open it in the Journal"] }) end)
+		end
+	end
+	if #forever > 0 then
+		P.FlowCaption(flow, L["In Forever dungeons"], tostring(#forever))
+		for _, entry in ipairs(forever) do
+			local where = LG:DataName("instance", entry.dungeon.map, entry.dungeon.name)
+			local status = entry.kind == "observed" and (L["%d seen by you"]):format(entry.count) or L["per guides, unconfirmed"]
+			local text = entry.name .. "  " .. E:TextHex("secondary") .. where .. "  ·  " .. status .. "|r"
+			local key, encounter = entry.dungeon.key, entry.encounter
+			-- The sites: unconfirmed, unless you saw the boss drop it.
+			local sites = entry.guide and LG:ForeverGuideSites(entry.guide)
+			sites = sites and (entry.kind == "observed" and L["Per guides: %s"] or L["Per guides, unconfirmed: %s"]):format(sites)
+			P.FlowLine(flow, text, function() LG:Open("journal", { key = key, encounter = encounter }) end, nil, where,
+				function(tip)
+					if sites then E.UIKit.TipText(tip, sites) end
+					Kit.TooltipHint(tip, { L["Click"], L["open it in the Journal"] })
+				end)
 		end
 	end
 	if #quests > 0 then
@@ -290,7 +317,7 @@ local function DrawItem(page)
 			P.FlowLine(flow, text, nil)
 		end
 	end
-	if #sources == 0 then
+	if #sources == 0 and #forever == 0 then
 		P.FlowCaption(flow, L["Sources"])
 		P.FlowText(flow, LG:HasData() and L["No known source. It may be new in WoW: Forever or come from something the data does not cover."]
 			or L["No known source. Install EldoUI_LootData for Classic drop tables and quest rewards."], 12, "secondary")

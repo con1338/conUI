@@ -8,7 +8,7 @@ Each character has a journal of its own:
 
 - **Moments**: levels, places, dungeons, bosses, deaths, quests, finds, spells, professions, reputation, mounts, pets and flights, each with when and where.
 - **Quests**: every quest you handed in, with where, when, who gave it and who came along, and quests that left your log without a hand-in.
-- **Dungeons**: all nine WoW: Forever dungeons have their own page with their level range and zone; a boss joins the page the first time you defeat it, with the items you saw it drop.
+- **Dungeons**: all nine WoW: Forever dungeons have their own page with their level range, zone and bosses in the game's order. Each boss lists the loot that community guides name for it, marked unconfirmed, and the items you saw it drop.
 - **Runs**: every dungeon and raid run, with who was in it (name, class, level, role and guild as the game showed them) and the loot rolls that ended while you were inside.
 - **Companions**: the people you traveled with, and your notes on them.
 - **Your own words**: goals, notes, reminders and notes on keepsakes.
@@ -18,7 +18,7 @@ It writes down only what the game shows you. It never reads the combat log, neve
 
 The Dungeons view follows the game's encounter order for matched Classic bosses. Group encounters use the game's fight name and keep the existing loot sources. The list puts rare spawns below the main encounters.
 
-For WoW: Forever dungeon drops, the Journal shows your other characters' observations alongside your own. Drops are counted from what your characters saw. The Alts recording exclusion also hides those observations from the Journal.
+For WoW: Forever dungeon drops, the Journal starts from what community guides list for each boss (Method, wowtbc.gg and timesaver.gg, kept in `EldoUI/Data/ForeverDungeonLoot.lua`). Those rows say **unconfirmed**, name the sites, and never show a drop chance; the guides do not know the chances, and nothing is taken from Wowhead or another addon's data. Rares, trash and bosses without a fight of their own are left out, because only a boss fight can confirm a drop, and so is Classic loot a site carried over (the Lordaeron Captain's two items on one site are the Classic Shadowfang Keep rare Deathsworn Captain's). What your characters see confirms the rows: an item you saw a boss drop keeps your "seen 1/2" and the Forever tag on the guide's row, your other characters' observations show alongside your own, and a drop no guide lists gets its own row. Drops are counted from what your characters saw. The Alts recording exclusion also hides those observations from the Journal. The dungeon map's boss panel shows the same rows. Item tooltips and the item page name the boss and dungeon of a guide item with "per guides, unconfirmed", in tooltips after the Classic data's drops.
 
 ## Where it is saved
 

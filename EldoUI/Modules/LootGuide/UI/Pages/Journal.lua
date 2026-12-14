@@ -590,43 +590,7 @@ local function LootFor(key, select)
 	else
 		local boss = loot.bosses[tonumber(select) or 1]
 		if not boss then return rows, nil end
-		local known = {}
-		for _, drop in ipairs(boss.loot) do
-			known[drop.itemID] = true
-			local data = P.ChanceData(drop.chance, boss.npc, drop.itemID)
-			rows[#rows + 1] = { itemID = drop.itemID, chance = data.chance, seen = data.seen,
-				sub = drop.questOnly and L["Only while on the quest"] or nil, questOnly = drop.questOnly }
-		end
-		-- Drops you saw that the data does not list.
-		local seen, kills = LG:SeenItems(boss.npc)
-		for itemID, drops in pairs(seen or {}) do
-			itemID = tonumber(itemID)
-			if itemID and not known[itemID] then
-				rows[#rows + 1] = { itemID = itemID, seen = (L["seen %d/%d"]):format(tonumber(drops) or 0, kills or 0),
-					badge = Kit.Hex(unpack(Kit.WARN)) .. L["Forever"] .. "|r" }
-			end
-		end
-		-- A WoW: Forever boss: what you saw it drop for your group.
-		local personal = {}
-		for itemID, drops in pairs(boss.seenLoot or {}) do
-			if not known[itemID] then
-				known[itemID] = true
-				local row = { itemID = itemID, seen = (L["seen %d/%d"]):format(drops, boss.kills),
-					badge = Kit.Hex(unpack(Kit.WARN)) .. L["Forever"] .. "|r" }
-				personal[itemID] = row
-				rows[#rows + 1] = row
-			end
-		end
-		for itemID, observation in pairs(boss.otherLoot or {}) do
-			local text = E:Plural(observation.characters, "%d seen on %d other character", "%d seen on %d other characters")
-				:format(observation.count, observation.characters)
-			if personal[itemID] then
-				personal[itemID].sub = text
-			elseif not known[itemID] then
-				rows[#rows + 1] = { itemID = itemID, sub = text, badge = Kit.Hex(unpack(Kit.WARN)) .. L["Forever"] .. "|r" }
-			end
-		end
-		return rows, boss
+		return P.BossLootRows(boss), boss
 	end
 	return rows, nil
 end
@@ -1276,7 +1240,7 @@ function Page:OpenQuest(questID)
 	OpenInstance(self, key, { quest = questID })
 end
 
--- opts: { npc = boss npc, quest = questID, trash = true, rewards = true }
+-- opts: { npc = boss npc, encounter = encounter ID (a WoW: Forever boss), quest = questID, trash = true, rewards = true }
 OpenInstance = function(page, key, opts)
 	local info = LG:InstanceInfo(key)
 	if not info then
@@ -1298,11 +1262,11 @@ OpenInstance = function(page, key, opts)
 		s.mode = opts.mode
 	elseif opts.mode == "bosses" then
 		s.mode = "bosses"
-	elseif opts.npc or opts.trash or opts.rewards then
+	elseif opts.npc or opts.encounter or opts.trash or opts.rewards then
 		s.mode = "bosses"
 		if opts.trash then s.boss = "trash" elseif opts.rewards then s.boss = "rewards" end
 		for index, boss in ipairs(LG:InstanceLoot(key).bosses) do
-			if boss.npc == opts.npc then s.boss = index end
+			if (opts.npc and boss.npc == opts.npc) or (opts.encounter and boss.encounter == opts.encounter) then s.boss = index end
 		end
 	end
 	page.home:Hide()
@@ -1320,7 +1284,7 @@ local function Create(parent)
 	return page
 end
 
--- arg: an instance key, or { key, npc | quest | trash | rewards | mode = "quests" | "bosses" | an extra view }.
+-- arg: an instance key, or { key, npc | encounter | quest | trash | rewards | mode = "quests" | "bosses" | an extra view }.
 local function Show(page, arg)
 	local s = State()
 	if type(arg) == "table" and arg.key then
