@@ -1,4 +1,4 @@
--- Offline test: the Loot Sim's WoW: Forever values from build 1.60.1.71346.
+-- Offline test: the Loot Sim's WoW: Forever values from builds 1.60.1.71346 and 1.60.1.71427.
 -- Run from the repository root:
 --   lua5.1 tools/lootsim/test_forever_values.lua
 -- The build changed three talents and abilities the sim plays (issue #49):
@@ -9,6 +9,8 @@
 --     its new -50 % Mana is in the cost the reader takes from the game.
 -- It loads the real sim files (they need nothing of the game) and checks the numbers and that a dagger changes
 -- Hemorrhage's damage while other weapons and other abilities keep their share.
+-- Build 1.60.1.71427 (issue #61) changes the description of Life Tap: its health leaves out Improved Life Tap, its
+-- mana keeps it. The sim reads the health and adds the talent once (20 % at 2/2, not 44 %).
 local ROOT = (arg and arg[0] or ""):match("^(.-)tools/lootsim/") or "./"
 
 local passed, failed = 0, 0
@@ -69,6 +71,22 @@ Near(Base("hemorrhage", "dagger"), 210, "Hemorrhage with a dagger: 210 % of the 
 Near(Base("backstab", "dagger"), 100 * D.SPELLS.ROGUE.backstab.mult + D.SPELLS.ROGUE.backstab.bonus,
 	"Backstab keeps its share and bonus (no dagger share of its own)")
 Near(Base("sinisterStrike", "dagger"), 100 + D.SPELLS.ROGUE.sinisterStrike.bonus, "Sinister Strike keeps 100 % with a dagger")
+
+-- Life Tap rank 6 (11689, 420 + spirit) with 100 spirit and Improved Life Tap 2/2, as the game writes it since
+-- 1.60.1.71427.
+local tap = Reader.ParseSpell(D.SPELLS.WARLOCK.lifeTap,
+	"Converts 520 Health into 624 Mana for you. Spirit increases the amount converted.", 60)
+Near(tap.mana, 520, "Life Tap: the health converted, the first number")
+local function Tapped(rank)
+	local talents = {}
+	if rank > 0 then Reader.ApplyTalent(talents, D.TALENTS.WARLOCK["Improved Life Tap"], rank) end
+	local fight = Engine.New({ class = "WARLOCK", level = 60, power = 0, maxPower = 5000, spells = { lifeTap = tap }, mods = talents },
+		nil, { seed = 1 })
+	Check(fight:Try("lifeTap"), "Life Tap is used with Improved Life Tap " .. rank .. "/2")
+	return fight.power
+end
+Near(Tapped(0), 520, "Life Tap without the talent: 520 mana")
+Near(Tapped(2), 624, "Life Tap with Improved Life Tap 2/2: 624 mana, the talent once")
 
 print(("%d checks passed, %d failed"):format(passed, failed))
 if failed > 0 then os.exit(1) end
