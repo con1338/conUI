@@ -7,7 +7,7 @@ Vier GitHub-Workflows in `.github/workflows/`, die Skripte dazu liegen hier (der
 |---|---|---|
 | `ci.yml` (Prüfungen) | jeder Push, jeder Pull Request | alle Prüfungen, danach das Addon-ZIP als Download (Actions → Lauf → Artifacts, 14 Tage) |
 | `release.yml` (Release) | ein Tag `v*`, oder von Hand mit dem Tag als Eingabe | alle Prüfungen, ZIP bauen, GitHub-Release mit dem ZIP |
-| `watch.yml` (Versionswächter) | täglich 05:23 UTC, oder von Hand | neuer WoW: Forever-Patch oder neue EldoUI-Version → Issue; jeder neue Forever-Build → Issue mit dem, was sich geändert hat (siehe Forever-Wächter) |
+| `watch.yml` (Versionswächter) | täglich 05:23 UTC, oder von Hand | neuer WoW: Forever-Patch oder neue EldoUI-Version (nur zur Information) → Issue; jeder neue Forever-Build → Issue mit dem, was sich geändert hat (siehe Forever-Wächter) |
 | `journal.yml` (Journal-Meldungen) | ein Issue mit Label `journal-data` oder `!EUJD1!`-Block wird geöffnet oder bearbeitet | Block lesen, ein Kommentar mit dem Inhalt (siehe Journal-Meldungen) |
 
 ## Prüfungen
@@ -216,17 +216,23 @@ gibt es zwei Quellen und zwei Merges (zuerst so gemacht für 0.7.3001):
 |---|---|---|
 | WoW: Forever live | Blizzards öffentlicher Versionsserver, Produkt `wowf` (`1.60.1.70938` = Interface 16001) | Patch mit höherer Interface-Nummer als die .toc-Dateien |
 | Test-Client | Produkt `wow_classic_beta`, nur solange dort ein 1.x-Build läuft | der nächste Patch, meist Tage bis Wochen vor dem Live-Gang |
-| EldoUI | neuestes Release von github.com/Eldodeldo/EldoUI | neue Version, auf der der Fork aufbauen sollte |
+| EldoUI | neuestes Release von github.com/Eldodeldo/EldoUI | neue Version, nur zur Information (siehe unten) |
 
 Für jede Neuigkeit legt er genau ein Issue mit dem Label **Versions-Check** an. Ein geschlossenes Issue wird nicht
 wieder geöffnet. Gibt es nichts Neues, endet der Lauf still und grün, mit dem aktuellen Stand in der Zusammenfassung.
 Ist eine Quelle nicht erreichbar oder sind Issues im Repo abgeschaltet, wird der Lauf rot, und GitHub schickt
 die übliche Fehler-Mail.
 
+Ein EldoUI-Release übernimmt conUI nicht (Stufe 4, siehe „Neue EldoUI-Version übernehmen“). Das Issue dazu ist zum
+Lesen: In den Release-Notizen nach Fehlerbehebungen und Anpassungen an WoW: Forever suchen, die conUI auch braucht.
+Was davon gewünscht ist, von Hand als eigene Änderung umsetzen, dann das Issue schließen. Was conUI schon behoben hat,
+steht in `review/fehler.md`. Einen neuen Patch passt conUI selbst an: das Issue des Forever-Wächters zum Build lesen,
+`## Interface:` in den .toc-Dateien anheben, im Spiel prüfen.
+
 Grenzen:
 
 - Die Interface-Nummer sagt nur, dass die .toc hinterher ist. Ob alle Teile mit dem Patch noch laufen, zeigt erst
-  das Spiel, oder die EldoUI-Version für den Patch, die die nötigen Anpassungen mitbringt.
+  das Spiel. Was der Build ändert und was davon conUI benutzt, nennt das Issue des Forever-Wächters.
 - Geplante Workflows laufen nur aus dem Standard-Branch (`main`). In einem öffentlichen Repo schaltet GitHub sie
   nach 60 Tagen ohne Aktivität ab; ein Klick unter Actions schaltet sie wieder ein.
 
