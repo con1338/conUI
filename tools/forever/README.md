@@ -108,8 +108,14 @@ python3 tools/forever/test_generate.py                           # Tests, ohne N
 Mit Build 1.60.1.71139 schreiben sie die Dateien byte-genau so, wie EldoUI sie geliefert hat; nur die erste Zeile
 nennt jetzt `tools/forever/generate.py`. Die Regeln stehen jeweils oben im Generator.
 
-**Stand:** alle zehn Dateien aus Build **1.60.1.71346** (Issue #49). Gegenüber 1.60.1.71309 änderte sich außer der
-Build-Nummer nur `ClassicDungeonEncounters.lua`: vier neue Bosse der Dungeon-Set-2-Quests, Theldren (Blackrock Depths,
+**Stand:** alle zehn Dateien aus Build **1.60.1.71427** (Issue #61; `--check --build 1.60.1.71427`: 0 von 10).
+Gegenüber 1.60.1.71346 ändert sich außer der Build-Nummer: `ItemOverlay.lua` (10443 „Singed Letter“ hat Bindung 4,
+Questgegenstand, statt 1; 15741 „Pattern: Stormshroud Pants“ und 18652 „Schematic: Gyrofreeze Ice Reflector“ sind
+beim Aufheben gebunden, Bindung 1 statt 0) und `ForeverQuestStarters.lua` (die sechs „Letter of Recommendation“
+268605 bis 268610, Alchemy bis Tailoring, beginnen die Quests 95356 bis 95361). `ForeverGold.lua` bleibt bis auf die
+Build-Nummer gleich; den gesunkenen Händlerpreis von Felblood Soul Bag (80000 auf 5000 Kupfer) führt keine Datei.
+
+Davor, 1.60.1.71346 (Issue #49), gegenüber 1.60.1.71309: außer der Build-Nummer nur `ClassicDungeonEncounters.lua`: vier neue Bosse der Dungeon-Set-2-Quests, Theldren (Blackrock Depths,
 nach Ring of Law), Isalien (Dire Maul), Jarien and Sothos (Stratholme) und Mor Grayhoof (Blackrock Spire). Die zwei
 neuen Karten Hyjal Summit (2981) und The Barrow Deeps (3052) sind Raids (`InstanceType` 2) ohne Bosse; `dungeons`
 nimmt sie nicht auf (siehe „Bekannte Eigenheiten“). Item 10575 „Black Dragonflight Molt“ hat `Flags_0` 2048 (0x800,
