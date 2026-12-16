@@ -3544,6 +3544,56 @@ check("routes: boss_points: npc and also, only the spawns on the dungeon's map",
       [routes_gen.boss_points(rsnap, {"map": 200, "bosses": [{"npc": 71}, {"npc": 70, "also": [10]}]}),
        routes_gen.boss_points(rsnap, {"map": 999, "bosses": [{"npc": 71}]})],
       [[(100.0, 0.0, 0.0), (0.0, 0.0, 0.0), (10.0, 0.0, 0.0), (90.0, 0.0, 4.0)], [(10.0, 0.0, 0.0)]])
+
+# common.group_fill: the make-up a spawn group's random entries give (mangos-classic SpawnGroup.cpp)
+F = Fraction
+check("group_fill: Stratholme's undead packs: MinCount first, then the 4 % roll, then the rest alike",
+      common.group_fill([(10381, 0, 3, 0), (10382, 0, 3, 0), (10390, 2, 3, 4), (10391, 2, 2, 0)], 7),
+      {10381: (3 - (1 - F(24, 25) ** 3)) / 2, 10382: (3 - (1 - F(24, 25) ** 3)) / 2, 10390: 3 - F(24, 25) ** 3,
+       10391: 2})
+check("group_fill: an entry without room is skipped (Sunken Temple: 8318 full at its MinCount)",
+      common.group_fill([(5259, 1, 2, 0), (5267, 0, 1, 0), (8318, 2, 2, 0)], 4), {5259: F(3, 2), 5267: F(1, 2), 8318: 2})
+check("group_fill: without MinCount and MaxCount the chances alone (30 %, the other 70 %)",
+      common.group_fill([(15, 0, 0, 30), (16, 0, 0, 0)], 3), {15: F(9, 10), 16: F(21, 10)})
+check("group_fill: no room left: the point stays empty", common.group_fill([(1, 0, 1, 0), (2, 0, 1, 0)], 3),
+      {1: 1, 2: 1})
+check("group_fill: chances over 100 end at 100 (the roll goes from 1 to 100)",
+      common.group_fill([(1, 0, 0, 80), (2, 0, 0, 80), (3, 0, 0, 0)], 1), {1: F(4, 5), 2: F(1, 5), 3: 0})
+check("group_fill: an entry with a chance and no room left gives its share to the next",
+      common.group_fill([(1, 1, 1, 50), (2, 0, 0, 50), (3, 0, 0, 0)], 2), {1: 1, 2: F(1, 2), 3: F(1, 2)})
+
+# routes: group_entries(), the spawns only a spawn group fills
+gsnap_dir = os.path.join(rtmp, "gsnap")
+os.makedirs(gsnap_dir)
+write_table(gsnap_dir, "world.spawn_group", ["Id", "Type", "MaxCount", "WorldState"],
+            [{"Id": 1, "Type": 0, "MaxCount": 0}, {"Id": 2, "Type": 0, "MaxCount": 0, "WorldState": 7},
+             {"Id": 3, "Type": 1, "MaxCount": 0}, {"Id": 4, "Type": 0, "MaxCount": 2}])
+write_table(gsnap_dir, "world.spawn_group_spawn", ["Id", "Guid"],
+            [{"Id": 1, "Guid": g} for g in (24, 21, 22, 23)] + [{"Id": 2, "Guid": 30}] + [{"Id": 3, "Guid": 31}]
+            + [{"Id": 4, "Guid": g} for g in (40, 41, 42)] + [{"Id": 1, "Guid": 50}])
+write_table(gsnap_dir, "world.spawn_group_entry", ["Id", "Entry", "MinCount", "MaxCount", "Chance"],
+            [{"Id": 1, "Entry": 12, "MinCount": 1, "MaxCount": 2}, {"Id": 1, "Entry": 11, "MinCount": 2,
+                                                                     "MaxCount": 2},
+             {"Id": 2, "Entry": 13}, {"Id": 3, "Entry": 14}, {"Id": 4, "Entry": 15}])
+with open(os.path.join(gsnap_dir, "meta.json"), "w", encoding="utf-8") as fh:
+    fh.write('{"commit": "%s", "date": "2026-01-02", "source": "cmangos/classic-db"}\n' % COMMIT)
+gsnap_r = common.Snapshot(gsnap_dir)
+# group 1: 4 points, 11 twice and 12 once by MinCount, the fourth 12 (11 is full): 12, 12, 11, 11 by guid (the most
+# first, a tie the lower entry); 50 is not in `filled` (it has its own id); group 2 waits for a world state, group 3
+# holds objects; group 4 fills 2 of its 3 points
+check("routes: group_entries: the group's make-up to its guids, scripted and object groups left out",
+      routes_gen.group_entries(gsnap_r, {21, 22, 23, 24, 30, 31, 40, 41, 42}),
+      {21: 11, 22: 11, 23: 12, 24: 12, 40: 15, 41: 15})
+write_table(gsnap_dir, "world.creature", R_POS,
+            [rspawn(g, 0, 100, 500 + g) for g in (21, 22, 23, 24, 30)] + [rspawn(50, 10, 100, 550)])
+write_table(gsnap_dir, "world.creature_spawn_entry", ["guid", "entry"], [])
+write_table(gsnap_dir, "world.creature_template",
+            ["Entry", "Name", "MinLevel", "MaxLevel", "Rank", "NpcFlags", "CreatureType", "UnitFlags", "Faction"],
+            [tmpl(n) for n in (10, 11, 12, 13)])
+gsnap_r = common.Snapshot(gsnap_dir)
+check("routes: spawns_by_map: the spawns a spawn group fills stand in packs, not those of a scripted group",
+      sorted((g, sp.npc) for g, sp in routes_gen.spawns_by_map(gsnap_r, {100: ["d"]}, {})[100].items()),
+      [(21, 11), (22, 11), (23, 12), (24, 12), (50, 10)])
 rtext = routes_gen.generate(rsnap, RDATA.get)["Routes.lua"]
 check("routes: routePacks: dungeons only, packs by x; boss flags, a path, also without a flag; the two wings of "
       "map 200 each with their spawns",
@@ -3671,6 +3721,7 @@ GOLD_MOBS = [
     gmob(29, loot=1014),                                 # a group with a sure drop: loot 1 (no goldLoot)
     gmob(30, loot=1015),                                 # quest rows: invisible, but they take their share
     gmob(31, gold=(0, 9)),                               # coins from 0: no coins 1 in 10
+    gmob(32, loot=1002), gmob(33, loot=1002),            # a spawn group with MinCount and MaxCount (group_fill)
 ]
 GOLD_LOOT = [
     lrow(1001, 10, "50", maxcount=3),                    # 1 to 3: 0.5 x 2 = 1
@@ -3774,7 +3825,8 @@ GOLD_SPAWNS = (
     + square(140, 18, 0, 6000, 0, 4) + square(150, 19, 0, 7000, 0, 4)
     + square(160, 20, 0, 8000, 0, 4) + square(170, 21, 0, 9000, 0, 4) + square(180, 22, 0, 10000, 0, 4)
     + square(190, 23, 0, 11000, 0, 4) + square(200, 24, 0, 12000, 0, 4)
-    + [g for n in range(25, 32) for g in square(300 + 10 * (n - 25), n, 0, 13000 + 1000 * (n - 25), 0, 4)])
+    + [g for n in range(25, 32) for g in square(300 + 10 * (n - 25), n, 0, 13000 + 1000 * (n - 25), 0, 4)]
+    + square(400, 0, 0, 21000, 0, 4))
 gtmp = tempfile.mkdtemp(prefix="lootdata-gold-")
 gold_snap = os.path.join(gtmp, "snap")
 os.makedirs(gold_snap)
@@ -3795,11 +3847,14 @@ write_table(gold_snap, "world.creature_spawn_entry", ["guid", "entry"],
 write_table(gold_snap, "world.spawn_group", ["Id", "Type", "MaxCount", "WorldState", "RespawnOverrideMin",
                                              "RespawnOverrideMax"],
             [{"Id": 1, "Type": 0, "MaxCount": 3, "RespawnOverrideMin": 500, "RespawnOverrideMax": 700},
-             {"Id": 2, "Type": 0, "MaxCount": 0, "WorldState": 9901}, {"Id": 3, "Type": 1, "MaxCount": 0}])
+             {"Id": 2, "Type": 0, "MaxCount": 0, "WorldState": 9901}, {"Id": 3, "Type": 1, "MaxCount": 0},
+             {"Id": 4, "Type": 0, "MaxCount": 0}])
 write_table(gold_snap, "world.spawn_group_spawn", ["Id", "Guid", "Chance"],
-            [{"Id": 1, "Guid": g} for g in range(120, 126)] + [{"Id": 2, "Guid": g} for g in (130, 131)])
+            [{"Id": 1, "Guid": g} for g in range(120, 126)] + [{"Id": 2, "Guid": g} for g in (130, 131)]
+            + [{"Id": 4, "Guid": g} for g in range(400, 404)])
 write_table(gold_snap, "world.spawn_group_entry", ["Id", "Entry", "MinCount", "MaxCount", "Chance"],
-            [{"Id": 1, "Entry": 15, "Chance": 30}, {"Id": 1, "Entry": 16}, {"Id": 2, "Entry": 17}])
+            [{"Id": 1, "Entry": 15, "Chance": 30}, {"Id": 1, "Entry": 16}, {"Id": 2, "Entry": 17},
+             {"Id": 4, "Entry": 32, "MinCount": 3, "MaxCount": 3}, {"Id": 4, "Entry": 33, "MaxCount": 2}])
 write_table(gold_snap, "world.pool_template", ["entry", "max_limit"],
             [{"entry": 1, "max_limit": 1}, {"entry": 2, "max_limit": 0}, {"entry": 3, "max_limit": 2},
              {"entry": 4, "max_limit": 1}, {"entry": 5, "max_limit": 1}])
@@ -3859,6 +3914,10 @@ check("gold: points with id 0 shared by two creatures count half for each; a poi
 check("gold: a spawn group: at most MaxCount alive, the entries by their chance; its respawn override",
       (gm.get(15, "").split("|")[2], gm.get(16, "").split("|")[2]), ("0:4025:0:0.9:600:10", "0:4025:0:2.1:600:10"))
 check("gold: only in a spawn group with a world state (a quest wave): left out", 17 in gm, False)
+# group 4: 4 points, all alive; 32 must come 3 times (MinCount 3, MaxCount 3), 33 takes the last point: 3 and 1 (by
+# the chances alone it was 2 and 2)
+check("gold: a spawn group with MinCount and MaxCount: the copies common.group_fill expects",
+      (gm.get(32, "").split("|")[2], gm.get(33, "").split("|")[2]), ("0:21015:0:3:300:10", "0:21015:0:1:300:10"))
 check("gold: a pool keeping 1 of 4: a quarter each", gm.get(18, "").split("|")[2], "0:6015:0:1:300:10")
 check("gold: a pool with max_limit 0 never spawns: left out", 19 in gm, False)
 check("gold: only during a holiday: left out", 20 in gm, False)
@@ -3890,14 +3949,15 @@ check("gold: the rest of the file", gold_lines[gold_lines.index(gold_gen.HEADS["
     gold_gen.HEADS["goldNames"], "LD.goldNames = {", '[4]="Half \\"Friend\\"",', '[5]="Mob 5",', '[12]="Mob 12",',
     '[13]="Mob 13",', '[14]="Mob 14",', '[15]="Mob 15",', '[16]="Mob 16",', '[18]="Mob 18",', '[21]="Mob 21",',
     '[22]="Mob 22",', '[23]="Mob 23",', '[24]="Mob 24",', '[25]="Mob 25",', '[26]="Mob 26",', '[27]="Mob 27",',
-    '[28]="Mob 28",', '[29]="Mob 29",', '[30]="Mob 30",', '[31]="Mob 31",', "}",
+    '[28]="Mob 28",', '[29]="Mob 29",', '[30]="Mob 30",', '[31]="Mob 31",', '[32]="Mob 32",',
+    '[33]="Mob 33",', "}",
     # goldSpawns keep the rule of LD.spawns (every point that can show the creature, for the map)
     gold_gen.HEADS["goldSpawns"], "LD.goldSpawns = {", '[4]="36|30,0,0,3",', '[5]="1|7,9,0,1",',
     '[12]="36|2015,0,0,4",', '[13]="0|3040,0,0,9",', '[14]="0|3040,0,0,9",', '[15]="0|4025,0,0,6",',
     '[16]="0|4025,0,0,6",', '[18]="0|6015,0,0,4",', '[21]="0|9015,0,0,4",', '[22]="0|10015,0,0,4",',
     '[23]="0|11015,0,0,4",', '[24]="0|12015,0,0,4",', '[25]="0|13015,0,0,4",', '[26]="0|14015,0,0,4",',
     '[27]="0|15015,0,0,4",', '[28]="0|16015,0,0,4",', '[29]="0|17015,0,0,4",', '[30]="0|18015,0,0,4",',
-    '[31]="0|19015,0,0,4",', "}",
+    '[31]="0|19015,0,0,4",', '[32]="0|21015,0,0,4",', '[33]="0|21015,0,0,4",', "}",
     # the chance a corpse has any loot, below 1 only: 25 one row at 30 %; 26 at 50 %; 27 and 29 sure groups (none);
     # 28 the reference twice; 30 1 - 0.9 x 0.6 x 0.6 (the quest rows of groups 1 and 2 take 60 % of their rolls);
     # 31 coins from 0 to 9

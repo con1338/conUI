@@ -481,8 +481,11 @@ class Presence:
       evenly (ObjectMgr.h GetRandomEntry: irand(0, size - 1)), so each counts
       1/n; else, in a spawn group, one of the group's spawn_group_entry rows:
       the ones with a Chance their Chance, the others the rest of 100 evenly
-      (Maps/SpawnGroup.cpp GetEligibleEntry; MinCount and MaxCount of an
-      entry are left out).
+      (Maps/SpawnGroup.cpp GetEligibleEntry). When an entry of the group has
+      a MinCount or a MaxCount, the group's points share the copies
+      common.group_fill expects for the points it fills (Stratholme's
+      undead packs: 2 Skeletal Berserkers, 2 to 3 Skeletal Guardians, 2 to
+      3 cadavers in each 7).
     - how often alive: a spawn group (type 0) keeps at most MaxCount of its
       points alive (0: the count of its points, or the sum of the entries'
       MaxCount when every entry has a Chance; ObjectMgr.cpp
@@ -529,7 +532,8 @@ class Presence:
         entries = {}
         for r in snap.rows("spawn_group_entry"):
             if int_(r, "Id") in groups:
-                entries.setdefault(int_(r, "Id"), []).append((int_(r, "Entry"), int_(r, "Chance"), int_(r, "MaxCount")))
+                entries.setdefault(int_(r, "Id"), []).append((int_(r, "Entry"), int_(r, "Chance"), int_(r, "MaxCount"),
+                                                              int_(r, "MinCount")))
         # pools
         limits = {int_(r, "entry"): int_(r, "max_limit") for r in snap.rows("pool_template")}
         pool_members = {}
@@ -567,6 +571,27 @@ class Presence:
                 share *= pool_share(mother, own_chance, busy + (pool,))
             return share
 
+        def group_most(gid):
+            most = int_(groups[gid], "MaxCount")
+            if most == 0:
+                listed = entries.get(gid, [])
+                if listed and all(c for _e, c, _m, _lo in listed):
+                    most = min(sum(m for _e, _c, m, _lo in listed), len(members[gid]))
+                else:
+                    most = len(members[gid])
+            return most
+
+        fills = {}
+
+        def fill_share(gid):
+            """{npc: share of a point}: the copies the group's random entries
+            fill its points with (common.group_fill), over the points it fills."""
+            if gid not in fills:
+                picks_ = min(group_most(gid), len(members[gid]))
+                copies = common.group_fill([(e, lo, m, c) for e, c, m, lo in entries[gid]], picks_)
+                fills[gid] = {npc: float(n / picks_) for npc, n in copies.items() if n} if picks_ else {}
+            return dict(fills[gid])
+
         self.group_respawn = {}
         guid_group = {}
         for gid, guids in members.items():
@@ -582,12 +607,16 @@ class Presence:
                 for npc in listed:
                     picks[npc] = picks.get(npc, 0.0) + 1.0 / len(listed)
             elif guid in guid_group and entries.get(guid_group[guid]):
-                listed = entries[guid_group[guid]]
-                explicit = sum(c for _e, c, _m in listed if c)
-                equal = [e for e, c, _m in listed if not c]
-                for npc, chance, _m in listed:
-                    share = chance / 100 if chance else max(0.0, 1 - explicit / 100) / len(equal)
-                    picks[npc] = picks.get(npc, 0.0) + share
+                gid = guid_group[guid]
+                listed = entries[gid]
+                if any(m or lo for _e, _c, m, lo in listed):
+                    picks = fill_share(gid)
+                else:
+                    explicit = sum(c for _e, c, _m, _lo in listed if c)
+                    equal = [e for e, c, _m, _lo in listed if not c]
+                    for npc, chance, _m, _lo in listed:
+                        share = chance / 100 if chance else max(0.0, 1 - explicit / 100) / len(equal)
+                        picks[npc] = picks.get(npc, 0.0) + share
             if not picks:
                 continue
             alive = 1.0
@@ -597,13 +626,7 @@ class Presence:
                 if int_(group, "WorldState"):
                     alive = 0.0
                 else:
-                    most = int_(group, "MaxCount")
-                    if most == 0:
-                        listed = entries.get(gid, [])
-                        if listed and all(c for _e, c, _m in listed):
-                            most = min(sum(m for _e, _c, m in listed), len(members[gid]))
-                        else:
-                            most = len(members[gid])
+                    most = group_most(gid)
                     alive *= min(1.0, most / len(members[gid]))
                     if member_chance.get(guid):
                         alive *= member_chance[guid] / 100
