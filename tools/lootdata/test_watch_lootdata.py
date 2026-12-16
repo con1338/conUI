@@ -258,17 +258,17 @@ i3 = issue(3, "open", C, B)
 check("plan: an open issue of an older LD.commit is closed", L.plan_issues([i3], A, B, True),
       [("close", i3), ("create", None)])
 check("plan: closed also when HEAD is LD.commit", L.plan_issues([i3], A, A, False), [("close", i3)])
-# The real case of issue #31: it names ec4f596..be949c5 (opened before con-2). With LD.commit 0be6987 (Core.lua
-# since con-6), which is also HEAD, it is closed and nothing is created.
-EC4F596, BE949C5 = "ec4f596146be6467ea93c57397858e329e2db852", "be949c535ef82983399367c4db31bbe9b49bbfdc"
-OBE6987 = "0be6987cc739e9e02d3c8558f8ba30d4c9fd8353"
-i31 = issue(31, "open", EC4F596, BE949C5)
-# Tied to the repository: Core.lua must name 0be6987 (the next update moves this test along with LD.commit).
-check("plan: issue #31: the repository's LD.commit is 0be6987",
-      L.data_commit(os.path.join(HERE, "..", "..", "EldoUI_LootData")), OBE6987)
-check("plan: issue #31 of ec4f596 is closed once LD.commit is 0be6987",
-      L.plan_issues([i31], OBE6987, OBE6987, L.is_new(OBE6987, OBE6987)), [("close", i31)])
-check("plan: issue #31, the close comment names the new LD.commit", "`0be6987`" in L.close_comment(OBE6987), True)
+# The real case of issue #60: it names 0be6987..35b4933 (opened before con-7). With LD.commit 9f8848e (Core.lua
+# since con-7), which was HEAD when con-7 was built and is newer than 35b4933, it is closed and nothing is created.
+OBE6987, H35B4933 = "0be6987cc739e9e02d3c8558f8ba30d4c9fd8353", "35b4933e299f30c854d357c87782154b37070019"
+H9F8848E = "9f8848e66d1abe778e21a3d2c190156613cdf63b"
+i60 = issue(60, "open", OBE6987, H35B4933)
+# Tied to the repository: Core.lua must name 9f8848e (the next update moves this test along with LD.commit).
+check("plan: issue #60: the repository's LD.commit is 9f8848e",
+      L.data_commit(os.path.join(HERE, "..", "..", "EldoUI_LootData")), H9F8848E)
+check("plan: issue #60 of 0be6987 is closed once LD.commit is 9f8848e",
+      L.plan_issues([i60], H9F8848E, H9F8848E, L.is_new(H9F8848E, H9F8848E)), [("close", i60)])
+check("plan: issue #60, the close comment names the new LD.commit", "`9f8848e`" in L.close_comment(H9F8848E), True)
 check("plan: a closed issue of an older LD.commit stays", L.plan_issues([issue(4, "closed", C, B)], A, B, True),
       [("create", None)])
 i5 = issue(5, "open", A, C)
