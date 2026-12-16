@@ -7,7 +7,7 @@ Stand: Stufe 3 ist abgeschlossen, Pakete P0 bis P10 (P10: Workflow, Wächter, Li
 (2026-12-04, Version „con-2“; der Ablauf steht im BAUPLAN unter „So geht das nächste Update“), dann **`Gold.lua`** für
 den Gold-Farm-Guide (Version „con-3“, gleicher Commit; seit „con-4“ mit den Chancen je Item und `LD.goldLoot`, seit „con-5“
 mit den Angelgebieten `LD.goldFish`, seit „con-6“ von classic-db `0be6987` (2026-12-05, nur Kopfzeilen und `LD.commit`
-geändert, siehe „con-6“ unten);
+geändert, siehe „con-6“ unten), seit „con-7“ von classic-db `9f8848e` (2026-12-15, siehe „con-7“ unten);
 Abschnitt „Gold.lua“ unten und
 [`tools/goldguide/BAUPLAN.md`](../goldguide/BAUPLAN.md)). Erzeugt werden alle 17 Dateien:
 `Attunements.lua`, `Instances.lua`, `Quests.lua`, `Journey.lua`, `Vendors.lua`, `Recipes.lua`, `World.lua`,
@@ -37,9 +37,40 @@ Format 2 lässt weg, was kein Leser nutzte (Durchsicht aller Leser in `EldoUI/`,
 `LD.format` ist 2; `EldoUI/Modules/LootGuide/Data.lua` nimmt nur 2 an (eine Datei in format 1 hat den Status „old“).
 Versionen nach eigenem Schema (BAUPLAN, Entscheidungen 6): `LD.version` „con-1“, `attuneVersion` „con-1-ec4f596“,
 `.toc` `Version: con-1` (seit Paket F „con-2“, „con-2-be949c5“; seit `Gold.lua` „con-3“, seit dessen Chancen
-„con-4“, seit den Angelgebieten „con-5“, seit classic-db `0be6987` „con-6“; `attuneVersion` bleibt „con-2-be949c5“, weil sich die Zugangsdaten nicht änderten). `tools/lootguide/test_lootdata_format.lua` prüft die umgestellten Leser an bekannten
+„con-4“, seit den Angelgebieten „con-5“, seit classic-db `0be6987` „con-6“, seit `9f8848e` „con-7“; `attuneVersion` bleibt „con-2-be949c5“, weil sich die Zugangsdaten nicht änderten). `tools/lootguide/test_lootdata_format.lua` prüft die umgestellten Leser an bekannten
 Datensätzen der echten Dateien und den Format-Check. Dass jeder verbliebene Wert gleich blieb (format 1 gegen 2, nach
 Abbildung der Feldpositionen), zeigte beim Umbau ein einmaliges Skript; es liegt nicht im Repo.
+
+## con-7: classic-db `9f8848e`
+
+classic-db `9f8848e` (2026-12-15) ist 116 Commits neuer als `0be6987`; das Issue #60 nannte `35b4933` (2026-12-14),
+HEAD war beim Bau schon weiter. Ablauf wie im BAUPLAN unter „So geht das nächste Update“. Neu sind 54 Update-Dateien
+(`4897` bis `4950`), sieben Instanz-Dateien sind geändert; keine umbenannt, kein `db_version`, kein neuer Ladefehler
+(die deutsche Datei `locales_page_text_german.sql` lädt jetzt sogar ohne den bekannten Fehler). Zwei Neubauten gaben
+byte-gleiche Momentaufnahmen, `0be6987` gibt weiter 0 Abweichungen. Jede geänderte Zeile hat ihre Quelle:
+
+| Datei | Änderung | Quelle |
+|---|---|---|
+| `Items.lua` | 22736 Andonisus, Reaper of Souls: Schaden 177–329 statt 159–296 | `4927_andonisus_reaper_of_souls.sql` |
+| `Quests.lua` | 8249 Junkboxes Needed: jede Klasse statt nur Schurken | `4942_TDB-0080_junkboxes_needed.sql` |
+| `Gold.lua`, `Spawns.lua` | Verog the Dervish (3395) neu, mit eigener Spawngruppe | `4940_TDB-0075_verog.sql` |
+| `Gold.lua`, `Spawns.lua` | neue oder verschobene Spawns: Nightbane Tainted One (920), Sharptooth Frenzy (905), Rot Hide Bruiser (1944), Feegly the Exiled (3421), Heavy War Golem im Slag Pit (5854), Akubar the Seer (8298) | 4929, 4930, 4907, 4918, 4911, 4943 |
+| `Gold.lua`, `Spawns.lua`, `Routes.lua` | Stratholme: Die Untoten-Packs sind Spawngruppen mit zufälligen Einträgen (23 Gruppen zu 7, eine zu 5: 166 Spawns von Ravaged und Mangled Cadaver, Skeletal Guardian und Berserker), die Supply Crates spawnen an 60 von 78 Stellen | `Instances/329_stratholme.sql` |
+| `Core.lua` | `goldMobs` 2 843 → 2 844 (Verog), `LD.version` „con-7“, `LD.commit`, `LD.build` | |
+
+Was sonst neu ist (die Lockboxes 5758–5760 verlangen keine Fertigkeit mehr, Flags von Objekten, Pickpocket-Beute, Texte,
+Skripte, Wegpunkte), lesen die Loot-Daten nicht. `attuneVersion` bleibt „con-2-be949c5“ (`Attunements.lua` hat außer
+der ersten Zeile denselben Inhalt), `ItemOverlay.lua` und `ForeverGold.lua` ändern sich nicht
+(`tools/forever/generate.py --only item_overlay,gold_overlay --check`: 0 Abweichungen).
+
+**Spawngruppen:** Stratholme hat zwei Regeln auf die Probe gestellt. Der Routen-Generator ließ jeden guid weg, den nur
+eine Spawngruppe füllt (so in EldoUIs Datei), und hätte Stratholme 33 von 88 und 3 von 57 Packs genommen; der
+Gold-Guide teilte die Punkte einer Gruppe nur nach `Chance` und hätte die Skeletal Guardians mit 4 % statt 2 bis 3 von 7
+gezählt. Beides folgt jetzt dem Kern (`common.group_fill`, „Routes.lua“ Regel 2 und „Gold.lua“, „Erwartete
+Exemplare“). Damit hat Stratholme wieder alle Packs mit den IDs von `0be6987`, und es kommen Packs dazu, die schon
+immer fehlten: Stockade +7 (die 16 Insassen), Sunken Temple +20, Wailing Caverns +4 (darunter Lady Anacondra mit `b1`),
+Uldaman +1 (Revelosh mit `b1`), Shadowfang Keep (Odo the Blindwatcher in seinem Pack mit `b5`); zusammen 2 577 statt
+2 545 Packs, `routeMobs` 181 statt 177. Die vorgeschlagenen Routen dieser sieben Dungeons ändern sich mit.
 
 ## con-6: classic-db `0be6987`
 

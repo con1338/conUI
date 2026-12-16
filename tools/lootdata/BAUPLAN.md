@@ -761,7 +761,8 @@ Dateien in format 2, Referenz ist der eigene Stand), der Workflow prüft das wö
 ### So geht das nächste Update
 
 So lief Paket F; die Schritte gelten für jeden neuen classic-db-Stand, den der Wächter meldet. Zuletzt so gelaufen für
-„con-6“ (classic-db `0be6987`, 2026-12-05; nur Kopfzeilen geändert, README „con-6“).
+„con-7“ (classic-db `9f8848e`, 2026-12-15; Stratholmes Spawngruppen brauchten eine neue Regel für Routen und Gold,
+README „con-7“), davor „con-6“ (`0be6987`, nur Kopfzeilen).
 
 1. **Aufsetzen:** `apt-get install mariadb-server lua5.1 lua-check`, classic-db mit Historie klonen
    (`GIT_LFS_SKIP_SMUDGE=1`), außerhalb des Repos; je ein `git worktree` für `LD.commit` und den Ziel-Commit.

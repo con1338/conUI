@@ -16,8 +16,8 @@ folder, not the tables. The rest of
 conUI is Apache-2.0 and does not include this data; a release zip that
 ships both folders side by side is an aggregate (GPLv3 section 5).
 
-- Source: cmangos/classic-db, commit `0be6987cc739e9e02d3c8558f8ba30d4c9fd8353` (2026-12-05),
-  data version `con-6`
+- Source: cmangos/classic-db, commit `9f8848e66d1abe778e21a3d2c190156613cdf63b` (2026-12-15),
+  data version `con-7`
 - Generator: `tools/lootdata/generate.py` in the conUI repository
   (<https://github.com/con1338/conUI>). The corresponding source of this
   data is the folder `tools/lootdata/` together with `tools/forever/wago.py`
@@ -52,7 +52,12 @@ ships both folders side by side is an aggregate (GPLv3 section 5).
   text) change no record, so no file changes but the first line of each
   file, `Core.lua` (`LD.version`, `LD.commit`, `LD.build`) and the `.toc`;
   `attuneVersion` stays `con-2-be949c5`, the attunement
-  data is the same.
+  data is the same. `con-7` comes from classic-db 9f8848e (Stratholme's
+  undead packs as spawn groups, new and moved spawns, one item, one
+  quest); since then the route packs and the gold farm data count the
+  spawns that spawn groups fill by the core's rules (MinCount, MaxCount),
+  which also adds packs EldoUI's file lacked (Stockade, Sunken
+  Temple, three bosses); `attuneVersion` still `con-2-be949c5`.
 - Values are Classic-era emulator values. **WoW: Forever may differ.**
 - Blizzard owns World of Warcraft and its names; classic-db's own copyright
   note (`COPYRIGHT.md` in that repository) applies to the game content.
