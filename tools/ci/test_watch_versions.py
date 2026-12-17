@@ -112,7 +112,7 @@ check("patch and release", keys(both), ["live:16100", "upstream:0.7.2002"])
 
 # From 0.7.5 on conUI has its own version numbers; X-EldoUI-Base names the
 # EldoUI release it is built on. Compared with 0.7.5 itself, every EldoUI
-# 0.7.x release (0.7.4003 too) would look newer.
+# release since 0.7.1000 (0.7.4003 too) would look newer.
 OWN = {"version": "0.7.5", "base": "0.7.4003", "interface": 16001}
 check("own version: same EldoUI release", keys(W.findings(OWN, None, None, release("v0.7.4003"))), [])
 check("own version: older EldoUI release", keys(W.findings(OWN, None, None, release("v0.7.4002"))), [])

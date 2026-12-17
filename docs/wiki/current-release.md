@@ -2,7 +2,8 @@
 
 <!-- eldoui:release-docs 0.7.4003 -->
 
-conUI **0.7.4003**, 2026-12-02.
+EldoUI **0.7.4003**, 2026-12-02: the EldoUI release conUI is built on. conUI's own changes since then
+(0.7.4003-p1 and 0.7.5, which has conUI's own version numbers) are in the [CHANGELOG](../../CHANGELOG.md).
 
 [Download this version](https://github.com/con1338/conUI/releases) · [All changes](https://github.com/Eldodeldo/EldoUI/blob/v0.7.4003/CHANGELOG.md) · [Updating](updating.md)
 

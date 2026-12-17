@@ -1723,6 +1723,8 @@ Inspect-Anfragen, automatische Loot-Verteilung.
     Beschreibung in `tools/ci/` (`check_all.sh` läuft lokal genauso). luacheck prüft nur Globals, gegen die Liste
     der heute benutzten WoW-API-Namen (`tools/ci/globals.lua`); Stilwarnungen bleiben aus, der Upstream-Code ist
     nicht dafür geschrieben. Das ZIP enthält alle acht `EldoUI*`-Ordner, nur von git erfasste Dateien.
+  - **Geändert (17.12.2026):** Seit 0.7.5 heißen Release-Tags `conUI<Version>` (`conUI0.7.5`), siehe
+    `tools/ci/README.md`, Abschnitt Release.
 - **D3 Eigener Fork:**
   - **Umgesetzt:** Version `0.7.2001-p1` (EldoUI und deutsches Paket); der Hinweis „Was ist neu“ vergleicht die
     Version ohne Endung (`EldoUI/Core/Config.lua`, `CheckUpdateNote`). Fehlerbericht und Loot-Guide-Hilfe führen
@@ -1734,6 +1736,8 @@ Inspect-Anfragen, automatische Loot-Verteilung.
   - Der Versionscheck sendet über das Präfix `EldoUIVer` an Gilde und Gruppe (`EldoUI/Core/Plugins.lua:76`).
     Eine Version wie `0.7.2001.1` würde anderen EldoUI-Nutzern „newer version“ melden. Besser eine Endung
     `0.7.2001-p1` (wird ignoriert) oder den Versionscheck abschalten (Plugins > Notices).
+  - **Geändert (17.12.2026):** Seit 0.7.5 hat conUI eigene Versionsnummern, und der Versionscheck sendet und liest
+    nur unter dem eigenen Präfix `conUIVer`; die Endung `-pN` gab es bis 0.7.4003-p1 (`tools/ci/README.md`, Release).
   - Fehler-Links im Spiel zeigen auf das Upstream-Repo (`EldoUI/Core/Errors.lua:247`,
     `EldoUI/Modules/LootGuide/Options.lua:17`).
   - Schema-Nummern (`EldoUI/Core/Database.lua:588`) nicht selbst erhöhen, sonst kollidieren spätere

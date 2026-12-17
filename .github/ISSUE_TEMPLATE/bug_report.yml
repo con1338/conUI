@@ -5,7 +5,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for helping make EldoUI better. Type `/eui errors` in game, press **Report** on the error, then press Ctrl+C and paste it below. That text already holds the EldoUI version, the game build and the modules you use.
+        Thanks for helping make EldoUI better. Type `/eui errors` in game, press **Report** on the error, then press Ctrl+C and paste it below. That text already holds the conUI version, the game build and the modules you use.
   - type: textarea
     id: report
     attributes:
@@ -26,9 +26,9 @@ body:
   - type: input
     id: version
     attributes:
-      label: EldoUI version
+      label: conUI version
       description: Shown at the top of `/eui`.
-      placeholder: "0.6.5001"
+      placeholder: "0.7.5"
   - type: textarea
     id: addons
     attributes:

@@ -1,6 +1,6 @@
 # Getting started
 
-> Release notes for conUI **0.7.4003**. See [Current release](current-release.md) for this version's changes.
+> Release notes for EldoUI **0.7.4003**, the release conUI is built on. See [Current release](current-release.md) for its changes and the [CHANGELOG](../../CHANGELOG.md) for conUI's own.
 
 This guide covers the **0.7.1000** setup and features. Get published downloads from the [releases page](https://github.com/con1338/conUI/releases); [Current release](current-release.md) provides the release-note reference.
 
