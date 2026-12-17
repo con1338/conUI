@@ -39,8 +39,15 @@ EOF
 }
 
 check_toc() {
+	local result=0
 	step ".toc files"
-	python3 tools/ci/check_toc.py
+	python3 tools/ci/check_toc.py || result=1
+	# The release ZIP holds the addon folders only, so EldoUI/CHANGELOG.md is
+	# the changelog players get; it is a copy of CHANGELOG.md.
+	step "CHANGELOG.md and its copy EldoUI/CHANGELOG.md"
+	if cmp -s CHANGELOG.md EldoUI/CHANGELOG.md; then echo "the same"
+	else echo "EldoUI/CHANGELOG.md differs from CHANGELOG.md: cp CHANGELOG.md EldoUI/CHANGELOG.md"; result=1; fi
+	return $result
 }
 
 check_luacheck() {
