@@ -2,12 +2,13 @@
 """Build the release ZIP: every addon folder, ready to unzip into Interface/AddOns.
 
   python3 tools/ci/build_zip.py                    # dist/conUI-<version>.zip
-  python3 tools/ci/build_zip.py --tag v0.7.4003-p1 # also check the tag matches the version
+  python3 tools/ci/build_zip.py --tag conUI0.7.5   # also check the tag matches the version
 
-The version comes from EldoUI/EldoUI.toc. Only files git tracks go in, so
-local leftovers (caches, test output) never ship; tools/, docs/ and review/
-stay out because they aren't addon folders. File times are the last
-commit's, so the same commit gives the same ZIP.
+The version comes from EldoUI/EldoUI.toc. Release tags are "conUI" and the
+version (conUI0.7.5); up to 0.7.4003-p1 they were "v" and the version. Only
+files git tracks go in, so local leftovers (caches, test output) never ship;
+tools/, docs/ and review/ stay out because they aren't addon folders. File
+times are the last commit's, so the same commit gives the same ZIP.
 """
 import argparse
 import hashlib
@@ -20,6 +21,7 @@ import zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 DIST = os.path.join(ROOT, "dist")
+TAG_PREFIX = "conUI"  # release tags: conUI0.7.5 (.github/workflows/release.yml)
 
 
 def git(*args):
@@ -37,13 +39,13 @@ def toc_version(path):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--tag", help="release tag; must be v<version> or <version>")
+    parser.add_argument("--tag", help="release tag; must be conUI<version>, e.g. conUI0.7.5")
     args = parser.parse_args()
 
     version = toc_version(os.path.join(ROOT, "EldoUI", "EldoUI.toc"))
-    if args.tag and args.tag not in (version, "v" + version):
-        sys.exit("tag %s doesn't match the version in EldoUI/EldoUI.toc (%s): "
-                 "use the tag v%s or change the .toc first" % (args.tag, version, version))
+    if args.tag and args.tag != TAG_PREFIX + version:
+        sys.exit("tag %s doesn't match the version in EldoUI/EldoUI.toc (%s): release tags are "
+                 "conUI<version>, so use the tag %s%s or change the .toc first" % (args.tag, version, TAG_PREFIX, version))
 
     folders = sorted(d for d in os.listdir(ROOT)
                      if d.startswith("EldoUI") and os.path.isfile(os.path.join(ROOT, d, d + ".toc")))

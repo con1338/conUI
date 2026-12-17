@@ -1,22 +1,23 @@
 # Builds the addon ZIP and publishes it as a GitHub release. Two ways in:
 #
 # * From GitHub, no git needed: Actions > Release > Run workflow, pick the
-#   branch (main) and enter the tag, e.g. v0.7.4003-p1. The workflow creates
+#   branch (main) and enter the tag, e.g. conUI0.7.5. The workflow creates
 #   the tag on that branch's newest commit, together with the release.
-# * With git: git tag v0.7.4003-p1 && git push origin v0.7.4003-p1
+# * With git: git tag conUI0.7.5 && git push origin conUI0.7.5
 #
-# Either way "## Version:" in EldoUI/EldoUI.toc must say the same
-# (0.7.4003-p1), every check must pass, or nothing is published. A release
-# made by hand on GitHub for the same tag gets the ZIP added to it.
+# Either way the tag is "conUI" and "## Version:" from EldoUI/EldoUI.toc
+# (0.7.5), every check must pass, or nothing is published. A release made
+# by hand on GitHub for the same tag gets the ZIP added to it. conUI has its
+# own version numbers from 0.7.5 on; up to 0.7.4003-p1 the tags were v<version>.
 name: Release
 
 on:
   push:
-    tags: ["v*"]
+    tags: ["conUI*"]
   workflow_dispatch:
     inputs:
       tag:
-        description: "Tag für das Release, z. B. v0.7.4003-p1 (wie ## Version in EldoUI/EldoUI.toc, mit v davor)"
+        description: "Tag für das Release, z. B. conUI0.7.5 (conUI und dahinter ## Version aus EldoUI/EldoUI.toc)"
         required: true
         type: string
 
@@ -40,8 +41,8 @@ jobs:
       - name: Tag prüfen
         if: github.event_name == 'workflow_dispatch'
         run: |
-          if ! [[ "$TAG" =~ ^v[0-9][0-9A-Za-z.-]*$ ]]; then
-            echo "::error::Tag '$TAG' sieht nicht wie v<Version> aus, z. B. v0.7.4003-p1"
+          if ! [[ "$TAG" =~ ^conUI[0-9][0-9A-Za-z.-]*$ ]]; then
+            echo "::error::Tag '$TAG' sieht nicht wie conUI<Version> aus, z. B. conUI0.7.5"
             exit 1
           fi
           existing=$(git ls-remote origin "refs/tags/$TAG^{}" "refs/tags/$TAG" | head -n 1 | cut -f1)
@@ -71,8 +72,10 @@ jobs:
           SHA256: ${{ steps.zip.outputs.sha256 }}
         run: |
           interface=$(sed -n 's/^## Interface: *\([0-9]*\).*/\1/p' EldoUI/EldoUI.toc)
+          # The EldoUI release conUI is built on (stage 4: no more EldoUI merges).
+          base=$(sed -n 's/^## X-EldoUI-Base: *\([0-9][0-9.]*\).*/\1/p' EldoUI/EldoUI.toc)
           cat > notes.md <<EOF
-          conUI ${VERSION}: EldoUI ${VERSION%-p*} mit den Ergänzungen dieses Forks: deutsches Sprachpaket (EldoUI_Locale_deDE), Gruppen-Pinnwand (EldoUI_GroupBoard) und Preise vom eigenen Preisserver (EldoUI_MarketData).
+          conUI ${VERSION} für WoW: Forever, ein Fork von EldoUI${base:+ (Stand EldoUI ${base})}, eigenständig weiterentwickelt. Eigene Teile des Forks: deutsches Sprachpaket (EldoUI_Locale_deDE), Gruppen-Pinnwand (EldoUI_GroupBoard) und Preise vom eigenen Preisserver (EldoUI_MarketData).
 
           **Installieren:** Spiel schließen, die alten EldoUI-Ordner in \`World of Warcraft\\_forever_\\Interface\\AddOns\` löschen und \`$(basename "$ZIP")\` dorthin entpacken. Die Einstellungen im Ordner \`WTF\` bleiben erhalten.
 
