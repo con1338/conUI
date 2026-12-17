@@ -67,6 +67,13 @@ Check(L["Eldo (flat, accent border)"], "con (flat, accent border)", "the short n
 Check(L["Eldostar"], "conStar", "the guide module")
 Check(L["Open the Eldostar guide. Eldostars Route"], "Open the conStar guide. conStars Route", "the guide module in a sentence")
 Check(L["Eldo-Classic (1440p) and EldoUI Center"], "con-Classic (1440p) and conUI Center", "short and full name in one text")
+
+-- An EldoUI release named by its number keeps the name: conUI has its own
+-- numbers from 0.7.5 on. The name before a placeholder or a word changes.
+Check(L["Needs EldoUI 0.7.4004 or newer."], "Needs EldoUI 0.7.4004 or newer.", "EldoUI with a version number")
+Check(L["Built on EldoUI v0.7.4003, EldoUI profiles"], "Built on EldoUI v0.7.4003, conUI profiles", "a version number and prose in one text")
+Check(L["Needs EldoUI %s or newer."], "Needs conUI %s or newer.", "EldoUI before a placeholder")
+Check(L["the EldoUI 1440p profile"], "the conUI 1440p profile", "a number without a dot is no version")
 for _, text in ipairs({
 	"Copyright 2026 Eldodeldo",
 	"EldoModern2000",

@@ -136,14 +136,16 @@ function E:IsVersionAtLeast(version)
 	return result == nil or result >= 0
 end
 
--- The version a plugin's minEldoUI is checked against, as the player reads
--- it: "0.7.5, EldoUI 0.7.4003" when conUI's own differs from its base.
-local function OwnVersionText()
-	local base = E.eldouiBase
-	if type(base) == "string" and base ~= E.version then
-		return ("%s, EldoUI %s"):format(tostring(E.version), base) -- no-L: two versions
-	end
-	return E.version
+-- An EldoUI release as the player reads it, "EldoUI 0.7.4004": minEldoUI
+-- and the base are EldoUI versions, not conUI's own (Core/Brand.lua keeps
+-- the name before a version number).
+local function Upstream(version)
+	return ("%s %s"):format(E.upstreamBrand or "EldoUI", tostring(version))
+end
+
+-- The EldoUI release a plugin's minEldoUI is checked against.
+local function Base()
+	return Upstream(E.eldouiBase or E.version)
 end
 
 ---------------------------------------------------------------------------
@@ -164,8 +166,8 @@ end
 local function Warn(plugin)
 	if not (plugin.tooOld and loggedIn) or plugin.warned then return end
 	plugin.warned = true
-	E:Print(L["%s needs EldoUI %s or newer (you have %s). Update EldoUI, or parts of the plugin may not work."]
-		:format(plugin.title, plugin.minEldoUI, OwnVersionText()))
+	E:Print(L["%s needs %s or newer, but this EldoUI is built on %s. Parts of the plugin may not work."]
+		:format(plugin.title, Upstream(plugin.minEldoUI), Base()))
 end
 
 function E:RegisterPlugin(addon, info)
@@ -724,11 +726,11 @@ local function PluginRows(options, index, plugin)
 	if plugin.desc and plugin.desc ~= "" then lines[#lines + 1] = plugin.desc end
 	local facts = {}
 	if plugin.author then facts[#facts + 1] = L["By %s."]:format(plugin.author) end
-	if plugin.minEldoUI then facts[#facts + 1] = L["Needs EldoUI %s or newer."]:format(plugin.minEldoUI) end
+	if plugin.minEldoUI then facts[#facts + 1] = L["Needs %s or newer."]:format(Upstream(plugin.minEldoUI)) end
 	if plugin.url then facts[#facts + 1] = plugin.url end
 	if #facts > 0 then lines[#lines + 1] = Tinted("secondary", table.concat(facts, "  ")) end
 	if plugin.tooOld then
-		lines[#lines + 1] = Tinted("warn", L["This EldoUI (%s) is older than the plugin needs. Update EldoUI."]:format(OwnVersionText()))
+		lines[#lines + 1] = Tinted("warn", L["This EldoUI is built on %s, older than the plugin needs."]:format(Base()))
 	end
 	local newer = noticed[plugin.addon]
 	if newer then
@@ -844,7 +846,7 @@ E:RegisterDiagnostics("Plugins", function()
 		table.insert(lines, ("      %s (%s) %s, %s%s"):format(plugin.title, plugin.addon, plugin.version or "no version", state, warn))
 	end
 	local newer = noticed.EldoUI
-	if newer then table.insert(lines, ("   Newer EldoUI seen: %s"):format(newer)) end
+	if newer then table.insert(lines, ("   Newer %s seen: %s"):format(E.brand or "EldoUI", newer)) end
 	return lines
 end)
 
@@ -856,7 +858,7 @@ local function PrintList()
 	E:Print(L["Plugins:"])
 	for _, plugin in E:IteratePlugins() do
 		local line = ("  %s %s%s"):format(plugin.title, plugin.version or "", PluginEnabled(plugin) and "" or " " .. L["(off)"])
-		if plugin.tooOld then line = line .. " " .. Tinted("warn", L["needs EldoUI %s"]:format(plugin.minEldoUI)) end
+		if plugin.tooOld then line = line .. " " .. Tinted("warn", L["needs %s"]:format(Upstream(plugin.minEldoUI))) end
 		local frame = _G.DEFAULT_CHAT_FRAME
 		if frame then frame:AddMessage(line) end
 	end

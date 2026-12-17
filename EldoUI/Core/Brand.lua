@@ -26,6 +26,19 @@ E.upstreamBrand = UPSTREAM
 
 local find, sub, gsub = string.find, string.sub, string.gsub
 
+-- The name and version for reports, diagnostics and screenshots, with the
+-- EldoUI release conUI is built on (X-EldoUI-Base, Core/Init.lua) when it
+-- differs: "conUI 0.7.5 (EldoUI 0.7.4003)"; without the name when the
+-- caller names it already: "0.7.5 (EldoUI 0.7.4003)".
+function E:VersionLabel(withoutName)
+	local text, base = tostring(self.version), self.eldouiBase
+	if type(base) == "string" and base ~= self.version then
+		text = ("%s (%s %s)"):format(text, UPSTREAM, base)
+	end
+	if withoutName then return text end
+	return ("%s %s"):format(self.brand, text)
+end
+
 -- The short forms follow the name: the layouts "Eldo-Classic (1440p)" and
 -- the look "Eldo blue" show as "con-Classic (1440p)" and "con blue", the
 -- guide module "Eldostar" as "conStar". Their keys (EldoClassic, the module
@@ -75,6 +88,9 @@ end
 -- along ("UI", "star"); nil when it stays.
 local function Replacement(text, from, to)
 	if sub(text, to, to + 1) == "UI" then
+		-- "EldoUI 0.7.4003" names an EldoUI release by its number. From 0.7.5
+		-- on conUI has its own numbers (Core/Init.lua), so that name stays.
+		if find(text, "^ [vV]?%d+%.%d", to + 2) then return nil end
 		if IsProse(text, from, to + 2) and not IsFolder(text, from, to + 2) then return E.brand, to + 2 end
 		return nil
 	end

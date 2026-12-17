@@ -373,7 +373,10 @@ function Errors:FormatIssue(entry)
 	end
 	-- Use the context captured with this error. Session diagnostics can
 	-- contain a profile name and arbitrary details contributed by modules.
-	AddRow("EldoUI", entry.version or context.version or E.version)
+	-- Fork (conUI): the report goes to conUI's repository; its versions are
+	-- its own from 0.7.5 on, built on the EldoUI release X-EldoUI-Base names.
+	AddRow(E.brand or "EldoUI", entry.version or context.version or E.version)
+	if type(E.eldouiBase) == "string" and E.eldouiBase ~= E.version then AddRow("Built on", "EldoUI " .. E.eldouiBase) end
 	AddRow("Game build", build)
 	AddRow("Error signature", signature)
 	AddRow("Locale", context.locale)

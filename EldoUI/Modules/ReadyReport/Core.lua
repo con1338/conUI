@@ -329,9 +329,22 @@ function M.OwnResistances()
 	return next(values) and values or nil
 end
 
+-- Fork (conUI): from 0.7.5 on conUI has its own version numbers, so its
+-- version goes out marked, "conUI-0.7.5": Window.lua compares only marked
+-- versions with your own (EldoUI 0.7.4003 would look newer than conUI
+-- 0.7.5). EldoUI reads no number in it and shows it as it is, never orange.
+M.VERSION_MARK = "conUI-"
+
+-- The version as shared and as shown in your own row: "conUI-0.7.5".
+function M.SharedVersion()
+	local version = type(E.version) == "string" and E.version:gsub("[;%s]", "") or ""
+	if version == "" then return "" end
+	return M.VERSION_MARK .. version
+end
+
 function M:SharePayload()
 	local durability = M.OwnDurability()
-	local version = type(E.version) == "string" and E.version:gsub("[;%s]", "") or ""
+	local version = M.SharedVersion()
 	local legacy = ("%s;%s;%s"):format(FORMAT, durability and tostring(durability) or "", version)
 	local values = self.db.shareResistance and M.OwnResistances()
 	if not values then return legacy end
@@ -479,7 +492,8 @@ function M:Row(unit, wanted)
 	end
 	if isPlayer then
 		row.durability = M.OwnDurability()
-		row.version = E.version
+		local version = M.SharedVersion()
+		row.version = version ~= "" and version or nil
 		row.shared = true
 		if self.db.checks.resistance then row.resistances = M.OwnResistances() end
 	else

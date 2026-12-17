@@ -14,8 +14,10 @@
 -- under EldoUIVer gives no notice, "1;0.7.4;" and "1;0.7.5;" under conUIVer
 -- give none, "1;0.7.6;" gives one chat line that names conUI; the check
 -- against the base (0.7.4000 yes, 0.7.4004 and 0.7.5000 no), a plugin's
--- minEldoUI against it, and the old version without X-EldoUI-Base; no
--- errors.
+-- minEldoUI against it, its texts naming EldoUI's versions as EldoUI's, the
+-- old version without X-EldoUI-Base; conUI's version in the diagnostics and
+-- the bug report; the Ready Check Report's version column (only marked conUI
+-- versions compared, "-p1" older, EldoUI's grey); no errors.
 local ROOT = (arg and arg[0] or ""):match("^(.-)tools/plugins/") or "./"
 
 local passed, failed = 0, 0
@@ -143,13 +145,53 @@ Check(fits.tooOld == false, "a plugin that needs EldoUI 0.7.2001 fits")
 local needs = E:RegisterPlugin("TestPluginNew", { version = "1.0", minEldoUI = "0.7.4004" })
 Check(needs.tooOld == true, "a plugin that needs EldoUI 0.7.4004 is too new")
 line = printed[1] or ""
-Check(#printed == 1 and line:find("0.7.4004", 1, true) and line:find("0.7.5, EldoUI 0.7.4003", 1, true),
-	("its chat line names the needed and both own versions (got %s)"):format(line))
+Check(#printed == 1 and line:find("needs EldoUI 0.7.4004 or newer", 1, true)
+	and line:find("this conUI is built on EldoUI 0.7.4003", 1, true) and not line:find("conUI 0.7.4004", 1, true),
+	("its chat line names the EldoUI versions as EldoUI's (got %s)"):format(line))
+-- The Plugins page shows its rows through L again (Core/Config.lua): the
+-- EldoUI versions keep their name there too.
+local L = E.L
+local fact = L["Needs %s or newer."]:format("EldoUI 0.7.4004")
+Check(E:Translate(fact) == "Needs EldoUI 0.7.4004 or newer.", ("the page row, shown: %s"):format(tostring(E:Translate(fact))))
+local warning = L["This EldoUI is built on %s, older than the plugin needs."]:format("EldoUI 0.7.4003")
+Check(E:Translate(warning) == "This conUI is built on EldoUI 0.7.4003, older than the plugin needs.",
+	("the page warning, shown: %s"):format(tostring(E:Translate(warning))))
 
--- A .toc without X-EldoUI-Base (conUI 0.7.4003-p1): the version itself.
-E.version, E.eldouiBase = "0.7.4003-p1", nil
+---------------------------------------------------------------------------
+-- conUI's version where players and reports read it
+---------------------------------------------------------------------------
+Check(E:VersionLabel() == "conUI 0.7.5 (EldoUI 0.7.4003)", ("E:VersionLabel() (got %s)"):format(tostring(E:VersionLabel())))
+local diag = table.concat(E:GetDiagnosticsLines(), "\n")
+Check(diag:find("conUI: 0.7.5 (EldoUI 0.7.4003), profile", 1, true) ~= nil, "diagnostics: conUI's version and the EldoUI base")
+Check(diag:find("Newer conUI seen: 0.7.6", 1, true) ~= nil, "diagnostics: the newer conUI seen")
+Check(not diag:find("EldoUI: v", 1, true), "diagnostics: no \"EldoUI: v0.7.5\"")
+local report = E.errors:FormatIssue({ kind = "Lua error", addon = "EldoUI", count = 1, message = "x", version = "0.7.5" })
+Check(report:find("| conUI | 0.7.5 |", 1, true) and report:find("| Built on | EldoUI 0.7.4003 |", 1, true),
+	("bug report: conUI 0.7.5, built on EldoUI 0.7.4003 (got %s)"):format(report:match("| [^\n]*0%.7[^\n]*") or "?"))
+
+---------------------------------------------------------------------------
+-- Ready Check Report: only conUI versions from 0.7.5 on are compared
+---------------------------------------------------------------------------
+local RR = E.ReadyReport
+Check(RR.SharedVersion() == "conUI-0.7.5", ("the version shared from the Ready Check Report (got %s)"):format(tostring(RR.SharedVersion())))
+local VersionText = RR.VersionText
+local function Plain(text) return (text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
+local warn = E:StatusText("warn", "x")
+local function IsWarn(text, version) return text == E:StatusText("warn", version) end
+Check(warn ~= "x", "the warn color is a color")
+Check(VersionText({ version = "conUI-0.7.5" }) == "0.7.5", "conUI 0.7.5 next to 0.7.5: plain")
+Check(VersionText({ version = "conUI-0.7.6" }) == "0.7.6", "conUI 0.7.6: plain")
+Check(IsWarn(VersionText({ version = "conUI-0.7.4" }), "0.7.4"), "conUI 0.7.4: orange (older)")
+Check(IsWarn(VersionText({ version = "0.7.4003-p1" }), "0.7.4003-p1"), "conUI 0.7.4003-p1: orange (older)")
+local eldo = VersionText({ version = "0.7.4004" })
+Check(Plain(eldo) == "0.7.4004" and eldo ~= "0.7.4004" and not IsWarn(eldo, "0.7.4004"), ("EldoUI 0.7.4004: grey, not compared (got %s)"):format(eldo))
+
+-- A .toc without X-EldoUI-Base (conUI 0.7.4003-p1): Core/Init.lua sets the
+-- base to the version itself.
+E.version, E.eldouiBase = "0.7.4003-p1", "0.7.4003-p1"
 Check(E:IsVersionAtLeast("0.7.4000") == true and E:IsVersionAtLeast("0.7.4004") == false,
 	"without a base: the version itself (0.7.4003-p1)")
+Check(E:VersionLabel() == "conUI 0.7.4003-p1", ("without a base: E:VersionLabel() (got %s)"):format(tostring(E:VersionLabel())))
 
 local errors = {}
 for _, entry in ipairs(World.errors) do errors[#errors + 1] = ("[%s] %s"):format(entry.phase, entry.message:match("^[^\n]*")) end

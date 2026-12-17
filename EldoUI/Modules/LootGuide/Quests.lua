@@ -1256,7 +1256,9 @@ function LG:JourneyReportData()
 	return {
 		v = 1,
 		game = { version = Text(version), build = Text(build), interface = Number(interface) },
-		eldoui = tostring(E.version or "dev"),
+		-- Fork (conUI): "conUI 0.7.5 (EldoUI 0.7.4003)", so the block also
+		-- reads right in EldoUI's form (tools/journal/journal_intake.py).
+		eldoui = E.VersionLabel and E:VersionLabel() or tostring(E.version or "dev"),
 		journey = status.journey and (status.journey.version .. "-" .. status.journey.commit:sub(1, 7)) or nil,
 		overlay = status.overlay and status.overlay.version or nil,
 		faction = Text(self:Player().faction),
