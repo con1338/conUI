@@ -6771,9 +6771,12 @@ do
 	-- Only a saved older version brings the note: when the
 	-- beta loses saved variables (all of them, or only this window's), the
 	-- player is not shown it again on every login.
-	-- Fork (conUI): its versions carry a mark, "0.7.2001-p1"; the notes
-	-- belong to the EldoUI release in front of it, and a new mark on the same
-	-- release brings no note.
+	-- Fork (conUI): up to 0.7.4003-p1 its versions carried a mark, "0.7.2001-p1";
+	-- the notes belonged to the EldoUI release in front of it, and a new mark
+	-- on the same release brought no note. From 0.7.5 on conUI has its own
+	-- version numbers: the newest notes are EldoUI 0.7.4003's, so updating to
+	-- 0.7.5 shows no note (wanted), until Data/WhatsNew.lua has an entry for a
+	-- conUI version. Release() stays for saved values such as "0.7.4003-p1".
 	local function Release(version)
 		return type(version) == "string" and version:match("^(.-)%-p%d+$") or version
 	end

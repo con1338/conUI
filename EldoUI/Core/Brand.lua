@@ -2,8 +2,10 @@
 --
 -- This fork is shown as "conUI". Only the visible name changes: folders,
 -- globals (EldoUI, EldoUIDB), frame names, saved variables, share strings and
--- the plugin API keep EldoUI's names, so EldoUI releases still merge and a
--- player's saved settings carry over.
+-- the plugin API keep EldoUI's names, so a player's saved settings carry
+-- over and plugins written for EldoUI still work. (It also kept the merges
+-- of EldoUI releases small; since 0.7.4003 conUI takes none, and from 0.7.5
+-- on it has its own version numbers, Core/Init.lua.)
 --
 -- Every text a player reads comes out of E.L (Core/Locale.lua), so the name
 -- is swapped there, on the way out, in whichever language is shown. The
@@ -23,6 +25,19 @@ E.brand = "conUI"
 E.upstreamBrand = UPSTREAM
 
 local find, sub, gsub = string.find, string.sub, string.gsub
+
+-- The name and version for reports, diagnostics and screenshots, with the
+-- EldoUI release conUI is built on (X-EldoUI-Base, Core/Init.lua) when it
+-- differs: "conUI 0.7.5 (EldoUI 0.7.4003)"; without the name when the
+-- caller names it already: "0.7.5 (EldoUI 0.7.4003)".
+function E:VersionLabel(withoutName)
+	local text, base = tostring(self.version), self.eldouiBase
+	if type(base) == "string" and base ~= self.version then
+		text = ("%s (%s %s)"):format(text, UPSTREAM, base)
+	end
+	if withoutName then return text end
+	return ("%s %s"):format(self.brand, text)
+end
 
 -- The short forms follow the name: the layouts "Eldo-Classic (1440p)" and
 -- the look "Eldo blue" show as "con-Classic (1440p)" and "con blue", the
@@ -73,6 +88,9 @@ end
 -- along ("UI", "star"); nil when it stays.
 local function Replacement(text, from, to)
 	if sub(text, to, to + 1) == "UI" then
+		-- "EldoUI 0.7.4003" names an EldoUI release by its number. From 0.7.5
+		-- on conUI has its own numbers (Core/Init.lua), so that name stays.
+		if find(text, "^ [vV]?%d+%.%d", to + 2) then return nil end
 		if IsProse(text, from, to + 2) and not IsFolder(text, from, to + 2) then return E.brand, to + 2 end
 		return nil
 	end

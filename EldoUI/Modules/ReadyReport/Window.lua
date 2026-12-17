@@ -114,14 +114,25 @@ local function DurabilityText(row)
 	return text
 end
 
+-- Fork (conUI): conUI 0.7.5 and later share "conUI-0.7.5" (Core.lua), and
+-- only those are compared with your own version. "0.7.4003-p1" is conUI
+-- from before its own version numbers, older than any of them; a version
+-- without either mark is EldoUI's, shown grey and not compared.
 local function VersionText(row)
 	if not row.version then return Grey(row.shared and "" or L["not shared"]) end
-	local mine = E.version
-	if type(mine) == "string" and E.CompareVersions and E:CompareVersions(row.version, mine) == -1 then
-		return Warn(row.version)
+	local mark = M.VERSION_MARK
+	if mark and row.version:sub(1, #mark) == mark then
+		local version = row.version:sub(#mark + 1)
+		local mine = E.version
+		if type(mine) == "string" and E.CompareVersions and E:CompareVersions(version, mine) == -1 then
+			return Warn(version)
+		end
+		return version
 	end
-	return row.version
+	if row.version:find("%-p%d+$") then return Warn(row.version) end
+	return Grey(row.version)
 end
+M.VersionText = VersionText -- for tools/plugins/test_version_notice.lua
 
 function M:Columns()
 	local checks = self.db.checks

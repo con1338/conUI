@@ -4,7 +4,9 @@
   python3 tools/ci/test_watch_versions.py
 """
 import os
+import shutil
 import sys
+import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.dont_write_bytecode = True
@@ -108,6 +110,43 @@ check("older upstream", keys(W.findings(ADDON, None, None, release("v0.7.2000"))
 both = W.findings(ADDON, build("1.61.0.71000"), None, release("v0.7.2002"))
 check("patch and release", keys(both), ["live:16100", "upstream:0.7.2002"])
 
+# From 0.7.5 on conUI has its own version numbers; X-EldoUI-Base names the
+# EldoUI release it is built on. Compared with 0.7.5 itself, every EldoUI
+# release since 0.7.1000 (0.7.4003 too) would look newer.
+OWN = {"version": "0.7.5", "base": "0.7.4003", "interface": 16001}
+check("own version: same EldoUI release", keys(W.findings(OWN, None, None, release("v0.7.4003"))), [])
+check("own version: older EldoUI release", keys(W.findings(OWN, None, None, release("v0.7.4002"))), [])
+own = W.findings(OWN, None, None, release("v0.7.4004"))
+check("own version: newer EldoUI release", keys(own), ["upstream:0.7.4004"])
+check("own version: title", own[0]["title"], "EldoUI 0.7.4004 ist erschienen (Fork: 0.7.5)")
+check("own version: base and version in the text",
+      "conUI beruht auf EldoUI 0.7.4003 (Version 0.7.5)." in own[0]["body"], True)
+check("own version: only information", "Nur zur Information: conUI übernimmt keine EldoUI-Releases mehr" in own[0]["body"],
+      True)
+
+
+def toc_state(text):
+    """addon_state() of an EldoUI.toc with this text."""
+    folder = tempfile.mkdtemp()
+    try:
+        os.makedirs(os.path.join(folder, "EldoUI"))
+        with open(os.path.join(folder, "EldoUI", "EldoUI.toc"), "w", encoding="utf-8") as fh:
+            fh.write(text)
+        root, W.ROOT = W.ROOT, folder
+        try:
+            return W.addon_state()
+        finally:
+            W.ROOT = root
+    finally:
+        shutil.rmtree(folder)
+
+
+check("toc with X-EldoUI-Base",
+      toc_state("## Interface: 16001\n## Version: 0.7.5\n## X-EldoUI-Base: 0.7.4003\n"),
+      {"version": "0.7.5", "base": "0.7.4003", "interface": 16001})
+check("toc without X-EldoUI-Base (before 0.7.5)", toc_state("## Interface: 16001\n## Version: 0.7.4003-p1\n"),
+      {"version": "0.7.4003-p1", "base": "0.7.4003", "interface": 16001})
+
 long_notes = W.quote_notes("line\n" * 2000, limit=100)
 check("notes cut", long_notes.endswith("[…]\n````"), True)
 check("notes cut short", len(long_notes) < 200, True)
@@ -116,8 +155,12 @@ state = W.addon_state()
 # The stand-in's EldoUI release is one patch after the addon's own base
 # version, so the run below finds it new whatever version the fork is on.
 NEXT = ".".join(state["base"].split(".")[:-1] + [str(int(state["base"].split(".")[-1]) + 1)])
-check("addon state reads the toc", (state["base"] == W.base_version(state["version"]), isinstance(state["interface"], int)),
-      (True, True))
+TOC = os.path.join(W.ROOT, "EldoUI", "EldoUI.toc")
+check("addon state reads the toc",
+      (state["version"] == W.toc_field(TOC, "Version"),
+       state["base"] == (W.toc_field(TOC, "X-EldoUI-Base") or W.base_version(state["version"])),
+       isinstance(state["interface"], int)),
+      (True, True, True))
 
 
 # --------------------------------------------------------------------------
@@ -195,6 +238,8 @@ check("run: issue has the label", Stand.filed[0]["labels"] if Stand.filed else N
 check("run: release already filed, skipped", "schon gemeldet: EldoUI %s" % NEXT in out, True)
 check("run: summary says EldoUI is information", "| EldoUI (Upstream, nur zur Information) | v%s vom 2026-11-20 |" % NEXT in out,
       True)
+check("run: summary names the EldoUI base", "| Addon | %s (beruht auf EldoUI %s), Interface %d |"
+      % (state["version"], state["base"], state["interface"]) in out, True)
 check("run: token sent to GitHub", Stand.seen_auth.get("/repos/Eldodeldo/EldoUI/releases/latest"), "Bearer test-token")
 check("run: no token to Blizzard", Stand.seen_auth.get("/versions/wowf"), None)
 

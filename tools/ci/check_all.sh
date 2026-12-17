@@ -39,8 +39,15 @@ EOF
 }
 
 check_toc() {
+	local result=0
 	step ".toc files"
-	python3 tools/ci/check_toc.py
+	python3 tools/ci/check_toc.py || result=1
+	# The release ZIP holds the addon folders only, so EldoUI/CHANGELOG.md is
+	# the changelog players get; it is a copy of CHANGELOG.md.
+	step "CHANGELOG.md and its copy EldoUI/CHANGELOG.md"
+	if cmp -s CHANGELOG.md EldoUI/CHANGELOG.md; then echo "the same"
+	else echo "EldoUI/CHANGELOG.md differs from CHANGELOG.md: cp CHANGELOG.md EldoUI/CHANGELOG.md"; result=1; fi
+	return $result
 }
 
 check_luacheck() {
@@ -179,6 +186,8 @@ check_tests() {
 	lua5.1 tools/loot/test_loot_filter.lua || bad+=("$name")
 	name="conUI name: prose is renamed, names stay"; step "$name"
 	lua5.1 tools/brand/test_brand.lua || bad+=("$name")
+	name="Version notice: conUI's own prefix and version, plugins checked against the EldoUI base"; step "$name"
+	lua5.1 tools/plugins/test_version_notice.lua || bad+=("$name")
 	name="German pack: Fork.lua rules"; step "$name"
 	python3 tools/locale/test_fork.py || bad+=("$name")
 	name="German pack: the key list from the code, the pack complete against it"; step "$name"

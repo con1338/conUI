@@ -245,7 +245,8 @@ function E:GetDiagnosticsLines()
 	Line(lines, "Client", ("%s (%s), interface %s"):format(version or "?", build or "?", toc or "?"))
 	local _, experience = self:GameExperiencePreset()
 	if experience then Line(lines, "Game experience", experience) end
-	Line(lines, "EldoUI", ("v%s, profile " .. E:TextHex("accent") .. "%s|r, layout " .. E:TextHex("accent") .. "%s|r"):format(self.version, self.profileName or "?", self.db and self.db.general.layout or "?"))
+	-- Fork (conUI): conUI's own version and the EldoUI release it is built on (Core/Brand.lua).
+	Line(lines, self.brand or "EldoUI", ("%s, profile " .. E:TextHex("accent") .. "%s|r, layout " .. E:TextHex("accent") .. "%s|r"):format(self:VersionLabel(true), self.profileName or "?", self.db and self.db.general.layout or "?"))
 	-- The layout the frames are placed by, and why when it is not the saved one.
 	if self.db and self.EffectiveLayout then
 		local requested = self.db.general.layout

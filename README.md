@@ -22,11 +22,14 @@ Ein Fork und Weiterentwicklung von [EldoUI](https://github.com/Eldodeldo/EldoUI)
 > aus dem Chat in einem Fenster, siehe [`EldoUI_GroupBoard/README.md`](EldoUI_GroupBoard/README.md), Tests in
 > `tools/groupboard/`) und die Code-Review-Notizen in `review/`.
 > Jeder Push wird automatisch geprüft (Syntax, luacheck, TOC-Dateien, Tests, ein Offline-Start des ganzen Addons,
-> deutsche Texte). Ein Tag `v*` baut
+> deutsche Texte). Ein Tag `conUI<Version>` (z. B. `conUI0.7.5`) baut
 > das fertige ZIP auf der Releases-Seite dieses Repos, und ein täglicher Versionswächter meldet neue
 > WoW: Forever-Patches und EldoUI-Versionen (diese nur zur Information) als Issue. Wie das alles läuft:
 > [`tools/ci/README.md`](tools/ci/README.md).
-> Fork-Versionen tragen die Endung `-pN` (`0.7.4003-p1`); Fehlerberichte aus dem Spiel führen zu diesem Repo.
+> conUI hat ab 0.7.5 eigene Versionsnummern (bis dahin EldoUIs Version mit der Endung `-pN`, zuletzt
+> `0.7.4003-p1`); `## X-EldoUI-Base` in `EldoUI/EldoUI.toc` nennt den EldoUI-Stand, auf dem conUI beruht
+> (0.7.4003). Der Versionshinweis im Spiel vergleicht nur noch mit conUI-Spielern. Fehlerberichte aus dem Spiel
+> führen zu diesem Repo.
 > Das Original-README folgt. Das Wiki in `docs/wiki/` spricht noch vom „0.7.1000 setup“: 0.7.1000 ist EldoUIs
 > Ausgangsstand für Profile und Presets. Was sich seitdem geändert hat, steht im [CHANGELOG](CHANGELOG.md) und in
 > [`docs/wiki/current-release.md`](docs/wiki/current-release.md). Geändert sind im Original der Name (conUI

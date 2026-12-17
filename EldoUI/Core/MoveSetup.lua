@@ -331,7 +331,7 @@ function E:MoveSetupLines()
 	local id = self:SetupIdentity()
 	local moved = MS.MovedCount()
 	local layout = id.legacy and id.text or ("%s (%s)"):format(id.text, id.kind)
-	local first = ("EldoUI %s%s%s"):format(tostring(self.version), SEP, layout)
+	local first = ("%s %s%s%s"):format(self.brand or "EldoUI", tostring(self.version), SEP, layout) -- fork: conUI's own version
 	if moved > 0 then
 		first = first .. SEP .. self:Plural(moved, "%d frame moved", "%d frames moved"):format(moved)
 	end

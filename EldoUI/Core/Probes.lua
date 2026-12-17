@@ -179,7 +179,7 @@ end
 function E:TextureProbeReport()
 	local lines, found, missing = {}, 0, 0
 	local _, build, _, interface = GetBuildInfo()
-	lines[1] = ("EldoUI %s, client build %s, interface %s, %s"):format(tostring(E.version), tostring(build),
+	lines[1] = ("%s, client build %s, interface %s, %s"):format(E:VersionLabel(), tostring(build), -- fork: conUI 0.7.5 (EldoUI 0.7.4003)
 		tostring(interface), date("!%Y-%m-%d %H:%M UTC"))
 	if not GetFileIDFromPath then
 		lines[#lines + 1] = "GetFileIDFromPath: missing (no texture can be checked)"

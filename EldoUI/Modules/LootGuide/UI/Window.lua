@@ -275,7 +275,7 @@ end
 -- Footer: version and where the loot numbers come from.
 ---------------------------------------------------------------------------
 local function FooterText()
-	local parts = { ("EldoUI %s"):format(E.version or "") }
+	local parts = { ("%s %s"):format(E.brand or "EldoUI", E.version or "") } -- fork: conUI's own version
 	-- The hub: which journal data this client has (Quests.lua).
 	if current == "adventure" and LG.JourneyDataText then
 		local ok, text = pcall(LG.JourneyDataText, LG)

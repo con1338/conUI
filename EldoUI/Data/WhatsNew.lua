@@ -13,6 +13,9 @@
 -- The release step adds a new entry at the top when the TOC version goes up,
 -- made from the version's highlights in CHANGELOG.md. Earlier versions are
 -- summed up in one entry, the same as in CHANGELOG.md.
+-- Fork (conUI): the entries are EldoUI's releases. conUI 0.7.4003-p1 and 0.7.5
+-- (its first own version number) have none, so no update note shows for them
+-- and the page's newest entry is EldoUI 0.7.4003 (Core/Config.lua).
 local _, E = ...
 local Key = E.Key
 

@@ -24,7 +24,9 @@
 --                                    optional, the .toc fills the gaps)
 --   E:GetPlugin(addon) / E:IteratePlugins()
 --   E:CompareVersions(a, b)          -1, 0 or 1; nil if one isn't a version
---   E:IsVersionAtLeast(version)      true when this EldoUI is that new
+--   E:IsVersionAtLeast(version)      true when the EldoUI release this
+--                                    conUI is built on (E.eldouiBase,
+--                                    X-EldoUI-Base) is that new
 --   E:RegisterInstallStep(step)      a setup page (see below)
 --   E:GetPluginInstallerPages([opts]) the setup pages in order;
 --                                    opts.pending = only the ones this
@@ -59,10 +61,16 @@
 -- before Finish, and the ones the player didn't reach right after Finish;
 -- pages of a plugin installed later open once at login.
 --
--- Version notice: EldoUI and each plugin send their version to the guild
+-- Version notice: conUI and each plugin send their version to the guild
 -- and the group (an addon message, never during an encounter, PvP or
 -- chat lockdown, at most once a minute per channel). A newer version seen
 -- gives one chat line per addon and session. One switch turns both off.
+-- Fork (conUI): from 0.7.5 on conUI has its own version numbers, so it
+-- sends and reads the message under its own prefix (PREFIX below), in
+-- EldoUI's format. EldoUI's prefix "EldoUIVer" is neither sent nor read:
+-- EldoUI 0.7.4004 would look newer than conUI 0.7.5, and EldoUI players
+-- would see conUI 0.7.5 as older than their 0.7.4003. conUI 0.7.4003-p1
+-- still used EldoUIVer, so its players hear nothing of 0.7.5 and later.
 local _, E = ...
 local L = E.L
 
@@ -73,7 +81,7 @@ local installSteps = {}   -- key -> normalized step
 local stepOrder = {}      -- keys in registration order
 local loggedIn = false
 
-local PREFIX = "EldoUIVer"
+local PREFIX = "conUIVer"  -- at most 16 characters; EldoUI's is "EldoUIVer"
 local SEND_GAP = 60        -- seconds between two messages on one channel
 local MAX_MESSAGE = 250
 
@@ -119,9 +127,25 @@ function E:CompareVersions(a, b)
 end
 
 -- A developer checkout ("dev") counts as new enough for everything.
+-- Fork (conUI): plugins name EldoUI versions (minEldoUI, X-Min-EldoUI), so
+-- this checks the EldoUI release conUI is built on (E.eldouiBase, Core/
+-- Init.lua), not conUI's own version: EldoUI 0.7.4003 meets "0.7.4000",
+-- conUI 0.7.5 would read as older (5 < 4000).
 function E:IsVersionAtLeast(version)
-	local result = self:CompareVersions(self.version, version)
+	local result = self:CompareVersions(self.eldouiBase or self.version, version)
 	return result == nil or result >= 0
+end
+
+-- An EldoUI release as the player reads it, "EldoUI 0.7.4004": minEldoUI
+-- and the base are EldoUI versions, not conUI's own (Core/Brand.lua keeps
+-- the name before a version number).
+local function Upstream(version)
+	return ("%s %s"):format(E.upstreamBrand or "EldoUI", tostring(version))
+end
+
+-- The EldoUI release a plugin's minEldoUI is checked against.
+local function Base()
+	return Upstream(E.eldouiBase or E.version)
 end
 
 ---------------------------------------------------------------------------
@@ -142,8 +166,8 @@ end
 local function Warn(plugin)
 	if not (plugin.tooOld and loggedIn) or plugin.warned then return end
 	plugin.warned = true
-	E:Print(L["%s needs EldoUI %s or newer (you have %s). Update EldoUI, or parts of the plugin may not work."]
-		:format(plugin.title, plugin.minEldoUI, E.version))
+	E:Print(L["%s needs %s or newer, but this EldoUI is built on %s. Parts of the plugin may not work."]
+		:format(plugin.title, Upstream(plugin.minEldoUI), Base()))
 end
 
 function E:RegisterPlugin(addon, info)
@@ -608,8 +632,8 @@ local function Send(channel)
 	if not RegisterPrefix() or not E.SendComm then return false end
 	pendingSend[channel] = nil
 	lastSent[channel] = now
-	-- One plain message on the shared addon message queue, in the format
-	-- every EldoUI version reads.
+	-- One plain message on the shared addon message queue, in EldoUI's
+	-- format, under conUI's own prefix: only conUI players read it.
 	return E:SendComm(PREFIX, E:GetVersionMessage(), channel, nil, { raw = true }) and true or false
 end
 
@@ -657,7 +681,9 @@ local function ShownVersion(version)
 end
 
 -- One message from another player. Only guild and group channels count;
--- secret or malformed messages are dropped.
+-- secret or malformed messages are dropped, and so are messages under
+-- EldoUI's prefix (EldoUI players, conUI 0.7.4003-p1 and older): their
+-- versions are no conUI versions.
 function E:HandleVersionMessage(prefix, message, channel, sender)
 	if prefix ~= PREFIX then return end
 	if issecretvalue and (issecretvalue(message) or issecretvalue(channel) or issecretvalue(sender)) then return end
@@ -669,10 +695,10 @@ function E:HandleVersionMessage(prefix, message, channel, sender)
 		if E:IsMe(short) then return end
 	end
 	if not Settings().versionCheck then return end
-	local format, eldo, plugins = message:match("^(%d+);([^;]*);?(.*)$")
+	local format, theirs, plugins = message:match("^(%d+);([^;]*);?(.*)$")
 	if format ~= "1" then return end
-	if ShownVersion(eldo) and Parts(eldo) and Parts(self.version) and self:CompareVersions(eldo, self.version) == 1 then
-		Notice("EldoUI", "EldoUI", self.version, eldo)
+	if ShownVersion(theirs) and Parts(theirs) and Parts(self.version) and self:CompareVersions(theirs, self.version) == 1 then
+		Notice("EldoUI", self.brand or "EldoUI", self.version, theirs)
 	end
 	for addon, version in (plugins or ""):gmatch("([^,=]+)=([^,]+)") do
 		local plugin = self.plugins[addon]
@@ -700,11 +726,11 @@ local function PluginRows(options, index, plugin)
 	if plugin.desc and plugin.desc ~= "" then lines[#lines + 1] = plugin.desc end
 	local facts = {}
 	if plugin.author then facts[#facts + 1] = L["By %s."]:format(plugin.author) end
-	if plugin.minEldoUI then facts[#facts + 1] = L["Needs EldoUI %s or newer."]:format(plugin.minEldoUI) end
+	if plugin.minEldoUI then facts[#facts + 1] = L["Needs %s or newer."]:format(Upstream(plugin.minEldoUI)) end
 	if plugin.url then facts[#facts + 1] = plugin.url end
 	if #facts > 0 then lines[#lines + 1] = Tinted("secondary", table.concat(facts, "  ")) end
 	if plugin.tooOld then
-		lines[#lines + 1] = Tinted("warn", L["This EldoUI (%s) is older than the plugin needs. Update EldoUI."]:format(E.version))
+		lines[#lines + 1] = Tinted("warn", L["This EldoUI is built on %s, older than the plugin needs."]:format(Base()))
 	end
 	local newer = noticed[plugin.addon]
 	if newer then
@@ -820,7 +846,7 @@ E:RegisterDiagnostics("Plugins", function()
 		table.insert(lines, ("      %s (%s) %s, %s%s"):format(plugin.title, plugin.addon, plugin.version or "no version", state, warn))
 	end
 	local newer = noticed.EldoUI
-	if newer then table.insert(lines, ("   Newer EldoUI seen: %s"):format(newer)) end
+	if newer then table.insert(lines, ("   Newer %s seen: %s"):format(E.brand or "EldoUI", newer)) end
 	return lines
 end)
 
@@ -832,7 +858,7 @@ local function PrintList()
 	E:Print(L["Plugins:"])
 	for _, plugin in E:IteratePlugins() do
 		local line = ("  %s %s%s"):format(plugin.title, plugin.version or "", PluginEnabled(plugin) and "" or " " .. L["(off)"])
-		if plugin.tooOld then line = line .. " " .. Tinted("warn", L["needs EldoUI %s"]:format(plugin.minEldoUI)) end
+		if plugin.tooOld then line = line .. " " .. Tinted("warn", L["needs %s"]:format(Upstream(plugin.minEldoUI))) end
 		local frame = _G.DEFAULT_CHAT_FRAME
 		if frame then frame:AddMessage(line) end
 	end

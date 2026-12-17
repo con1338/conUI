@@ -7,6 +7,11 @@ _G.EldoUI = E
 
 E.name = addonName
 E.version = C_AddOns.GetAddOnMetadata(addonName, "Version") or "dev"
+-- Fork (conUI): from 0.7.5 on E.version is conUI's own version. The EldoUI
+-- release it is built on is "## X-EldoUI-Base" in the .toc (0.7.4003);
+-- plugins written for EldoUI name EldoUI versions (X-Min-EldoUI,
+-- E:IsVersionAtLeast in Core/Plugins.lua), so those are checked against it.
+E.eldouiBase = C_AddOns.GetAddOnMetadata(addonName, "X-EldoUI-Base") or E.version
 E.color = "" -- the accent as a |cff escape, set by Core/Media.lua
 E.debug = false
 

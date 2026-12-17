@@ -106,10 +106,16 @@ EldoUI:RegisterPlugin("MyTags", {
 | `E:GetPlugin(addon)` | the record: `title`, `version`, `author`, `desc`, `url`, `minEldoUI`, `tooOld`, `modules` |
 | `E:IteratePlugins()` | `addon, record` in registration order |
 | `E:CompareVersions(a, b)` | -1, 0 or 1 (`"1.2"`, `"v1.2.3"`, `"0.6.0-beta2"` all read); nil when one isn't a version |
-| `E:IsVersionAtLeast(v)` | true when this conUI is that version or newer (a `dev` checkout always is) |
+| `E:IsVersionAtLeast(v)` | true when the EldoUI release conUI is built on (`E.eldouiBase`) is that version or newer (a `dev` checkout always is) |
 | `E.version`, `E.apiVersion` | conUI's version string, and the API version (raised when a documented call changes) |
+| `E.eldouiBase` | the EldoUI release conUI is built on (`## X-EldoUI-Base` in `EldoUI.toc`, `0.7.4003`); `E.version` without it |
 
-When `minEldoUI` is newer than the installed conUI, the player gets one chat
+From 0.7.5 on conUI has its own version numbers (`E.version` is `0.7.5`), and
+it is built on EldoUI 0.7.4003. `minEldoUI`, `X-Min-EldoUI` and
+`E:IsVersionAtLeast` name EldoUI versions, so they are checked against
+`E.eldouiBase`, not against `E.version`.
+
+When `minEldoUI` is newer than that EldoUI release, the player gets one chat
 line at login, and the Plugins page and `/eui diag` show the warning. The
 plugin is not switched off: check `E:IsVersionAtLeast` before you use a newer
 call.
@@ -330,12 +336,17 @@ end, { label = "My Bars", order = 60 })
 ## Version check
 
 When the player has the version check on (Plugins page, on by default), conUI
-sends one short addon message (prefix `EldoUIVer`) to the guild at login and to
+sends one short addon message (prefix `conUIVer`) to the guild at login and to
 the group when the player joins one:
 
 ```
-1;<EldoUI version>;<plugin>=<version>,<plugin>=<version>
+1;<conUI version>;<plugin>=<version>,<plugin>=<version>
 ```
+
+It is EldoUI's format under conUI's own prefix: conUI sends and reads only
+`conUIVer`, never EldoUI's `EldoUIVer`. The versions of EldoUI players (and of
+conUI 0.7.4003-p1 and older, which still used `EldoUIVer`) bring no notice,
+also not for your plugin's version, and they get none from conUI.
 
 Only versions are sent, never combat data. Nothing is sent in combat, while the
 client restricts addon messages (boss encounters, PvP matches, chat lockdown)
