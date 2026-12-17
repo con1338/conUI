@@ -14,7 +14,8 @@ Ein Fork und Weiterentwicklung von [EldoUI](https://github.com/Eldodeldo/EldoUI)
 > behält es. Icon und Logo sind eigene Grafiken des Forks (`tools/brand/gen_logo.py`).
 > Es enthält die Git-Historie des Upstream-Repositorys sowie den Addon-Code aus dem Release
 > [EldoUI 0.7.4003](https://github.com/Eldodeldo/EldoUI/releases/tag/v0.7.4003) (Ordner `EldoUI*/`). Die Releases
-> bis dahin liegen unverändert im Branch `upstream-release`. Neuere EldoUI-Releases übernimmt conUI nicht mehr.
+> bis dahin liegen unverändert in der Git-Historie, je ein Commit „Import EldoUI <Version> addon source from release
+> zip“ (zuletzt `f568966` für 0.7.4003). Neuere EldoUI-Releases übernimmt conUI nicht mehr.
 > Änderungen gegenüber dem Original sind in der Git-Historie dieses Repositorys nachvollziehbar.
 > Eigene Ergänzungen des Forks: das vollständige deutsche Sprachpaket `EldoUI_Locale_deDE` (alle 21.965 Texte,
 > Werkzeuge und Glossar in `tools/locale/`), das Plugin `EldoUI_GroupBoard` (Gruppen-Pinnwand: LFM/LFG-Beiträge

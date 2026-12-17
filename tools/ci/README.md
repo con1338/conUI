@@ -146,7 +146,9 @@ Hinweis „neuere Version“, und eine echte neue EldoUI-Version (0.7.4004) wird
 ## Neue EldoUI-Version übernehmen
 
 **Nicht mehr in Gebrauch:** Der Fork übernimmt keine EldoUI-Releases mehr (Stufe 4, keine Upstream-Merges). Der
-Abschnitt bleibt als Beschreibung, wie es bis 0.7.4003 lief. Das dänische Paket `EldoUI_Locale_daDK`, das die Ordnerliste
+Abschnitt bleibt als Beschreibung, wie es bis 0.7.4003 lief. Den Branch `upstream-release` gibt es auf GitHub nicht
+mehr; seine Import-Commits (`Import EldoUI <Version> addon source from release zip`, zuletzt `f568966`) stecken in der
+Historie von `main`. Das dänische Paket `EldoUI_Locale_daDK`, das die Ordnerliste
 unten nennt, ist seitdem entfernt, und die Schlüssel des deutschen Pakets kommen aus dem Code (siehe oben).
 
 EldoUIs Git-Repository enthält nur die Doku; der Addon-Code erscheint nur als ZIP auf der Releases-Seite. Darum

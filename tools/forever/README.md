@@ -123,12 +123,13 @@ Gruppenbeute: jeder in der Gruppe kann es looten); das liest kein Generator und 
 
 Von Hand nachgezogen für 1.60.1.71427 (Issue #61), weil `EldoUI/Data/Forever.lua` keinen Generator im Repo hat:
 `SpellReagents` senkt die Zutaten von 179 der 806 Rezepte in `crafts` (100 Schneiderei, 35 Lederverarbeitung, 32
-Schmiedekunst, 10 Verzauberkunst, 2 Ingenieurskunst; 335 Mengen kleiner, keine größer, etwa Officer's Sabatons 12
+Schmiedekunst, 10 Verzauberkunst, 2 Ingenieurskunst; 335 Mengen kleiner, 31 Zutaten gestrichen, keine Menge größer,
+etwa Officer's Sabatons 12
 statt 20 Thorium Bar, Enchant Necklace - Agility 2 statt 8 und 2 statt 4); sie nennen als Quelle jetzt 1.60.1.71427.
 30 Schneiderrezepte (1257400 bis 1257424, 1257450 bis 1257461) brauchen keine Greater Astral Essence bzw. Greater
 Nether Essence mehr: Der Build lässt das Item in `Reagent_5` stehen, aber mit `ReagentCount_5` 0, das verbraucht
 nichts und fehlt deshalb in `reagents`. 1317270 Unsanctified Grenade nimmt 1 Thorium Bar statt 2 Enchanted Thorium
-Bar. Damit stimmen alle 834 Zutatenlisten mit 71427 überein, so wie der Loot Guide sie liest (823 ganze Listen; 11
+Bar (der einzige Tausch einer Zutat). Damit stimmen alle 834 Zutatenlisten mit 71427 überein, so wie der Loot Guide sie liest (823 ganze Listen; 11
 setzen nur Mengen eines Classic-Rezepts aus `Recipes.lua` und bleiben gleich). Die übrigen Eingaben von `crafts`
 (`SpellEffect`, `SkillLineAbility`, `SpellTotems`, `SpellCastingRequirements`, `SpellName`, `SpellLevels`,
 `TradeSkillCategory`, `SpellFocusObject`, `TotemCategory`, `Item`) und die Items, Rares und Flugpunkte von
