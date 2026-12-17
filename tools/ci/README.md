@@ -6,7 +6,7 @@ Vier GitHub-Workflows in `.github/workflows/`, die Skripte dazu liegen hier (der
 | Workflow | Wann | Was |
 |---|---|---|
 | `ci.yml` (Prüfungen) | jeder Push, jeder Pull Request | alle Prüfungen, danach das Addon-ZIP als Download (Actions → Lauf → Artifacts, 14 Tage) |
-| `release.yml` (Release) | ein Tag `v*`, oder von Hand mit dem Tag als Eingabe | alle Prüfungen, ZIP bauen, GitHub-Release mit dem ZIP |
+| `release.yml` (Release) | ein Tag `conUI<Version>` (`conUI*`), oder von Hand mit dem Tag als Eingabe | alle Prüfungen, ZIP bauen, GitHub-Release mit dem ZIP |
 | `watch.yml` (Versionswächter) | täglich 05:23 UTC, oder von Hand | neuer WoW: Forever-Patch oder neue EldoUI-Version (nur zur Information) → Issue; jeder neue Forever-Build → Issue mit dem, was sich geändert hat (siehe Forever-Wächter) |
 | `journal.yml` (Journal-Meldungen) | ein Issue mit Label `journal-data` oder `!EUJD1!`-Block wird geöffnet oder bearbeitet | Block lesen, ein Kommentar mit dem Inhalt (siehe Journal-Meldungen) |
 
@@ -26,7 +26,7 @@ Braucht `lua5.1`, `luac5.1`, `luacheck` und `python3` (Ubuntu: `apt-get install 
 | `syntax` | `luac5.1 -p` über alle Lua-Dateien, Python-Syntax der Werkzeuge |
 | `toc` | `check_toc.py`: jede Datei aus den .toc-Dateien existiert (mit genauer Groß-/Kleinschreibung), keine doppelt, keine Lua-/XML-Datei ungeladen, überall dieselbe Interface-Nummer |
 | `luacheck` | Globals: kein vergessenes `local`, kein Tippfehler in API-Namen (`.luacheckrc`); die Pinnwand zusätzlich mit ihren strengeren Regeln |
-| `tests` | Offline-Tests der Pinnwand (`tools/groupboard/`), der Share-Strings anderer Versionen und der Größenprüfung vor dem Entpacken (`tools/share/`), von Click-Casting (`tools/clickcast/`), des Nameplate-Hooks (`tools/nameplates/`), der Info-Bar-Blöcke für andere Addons (`tools/infobar/`), von Masque außerhalb der Aktionsleisten (`tools/masque/`), der DKP-/EPGP-Stände (`tools/raidloot/`), der Zeitmessung `/eui perf` (`tools/perf/`), der Zauberleisten an Gruppenframes (`tools/groupframes/`), der Weltbuffs (`tools/worldbuffs/`), der Wowhead-Sprache, der Quest-EP im Questlog und des Signals nach dem Essen und des Hinweises bei fast vollen Taschen (`tools/qol/`), der Questgegenstandsleiste (`tools/questbar/`), des Setwechsels nach dem Kampf (`tools/character/`), der Zusatztasten auf der Verbrauchsgüterleiste (`tools/consumablebar/`), der Leistenschalter in den Leisten-Schnappschüssen (`tools/snapshots/`), des Richturteils als Fernkampfangriff in der Kampfsimulation (`tools/lootsim/`), des Tooltip-Verschiebefelds (`tools/tooltip/`), der Tooltip-Zeile „Reagenz für“ (`tools/lootguide/`), der Würfelleisten bei mehreren Würfen (`tools/loot/`), des Gruppenquests-Panels im Kampf und seines Minimap-Knopfs (`tools/partyquests/`), des Verschiebefelds der Taschen (`tools/bags/test_bags_mover.lua`), des Suchfelds der Taschen ohne Neuaufbau in jedem Bild (`tools/bags/test_search_redraw_loop.lua`), der Twinks im Adressbuch der Post und von „Alle öffnen“ bei langsamen Antworten des Servers (`tools/mail/`), der Namen der Gildenhandwerker (`tools/characters/`), des Öffnens von Weltkarte und Questlog (`tools/maps/`), des sichtbaren Namens conUI (`tools/brand/`), der Regeln für `Fork.lua` im deutschen Paket (`tools/locale/test_fork.py`), der Schlüsselliste aus dem Code (`tools/locale/test_keys.py`), einer gespeicherten Sprache ohne ihr Paket (`tools/locale/test_saved_language.lua`), der Sprachregeln für Deutsch und Englisch: Datum, Tastatur, Plural, Schriften, Wowhead, Wortspiele (`tools/locale/test_language_rules.lua`), des Versionswächters, des Forever-Wächters und der Forever-Generatoren (`tools/forever/`) und des Journal-Bots (`tools/journal/`) |
+| `tests` | Offline-Tests der Pinnwand (`tools/groupboard/`), der Share-Strings anderer Versionen und der Größenprüfung vor dem Entpacken (`tools/share/`), von Click-Casting (`tools/clickcast/`), des Nameplate-Hooks (`tools/nameplates/`), der Info-Bar-Blöcke für andere Addons (`tools/infobar/`), von Masque außerhalb der Aktionsleisten (`tools/masque/`), der DKP-/EPGP-Stände (`tools/raidloot/`), der Zeitmessung `/eui perf` (`tools/perf/`), der Zauberleisten an Gruppenframes (`tools/groupframes/`), der Weltbuffs (`tools/worldbuffs/`), der Wowhead-Sprache, der Quest-EP im Questlog und des Signals nach dem Essen und des Hinweises bei fast vollen Taschen (`tools/qol/`), der Questgegenstandsleiste (`tools/questbar/`), des Setwechsels nach dem Kampf (`tools/character/`), der Zusatztasten auf der Verbrauchsgüterleiste (`tools/consumablebar/`), der Leistenschalter in den Leisten-Schnappschüssen (`tools/snapshots/`), des Richturteils als Fernkampfangriff in der Kampfsimulation (`tools/lootsim/`), des Tooltip-Verschiebefelds (`tools/tooltip/`), der Tooltip-Zeile „Reagenz für“ (`tools/lootguide/`), der Würfelleisten bei mehreren Würfen (`tools/loot/`), des Gruppenquests-Panels im Kampf und seines Minimap-Knopfs (`tools/partyquests/`), des Verschiebefelds der Taschen (`tools/bags/test_bags_mover.lua`), des Suchfelds der Taschen ohne Neuaufbau in jedem Bild (`tools/bags/test_search_redraw_loop.lua`), der Twinks im Adressbuch der Post und von „Alle öffnen“ bei langsamen Antworten des Servers (`tools/mail/`), der Namen der Gildenhandwerker (`tools/characters/`), des Öffnens von Weltkarte und Questlog (`tools/maps/`), des sichtbaren Namens conUI (`tools/brand/`), des Versionshinweises unter conUIs eigenem Präfix und der Prüfung von Plugins gegen die EldoUI-Basis (`tools/plugins/`), der Regeln für `Fork.lua` im deutschen Paket (`tools/locale/test_fork.py`), der Schlüsselliste aus dem Code (`tools/locale/test_keys.py`), einer gespeicherten Sprache ohne ihr Paket (`tools/locale/test_saved_language.lua`), der Sprachregeln für Deutsch und Englisch: Datum, Tastatur, Plural, Schriften, Wowhead, Wortspiele (`tools/locale/test_language_rules.lua`), des Versionswächters, des Forever-Wächters und der Forever-Generatoren (`tools/forever/`) und des Journal-Bots (`tools/journal/`) |
 | `load` | ganzes Addon offline starten (`tools/harness/`, siehe unten), mit englischem und deutschem Client; dazu der Gegentest, dass ein kaputtes Modul auffällt |
 | `locale` | deutsches Paket: Platzhalter und Textcodes, `Fork.lua` (siehe unten), jeder `L["…"]`-Text im Code hat eine Übersetzung, zitierte Beschriftungen, Pinnwand-Texte; der Übersetzungsstand wird nur angezeigt |
 
@@ -127,21 +127,36 @@ mit in die Liste zu rutschen.
 
 ## Release
 
-1. In `EldoUI/EldoUI.toc` (und `EldoUI_Locale_deDE/EldoUI_Locale_deDE.toc`) `## Version:` setzen, z. B. `0.7.4003-p1`, und nach `main` bringen.
+Ein Release-Tag ist `conUI` und die Version: `conUI0.7.5` (bis 0.7.4003-p1 waren es `v<Version>`-Tags).
+
+1. In `EldoUI/EldoUI.toc` (und `EldoUI_Locale_deDE/EldoUI_Locale_deDE.toc`) `## Version:` setzen, z. B. `0.7.5`, im
+   `CHANGELOG.md` die Einträge unter `## [Unreleased]` unter die Überschrift `## [0.7.5] - <Datum>` stellen (mit den
+   Links am Ende), und nach `main` bringen.
 2. Release starten, auf einem der zwei Wege:
-   - **Auf GitHub, ohne git:** Actions → **Release** → **Run workflow**, Branch `main`, Tag `v0.7.4003-p1` eintragen → Run.
+   - **Auf GitHub, ohne git:** Actions → **Release** → **Run workflow**, Branch `main`, Tag `conUI0.7.5` eintragen → Run.
      Der Workflow legt den Tag auf den neuesten Commit von `main` und das Release dazu.
-   - **Mit git:** `git tag v0.7.4003-p1 && git push origin v0.7.4003-p1`
+   - **Mit git:** `git tag conUI0.7.5 && git push origin conUI0.7.5`
 
-Der Workflow bricht ab, wenn der Tag nicht zur Version passt, es den Tag schon für einen anderen Stand gibt oder
-eine Prüfung fehlschlägt. Das ZIP heißt
+Der Workflow bricht ab, wenn der Tag nicht `conUI` und die Version aus `EldoUI/EldoUI.toc` ist, es den Tag schon für
+einen anderen Stand gibt oder eine Prüfung fehlschlägt. Das ZIP heißt
 `conUI-<Version>.zip` und enthält alle `EldoUI*`-Ordner, die git kennt: entpacken nach `Interface\AddOns`, fertig.
-Lokal: `python3 tools/ci/build_zip.py` → `dist/`.
+Die Release-Notizen nennen den EldoUI-Stand aus `X-EldoUI-Base` (siehe unten).
+Lokal: `python3 tools/ci/build_zip.py` → `dist/`, mit `--tag conUI0.7.5` auch die Prüfung des Tags.
 
-**Versions-Endung `-pN`:** Der Fork hängt an die EldoUI-Version eine Endung an (`0.7.4003-p1`). EldoUIs
-Versionscheck liest nur die Zahlen davor. Andere EldoUI-Spieler in Gilde und Gruppe bekommen so keinen falschen
-Hinweis „neuere Version“, und eine echte neue EldoUI-Version (0.7.4004) wird weiter gemeldet. Der Hinweis
-„Was ist neu“ nach einem Update gehört zur EldoUI-Version vor der Endung (`EldoUI/Core/Config.lua`).
+**Eigene Versionsnummern (ab 0.7.5):** Bis 0.7.4003-p1 trug der Fork EldoUIs Version mit einer Endung (`-pN`). Seit
+Stufe 4 zählt conUI selbst: `## Version:` ist conUIs Version (`0.7.5`, im Code `E.version`), und `## X-EldoUI-Base:` in
+`EldoUI/EldoUI.toc` nennt das EldoUI-Release, auf dem conUI beruht (`0.7.4003`, im Code `E.eldouiBase`). Wo
+EldoUI-Versionen gemeint sind, gilt die Basis: bei Plugins für EldoUI (`X-Min-EldoUI`, `E:IsVersionAtLeast` in
+`EldoUI/Core/Plugins.lua`) und im Versionswächter. Gegen 0.7.5 verglichen wäre jedes EldoUI-Release seit 0.7.1000
+„neuer“ (5 < 4003).
+
+- **Versionshinweis im Spiel** (`EldoUI/Core/Plugins.lua`): conUI sendet und liest seine Versionsnachricht nur unter
+  dem eigenen Präfix `conUIVer`, im Format von EldoUI (`1;<Version>;<Plugins>`). Nachrichten unter EldoUIs Präfix
+  `EldoUIVer` lösen keinen Hinweis „neuere Version“ mehr aus, und EldoUI-Spieler bekommen von conUI nichts. Spieler mit
+  conUI 0.7.4003-p1 (noch `EldoUIVer`) erfahren so nichts von 0.7.5. Test: `tools/plugins/test_version_notice.lua`.
+- **„Was ist neu“:** Der Hinweis nach einem Update erscheint nur, wenn der neueste Eintrag in `EldoUI/Data/WhatsNew.lua`
+  zur laufenden Version gehört. Mit 0.7.5 (neuester Eintrag: EldoUI 0.7.4003) erscheint keiner; das ist gewollt
+  (`EldoUI/Core/Config.lua`).
 
 ## Neue EldoUI-Version übernehmen
 
@@ -218,18 +233,19 @@ gibt es zwei Quellen und zwei Merges (zuerst so gemacht für 0.7.3001):
 |---|---|---|
 | WoW: Forever live | Blizzards öffentlicher Versionsserver, Produkt `wowf` (`1.60.1.70938` = Interface 16001) | Patch mit höherer Interface-Nummer als die .toc-Dateien |
 | Test-Client | Produkt `wow_classic_beta`, nur solange dort ein 1.x-Build läuft | der nächste Patch, meist Tage bis Wochen vor dem Live-Gang |
-| EldoUI | neuestes Release von github.com/Eldodeldo/EldoUI | neue Version, nur zur Information (siehe unten) |
+| EldoUI | neuestes Release von github.com/Eldodeldo/EldoUI | Version neuer als `X-EldoUI-Base` in `EldoUI/EldoUI.toc`, nur zur Information (siehe unten) |
 
 Für jede Neuigkeit legt er genau ein Issue mit dem Label **Versions-Check** an. Ein geschlossenes Issue wird nicht
 wieder geöffnet. Gibt es nichts Neues, endet der Lauf still und grün, mit dem aktuellen Stand in der Zusammenfassung.
 Ist eine Quelle nicht erreichbar oder sind Issues im Repo abgeschaltet, wird der Lauf rot, und GitHub schickt
 die übliche Fehler-Mail.
 
-Ein EldoUI-Release übernimmt conUI nicht (Stufe 4, siehe „Neue EldoUI-Version übernehmen“). Das Issue dazu ist zum
-Lesen: In den Release-Notizen nach Fehlerbehebungen und Anpassungen an WoW: Forever suchen, die conUI auch braucht.
-Was davon gewünscht ist, von Hand als eigene Änderung umsetzen, dann das Issue schließen. Was conUI schon behoben hat,
-steht in `review/fehler.md`. Einen neuen Patch passt conUI selbst an: das Issue des Forever-Wächters zum Build lesen,
-`## Interface:` in den .toc-Dateien anheben, im Spiel prüfen.
+Ein EldoUI-Release übernimmt conUI nicht (Stufe 4, siehe „Neue EldoUI-Version übernehmen“). Neu ist ein Release,
+wenn es neuer ist als das EldoUI-Release, auf dem conUI beruht (`X-EldoUI-Base`), nicht als conUIs eigene Version
+(siehe Release). Das Issue dazu ist zum Lesen: In den Release-Notizen nach Fehlerbehebungen und Anpassungen an
+WoW: Forever suchen, die conUI auch braucht. Was davon gewünscht ist, von Hand als eigene Änderung umsetzen, dann
+das Issue schließen. Was conUI schon behoben hat, steht in `review/fehler.md`. Einen neuen Patch passt conUI selbst
+an: das Issue des Forever-Wächters zum Build lesen, `## Interface:` in den .toc-Dateien anheben, im Spiel prüfen.
 
 Grenzen:
 

@@ -1,10 +1,12 @@
 # Changelog
 
-All notable changes to EldoUI, newest first. Each version starts with its highlights, then lists its changes by the part of EldoUI they touch, with what is new, what was improved and what was fixed in each part. Changes for one class sit under Classes with the class name. Versions are listed as `[version] - date`.
+All notable changes to EldoUI, newest first. Each version starts with its highlights, then lists its changes by the part of EldoUI they touch, with what is new, what was improved and what was fixed in each part. Changes for one class sit under Classes with the class name. Versions are listed as `[version] - date`. From 0.7.5 on the versions are conUI's own; the versions up to 0.7.4003 are EldoUI's releases, which conUI is built on.
 
 The in-game **What's New** page (`/eui whatsnew`) shows the highlights of each version.
 
 ## [Unreleased]
+
+## [0.7.5] - 2026-12-17
 
 ### General
 
@@ -14,6 +16,7 @@ The in-game **What's New** page (`/eui whatsnew`) shows the highlights of each v
 
 #### Improved
 
+- conUI has its own version numbers from 0.7.5 on; before, it carried EldoUI's version with an ending (0.7.4003-p1). It is still built on EldoUI 0.7.4003. The version check (Plugins > Notices) now compares with conUI players only: EldoUI players in your guild or group no longer bring a "newer version" line, conUI sends them nothing, and the line names conUI. Players still on conUI 0.7.4003-p1 don't learn of 0.7.5 or later from it. Plugins that name the EldoUI version they need are checked against EldoUI 0.7.4003, so 0.7.5 does not count as too old for them.
 - conUI shows its texts in English or German. The Danish pack (EldoUI_Locale_daDK) and the Loot Guide's translations other than German (French, Spanish, Brazilian Portuguese, Russian, Korean and Chinese) are removed; on those clients conUI shows English. If you had picked Dansk, conUI starts in English, even while the old EldoUI_Locale_daDK folder is still in Interface\AddOns; delete that folder to tidy up.
 - The remaining rules for other languages are gone from the code: the language list, flags and plural rules know English and German only, and an old language pack of another language left in Interface\AddOns is no longer offered. Dates, fonts and the keyboard guess stay as they were on German and English clients; a French client now gets the US keyboard guess (the French layout can still be picked under Key sets), and clients without Latin letters get conUI's own fonts. Daily Word and Word Hunt lose their Danish modes, Wowhead links offer Game language, English and Deutsch (a language picked earlier, such as French, now opens the English page), and the weapon masters' names for other clients are removed (they were English on a German client before as well). The Loot Guide search starts from three letters on every client (a Chinese, Japanese or Korean character no longer counts as three), the folder name EldoUI is recognized in English and German texts only, and positions saved before 0.7.1000 under a preset's name move over for the English and German preset names.
 
@@ -3024,7 +3027,8 @@ The versions from 0.5.0 to 0.6.6005 in short: what they brought that is still in
 - **Paladin:** The Blessing Plan (/eui blessings) plans which blessing each paladin keeps up on each class.
 - **Shaman:** Shaman Totems: a totem bar, a cooldown bar with your shield, weapon imbues, Reincarnation and Ankhs, up to eight totem loadouts, and a group plan for Mana Tide Totem and the resistance totems.
 
-[Unreleased]: https://github.com/Eldodeldo/EldoUI/compare/v0.7.4003...HEAD
+[Unreleased]: https://github.com/con1338/conUI/compare/conUI0.7.5...HEAD
+[0.7.5]: https://github.com/con1338/conUI/releases/tag/conUI0.7.5
 [0.7.4003]: https://github.com/Eldodeldo/EldoUI/releases/tag/v0.7.4003
 [0.7.4002]: https://github.com/Eldodeldo/EldoUI/releases/tag/v0.7.4002
 [0.7.4001]: https://github.com/Eldodeldo/EldoUI/releases/tag/v0.7.4001
