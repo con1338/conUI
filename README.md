@@ -6,15 +6,16 @@ Ein Fork und Weiterentwicklung von [EldoUI](https://github.com/Eldodeldo/EldoUI)
 > **Zum Namen:** Im Spiel heißt das Addon überall conUI (Addon-Liste, Fenster, Texte, Chat; `/conui` öffnet die
 > Optionen wie `/eui`). Geändert ist nur der sichtbare Name (`EldoUI/Core/Brand.lua`): Die Ordner heißen weiter
 > `EldoUI*`, ebenso die gespeicherten Einstellungen (`EldoUIDB`), Share-Strings und die Plugin-Schnittstelle. So
-> bleiben Einstellungen aus EldoUI erhalten, und neue EldoUI-Versionen lassen sich weiter übernehmen. EldoUI und
-> conUI können deshalb nicht gleichzeitig installiert sein. Mit umbenannt sind die Kurzformen: die Layouts
+> bleiben Einstellungen aus EldoUI erhalten. EldoUI und conUI können deshalb nicht gleichzeitig installiert
+> sein. Mit umbenannt sind die Kurzformen: die Layouts
 > „Eldo-Classic (1440p)“ usw. heißen „con-Classic (1440p)“, das Aussehen „Eldo blue“ heißt „con blue“, das
 > Guide-Modul Eldostar heißt conStar (interne Namen wie `EldoClassic` oder `/eui layout EldoZen1000` bleiben).
 > Das gemeinsame Profil heißt bei einer neuen Installation „conUI 1440p“; wer schon ein „EldoUI 1440p“ hat,
 > behält es. Icon und Logo sind eigene Grafiken des Forks (`tools/brand/gen_logo.py`).
 > Es enthält die Git-Historie des Upstream-Repositorys sowie den Addon-Code aus dem Release
 > [EldoUI 0.7.4003](https://github.com/Eldodeldo/EldoUI/releases/tag/v0.7.4003) (Ordner `EldoUI*/`). Die Releases
-> liegen unverändert im Branch `upstream-release` und kommen von dort per Merge nach `main`.
+> bis dahin liegen unverändert in der Git-Historie, je ein Commit „Import EldoUI <Version> addon source from release
+> zip“ (zuletzt `f568966` für 0.7.4003). Neuere EldoUI-Releases übernimmt conUI nicht mehr.
 > Änderungen gegenüber dem Original sind in der Git-Historie dieses Repositorys nachvollziehbar.
 > Eigene Ergänzungen des Forks: das vollständige deutsche Sprachpaket `EldoUI_Locale_deDE` (alle 21.965 Texte,
 > Werkzeuge und Glossar in `tools/locale/`), das Plugin `EldoUI_GroupBoard` (Gruppen-Pinnwand: LFM/LFG-Beiträge
@@ -23,7 +24,8 @@ Ein Fork und Weiterentwicklung von [EldoUI](https://github.com/Eldodeldo/EldoUI)
 > Jeder Push wird automatisch geprüft (Syntax, luacheck, TOC-Dateien, Tests, ein Offline-Start des ganzen Addons,
 > deutsche Texte). Ein Tag `v*` baut
 > das fertige ZIP auf der Releases-Seite dieses Repos, und ein täglicher Versionswächter meldet neue
-> WoW: Forever-Patches und EldoUI-Versionen als Issue. Wie das alles läuft: [`tools/ci/README.md`](tools/ci/README.md).
+> WoW: Forever-Patches und EldoUI-Versionen (diese nur zur Information) als Issue. Wie das alles läuft:
+> [`tools/ci/README.md`](tools/ci/README.md).
 > Fork-Versionen tragen die Endung `-pN` (`0.7.4003-p1`); Fehlerberichte aus dem Spiel führen zu diesem Repo.
 > Das Original-README folgt. Das Wiki in `docs/wiki/` spricht noch vom „0.7.1000 setup“: 0.7.1000 ist EldoUIs
 > Ausgangsstand für Profile und Presets. Was sich seitdem geändert hat, steht im [CHANGELOG](CHANGELOG.md) und in

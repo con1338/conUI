@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Version watcher: is the addon behind the game or behind EldoUI?
+"""Version watcher: is the addon behind the game? Is there a new EldoUI release?
 
   python3 tools/ci/watch_versions.py           # show what it finds, file nothing
   python3 tools/ci/watch_versions.py --issues  # open an issue for each new finding
@@ -11,11 +11,14 @@ Three sources, read once a day by .github/workflows/watch.yml:
   the game lists the addon as out of date;
 * the test client (product "wow_classic_beta", while it runs a 1.x build):
   the next patch, often days or weeks before it goes live;
-* the newest EldoUI release (github.com/Eldodeldo/EldoUI): this fork is
-  built on it, and a release for a game patch brings the API fixes too.
+* the newest EldoUI release (github.com/Eldodeldo/EldoUI), for information
+  only: conUI takes no EldoUI releases any more (stage 4, tools/ci/README.md).
+  Its release notes may name fixes or Forever changes conUI needs too; those
+  are made by hand, as conUI's own changes.
 
 The Interface number only says the .toc is behind; whether every part
-still works only the game shows (or the EldoUI release for that patch).
+still works only the game shows. What a build changes and what of it conUI
+uses is in the Forever watcher's issue (tools/forever/watch_forever.py).
 
 --issues needs GITHUB_TOKEN and GITHUB_REPOSITORY (set in GitHub Actions).
 Each finding gets one issue with the label LABEL, ever: a closed issue
@@ -175,7 +178,7 @@ def findings(addon, live, test, upstream):
     """List of {"key", "title", "body"} for everything the addon is behind on."""
     found = []
     ours = addon["interface"]
-    upstream_line = ""
+    upstream_line = "Die neueste EldoUI-Version ließ sich nicht abrufen."
     if upstream:
         upstream_line = "Neueste EldoUI-Version (Upstream): **%s** vom %s." % (
             upstream["tag"].lstrip("vV"), upstream["published"] or "?")
@@ -192,14 +195,18 @@ def findings(addon, live, test, upstream):
                 "**Was das heißt**",
                 "- Das Spiel führt die Addons in der AddOn-Liste als veraltet. Mit „Veraltete AddOns laden“ "
                 "laufen sie weiter; ob alle Teile noch funktionieren, zeigt erst das Spiel.",
-                "- " + (upstream_line or "Die neueste EldoUI-Version ließ sich nicht abrufen.")
-                + " Eine neue meldet dieser Wächter in einem eigenen Issue.",
+                "- conUI übernimmt keine EldoUI-Releases mehr (Stufe 4, siehe `tools/ci/README.md`). Die "
+                "Anpassungen an den Patch macht conUI selbst.",
                 "",
                 "**Vorschlag**",
-                "1. Auf die EldoUI-Version für diesen Patch warten und sie übernehmen: sie bringt die nötigen "
-                "Anpassungen mit.",
-                "2. Kommt keine: `## Interface:` in allen .toc-Dateien auf %d setzen, im Spiel prüfen "
-                "(`/eui errors`), neue Version taggen." % live["interface"],
+                "1. Das Issue des Forever-Wächters zu diesem Build lesen (Label **Forever-Build**): was sich "
+                "geändert hat und was davon conUI benutzt. Die Stellen anpassen; Daten aus den Clienttabellen "
+                "schreibt `tools/forever/generate.py` neu (siehe `tools/forever/README.md`).",
+                "2. `## Interface:` in allen .toc-Dateien auf %d setzen, im Spiel prüfen (`/eui errors`), "
+                "neue Version taggen." % live["interface"],
+                "3. Als Hinweis: Bringt EldoUI eine Version für diesen Patch, können ihre Release-Notizen "
+                "zeigen, was zu ändern ist. " + upstream_line + " Eine neue meldet dieser Wächter in einem "
+                "eigenen Issue.",
             ]),
         })
     if (test and ours and test["interface"] and test["interface"] > ours and test["version"].startswith("1.")
@@ -223,14 +230,14 @@ def findings(addon, live, test, upstream):
         lines = [
             "EldoUI **%s** ist erschienen (veröffentlicht %s): %s" % (version, upstream["published"] or "?", upstream["url"]),
             "",
-            "Dieser Fork baut auf EldoUI %s auf (Version %s)." % (addon["base"], addon["version"]),
+            "Nur zur Information: conUI übernimmt keine EldoUI-Releases mehr (Stufe 4, siehe "
+            "`tools/ci/README.md`). conUI beruht auf EldoUI %s (Version %s)." % (addon["base"], addon["version"]),
             "",
-            "**Übernehmen**",
-            "1. Die Ordner `EldoUI*/` aus dem Release-ZIP unverändert übernehmen und die Änderungen des Forks "
-            "darauf wieder einspielen (Sprachpaket, Pinnwand, Fehlerbehebungen aus `review/fehler.md`, Links, "
-            "Versions-Endung).",
-            "2. Version auf `%s-p1` setzen, die Prüfungen müssen grün sein, im Spiel testen." % version,
-            "3. Tag `v%s-p1` pushen: Der Release-Workflow baut das ZIP." % version,
+            "**Vorschlag**",
+            "1. Die Release-Notizen lesen: Behebt EldoUI einen Fehler oder passt es etwas an WoW: Forever an, "
+            "das conUI auch braucht? Was conUI schon behoben hat, steht in `review/fehler.md`.",
+            "2. Was conUI braucht, von Hand als eigene Änderung umsetzen, wenn gewünscht.",
+            "3. Danach dieses Issue schließen.",
         ]
         if upstream["body"].strip():
             lines += ["", "<details><summary>Release-Notizen von EldoUI %s</summary>" % version, "",
@@ -300,13 +307,13 @@ def main():
         "| Addon | %s, Interface %s |" % (addon["version"], addon["interface"]),
         "| WoW: Forever live | %s |" % ("%s, Interface %s" % (live["version"], live["interface"]) if live else "nicht abrufbar"),
         "| Test-Client | %s |" % ("%s, Interface %s" % (test["version"], test["interface"]) if test else "keiner / nicht abrufbar"),
-        "| EldoUI (Upstream) | %s |" % ("%s vom %s" % (upstream["tag"], upstream["published"]) if upstream else "nicht abrufbar"),
+        "| EldoUI (Upstream, nur zur Information) | %s |" % ("%s vom %s" % (upstream["tag"], upstream["published"]) if upstream else "nicht abrufbar"),
     ]
     found = findings(addon, live, test, upstream)
     print("\n".join(summary))
     print()
     if not found:
-        print("Nichts Neues: das Addon ist auf dem Stand des Spiels und von EldoUI."
+        print("Nichts Neues: das Addon ist auf dem Stand des Spiels, EldoUI hat kein neueres Release."
               if not problems else "Nichts Neues bei den Quellen, die sich lesen ließen.")
     filed = []
     if found and open_issues:

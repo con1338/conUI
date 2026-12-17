@@ -66,6 +66,77 @@ def weighted(a, b):
     return math.sqrt((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (Z_WEIGHT * (a[2] - b[2])) ** 2)
 
 
+def group_fill(entries, picks):
+    """Expected copies of each entry when a spawn group fills `picks` of its
+    points from its random entries (spawn_group_entry), by the rules of the
+    CMaNGOS classic core (mangos-classic Maps/SpawnGroup.cpp Spawn and
+    GetEligibleEntry), one point after the other:
+
+    - while an entry still lacks its MinCount, the point takes one of
+      those entries, each alike;
+    - else a roll of 1 to 100 goes over the entries with a Chance, in the
+      group's order, that still have room (MaxCount, 0 = no limit): the
+      first whose Chance covers the rest of the roll;
+    - what the roll leaves goes to the entries without a Chance that still
+      have room, each alike; with none, the point stays empty, and the
+      next point rolls again from the same state (Spawn goes on with the
+      next guid).
+
+    entries: [(entry, MinCount, MaxCount, Chance)] in the group's order.
+    Returns {entry: Fraction}; the values add up to `picks` unless points
+    stay empty."""
+    from fractions import Fraction
+    n = len(entries)
+    explicit = [i for i in range(n) if entries[i][3]]
+    equal = [i for i in range(n) if not entries[i][3]]
+    zero = (Fraction(0),) * n
+    memo = {}
+
+    def fill(room, short, left):
+        if left == 0:
+            return zero
+        key = (room, short, left)
+        if key in memo:
+            return memo[key]
+        outcomes = []
+        lacking = [i for i in range(n) if short[i]]
+        if lacking:
+            outcomes = [(Fraction(1, len(lacking)), i) for i in lacking]
+        else:
+            used = 0
+            for i in explicit:
+                if room[i]:
+                    share = max(0, min(used + entries[i][3], 100) - min(used, 100))
+                    used += entries[i][3]
+                    if share:
+                        outcomes.append((Fraction(share, 100), i))
+            rest = Fraction(1) - sum(p for p, _ in outcomes)
+            open_ = [i for i in equal if room[i]]
+            if rest > 0 and open_:
+                outcomes += [(rest / len(open_), i) for i in open_]
+        total = [Fraction(0)] * n
+        empty = Fraction(1) - sum(p for p, _ in outcomes)
+        if empty > 0 and outcomes:
+            after = fill(room, short, left - 1)
+            for j in range(n):
+                total[j] += empty * after[j]
+        for p, i in outcomes:
+            after = fill(room[:i] + (max(0, room[i] - 1),) + room[i + 1:],
+                         short[:i] + (max(0, short[i] - 1),) + short[i + 1:], left - 1)
+            total[i] += p
+            for j in range(n):
+                total[j] += p * after[j]
+        memo[key] = tuple(total)
+        return memo[key]
+
+    room = tuple(min(e[2], picks) if e[2] else picks for e in entries)
+    short = tuple(e[1] for e in entries)
+    result = {}
+    for (entry, _lo, _hi, _chance), copies in zip(entries, fill(room, short, picks)):
+        result[entry] = result.get(entry, Fraction(0)) + copies
+    return result
+
+
 def int_(row, column):
     """A cell as an int (None and "" count as 0, 7.0 is 7)."""
     return int(num(row[column]))

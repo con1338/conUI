@@ -68,6 +68,16 @@ check("patch live", keys(patch), ["live:16100"])
 check("patch title", patch[0]["title"], "WoW: Forever 1.61.0 ist live: Interface 16100 (Addon: 16001)")
 check("patch body has marker", "<!-- version-watch:live:16100 -->" in patch[0]["body"], True)
 check("patch body names upstream", "0.7.2001" in patch[0]["body"], True)
+# Stage 4: conUI takes no EldoUI releases, the patch is ours to follow.
+body = patch[0]["body"]
+check("patch: no waiting for EldoUI", ("warten" in body, "sie übernehmen" in body), (False, False))
+check("patch: no releases taken", "conUI übernimmt keine EldoUI-Releases mehr" in body, True)
+check("patch: Forever watcher's issue", "Label **Forever-Build**" in body, True)
+check("patch: tools/forever", "`tools/forever/generate.py`" in body, True)
+check("patch: raise the toc", "`## Interface:` in allen .toc-Dateien auf 16100 setzen, im Spiel prüfen" in body, True)
+check("patch: EldoUI's notes only as a hint", "Als Hinweis: Bringt EldoUI eine Version für diesen Patch" in body, True)
+check("patch: upstream unreadable", "ließ sich nicht abrufen" in W.findings(ADDON, build("1.61.0.71000"), None, None)[0]["body"],
+      True)
 
 coming = W.findings(ADDON, build("1.60.1.70938"), build("1.61.0.70990"), None)
 check("patch on test client", keys(coming), ["test:16100"])
@@ -83,7 +93,16 @@ check("upstream title", update[0]["title"], "EldoUI 0.7.2002 ist erschienen (For
 body = update[0]["body"]
 check("notes fenced", "````text\nHighlights" in body, True)
 check("inner fence defused", body.count("````"), 2)
-check("next fork version", "0.7.2002-p1" in body, True)
+check("notes in details", "<details><summary>Release-Notizen von EldoUI 0.7.2002</summary>" in body, True)
+# Stage 4: only information, nothing to take over.
+check("upstream: no take-over steps", ("Übernehmen" in body, "Release-ZIP" in body, "0.7.2002-p1" in body),
+      (False, False, False))
+check("upstream: releases not taken", "Nur zur Information: conUI übernimmt keine EldoUI-Releases mehr" in body, True)
+check("upstream: names the README", "`tools/ci/README.md`" in body, True)
+check("upstream: port by hand", "von Hand als eigene Änderung umsetzen" in body, True)
+check("upstream: then close", "Danach dieses Issue schließen." in body, True)
+check("upstream: no notes, no details",
+      "<details>" in W.findings(ADDON, None, None, release("v0.7.2002"))[0]["body"], False)
 check("older upstream", keys(W.findings(ADDON, None, None, release("v0.7.2000"))), [])
 
 both = W.findings(ADDON, build("1.61.0.71000"), None, release("v0.7.2002"))
@@ -174,6 +193,8 @@ check("run: one new issue (the patch)", [issue["title"] for issue in Stand.filed
       ["WoW: Forever 1.61.0 ist live: Interface 16100 (Addon: %d)" % state["interface"]])
 check("run: issue has the label", Stand.filed[0]["labels"] if Stand.filed else None, [W.LABEL])
 check("run: release already filed, skipped", "schon gemeldet: EldoUI %s" % NEXT in out, True)
+check("run: summary says EldoUI is information", "| EldoUI (Upstream, nur zur Information) | v%s vom 2026-11-20 |" % NEXT in out,
+      True)
 check("run: token sent to GitHub", Stand.seen_auth.get("/repos/Eldodeldo/EldoUI/releases/latest"), "Bearer test-token")
 check("run: no token to Blizzard", Stand.seen_auth.get("/versions/wowf"), None)
 

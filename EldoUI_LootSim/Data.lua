@@ -113,6 +113,8 @@ D.SPELLS = {
 		curseOfAgony = { id = 980, kind = "dot", school = "shadow", min = 1044, max = 1044, duration = 24, ticks = 12, cost = 265, coef = 1.596, parse = "first" },
 		immolate = { id = 348, kind = "spell", school = "fire", min = 279, max = 279, cost = 380, cast = 2, coef = 0.2, dot = 510, dotDuration = 15, dotCoef = 0.65, parse = "first" },
 		siphonLife = { id = 18265, kind = "dot", school = "shadow", min = 450, max = 450, duration = 30, ticks = 10, cost = 410, coef = 0.5, parse = "first" },
+		-- Client tables 1.60.1.71427: the description gives the health without Improved Life Tap ($18182m1) and the
+		-- mana with it (before, both numbers had it). The first number is read; Engine.lua adds the talent once.
 		lifeTap = { id = 1454, kind = "buff", school = "shadow", mana = 424, parse = "first" },
 	},
 	PRIEST = {

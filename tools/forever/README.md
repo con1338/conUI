@@ -108,20 +108,55 @@ python3 tools/forever/test_generate.py                           # Tests, ohne N
 Mit Build 1.60.1.71139 schreiben sie die Dateien byte-genau so, wie EldoUI sie geliefert hat; nur die erste Zeile
 nennt jetzt `tools/forever/generate.py`. Die Regeln stehen jeweils oben im Generator.
 
-**Stand:** alle zehn Dateien aus Build **1.60.1.71346** (Issue #49). Gegenüber 1.60.1.71309 änderte sich außer der
-Build-Nummer nur `ClassicDungeonEncounters.lua`: vier neue Bosse der Dungeon-Set-2-Quests, Theldren (Blackrock Depths,
+**Stand:** alle zehn Dateien aus Build **1.60.1.71427** (Issue #61; `--check --build 1.60.1.71427`: 0 von 10).
+Gegenüber 1.60.1.71346 ändert sich außer der Build-Nummer: `ItemOverlay.lua` (10443 „Singed Letter“ hat Bindung 4,
+Questgegenstand, statt 1; 15741 „Pattern: Stormshroud Pants“ und 18652 „Schematic: Gyrofreeze Ice Reflector“ sind
+beim Aufheben gebunden, Bindung 1 statt 0) und `ForeverQuestStarters.lua` (die sechs „Letter of Recommendation“
+268605 bis 268610, Alchemy bis Tailoring, beginnen die Quests 95356 bis 95361). `ForeverGold.lua` bleibt bis auf die
+Build-Nummer gleich; den gesunkenen Händlerpreis von Felblood Soul Bag (80000 auf 5000 Kupfer) führt keine Datei.
+
+Davor, 1.60.1.71346 (Issue #49), gegenüber 1.60.1.71309: außer der Build-Nummer nur `ClassicDungeonEncounters.lua`: vier neue Bosse der Dungeon-Set-2-Quests, Theldren (Blackrock Depths,
 nach Ring of Law), Isalien (Dire Maul), Jarien and Sothos (Stratholme) und Mor Grayhoof (Blackrock Spire). Die zwei
 neuen Karten Hyjal Summit (2981) und The Barrow Deeps (3052) sind Raids (`InstanceType` 2) ohne Bosse; `dungeons`
 nimmt sie nicht auf (siehe „Bekannte Eigenheiten“). Item 10575 „Black Dragonflight Molt“ hat `Flags_0` 2048 (0x800,
 Gruppenbeute: jeder in der Gruppe kann es looten); das liest kein Generator und keine Datei.
 
-Nicht von `generate.py`, sondern von Hand geprüft: Alle 467 Knoten des Talentplaners (`ForeverData.lua`, Zauber und
-Ränge; `Forever.lua`, Plätze) stimmen mit 71346 überein. Der Build entfernt nur drei verwaiste Knoten (104982 Lightning
-Reflexes und 105003 Improved Serpent Sting bei den Jägern, 105865 Holy Specialization bei den Priestern), die der
-Planer schon nicht führte; die Dateien nennen weiter 1.60.1.71309. Die Kampfsimulation (`EldoUI_LootSim/Data.lua`)
-folgt den neuen Werten von Hemorrhage, Lone Wolf und Call of Thunder (Quelle jeweils im Kommentar). Was sie aus dem
-Spiel liest, braucht nichts: Arcane Shot und Hunter's Mark (Beschreibung), Kosten (Call of Thunder −50 % Mana) und
-Zaubertrefferchance (Maelstrom Weapon).
+Von Hand nachgezogen für 1.60.1.71427 (Issue #61), weil `EldoUI/Data/Forever.lua` keinen Generator im Repo hat:
+`SpellReagents` senkt die Zutaten von 179 der 806 Rezepte in `crafts` (100 Schneiderei, 35 Lederverarbeitung, 32
+Schmiedekunst, 10 Verzauberkunst, 2 Ingenieurskunst; 335 Mengen kleiner, 31 Zutaten gestrichen, keine Menge größer,
+etwa Officer's Sabatons 12
+statt 20 Thorium Bar, Enchant Necklace - Agility 2 statt 8 und 2 statt 4); sie nennen als Quelle jetzt 1.60.1.71427.
+30 Schneiderrezepte (1257400 bis 1257424, 1257450 bis 1257461) brauchen keine Greater Astral Essence bzw. Greater
+Nether Essence mehr: Der Build lässt das Item in `Reagent_5` stehen, aber mit `ReagentCount_5` 0, das verbraucht
+nichts und fehlt deshalb in `reagents`. 1317270 Unsanctified Grenade nimmt 1 Thorium Bar statt 2 Enchanted Thorium
+Bar (der einzige Tausch einer Zutat). Damit stimmen alle 834 Zutatenlisten mit 71427 überein, so wie der Loot Guide sie liest (823 ganze Listen; 11
+setzen nur Mengen eines Classic-Rezepts aus `Recipes.lua` und bleiben gleich). Die übrigen Eingaben von `crafts`
+(`SpellEffect`, `SkillLineAbility`, `SpellTotems`, `SpellCastingRequirements`, `SpellName`, `SpellLevels`,
+`TradeSkillCategory`, `SpellFocusObject`, `TotemCategory`, `Item`) und die Items, Rares und Flugpunkte von
+`Forever.lua` sind in 71346 und 71427 gleich. `ItemSparse` ändert an Items aus `crafts` nur Kennzeichen von 26
+Ergebnissen (der Rezepte 1306520 bis 1306545) und den Preis von Felblood Soul Bag; beides führt `crafts` nicht. Die
+letzte der 180 gemeldeten Zeilen, 18405 Runecloth Bag, ist ein Classic-Rezept: 71427 streicht seine zwei Farbstoffe,
+Forever verlangt jetzt dieselben Zutaten wie die Loot-Daten.
+
+Ebenfalls für 1.60.1.71427 von Hand geprüft: Keine Trait-Tabelle ändert sich (alle 16, die der Build hat, dazu `Curve`
+und `CurvePoint`, sind byte-gleich mit 71346), und die 467 Knoten des Talentplaners stimmen mit 71427 überein. Kein
+Zauber der Kampfsimulation oder des Talentplaners (alle Ränge nach Namen, auch Procs und Auren) ändert `SpellEffect`,
+`SpellMisc`, `SpellCooldowns`, `SpellPower`, `SpellCategories`, `SpellLevels` oder `SpellAuraOptions`; die geänderten
+Namensvettern (Moonfire, Multi-Shot, Rake, Mortal Strike, Shadow Bolt und andere) sind Kreaturzauber ohne
+`SkillLineAbility`. Life Tap: Die Beschreibung nennt die Gesundheit jetzt ohne Improved Life Tap (`$18182m1`), das
+Mana weiter mit. Die Simulation liest die erste Zahl und rechnet das Talent selbst dazu (10 % je Rang), braucht also
+nichts; `Data.lua` sagt das, `tools/lootsim/test_forever_values.lua` prüft es. Explosive Trap: Der Schaden über Zeit
+steckt jetzt in eigenen Zaubern (1334727, 1334724, 1334709) mit denselben Werten (15, 24 und 33 alle 2 Sekunden, 20
+Sekunden lang). Die Simulation spielt keine Fallen, und die Trainerlisten (`Data/Training/*.lua`) führen nur IDs und
+Kosten, keine Texte.
+
+Für 1.60.1.71346 nicht von `generate.py`, sondern von Hand geprüft: Alle 467 Knoten des Talentplaners
+(`ForeverData.lua`, Zauber und Ränge; `Forever.lua`, Plätze) stimmen mit 71346 überein. Der Build entfernt nur drei
+verwaiste Knoten (104982 Lightning Reflexes und 105003 Improved Serpent Sting bei den Jägern, 105865 Holy
+Specialization bei den Priestern), die der Planer schon nicht führte; die Dateien nennen weiter 1.60.1.71309. Die
+Kampfsimulation (`EldoUI_LootSim/Data.lua`) folgt den neuen Werten von Hemorrhage, Lone Wolf und Call of Thunder
+(Quelle jeweils im Kommentar). Was sie aus dem Spiel liest, braucht nichts: Arcane Shot und Hunter's Mark
+(Beschreibung), Kosten (Call of Thunder −50 % Mana) und Zaubertrefferchance (Maelstrom Weapon).
 
 Davor, 1.60.1.71309 (Issue #33), gegenüber 1.60.1.71139: `ItemOverlay.lua` (12806 „Unforged Rune Covered
 Breastplate“ hat Bindung 4, Questgegenstand, statt 1; `trade` 5530 „Blinding Powder“ ungebunden), `ForeverGold.lua` (20404 „Encrypted Twilight Text“ ist nicht mehr
@@ -215,7 +250,8 @@ noch in keiner Datei stehen. Scheitert ein Generator an dem Build oder warnt er,
   `EldoUI/Data/Forever.lua` (aus Spielermeldungen) und die übrigen Dateien, deren Kopf einen anderen Generator
   nennt, haben noch keinen eigenen: Deren Generatoren gehören zu EldoUI und sind nicht veröffentlicht.
   Meldet der Wächter Zeilen daraus (bei `Forever.lua` etwa Rezepte über `SpellReagents`), werden sie von Hand
-  nachgezogen, mit dem Build als Quelle; so bei 1.60.1.71309 zwei Kochrezepte (siehe „Stand“).
+  nachgezogen, mit dem Build als Quelle; so bei 1.60.1.71309 zwei Kochrezepte und bei 1.60.1.71427 179 Rezepte
+  (siehe „Stand“).
 - Die Loot-Daten (`EldoUI_LootData`) haben seit Stufe 3 einen eigenen Generator, `tools/lootdata/generate.py`
   ([`tools/lootdata/README.md`](../lootdata/README.md)). Sie sind Classic-Werte aus cmangos/classic-db; ein
   Forever-Build ändert sie nicht. Was Forever an einem Item ändert, steht in `EldoUI/Data/ItemOverlay.lua`
@@ -226,7 +262,7 @@ noch in keiner Datei stehen. Scheitert ein Generator an dem Build oder warnt er,
   `--only item_overlay,gold_overlay --check` nach jedem Neubau mit.
 - Die Talentbäume (`TraitNode`, `TraitNodeEntry`, `TraitDefinition` …) beobachtet der Wächter nicht; geänderte
   Talent-Zauber meldet er über `Spell` und `SpellEffect`. Die Knoten des Talentplaners werden bei jedem Build mit
-  Trait-Änderungen von Hand gegen die Tabellen geprüft (zuletzt 1.60.1.71346, siehe „Stand“).
+  Trait-Änderungen von Hand gegen die Tabellen geprüft (zuletzt 1.60.1.71427, siehe „Stand“).
 - Eine neue Datendatei oder ein neuer Hook braucht keine Pflege: `refs.py` liest Code und Daten bei jedem Lauf neu.
   Ein neuer *Typ* von Datendatei gehört in `DATA` in `refs.py`, eine neue Tabelle in `TABLES` in
   `watch_forever.py`. Ein Test prüft, dass jede Datei aus `DATA` existiert.

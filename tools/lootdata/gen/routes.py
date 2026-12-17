@@ -7,14 +7,18 @@ EldoUI/Modules/DungeonRoutes reads it.
   LD.routeMobs     npcID  = "name|minLevel|maxLevel|rank"
 
 All 2 545 packs, the 26 routes and the 177 extra creatures of EldoUI's file
-at classic-db ec4f596, without a named exception. The rules:
+at classic-db ec4f596, without a named exception; since con-7 the spawns a
+spawn group fills stand in packs too (Which spawns). The rules:
 
 Which dungeons: every instance of LD.instances (Instances.lua) whose kind is
 "dungeon" (the raids have no routes); keys in alphabetical order.
 
 Which spawns: the rows of `creature` on the dungeon's map; the creature is
-`creature.id`, else the lowest entry creature_spawn_entry gives the guid (a
-guid with neither, the spawns only a spawn group fills, is left out). A
+`creature.id`, else the lowest entry creature_spawn_entry gives the guid,
+else, for a guid a spawn group of type 0 without a WorldState or a
+WorldStateExpression fills from its spawn_group_entry rows, the share of the group's make-up that
+group_entries() gives it (a guid with none of these, or only in a group
+that a quest or script spawns, is left out). A
 creature counts if it is a boss (npc or also of any instance in
 LD.instances) or has no NpcFlags, is no critter (CreatureType 8), is
 selectable (UnitFlags without 0x2000000) and its Faction is not 35 (friendly
@@ -129,6 +133,47 @@ class Spawn:
         self.guid, self.npc, self.pos, self.movement = guid, npc, pos, movement
 
 
+def group_entries(snap, filled):
+    """{guid: npc} for the guids in `filled` (no creature.id, no
+    creature_spawn_entry) that a spawn group of type 0 without a WorldState
+    or WorldStateExpression (SpawnGroup::IsWorldstateConditionSatisfied)
+    fills from its spawn_group_entry rows. The group's make-up is the
+    expected copies of common.group_fill for the points it fills (MaxCount;
+    0: all its points, or the sum of the entries' MaxCount when every entry
+    has a Chance), rounded to whole spawns by the largest remainder (a tie:
+    the lower entry); the entries, the most first (a tie: the lower entry),
+    go to the guids in order. Points past the ones it fills (by guid) stay
+    out."""
+    groups = {int_(r, "Id"): r for r in snap.rows("spawn_group")
+              if int_(r, "Type") == 0 and not int_(r, "WorldState") and not int_(r, "WorldStateExpression")}
+    members = {}
+    for r in snap.rows("spawn_group_spawn"):
+        if int_(r, "Id") in groups and int_(r, "Guid") in filled:
+            members.setdefault(int_(r, "Id"), []).append(int_(r, "Guid"))
+    entries = {}
+    for r in snap.rows("spawn_group_entry"):
+        if int_(r, "Id") in members:
+            entries.setdefault(int_(r, "Id"), []).append(
+                (int_(r, "Entry"), int_(r, "MinCount"), int_(r, "MaxCount"), int_(r, "Chance")))
+    out = {}
+    for gid in sorted(members):
+        listed = entries.get(gid)
+        if not listed:
+            continue
+        guids = sorted(members[gid])
+        most = int_(groups[gid], "MaxCount")
+        if most == 0:
+            most = (min(sum(e[2] for e in listed), len(guids)) if all(e[3] for e in listed) else len(guids))
+        copies = common.group_fill(listed, min(most, len(guids)))
+        whole = {npc: int(n) for npc, n in copies.items()}
+        left = round(sum(copies.values())) - sum(whole.values())
+        for npc in sorted(copies, key=lambda e: (-(copies[e] - whole[e]), e))[:left]:
+            whole[npc] += 1
+        order = [npc for npc in sorted(whole, key=lambda e: (-whole[e], e)) for _ in range(whole[npc])]
+        out.update(zip(guids, order))
+    return out
+
+
 def spawns_by_map(snap, maps, instances):
     """{map: {guid: Spawn}} of the creatures that stand in packs."""
     templates = snap.by_key("creature_template", "Entry")
@@ -137,13 +182,16 @@ def spawns_by_map(snap, maps, instances):
     for row in snap.rows("creature_spawn_entry"):
         guid = int_(row, "guid")
         entries[guid] = min(entries.get(guid, int_(row, "entry")), int_(row, "entry"))
+    filled = {int_(r, "guid") for r in snap.rows("creature")
+              if int_(r, "map") in maps and not int_(r, "id") and int_(r, "guid") not in entries}
+    grouped = group_entries(snap, filled)
     out = {m: {} for m in maps}
     for row in snap.rows("creature"):
         m = int_(row, "map")
         if m not in out:
             continue
         guid = int_(row, "guid")
-        npc = int_(row, "id") or entries.get(guid, 0)
+        npc = int_(row, "id") or entries.get(guid, 0) or grouped.get(guid, 0)
         if not npc:
             continue
         if npc not in templates:
