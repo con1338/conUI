@@ -57,7 +57,9 @@ ships both folders side by side is an aggregate (GPLv3 section 5).
   quest); since then the route packs and the gold farm data count the
   spawns that spawn groups fill by the core's rules (MinCount, MaxCount),
   which also adds packs EldoUI's file lacked (Stockade, Sunken
-  Temple, three bosses); `attuneVersion` still `con-2-be949c5`.
+  Temple, three bosses), and the gold farm data leaves out spawns only a
+  script or an event calls (`spawnMask` 0, a world state expression);
+  `attuneVersion` still `con-2-be949c5`.
 - Values are Classic-era emulator values. **WoW: Forever may differ.**
 - Blizzard owns World of Warcraft and its names; classic-db's own copyright
   note (`COPYRIGHT.md` in that repository) applies to the game content.

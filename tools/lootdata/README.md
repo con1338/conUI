@@ -53,10 +53,10 @@ byte-gleiche Momentaufnahmen, `0be6987` gibt weiter 0 Abweichungen. Jede geände
 |---|---|---|
 | `Items.lua` | 22736 Andonisus, Reaper of Souls: Schaden 177–329 statt 159–296 | `4927_andonisus_reaper_of_souls.sql` |
 | `Quests.lua` | 8249 Junkboxes Needed: jede Klasse statt nur Schurken | `4942_TDB-0080_junkboxes_needed.sql` |
-| `Gold.lua`, `Spawns.lua` | Verog the Dervish (3395) neu, mit eigener Spawngruppe | `4940_TDB-0075_verog.sql` |
+| `Spawns.lua` | Verog the Dervish (3395) neu, mit eigener Spawngruppe; sein Spawn hat `spawnMask` 0, ein Skript ruft ihn, darum nicht in `Gold.lua` (siehe unten) | `4940_TDB-0075_verog.sql` |
 | `Gold.lua`, `Spawns.lua` | neue oder verschobene Spawns: Nightbane Tainted One (920), Sharptooth Frenzy (905), Rot Hide Bruiser (1944), Feegly the Exiled (3421), Heavy War Golem im Slag Pit (5854), Akubar the Seer (8298) | 4929, 4930, 4907, 4918, 4911, 4943 |
 | `Gold.lua`, `Spawns.lua`, `Routes.lua` | Stratholme: Die Untoten-Packs sind Spawngruppen mit zufälligen Einträgen (23 Gruppen zu 7, eine zu 5: 166 Spawns von Ravaged und Mangled Cadaver, Skeletal Guardian und Berserker), die Supply Crates spawnen an 60 von 78 Stellen | `Instances/329_stratholme.sql` |
-| `Core.lua` | `goldMobs` 2 843 → 2 844 (Verog), `LD.version` „con-7“, `LD.commit`, `LD.build` | |
+| `Core.lua` | `goldMobs` 2 843 → 2 835 (ohne Hive'Ashi Drone 13136 und die sieben Hauptleute um General Rajaxx, siehe unten), `LD.version` „con-7“, `LD.commit`, `LD.build` | |
 
 Was sonst neu ist (die Lockboxes 5758–5760 verlangen keine Fertigkeit mehr, Flags von Objekten, Pickpocket-Beute, Texte,
 Skripte, Wegpunkte), lesen die Loot-Daten nicht. `attuneVersion` bleibt „con-2-be949c5“ (`Attunements.lua` hat außer
@@ -70,7 +70,24 @@ gezählt. Beides folgt jetzt dem Kern (`common.group_fill`, „Routes.lua“ Reg
 Exemplare“). Damit hat Stratholme wieder alle Packs mit den IDs von `0be6987`, und es kommen Packs dazu, die schon
 immer fehlten: Stockade +7 (die 16 Insassen), Sunken Temple +20, Wailing Caverns +4 (darunter Lady Anacondra mit `b1`),
 Uldaman +1 (Revelosh mit `b1`), Shadowfang Keep (Odo the Blindwatcher in seinem Pack mit `b5`); zusammen 2 577 statt
-2 545 Packs, `routeMobs` 181 statt 177. Die vorgeschlagenen Routen dieser sieben Dungeons ändern sich mit.
+2 545 Packs, `routeMobs` 181 statt 177. Die vorgeschlagenen Routen der fünf Dungeons außer Stratholme ändern sich mit;
+Stratholmes zwei Routen bleiben gleich, dort ändert sich nur, wer in 25 und 2 Packs steht.
+
+**`spawnMask` 0:** Die Gegenprüfung fand Verog the Dervish als Farm-Mob mit 5 Sekunden Respawn im Gold-Guide. Sein
+einziger Spawn hat `spawnMask` 0, und so einen Punkt spawnt der Kern nie von selbst (`ObjectMgr::AddCreatureToGrid`
+übergeht ihn, `LoadSpawnGroups` schaltet seine Spawngruppe ab); Verog ruft ein Skript (Relay 9005). Der Gold-Guide
+zählt solche Punkte und jeden Punkt ihrer Spawngruppe jetzt nicht mehr (`gold.Presence`, „Erwartete Exemplare“). Bei
+`9f8848e` haben 12 Spawns `spawnMask` 0: Verog, die drei Hive'Ashi Drones (13136, Gruppe 8001, Silithus; bisher im
+Gold-Guide, jetzt nicht mehr) und acht Defias-Patrouillen der Deadmines ohne Gruppe (634, 1729, 4417, 4418 verlieren je
+einen Teil ihrer Punkte, 4075 Rat zählt nicht). Ebenso zählt der Gold-Guide jetzt keine Spawngruppe mehr, die auf eine
+`WorldStateExpression` wartet (`SpawnGroup::IsWorldstateConditionSatisfied` prüft sie wie `WorldState`): die acht
+Wellen um General Rajaxx in Ruins of Ahn'Qiraj, deren sieben Hauptleute (15385, 15386, 15388 bis 15392, Respawn eine
+Woche) bisher im Gold-Guide standen, samt ihren drei eigenen Items in `goldItems` und sechs deutschen Namen. Die
+Routen prüfen das auch, bei `9f8848e` ohne Folgen (Raids haben keine Routen). `goldMobs` 2 835. Die Gegenprüfung fand
+außerdem, dass `common.group_fill` nach einem leeren Punkt nicht weiterfüllte; der Kern würfelt für den nächsten guid
+neu. Das ist behoben, ändert bei `9f8848e` aber nichts (keine Gruppe hat nur Chancen unter 100). Die Routen behalten die `spawnMask`-0-Spawns wie EldoUIs Datei
+(Deadmines-Pack 3600204 und Mitglieder zweier Packs): ob ein Skript sie im Lauf ruft, zeigt classic-db nicht, die
+Skripte des Kerns liegen nicht vor.
 
 ## con-6: classic-db `0be6987`
 
@@ -627,13 +644,14 @@ siehe dort). Nur `EldoUI/Modules/DungeonRoutes` liest die Datei. Die Regeln (Kon
    alphabetisch.
 2. **Spawns:** die Zeilen von `creature` auf der Karte; die Kreatur ist `creature.id`, sonst der kleinste Eintrag von
    `creature_spawn_entry` (bei `ec4f596` immer auch der erste), sonst bei einem guid, den eine Spawngruppe von `Type` 0
-   ohne `WorldState` aus ihren `spawn_group_entry`-Zeilen füllt, sein Teil der Zusammensetzung der Gruppe
+   ohne `WorldState` und `WorldStateExpression` aus ihren `spawn_group_entry`-Zeilen füllt, sein Teil der Zusammensetzung der Gruppe
    (`group_entries`): die erwarteten Exemplare von `common.group_fill` (siehe `Gold.lua`, „Erwartete Exemplare“) für
    die Punkte, die sie füllt (`MaxCount`; 0: alle, oder die Summe der `MaxCount` der Einträge, wenn jeder eine
    `Chance` hat), nach größtem Rest auf ganze Spawns gerundet (Gleichstand: der kleinere Eintrag), die Einträge mit den
    meisten zuerst (Gleichstand: der kleinere) der Reihe nach auf die guids verteilt; Punkte darüber hinaus (nach guid)
    fallen weg. Ein guid ohne all das oder nur in einer Gruppe mit `WorldState` (eine Quest oder ein Skript spawnt sie)
-   fällt weg. Bis „con-6“ fiel jeder guid weg, den nur eine Spawngruppe füllt (so in EldoUIs Datei): der Trash von
+   fällt weg. Ein Spawn mit `spawnMask` 0 bleibt dagegen in den Packs (so in EldoUIs Datei; anders als im Gold-Guide,
+   siehe „con-7“). Bis „con-6“ fiel jeder guid weg, den nur eine Spawngruppe füllt (so in EldoUIs Datei): der Trash von
    Stockade (16 Insassen, Gruppe 3400001 „Quell The Uprising“) und Sunken Temple (108), Lady Anacondra (Wailing
    Caverns), Revelosh (Uldaman) und Odo the Blindwatcher (Shadowfang Keep) ohne ihr Boss-Pack; seit classic-db
    `9f8848e` auch die Untoten-Packs von Stratholme (166 Spawns in 24 Gruppen: „2 Skeletal Berserker, 2–3 Skeletal
@@ -990,11 +1008,13 @@ Zeilen gleichverteilt (1/n je Kreatur), sonst in einer Spawngruppe einer ihrer `
 die Exemplare, die `common.group_fill` für die Punkte erwartet, die die Gruppe füllt: Punkt für Punkt erst die Einträge,
 denen noch Exemplare bis `MinCount` fehlen (jeder gleich), dann ein Wurf 1–100 über die Einträge mit `Chance`, die noch
 Platz haben (`MaxCount`, 0 = unbegrenzt), der Rest gleich auf die ohne `Chance` mit Platz; ohne Platz bleibt der Punkt
-leer (`SpawnGroup::Spawn` und `GetEligibleEntry`, exakt mit Brüchen gerechnet). Bis „con-6“ blieben `MinCount` und
+leer, und der nächste würfelt mit demselben Stand neu (`SpawnGroup::Spawn` und `GetEligibleEntry`, exakt mit Brüchen
+gerechnet). Bis „con-6“ blieben `MinCount` und
 `MaxCount` weg; das zählte z. B. die Nightmare Whelps in Sunken Temple (mindestens 3 von 6) zu gering und bei
 `9f8848e` die Skeletal Guardians in Stratholme (4 % statt 2 bis 3 von 7). Dazu, wie oft er
-lebt: Spawngruppe min(1, `MaxCount` / Punkte) × `spawn_group_spawn.Chance`, eine Gruppe mit `WorldState` (Quest-Welle,
-Eskorte, Skript) 0; Pool nach `max_limit` (1: nach `chance`, mehr: `max_limit` / Mitglieder, 0: nie), ein Kind-Pool mal
+lebt: Spawngruppe min(1, `MaxCount` / Punkte) × `spawn_group_spawn.Chance`, eine Gruppe mit `WorldState` oder
+`WorldStateExpression` (Quest-Welle, Eskorte, Skript) 0; ein Punkt mit `creature.spawnMask` 0 und jeder Punkt seiner Spawngruppe 0 (der Kern spawnt ihn nie
+von selbst: `AddCreatureToGrid` übergeht ihn, `LoadSpawnGroups` schaltet die Gruppe ab; seit „con-7“, siehe dort); Pool nach `max_limit` (1: nach `chance`, mehr: `max_limit` / Mitglieder, 0: nie), ein Kind-Pool mal
 seinem Anteil in der Mutter (`pool_pool`); ein positives Event (`game_event_creature`) nur, wenn es selbst mindestens
 täglich wiederkehrt (`schedule_type` 1, `occurence` ≤ 1 440 Minuten, `linkedTo` 0), mit `length / occurence`, sonst 0;
 ein negatives Event nimmt diesen Anteil weg. Pools, die an Events hängen (`game_event_pool`), sind nicht in der
@@ -1338,7 +1358,7 @@ echte Datei zurück, `tools/lootguide/test_gold.lua` rechnet mit ihr.
   | Routen: Höhe doppelt (`Z_WEIGHT`), soweit es die Packs betrifft | 1,5 bzw. 2,5 ändern nur je 5 Packs (die Flügelgrenze in Blackrock Spire); die Routen hängen dagegen stark daran (19–23 von 26) | Spawns zwischen zwei Flügeln mit großem Höhenunterschied |
   | Routen: Spawngruppen ohne Formation verbinden auf der obersten Stufe | Sunken Temple 1090162 (Gruppe 1090045, drei Saturated Oozes bis 16 Yards); Gegenbeleg die Formationen in DM West (Illyanna mit Ferra, zwei Arcane-Torrent-Patrouillen), die getrennte Packs bleiben | weitere Spawngruppen in Dungeons |
   | Routen: Eintrag eines Spawns = kleinster `creature_spawn_entry` | keiner: der kleinste ist bei `ec4f596` immer auch der erste | ein guid, dessen erster Eintrag nicht der kleinste ist |
-  | Routen: Spawngruppen nach ihrer gerundeten Zusammensetzung, Einträge nach guid verteilt | bei `9f8848e` haben 43 der 48 Gruppen in Dungeons einen Gleichstand beim Runden (Stratholme: die Kadaver je 1,44; Sunken Temple: z. B. 1090290 `8319*3,5277,5280,5283` aus 3,75 und dreimal 0,75); der größere Eintrag beim Gleichstand ändert 49 Packs, die guids rückwärts 30 (nur die Mitglieder, nicht die Packs selbst). Im Spiel ist beides Zufall | eine Gruppe, die weniger Punkte füllt, als sie hat (bei `9f8848e` keine in Dungeons), oder die eigene und zufällige Einträge mischt (keine) |
+  | Routen: Spawngruppen nach ihrer gerundeten Zusammensetzung, Einträge nach guid verteilt | bei `9f8848e` haben 43 der 48 Gruppen in Dungeons einen Gleichstand beim Runden (Stratholme: die Kadaver je 1,44; Sunken Temple: z. B. 1090290 `8319*3,5277,5280,5283` aus 3,75 und dreimal 0,75); der größere Eintrag beim Gleichstand ändert 49 Packs, die guids rückwärts 30 (dieselben Packs mit anderen Mitgliedern; dabei wandert Lady Anacondra (3671) mit `b1` von Pack 4300055 nach 4300301, und die vorgeschlagene Route von Wailing Caverns ändert sich). Im Spiel ist beides Zufall | eine Gruppe, die weniger Punkte füllt, als sie hat (bei `9f8848e` keine in Dungeons), oder die eigene und zufällige Einträge mischt (keine) |
   | Routen: Pfad des ersten Patrouillen-Spawns mit mindestens zwei Wegpunkten | 4 Packs, deren kleinster Patrouillen-guid nur einen Wegpunkt hat (LBRS 2290371, UBRS 2290056, Wailing 4300096, Zul'Farrak 2090018) | ob „der längste Pfad“ oder „der Master“ dasselbe gibt |
   | Routen: Gleichstände bei Flügel, Segment und fernstem Pack (der frühere Boss, der kleinere Index) | keiner (kein Gleichstand bei `ec4f596` und 04bc476) | Packs oder Spawns genau gleich weit von zwei Bossen |
   | `LD.sources`: bei gleicher Chance Kreaturen vor Objekten | 6 Items mit Gleichstand zwischen `n` und `o` (z. B. 12800 `n6146:0.5` vor `o153453:0.5`); in allen hat die Kreatur auch die kleinere ID, „nach ID über beide Arten“ gibt dasselbe, „Objekte zuerst“ nicht | ein Gleichstand, bei dem das Objekt die kleinere ID hat |

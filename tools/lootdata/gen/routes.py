@@ -15,8 +15,8 @@ Which dungeons: every instance of LD.instances (Instances.lua) whose kind is
 
 Which spawns: the rows of `creature` on the dungeon's map; the creature is
 `creature.id`, else the lowest entry creature_spawn_entry gives the guid,
-else, for a guid a spawn group of type 0 without a WorldState fills from
-its spawn_group_entry rows, the share of the group's make-up that
+else, for a guid a spawn group of type 0 without a WorldState or a
+WorldStateExpression fills from its spawn_group_entry rows, the share of the group's make-up that
 group_entries() gives it (a guid with none of these, or only in a group
 that a quest or script spawns, is left out). A
 creature counts if it is a boss (npc or also of any instance in
@@ -136,6 +136,7 @@ class Spawn:
 def group_entries(snap, filled):
     """{guid: npc} for the guids in `filled` (no creature.id, no
     creature_spawn_entry) that a spawn group of type 0 without a WorldState
+    or WorldStateExpression (SpawnGroup::IsWorldstateConditionSatisfied)
     fills from its spawn_group_entry rows. The group's make-up is the
     expected copies of common.group_fill for the points it fills (MaxCount;
     0: all its points, or the sum of the entries' MaxCount when every entry
@@ -144,7 +145,7 @@ def group_entries(snap, filled):
     go to the guids in order. Points past the ones it fills (by guid) stay
     out."""
     groups = {int_(r, "Id"): r for r in snap.rows("spawn_group")
-              if int_(r, "Type") == 0 and not int_(r, "WorldState")}
+              if int_(r, "Type") == 0 and not int_(r, "WorldState") and not int_(r, "WorldStateExpression")}
     members = {}
     for r in snap.rows("spawn_group_spawn"):
         if int_(r, "Id") in groups and int_(r, "Guid") in filled:

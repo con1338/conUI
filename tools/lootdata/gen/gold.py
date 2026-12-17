@@ -491,7 +491,13 @@ class Presence:
       MaxCount when every entry has a Chance; ObjectMgr.cpp
       LoadSpawnGroups), so each point min(1, MaxCount / points), times
       spawn_group_spawn.Chance / 100 where set; a group with a WorldState
-      spawns only when a quest or script sets it: 0. A pool (pool_creature,
+      or a WorldStateExpression (SpawnGroup::IsWorldstateConditionSatisfied)
+      spawns only when a quest or script sets it: 0. A point with
+      creature.spawnMask 0 never spawns on its own (ObjectMgr.cpp
+      AddCreatureToGrid skips it, LoadSpawnGroups turns its group off by
+      default; Verog the Dervish, the Hive'Ashi Drones of group 8001, the
+      Defias reinforcements of the Deadmines): 0, and so is every point of
+      its spawn group. A pool (pool_creature,
       pool_creature_template) keeps max_limit of its members: with
       max_limit 1 a member with a chance has that chance, the others share
       the rest evenly; with more, max_limit / members each, at most 1;
@@ -512,6 +518,7 @@ class Presence:
     def __init__(self, snap):
         rows = snap.rows("creature")
         self.maps = {int_(r, "guid"): int_(r, "map") for r in rows}
+        scripted = {int_(r, "guid") for r in rows if not int_(r, "spawnMask")}
         own = {int_(r, "guid"): int_(r, "id") for r in rows}
         self.respawn = {int_(r, "guid"): (int_(r, "spawntimesecsmin") + int_(r, "spawntimesecsmax")) / 2
                         for r in rows}
@@ -597,6 +604,7 @@ class Presence:
         for gid, guids in members.items():
             for guid in guids:
                 guid_group[guid] = gid
+        scripted_groups = {guid_group[guid] for guid in scripted if guid in guid_group}
         self.weights = {}
         for guid, npc_here in sorted(own.items()):
             picks = {}
@@ -621,9 +629,11 @@ class Presence:
                 continue
             alive = 1.0
             gid = guid_group.get(guid)
+            if guid in scripted or gid in scripted_groups:
+                continue
             if gid is not None:
                 group = groups[gid]
-                if int_(group, "WorldState"):
+                if int_(group, "WorldState") or int_(group, "WorldStateExpression"):
                     alive = 0.0
                 else:
                     most = group_most(gid)

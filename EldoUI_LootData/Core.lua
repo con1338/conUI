@@ -7,4 +7,4 @@ LD.format = 2
 LD.commit = "9f8848e66d1abe778e21a3d2c190156613cdf63b"
 LD.build = "2026-12-15"
 LD.source = "cmangos/classic-db"
-LD.counts = {crafts=1257,events=32,goldMobs=2844,instances=33,items=11396,journey=1177,mobs=4863,quests=2957,vendors=312}
+LD.counts = {crafts=1257,events=32,goldMobs=2835,instances=33,items=11396,journey=1177,mobs=4863,quests=2957,vendors=312}

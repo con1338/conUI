@@ -78,7 +78,9 @@ def group_fill(entries, picks):
       group's order, that still have room (MaxCount, 0 = no limit): the
       first whose Chance covers the rest of the roll;
     - what the roll leaves goes to the entries without a Chance that still
-      have room, each alike; with none, the point stays empty.
+      have room, each alike; with none, the point stays empty, and the
+      next point rolls again from the same state (Spawn goes on with the
+      next guid).
 
     entries: [(entry, MinCount, MaxCount, Chance)] in the group's order.
     Returns {entry: Fraction}; the values add up to `picks` unless points
@@ -113,6 +115,11 @@ def group_fill(entries, picks):
             if rest > 0 and open_:
                 outcomes += [(rest / len(open_), i) for i in open_]
         total = [Fraction(0)] * n
+        empty = Fraction(1) - sum(p for p, _ in outcomes)
+        if empty > 0 and outcomes:
+            after = fill(room, short, left - 1)
+            for j in range(n):
+                total[j] += empty * after[j]
         for p, i in outcomes:
             after = fill(room[:i] + (max(0, room[i] - 1),) + room[i + 1:],
                          short[:i] + (max(0, short[i] - 1),) + short[i + 1:], left - 1)

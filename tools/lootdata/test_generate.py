@@ -3561,29 +3561,38 @@ check("group_fill: chances over 100 end at 100 (the roll goes from 1 to 100)",
       common.group_fill([(1, 0, 0, 80), (2, 0, 0, 80), (3, 0, 0, 0)], 1), {1: F(4, 5), 2: F(1, 5), 3: 0})
 check("group_fill: an entry with a chance and no room left gives its share to the next",
       common.group_fill([(1, 1, 1, 50), (2, 0, 0, 50), (3, 0, 0, 0)], 2), {1: 1, 2: F(1, 2), 3: F(1, 2)})
+check("group_fill: a point the roll leaves empty: the next point rolls again (50 % on each of 3 points)",
+      common.group_fill([(1, 0, 0, 50)], 3), {1: F(3, 2)})
+check("group_fill: after an empty point the next one still fills (entry 2 with 50 %, entry 1 full after one)",
+      common.group_fill([(1, 0, 1, 50), (2, 0, 0, 50)], 3)[2], F(3, 2))
 
 # routes: group_entries(), the spawns only a spawn group fills
 gsnap_dir = os.path.join(rtmp, "gsnap")
 os.makedirs(gsnap_dir)
-write_table(gsnap_dir, "world.spawn_group", ["Id", "Type", "MaxCount", "WorldState"],
+write_table(gsnap_dir, "world.spawn_group", ["Id", "Type", "MaxCount", "WorldState", "WorldStateExpression"],
             [{"Id": 1, "Type": 0, "MaxCount": 0}, {"Id": 2, "Type": 0, "MaxCount": 0, "WorldState": 7},
-             {"Id": 3, "Type": 1, "MaxCount": 0}, {"Id": 4, "Type": 0, "MaxCount": 2}])
+             {"Id": 6, "Type": 0, "MaxCount": 0, "WorldStateExpression": 3},
+             {"Id": 3, "Type": 1, "MaxCount": 0}, {"Id": 4, "Type": 0, "MaxCount": 2},
+             {"Id": 5, "Type": 0, "MaxCount": 0}])
 write_table(gsnap_dir, "world.spawn_group_spawn", ["Id", "Guid"],
             [{"Id": 1, "Guid": g} for g in (24, 21, 22, 23)] + [{"Id": 2, "Guid": 30}] + [{"Id": 3, "Guid": 31}]
-            + [{"Id": 4, "Guid": g} for g in (40, 41, 42)] + [{"Id": 1, "Guid": 50}])
+            + [{"Id": 4, "Guid": g} for g in (40, 41, 42)] + [{"Id": 1, "Guid": 50}]
+            + [{"Id": 5, "Guid": g} for g in (63, 61, 60, 62)] + [{"Id": 6, "Guid": 64}])
 write_table(gsnap_dir, "world.spawn_group_entry", ["Id", "Entry", "MinCount", "MaxCount", "Chance"],
             [{"Id": 1, "Entry": 12, "MinCount": 1, "MaxCount": 2}, {"Id": 1, "Entry": 11, "MinCount": 2,
                                                                      "MaxCount": 2},
-             {"Id": 2, "Entry": 13}, {"Id": 3, "Entry": 14}, {"Id": 4, "Entry": 15}])
+             {"Id": 2, "Entry": 13}, {"Id": 3, "Entry": 14}, {"Id": 4, "Entry": 15},
+             {"Id": 5, "Entry": 17}, {"Id": 5, "Entry": 16}, {"Id": 5, "Entry": 18}, {"Id": 6, "Entry": 19}])
 with open(os.path.join(gsnap_dir, "meta.json"), "w", encoding="utf-8") as fh:
     fh.write('{"commit": "%s", "date": "2026-01-02", "source": "cmangos/classic-db"}\n' % COMMIT)
 gsnap_r = common.Snapshot(gsnap_dir)
 # group 1: 4 points, 11 twice and 12 once by MinCount, the fourth 12 (11 is full): 12, 12, 11, 11 by guid (the most
 # first, a tie the lower entry); 50 is not in `filled` (it has its own id); group 2 waits for a world state, group 3
-# holds objects; group 4 fills 2 of its 3 points
+# holds objects (group 6 waits for a world state expression); group 4 fills 2 of its 3 points; group 5: 4 points, three entries without limits, 4/3 each: one
+# each and the fourth to the lowest entry (a tie when rounding), then the others by entry
 check("routes: group_entries: the group's make-up to its guids, scripted and object groups left out",
-      routes_gen.group_entries(gsnap_r, {21, 22, 23, 24, 30, 31, 40, 41, 42}),
-      {21: 11, 22: 11, 23: 12, 24: 12, 40: 15, 41: 15})
+      routes_gen.group_entries(gsnap_r, {21, 22, 23, 24, 30, 31, 40, 41, 42, 60, 61, 62, 63, 64}),
+      {21: 11, 22: 11, 23: 12, 24: 12, 40: 15, 41: 15, 60: 16, 61: 16, 62: 17, 63: 18})
 write_table(gsnap_dir, "world.creature", R_POS,
             [rspawn(g, 0, 100, 500 + g) for g in (21, 22, 23, 24, 30)] + [rspawn(50, 10, 100, 550)])
 write_table(gsnap_dir, "world.creature_spawn_entry", ["guid", "entry"], [])
@@ -3656,7 +3665,8 @@ GT_COLUMNS = ["Entry", "Name", "MinLevel", "MaxLevel", "Rank", "NpcFlags", "Crea
 FT_COLUMNS = (["ID", "Faction", "Flags", "FactionGroup", "FriendGroup", "EnemyGroup"]
               + ["Enemies_%d" % i for i in range(8)] + ["Friend_%d" % i for i in range(8)])
 GI_COLUMNS = ["entry", "name", "class", "Quality", "ItemLevel", "SellPrice", "bonding"]
-GS_COLUMNS = ["guid", "id", "map", "position_x", "position_y", "position_z", "spawntimesecsmin", "spawntimesecsmax"]
+GS_COLUMNS = ["guid", "id", "map", "position_x", "position_y", "position_z", "spawntimesecsmin", "spawntimesecsmax",
+              "spawnMask"]
 
 
 def gmob(entry, faction=14, loot=0, gold=(0, 0), rank=0, **kw):
@@ -3671,9 +3681,9 @@ def gitem(entry, cls=7, quality=1, level=30, sell=10, bonding=0):
             "SellPrice": sell, "bonding": bonding}
 
 
-def gspawn(guid, npc, map_, x, y, respawn=(300, 300), z=0):
+def gspawn(guid, npc, map_, x, y, respawn=(300, 300), z=0, mask=1):
     return {"guid": guid, "id": npc, "map": map_, "position_x": x, "position_y": y, "position_z": z,
-            "spawntimesecsmin": respawn[0], "spawntimesecsmax": respawn[1]}
+            "spawntimesecsmin": respawn[0], "spawntimesecsmax": respawn[1], "spawnMask": mask}
 
 
 def faction(entry, fid=0, group=0, friend_group=0, enemy_group=0, enemies=(), friends=()):
@@ -3722,6 +3732,9 @@ GOLD_MOBS = [
     gmob(30, loot=1015),                                 # quest rows: invisible, but they take their share
     gmob(31, gold=(0, 9)),                               # coins from 0: no coins 1 in 10
     gmob(32, loot=1002), gmob(33, loot=1002),            # a spawn group with MinCount and MaxCount (group_fill)
+    gmob(34, loot=1002),                                 # only a spawnMask 0 point (a script spawns it): left out
+    gmob(35, loot=1002),                                 # a spawn group with a spawnMask 0 member, off: left out
+    gmob(36, loot=1002),                                 # a spawn group with a WorldStateExpression: left out
 ]
 GOLD_LOOT = [
     lrow(1001, 10, "50", maxcount=3),                    # 1 to 3: 0.5 x 2 = 1
@@ -3826,7 +3839,10 @@ GOLD_SPAWNS = (
     + square(160, 20, 0, 8000, 0, 4) + square(170, 21, 0, 9000, 0, 4) + square(180, 22, 0, 10000, 0, 4)
     + square(190, 23, 0, 11000, 0, 4) + square(200, 24, 0, 12000, 0, 4)
     + [g for n in range(25, 32) for g in square(300 + 10 * (n - 25), n, 0, 13000 + 1000 * (n - 25), 0, 4)]
-    + square(400, 0, 0, 21000, 0, 4))
+    + square(400, 0, 0, 21000, 0, 4)
+    + [gspawn(410, 34, 0, 22000, 0, mask=0)]
+    + [gspawn(420 + i, 35, 0, 23000 + 10 * i, 0, mask=0 if i == 2 else 1) for i in range(3)]
+    + square(430, 36, 0, 24000, 0, 2))
 gtmp = tempfile.mkdtemp(prefix="lootdata-gold-")
 gold_snap = os.path.join(gtmp, "snap")
 os.makedirs(gold_snap)
@@ -3844,14 +3860,16 @@ write_table(gold_snap, "world.creature", GS_COLUMNS, GOLD_SPAWNS)
 write_table(gold_snap, "world.creature_spawn_entry", ["guid", "entry"],
             [{"guid": g, "entry": e} for g in range(100, 108) for e in (13, 14)] + [{"guid": 108, "entry": 14}]
             + [{"guid": g, "entry": e} for g in range(62, 66) for e in (12, 23)])
-write_table(gold_snap, "world.spawn_group", ["Id", "Type", "MaxCount", "WorldState", "RespawnOverrideMin",
-                                             "RespawnOverrideMax"],
+write_table(gold_snap, "world.spawn_group", ["Id", "Type", "MaxCount", "WorldState", "WorldStateExpression",
+                                             "RespawnOverrideMin", "RespawnOverrideMax"],
             [{"Id": 1, "Type": 0, "MaxCount": 3, "RespawnOverrideMin": 500, "RespawnOverrideMax": 700},
              {"Id": 2, "Type": 0, "MaxCount": 0, "WorldState": 9901}, {"Id": 3, "Type": 1, "MaxCount": 0},
-             {"Id": 4, "Type": 0, "MaxCount": 0}])
+             {"Id": 4, "Type": 0, "MaxCount": 0}, {"Id": 5, "Type": 0, "MaxCount": 0},
+             {"Id": 6, "Type": 0, "MaxCount": 0, "WorldStateExpression": 12}])
 write_table(gold_snap, "world.spawn_group_spawn", ["Id", "Guid", "Chance"],
             [{"Id": 1, "Guid": g} for g in range(120, 126)] + [{"Id": 2, "Guid": g} for g in (130, 131)]
-            + [{"Id": 4, "Guid": g} for g in range(400, 404)])
+            + [{"Id": 4, "Guid": g} for g in range(400, 404)] + [{"Id": 5, "Guid": g} for g in range(420, 423)]
+            + [{"Id": 6, "Guid": g} for g in (430, 431)])
 write_table(gold_snap, "world.spawn_group_entry", ["Id", "Entry", "MinCount", "MaxCount", "Chance"],
             [{"Id": 1, "Entry": 15, "Chance": 30}, {"Id": 1, "Entry": 16}, {"Id": 2, "Entry": 17},
              {"Id": 4, "Entry": 32, "MinCount": 3, "MaxCount": 3}, {"Id": 4, "Entry": 33, "MaxCount": 2}])
@@ -3918,9 +3936,12 @@ check("gold: only in a spawn group with a world state (a quest wave): left out",
 # the chances alone it was 2 and 2)
 check("gold: a spawn group with MinCount and MaxCount: the copies common.group_fill expects",
       (gm.get(32, "").split("|")[2], gm.get(33, "").split("|")[2]), ("0:21015:0:3:300:10", "0:21015:0:1:300:10"))
+check("gold: a spawnMask 0 point (a script spawns it) and every point of its spawn group: left out",
+      (34 in gm, 35 in gm), (False, False))
 check("gold: a pool keeping 1 of 4: a quarter each", gm.get(18, "").split("|")[2], "0:6015:0:1:300:10")
 check("gold: a pool with max_limit 0 never spawns: left out", 19 in gm, False)
 check("gold: only during a holiday: left out", 20 in gm, False)
+check("gold: a spawn group waiting for a world state expression (AQ20's waves): left out", 36 in gm, False)
 check("gold: only at night (720 of 1440 minutes): half", gm.get(21, "").split("|")[2], "0:9015:0:2:300:10")
 check("gold: gone at night: the other half", gm.get(22, "").split("|")[2], "0:10015:0:2:300:10")
 check("gold: gone during a holiday: always counts", gm.get(23, "").split("|")[2], "0:11015:0:4:300:10")
