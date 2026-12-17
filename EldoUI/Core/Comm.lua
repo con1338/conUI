@@ -179,8 +179,9 @@ end
 -- ("prefix", "payload", "channel", "target", "full") when not.
 -- opts (optional):
 --   raw = true    send the payload as it is, in one message of at most 255
---                 bytes, for a wire format of its own (settings sharing and
---                 the version check, which older EldoUI versions also read)
+--                 bytes, for a wire format of its own (settings sharing,
+--                 which older EldoUI versions also read, and the version
+--                 check in EldoUI's format under conUI's own prefix)
 --   done = fn     fn(status, reason) once the message left ("ok") or the
 --                 game refused it ("fail", e.g. the player is offline)
 --   canSend = fn  optional check before dispatch; drops the message when it no longer applies

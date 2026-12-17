@@ -2,8 +2,10 @@
 --
 -- This fork is shown as "conUI". Only the visible name changes: folders,
 -- globals (EldoUI, EldoUIDB), frame names, saved variables, share strings and
--- the plugin API keep EldoUI's names, so EldoUI releases still merge and a
--- player's saved settings carry over.
+-- the plugin API keep EldoUI's names, so a player's saved settings carry
+-- over and plugins written for EldoUI still work. (It also kept the merges
+-- of EldoUI releases small; since 0.7.4003 conUI takes none, and from 0.7.5
+-- on it has its own version numbers, Core/Init.lua.)
 --
 -- Every text a player reads comes out of E.L (Core/Locale.lua), so the name
 -- is swapped there, on the way out, in whichever language is shown. The
