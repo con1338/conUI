@@ -14,7 +14,9 @@ Three sources, read once a day by .github/workflows/watch.yml:
 * the newest EldoUI release (github.com/Eldodeldo/EldoUI), for information
   only: conUI takes no EldoUI releases any more (stage 4, tools/ci/README.md).
   Its release notes may name fixes or Forever changes conUI needs too; those
-  are made by hand, as conUI's own changes.
+  are made by hand, as conUI's own changes. A release counts as new when it
+  is newer than the EldoUI release conUI is built on (X-EldoUI-Base in
+  EldoUI/EldoUI.toc), not than conUI's own version (0.7.5 on).
 
 The Interface number only says the .toc is behind; whether every part
 still works only the game shows. What a build changes and what of it conUI
@@ -130,11 +132,14 @@ def addon_state():
     toc = os.path.join(ROOT, "EldoUI", "EldoUI.toc")
     version = toc_field(toc, "Version") or "?"
     numbers = [int(n) for n in re.findall(r"\d+", toc_field(toc, "Interface") or "")]
-    return {"version": version, "base": base_version(version), "interface": max(numbers) if numbers else None}
+    base = toc_field(toc, "X-EldoUI-Base") or base_version(version)
+    return {"version": version, "base": base, "interface": max(numbers) if numbers else None}
 
 
 def base_version(version):
-    """The EldoUI release a fork version is built on: "0.7.2001-p1" -> "0.7.2001"."""
+    """The EldoUI release a fork version is built on, for a .toc without
+    X-EldoUI-Base: "0.7.2001-p1" -> "0.7.2001". From 0.7.5 on conUI has
+    its own version numbers, and X-EldoUI-Base names the EldoUI release."""
     return re.sub(r"-p\d+$", "", (version or "").lstrip("vV"))
 
 
@@ -304,7 +309,7 @@ def main():
 
     summary = [
         "| Quelle | Stand |", "|---|---|",
-        "| Addon | %s, Interface %s |" % (addon["version"], addon["interface"]),
+        "| Addon | %s (beruht auf EldoUI %s), Interface %s |" % (addon["version"], addon["base"], addon["interface"]),
         "| WoW: Forever live | %s |" % ("%s, Interface %s" % (live["version"], live["interface"]) if live else "nicht abrufbar"),
         "| Test-Client | %s |" % ("%s, Interface %s" % (test["version"], test["interface"]) if test else "keiner / nicht abrufbar"),
         "| EldoUI (Upstream, nur zur Information) | %s |" % ("%s vom %s" % (upstream["tag"], upstream["published"]) if upstream else "nicht abrufbar"),
