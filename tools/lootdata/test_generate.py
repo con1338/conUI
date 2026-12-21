@@ -3783,7 +3783,8 @@ GOLD_ITEMS = [
     gitem(27, cls=12, quality=1, sell=0, bonding=4),                 # a quest item
     gitem(28, sell=3), gitem(29, sell=2),
     gitem(30, cls=4, quality=2, level=30, sell=0, bonding=1),        # bound green armor without a sell price
-] + [gitem(i, sell=i) for i in range(40, 54)] + [gitem(i, sell=i) for i in range(60, 67)]
+] + [gitem(i, sell=i) for i in range(40, 54)] + [gitem(i, sell=i) for i in range(60, 67)] + [
+    gitem(i, sell=i) for i in range(70, 76)]
 # Fishing (goldFish): areas of AreaTable (ID, ContinentID, ParentAreaID), their tables and skills
 GOLD_AREAS = [
     {"ID": 100, "ContinentID": 0, "ParentAreaID": 0},     # a zone with a table and a skill
@@ -3815,6 +3816,55 @@ GOLD_FISH_REFS = [lrow(700, 60, "30", 1), lrow(700, 61, "0", 1), lrow(700, 10, "
 GOLD_FISH_SKILLS = [{"entry": 100, "skill": 150}, {"entry": 102, "skill": 300}, {"entry": 120, "skill": 50},
                     {"entry": 130, "skill": 1}, {"entry": 150, "skill": 200}, {"entry": 151, "skill": 0},
                     {"entry": 170, "skill": -70}]
+# Mining (goldMine): veins (type 3 with minSuccessOpens above 0 and maxSuccessOpens above it), their loot and spawns
+GO_COLUMNS = ["entry", "type", "name", "data1", "data4", "data5"]
+
+
+def gobject(entry, name, loot_id, low, high, kind=3):
+    return {"entry": entry, "type": kind, "name": name, "data1": loot_id, "data4": low, "data5": high}
+
+
+GOLD_OBJECTS = [
+    gobject(900, "Copper Vein", 1900, 2, 4),          # two spawns: it gives the name's record
+    gobject(901, "Copper Vein", 1901, 2, 4),          # one spawn (a spawn entry): not taken
+    gobject(902, "Tin Vein", 1902, 1, 2),             # no spawn at all: written all the same
+    gobject(903, "Peacebloom", 1903, 0, 0),           # a herb: no success opens, no vein
+    gobject(904, "Locked Chest", 1904, 2, 2),         # max not above min: no vein
+    gobject(905, "School of Fish", 1905, 2, 4, kind=25),   # a fishing hole: no vein
+    gobject(906, "Iron Deposit", 1906, 2, 4),         # a tie of one spawn each: the lower entry
+    gobject(907, "Iron Deposit", 1907, 2, 4),
+    gobject(908, "Odd Deposit", 1908, 0, 2),          # no min opens (data4 0): no vein
+]
+GOLD_OBJECT_LOOT = [
+    lrow(1900, 10, "100"),                               # a creature's item too: it stays in goldItems alone
+    lrow(1900, 60, "100"),                               # a fish too: it stays in goldFishItems alone
+    lrow(1900, 70, "100"), lrow(1900, 71, "44", maxcount=2),
+    lrow(1900, 72, "100", condition=20),                 # a row with a condition (a place): nothing
+    lrow(1900, 73, "1", 1), lrow(1900, 74, "1", 1),      # a group of gems
+    lrow(1901, 75, "100"), lrow(1902, 75, "100"), lrow(1903, 70, "100"), lrow(1904, 70, "100"), lrow(1905, 70, "100"),
+    lrow(1906, 70, "100"), lrow(1907, 71, "100"),
+]
+
+
+def ospawn(guid, entry, m=0, x=0, y=0, mask=1):
+    return {"guid": guid, "id": entry, "map": m, "position_x": x, "position_y": y, "position_z": 0, "spawnMask": mask}
+
+
+# goldMineFill: cells of 200 yards by north (position_x) and west (position_y), map 0 and 1 only
+GOLD_OBJECT_SPAWNS = [
+    ospawn(1, 900, 0, 10, 10), ospawn(2, 900, 0, 11, 11),     # pool 10 (one of two): 1.4 yards apart, one place, full
+    ospawn(3, 0, 0, 500, 500),                                # a spawn entry (901), no pool: full
+    ospawn(4, 906, 1, 100, -100), ospawn(5, 907, 1, 150, -100),   # pool 11 (one, 20 % and the rest) in mother 12 (half)
+    ospawn(6, 903, 0, 700, 700), ospawn(7, 903, 0, 700, 700),     # herbs: no vein places
+    ospawn(8, 900, 1, 5000, 5000, mask=0),                    # never spawned: left out
+    ospawn(9, 900, 36, 0, 0),                                 # a dungeon: left out
+    ospawn(10, 900, 0, 210, 10),                              # pool 14 with max_limit 0: a place that holds nothing
+    ospawn(11, 900, 0, -10, -10),                             # a negative cell
+    ospawn(12, 902, 1, -300, 400), ospawn(13, 902, 1, -300, 800),   # pool 15 by template (902): half each
+    ospawn(14, 900, 1, 3000, 3000), ospawn(15, 900, 1, 3001, 3000),  # two spawns on one place, no pool: one vein
+    ospawn(16, 0, 1, -1000, -1000),                           # a spawn entry of two kinds (900, 902): half each
+    ospawn(17, 908, 0, 900, 900),                             # not a vein: no place
+]
 GOLD_FACTIONS = [
     faction(1, fid=1, group=3),                          # Alliance player (human)
     faction(2, fid=2, group=5),                          # Horde player (orc)
@@ -3853,7 +3903,19 @@ write_table(gold_snap, "world.fishing_loot_template", LOOT_ROWS, GOLD_FISH_LOOT)
 write_table(gold_snap, "world.skill_fishing_base_level", ["entry", "skill"], GOLD_FISH_SKILLS)
 write_table(gold_snap, "client.AreaTable", ["ID", "ContinentID", "ParentAreaID"], GOLD_AREAS)
 write_table(gold_snap, "world.conditions", COND_COLUMNS,
-            [cond(9, 12, 8), cond(12, 12, 40), cond(14, 12, 27), cond(15, 12, 40, flags=1)])
+            [cond(9, 12, 8), cond(12, 12, 40), cond(14, 12, 27), cond(15, 12, 40, flags=1), cond(20, 4, 17)])
+write_table(gold_snap, "world.gameobject_template", GO_COLUMNS, GOLD_OBJECTS)
+write_table(gold_snap, "world.gameobject_loot_template", LOOT_ROWS, GOLD_OBJECT_LOOT)
+write_table(gold_snap, "world.gameobject", ["guid", "id", "map", "position_x", "position_y", "position_z", "spawnMask"],
+            GOLD_OBJECT_SPAWNS)
+write_table(gold_snap, "world.pool_gameobject", ["guid", "pool_entry", "chance"],
+            [{"guid": 1, "pool_entry": 10, "chance": 0}, {"guid": 2, "pool_entry": 10, "chance": 0},
+             {"guid": 4, "pool_entry": 11, "chance": 20}, {"guid": 5, "pool_entry": 11, "chance": 0},
+             {"guid": 10, "pool_entry": 14, "chance": 0}])
+write_table(gold_snap, "world.pool_gameobject_template", ["id", "pool_entry", "chance"],
+            [{"id": 902, "pool_entry": 15, "chance": 0}])
+write_table(gold_snap, "world.gameobject_spawn_entry", ["guid", "entry"],
+            [{"guid": 3, "entry": 901}, {"guid": 16, "entry": 900}, {"guid": 16, "entry": 902}])
 write_table(gold_snap, "world.item_template", GI_COLUMNS, GOLD_ITEMS)
 write_table(gold_snap, "client.FactionTemplate", FT_COLUMNS, GOLD_FACTIONS)
 write_table(gold_snap, "world.creature", GS_COLUMNS, GOLD_SPAWNS)
@@ -3875,14 +3937,17 @@ write_table(gold_snap, "world.spawn_group_entry", ["Id", "Entry", "MinCount", "M
              {"Id": 4, "Entry": 32, "MinCount": 3, "MaxCount": 3}, {"Id": 4, "Entry": 33, "MaxCount": 2}])
 write_table(gold_snap, "world.pool_template", ["entry", "max_limit"],
             [{"entry": 1, "max_limit": 1}, {"entry": 2, "max_limit": 0}, {"entry": 3, "max_limit": 2},
-             {"entry": 4, "max_limit": 1}, {"entry": 5, "max_limit": 1}])
+             {"entry": 4, "max_limit": 1}, {"entry": 5, "max_limit": 1},
+             {"entry": 10, "max_limit": 1}, {"entry": 11, "max_limit": 1}, {"entry": 12, "max_limit": 1},
+             {"entry": 13, "max_limit": 1}, {"entry": 14, "max_limit": 0}, {"entry": 15, "max_limit": 1}])
 write_table(gold_snap, "world.pool_creature", ["guid", "pool_entry", "chance"],
             [{"guid": g, "pool_entry": 3, "chance": 0} for g in range(200, 204)])
 write_table(gold_snap, "world.pool_creature_template", ["id", "pool_entry", "chance"],
             [{"id": 18, "pool_entry": 1, "chance": 0}, {"id": 19, "pool_entry": 2, "chance": 0}])
 # pool 3 (2 of its 4 members) sits in mother pool 4 with pool 5: pool 4 keeps one of them, pool 3 with chance 25
 write_table(gold_snap, "world.pool_pool", ["pool_id", "mother_pool", "chance"],
-            [{"pool_id": 3, "mother_pool": 4, "chance": 25}, {"pool_id": 5, "mother_pool": 4, "chance": 0}])
+            [{"pool_id": 3, "mother_pool": 4, "chance": 25}, {"pool_id": 5, "mother_pool": 4, "chance": 0},
+             {"pool_id": 11, "mother_pool": 12, "chance": 0}, {"pool_id": 13, "mother_pool": 12, "chance": 0}])
 write_table(gold_snap, "world.game_event", ["entry", "schedule_type", "occurence", "length", "holiday", "linkedTo"],
             [{"entry": 2, "schedule_type": 1, "occurence": 525600, "length": 27360, "holiday": 141},
              {"entry": 27, "schedule_type": 1, "occurence": 1440, "length": 720},
@@ -3996,6 +4061,23 @@ check("gold: the rest of the file", gold_lines[gold_lines.index(gold_gen.HEADS["
     # the items only fishing gives (10 is a creature's too: it stays in goldItems alone)
     gold_gen.HEADS["goldFishItems"], "LD.goldFishItems = {", '[60]="60:1:30:o:0",', '[61]="61:1:30:o:0",',
     '[62]="62:1:30:o:0",', '[65]="65:1:30:o:0",', '[66]="66:1:30:o:0",', "}",
+    # veins by name: Copper Vein from 900 (two spawns, not 901 with one); 71 comes 1 to 2 at 44 % (ev .66, chance .44);
+    # 72 needs a place: nothing; the gems of a group at 1 % each. Tin Vein without a spawn; Iron Deposit's tie: 906.
+    # Not veins: 903 (a herb), 904 (max not above min), 905 (a fishing hole), 908 (no min)
+    gold_gen.HEADS["goldMine"], "LD.goldMine = {", '["Copper Vein"]="2:4|10:1,60:1,70:1,71:.66,73:.01,74:.01,c71:.44",',
+    '["Iron Deposit"]="2:4|70:1",', '["Tin Vein"]="1:2|75:1",', "}",
+    # the items only veins give (10 is a creature's, 60 a fish: they stay where they were)
+    gold_gen.HEADS["goldMineItems"], "LD.goldMineItems = {", '[70]="70:1:30:o:0",', '[71]="71:1:30:o:0",',
+    '[73]="73:1:30:o:0",', '[74]="74:1:30:o:0",', '[75]="75:1:30:o:0",', "}",
+    # the vein places by cell (by map, cx, cy) with their kinds (1 Copper, 2 Iron, 3 Tin): map 0 (-1,-1) guid 11;
+    # (0,0) guids 1 and 2, one place filled by its pool; (1,0) guid 10 (max_limit 0: no kind); (2,2) guid 3. Map 1
+    # (-5,-5) guid 16 (Copper or Tin); (-2,2) and (-2,4) guids 12 and 13 (pool 15 by template, .5 each); (0,-1)
+    # guids 4 (.2 x .5) and 5 (.8 x .5): two places, .5 of a vein; (15,15) guids 14 and 15: one place, one vein at
+    # a time. Not: herbs, spawnMask 0, a dungeon, 908
+    gold_gen.HEADS["goldMineFill"], "LD.goldMineCell = 200", 'LD.goldMineKinds = {"Copper Vein","Iron Deposit","Tin Vein"}',
+    "LD.goldMineFill = {", '["0:-1:-1"]="1:100|1:100",', '["0:0:0"]="1:100|1:100",', '["0:1:0"]="1:0",',
+    '["0:2:2"]="1:100|1:100",', '["1:-5:-5"]="1:100|1:50,3:50",', '["1:-2:2"]="1:50|3:50",', '["1:-2:4"]="1:50|3:50",',
+    '["1:0:-1"]="2:50|2:50",', '["1:15:15"]="1:100|1:100",', "}",
     ""])
 check("gold: no coins 1 in max + 1 from 0, never with a minimum; a range of 32700 or more in steps of 256",
       [gold_gen.coins_miss(*v) for v in ((0, 9), (5, 9), (9, 9), (0, 0), (0, 70000))],
@@ -4019,6 +4101,13 @@ check("gold: warnings: a fishing area AreaTable lacks", gold_gen.warnings(gsnap_
       ["gold: fishing area 140 is not in client.AreaTable; it is left out"])
 check("gold: fishing: vendor copper per catch of the zone (its reference)",
       round(gg.fish_drops.value("fishing", 100, gg.sell), 6), round(.1 * 25 + .3 * 60 + .7 * 61, 6))
+check("gold: mining: vendor copper per open of Copper Vein (the conditional row counts nothing)",
+      round(gg.mine_drops.value("gameobject", 1900, gg.sell), 6), round(25 + 60 + 70 + .66 * 71 + .01 * 73 + .01 * 74, 6))
+check("gold: mining: the veins by name, the most spawned template", sorted(
+    (name, int(row["entry"])) for name, row in gg.vein_templates().items()),
+    [("Copper Vein", 900), ("Iron Deposit", 906), ("Tin Vein", 902)])
+check("gold: mining: veins count no row with a condition, creatures and fishing still do",
+      (gg.mine_drops.plain, gg.drops.plain, gg.fish_drops.plain), (True, False, False))
 check("gold: yearly events: the share of the year, only for a plain active-event condition of a yearly event",
       [gg.fish_drops.yearly(c) for c in (12, 13, 14, 15, 9)], [0.5, 0.0, 0.0, 0.0, 0.0])
 check("gold: creatures never count an event row (their Drops have no yearly share)", gg.drops.yearly, None)

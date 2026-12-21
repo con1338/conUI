@@ -169,6 +169,9 @@ check_tests() {
 	name="Loot Guide: the gold farm guide's sums (prices, lumps, disenchanting, kills per hour, the prototype)"; step "$name"
 	lua5.1 tools/lootguide/test_gold.lua | tail -n 4
 	[ "${PIPESTATUS[0]}" -eq 0 ] || bad+=("$name")
+	name="Loot Guide: the mining routes (the opens of a vein, its worth, GatherMate2 and your finds, loops across zones, the respawn, the arrow, the maps)"; step "$name"
+	lua5.1 tools/lootguide/test_mining.lua | tail -n 2
+	[ "${PIPESTATUS[0]}" -eq 0 ] || bad+=("$name")
 	name="Loot Guide: the item page's line about the sources it does not list is true"; step "$name"
 	lua5.1 tools/lootguide/test_more_sources.lua || bad+=("$name")
 	name="Loot Guide: the Gold farming page (scan or not, groups, filters, tooltip, Map, creature page, combat)"; step "$name"

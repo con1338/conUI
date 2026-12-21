@@ -87,7 +87,7 @@ local E = { LootGuide = LG, modules = {}, charKey = "Me - Realm", global = { Far
 	Farming = { RegisterCallback = function(_, _, fn) farmCallback = fn end,
 		UnregisterCallback = function() farmCallback = nil end },
 	L = setmetatable({}, { __index = function(_, key) return key end }),
-	PlainCall = function(fn, ...) return fn(...) end,
+	PlainCall = function(fn, ...) return (fn(...)) end, PlainCallAll = function(fn, ...) return fn(...) end,
 	Characters = { RegisterCallback = function(_, event, fn) if event == "Updated" then characterUpdated = fn end end } }
 
 local G

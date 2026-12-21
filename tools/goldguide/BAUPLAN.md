@@ -5,11 +5,12 @@ Stand: 2026-12-05. Der Nutzer hat entschieden (Abschnitt „Entscheidungen des N
 (Branch `claude/goldguide-page`, Abschnitt 6.1): Seit Paket 3 ist der Guide für Spieler sichtbar (Reiter „Gold farmen“,
 `/eui gold`). **Paket 5 (Eichen und daneben stellen)** ist umgesetzt (2026-12-06, Branch `claude/goldguide-calibrate`,
 Abschnitte 1.2 „Eichen“ und 6.1). **Paket 6 (Angeln)** ist umgesetzt (2026-12-06, Branch `claude/goldguide-fishing`,
-Abschnitte 4 und 6.1). Je Paket: Untersitzung, Prüfung, Gegenprüfung, PR.
+Abschnitte 4 und 6.1). **Paket 7 (Bergbau)** ist umgesetzt (2026-12-21, Branch `claude/practical-franklin-grt3nx`,
+Abschnitte 4b und 6.1). Je Paket: Untersitzung, Prüfung, Gegenprüfung, PR.
 
 Wunsch des Nutzers (Horde, PvE, EU, deutscher Client, Stufe 42, spielt allein): Der Guide zeigt, **welche Stellen sich
 gerade lohnen, um Gold zu farmen**. Zuerst Mobs und ihre Drops, als Zusatz eventuell Angeln; Kürschnern, Kräuter und
-Erz vorerst nicht. Alle Stufen, mit Filter auf die eigene Stufe. Preise **nur aus dem eigenen Auktionshaus-Scan**,
+Erz vorerst nicht (Erz seit 2026-12-21: Bergbaurouten, Abschnitt 4b). Alle Stufen, mit Filter auf die eigene Stufe. Preise **nur aus dem eigenen Auktionshaus-Scan**,
 keine externen Preisseiten, keine mitgelieferten Preise.
 
 Alle Zahlen unten sind gemessen: classic-db @ `be949c5` (der Stand von `EldoUI_LootData`, Version „con-2“), gebaut mit
@@ -43,7 +44,10 @@ ersetzt, die Skripte sind entfernt (Abschnitt 5, „So nachrechnen“). Was sich
 - **Angeln:** classic-db hat Fang-Tabellen für 135 Gebiete und die Fertigkeit für 65; der Händlerwert liegt bei 10 bis
   24 Kupfer pro Wurf (rund 0,25 bis 0,7 g/h bei 300 Würfen). Ohne Auktionspreise für Fisch lohnt es nicht; mit Scan ist
   eine Schätzung je Zone möglich. Empfehlung: als letztes, kleines Paket.
-- **6 Pakete** (Abschnitt 6), **9 offene Fragen** mit Empfehlung, **8 Risiken**.
+- **Bergbau** (Paket 7, Abschnitt 4b): Runden durch die Vorkommen aus GatherMate2 und den eigenen Funden, nach Gold pro
+  Stunde, auch über die Zonengrenze; Planer aus GatherRoutes; wie oft eine Stelle ein Vorkommen trägt, kommt aus den
+  Pools von classic-db (`LD.goldMineFill`). Mit Händlerpreisen bei Fertigkeit 300 rund 10 bis 14 g/h.
+- **7 Pakete** (Abschnitt 6), **9 offene Fragen** mit Empfehlung, **9 Risiken**.
 
 ## Entscheidungen des Nutzers (2026-12-05)
 
@@ -636,6 +640,117 @@ eine).
   also knapp 0,5 g/h; Zonen mit 330 sind bei 225 gesperrt (die Azshara-Küste brächte 49 Kupfer pro Fang). Mit Auktionspreisen für Fisch (Steinschuppenaal, Plattenpanzerfisch, Öliger
   Schwarzmaul) ändert sich das; das zeigt erst der eigene Scan.
 
+## 4b. Bergbau (Zusatz)
+
+*Stand nach Paket 7 (2026-12-21, umgesetzt; Abweichungen in 6.1 unter „Paket 7, umgesetzt“).*
+
+**Wunsch des Nutzers (2026-12-21):** Der Bereich „Gold farmen“ bekommt lohnende **Bergbaurouten**. Gesucht sind Gebiete, in
+denen gerade viele Vorkommen aktiv sind und in denen man effizient eine „Runde“ dreht; die Nachbarzone darf dazukommen,
+wenn die Runde dadurch mehr Vorkommen abdeckt. Kräuterkunde kommt später (kein Charakter mit Kräuterkunde). Entschieden:
+
+1. **Ort:** dritter Schalter der Seite, Mobs | Angeln | **Bergbau**.
+2. **Anzeige:** Weltkarte, Minikarte und Pfeil (Modul Waypoints).
+3. **Fertigkeit:** 230–300 ist der Bereich des Nutzers; der Guide nimmt die eigene Fertigkeit live, abgerundet auf die
+   höchste Anforderung eines Vorkommens (`M.SkillStep`), damit nicht jeder Skillpunkt neu plant.
+4. **Daten: die Datenbank von GatherMate2.** Der Nutzer installiert GatherMate2 (und importiert GatherMate2_Data); conUI
+   liest sie zur Berechnung, schreibt nichts hinein. Vorteil: GatherMate2 wird gepflegt, die Punkte sind aktuell.
+5. **GatherRoutes** (noobskies, MIT) darf eingebunden werden: Sein Planer steckt mit Änderungen in `MiningLoops.lua`.
+
+**Quellen** (zur Laufzeit; nichts davon steckt in conUI):
+
+| Quelle | Was conUI liest |
+|---|---|
+| GatherMate2 | `GetNodesForZone(zone, "Mining", true)` (jedes Vorkommen, gleich was sein Filter zeigt) über alle Zonen der Basis-Datenbank und jedes Speicher-Add-ons (`__gm2_base_storage`, `__gm2_storage_map`); Koordinate `floor(x·10000+0,5)·10⁶ + floor(y·10000+0,5)·100`; Knoten 201–220 (ohne 216, in GatherMate2 auskommentiert) und 4201 (Schweres Thoriumvorkommen), geprüft gegen `Constants.lua`; seltene Arten (`rare_spawns`) speichert es nicht neben den häufigen (`AddNodeChecked`) |
+| Eigene Funde | der Speicher des Moduls Sammeln (`GatherNodes`, Art `ore`), Namen über `E.NodeSkill` (auch deutsche Namen, die der Account einmal gesehen hat) |
+| `LD.goldMine` (con-8) | je Art: `minSuccessOpens:maxSuccessOpens` und was ein Abbauvorgang bringt (Regeln im README der Werkzeuge) |
+| `LD.goldMineFill` (con-8) | je Zelle von 200 Yards: Stellen und wie viele Vorkommen die Pools dort gleichzeitig füllen, gesamt und je Art (`LD.goldMineKinds`) |
+| `G.FOREVER_VEINS` | Forevers eigenes Schweres Thoriumvorkommen: 2–4 Abbauvorgänge, ein Schweres Thoriumerz je Vorgang (Händlerpreis aus Forevers `ItemSparse`); Edelsteine **offen** |
+
+**Was der Kern rechnet** (`mangos-classic`, `src/game/Loot/LootMgr.cpp`, `Loot::Release`): Ein Vorkommen ist eine Truhe
+(Typ 3) mit `minSuccessOpens` über 0 und `maxSuccessOpens` darüber. Nach jedem Abbauvorgang zählt der Kern eine Nutzung;
+unter `min` füllt er die Beute sicher neu, ab `max` nie, dazwischen mit `100 × 0,8 ^ (4 × Nutzungen / max) + Fertigkeit /
+(Bedarf + 25)` Prozent (`G.MineOpens`). Gemessen (Händlerpreise): Reiches Thorium 2,98 Vorgänge × 8,1 s = 24,2 s je
+Vorkommen, Echtsilber 2,99 × 5,7 s = 17,0 s, Gold 3,00 × 5,2 s = 15,6 s, Kleines Thorium 1,65 × 7,9 s = 13,0 s
+(Fertigkeit 300). Ein abgebautes Vorkommen kommt nach `spawntimesecs` wieder (classic-db: 300 s); wo, entscheidet sein Pool.
+
+**Stellen statt Punkte.** classic-db hat 6 265 Spawns von Vorkommen in der offenen Welt an 3 182 Stellen (Spawns innerhalb
+von 3 Yards); an **1 322 Stellen wechseln sich mehrere Arten ab** (Kleines und Reiches Thorium, Mithril und Echtsilber),
+jede mit eigenem Spawn im selben Pool. GatherMate2 speichert je gefundener Art einen eigenen Punkt. Würde jeder Punkt
+zählen, zählte so eine Stelle doppelt. Darum: **Punkte innerhalb von `SPOT` = 10 Yards sind eine Stelle** (GatherMate2
+speichert, wo der Spieler beim Abbau stand: bis 5 Yards neben dem Vorkommen, von zwei Seiten also bis 10 Yards
+auseinander; echte Stellen so nah sind selten, 261 der 3 182). Eine Stelle trägt ein Vorkommen zur Zeit; jede Art nach
+ihrem Anteil in den Zellen ringsum (`LD.goldMineFill` je Art; eine Art, die classic-db dort nicht hat, mit dem Mittel der
+anderen). **Seltene Arten:** GatherMate2 (`AddNodeChecked`, `rare_spawns`) speichert kein Silber neben Zinn oder Eisen,
+kein Gold neben Eisen oder Mithril, kein Echtsilber oder Dunkeleisen neben Mithril oder Thorium, und baut man dort die
+häufige Art ab, entfernt es sie. Eine Stelle bekommt sie zurück, wo classic-db sie ringsum hat (`M.RARE`; im Tooltip der
+Quellen gezählt). **Dungeons und Schlachtzüge** fallen weg (eigene Karten; Pfeil und Füllung gelten der offenen Welt).
+
+**Wie oft eine Stelle ein Vorkommen trägt** (`LD.goldMineFill`, `LG.Mining.Fill`): Jeder Spawn ist so oft da, wie sein
+Pool es zulässt (die Pool-Regel der Kreaturen: `max_limit` 1 nach `chance`, mehr `max_limit` / Mitglieder, 0 nie, mal der
+Anteil der Mutter); eine Stelle trägt die Summe ihrer Spawns, höchstens 1. Je Zelle von 200 Yards stehen die Stellen und
+ihre Summe; das Addon nimmt die Zelle einer Stelle und die acht um sie herum (600 × 600 Yards), wo classic-db keine Stelle
+hat den Mittelwert aller (0,24). Gemessen: 772 der 3 182 Stellen gleichzeitig gefüllt nach den Chancen des Kerns (eine
+erste Messung mit gleichen Anteilen je Pool-Mitglied gab 908 von rund 3 150, also 0,29: daher die Annahme 0,3); **Östliche Königreiche 0,17, Kalimdor 0,33**; die großen Pools der niedrigen Zonen (Alteracgebirge,
+Arathihochland, Dämmerwald) 0,14–0,20, die hohen Zonen höher (Winterquell 0,34, Tanaris 0,41, Azshara 0,48, ohne die
+Chancen). Eine feste Annahme (zuerst 0,3 für alle) hob Zonen mit vielen, aber dünn gefüllten Stellen nach vorn: Im
+Messlauf (unten) standen damit Alteracgebirge, Arathihochland und Vorgebirge des Hügellands vorn, mit der Füllung je
+Gegend Winterquell, Tanaris, Azshara und Un'Goro.
+
+**Der Wert einer Stelle** (`LG.Mining.BuildPoints`): `p` = Füllung × Anteil der Arten, die Ihr abbaut (über Eurer
+Fertigkeit oder unter `MIN_SHARE` = 10 % Eures besten Vorkommens: nicht abgebaut, sie kosten keine Zeit); `g` = Mittel
+ihres Werts je Vorkommen (`LG.Gold:MineValues`: jeder Abbauvorgang zu Euren Preisen wie bei Kreaturen, 1.3, mal den
+Vorgängen des Kerns); `t` = `MOUNT` 4 s (ab- und aufsitzen) + `OPEN` 4 s × Mittel der Vorgänge.
+
+**Die Runde** (`MiningLoops.lua`, aus GatherRoutes 0.2.0, `Tour.lua` und `Loops.lua`, Commit `e857bb9`, MIT): Stellen
+innerhalb von `MERGE` 25 Yards sind eine Station (Wert: die Summe der Stellen; GatherRoutes nimmt „mindestens eine trägt
+etwas“, weil seine Punkte Dubletten sein können, hier sind es schon Stellen). Je Zone Startpunkte, von denen eine Runde
+wächst (nächster Nachbar, 2-opt, Or-opt), durch alle Stationen in Reichweite, auch der Nachbarzonen desselben Kontinents
+(die Koordinaten sind Yards der Welt, `E.Waypoints.WorldPos`); Stationen bis `CORRIDOR` 35 Yards neben der Runde sind
+„Abstecher“. Die Länge kommt aus der gewählten Rundenzeit: kurz 3–5, mittel 6–10, lang 10–16 Minuten Reiten bei Eurem
+Tempo (zu Fuß 7, Reittier 60 % 11,2, 100 % 14 Yards/s; ab Stufe 40 ist 60 % der Standard), mal `PATH` 1,2 (Hügel, Bäume).
+Reichen die Stationen nicht für die kürzeste Länge, nimmt die Runde alle mit und heißt „kürzere Runde“. Je Zone bis zu
+3 Runden, in der Liste bis zu 30; eine Runde, die mehr als 30 % ihrer Stationen mit einer besseren teilt, fällt weg.
+Gruppen wie bei den Mobs (bis 15 % und bis 35 % unter der besten).
+
+**Gold pro Stunde** = Gold pro Runde × 3600 / max(Runde, Respawn 300 s); Runde = Reiten + Abbauen (`tt` der Stationen).
+Eine Runde unter 300 s bringt die Vorkommen eines Respawns, nicht einer Runde (der Tooltip sagt es).
+
+**Folgen und Karten:** „Start“ setzt den Waypoints-Pfeil auf die nächste Station (ohne Chatzeile und Ton beim Ankommen,
+`quiet`); ab `ADVANCE` 25 Yards springt er weiter, „Überspringen“ auch. Ein eigener Wegpunkt derselben Stelle bleibt
+(der Pfeil gehört nur der Route, `source = "mining"`). Weltkarte (Pin-Gruppe „Bergbauroute“, in jeder Detailstufe der
+Kartennotizen) und Minikarte (abgeschnitten am Rand, rund oder eckig) zeigen Runde und Stationen; „Karte“ zeigt eine Runde
+nur an. Geplant wird in Häppchen von `BUDGET` 6 ms je Frame, im Kampf nicht; auch das Zusammenfassen der Stationen, ihr
+Gitter, die Abstecher, das Sortieren in Reichweite und die Endliste halten an. Das Ergebnis bleibt, bis sich Vorkommen,
+Preise, die geplante Fertigkeit, Tempo oder Rundenlänge ändern; Stellen und Stationen bleiben bei anderem Tempo und
+anderer Rundenlänge. GatherMate2: ein Import, ein Aufräumen, ein Profil (`GatherMate2ConfigChanged`,
+`GatherMate2Cleanup`) plant 2 s später neu. Baut man ein bekanntes Vorkommen ab, schickt GatherMate2 „gelöscht“ und
+„hinzugefügt“; gezählt wird je Zone, was netto dazukommt oder wegfällt, und neu geplant ab `DRIFT` 20 davon oder beim
+nächsten Plan auf Wunsch (Seite geöffnet, Filter geändert). Scheitert ein Plan, sagt die Seite es (der Fehler geht
+an die Fehleranzeige).
+
+**Gemessen** (classic-db-Stellen als Ersatz für GatherMate2_Data: 6 103 Punkte, je Stelle einer je Art; Händlerpreise,
+Fertigkeit 300, Reittier 60 %, Runde mittel): 3 054 Stellen, 1 332 in den Routen, 1 722 unter 10 % (Kupfer, Zinn, Eisen …),
+Plan **2,3 s** Rechenzeit (Lua 5.1; im Spiel rund 380 Frames, der längste 6,6 ms), 30 Runden. Vorn: Alteracgebirge 13,8 g/h
+(Echtsilber, 54 Stationen bei Füllung 0,15), Winterquell 12,0 g/h (Echtsilber, Kleines und Reiches Thorium; 0,46),
+Tanaris mit Tausend Nadeln 11,6 g/h (Gold, Echtsilber, Mithril; 0,73), Tanaris mit Un'Goro 11,5 g/h (0,38), Azshara
+10,8 g/h (Reiches Thorium, Echtsilber, Mithril; 0,44). Bei Fertigkeit 260: 2 017 Stellen, 3,7 s; lange Runden bei 260:
+8,5 s, längster Frame 8 ms. Kurze Runden: 0,7 s, vorn 14,7 g/h. Eine andere Rundenlänge danach: 0,6 s (Stellen und
+Stationen bleiben). Mit Auktionspreisen für Thorium, Echtsilber und Edelsteine verschiebt sich das; das zeigt erst der
+eigene Scan. (Im Ersatz hat jede Stelle ihre seltenen Arten schon als Punkt; die Anteile je Zelle geben sie zusätzlich
+den häufigen Stellen ringsum, das hebt die Werte dort leicht.)
+
+**Offen:**
+
+- **Die Füllung ist die von classic-db.** Forever ist Blizzards Server; ob seine Pools so füllen, lässt sich aus
+  Client-Tabellen nicht ablesen (Tooltip: „Classic-Werte; WoW: Forever kann abweichen“). Ebenso der Respawn von 300 s.
+- **Vorkommen auf Forever lassen sich mehrmals abbauen, bis sie erschöpft sind** (wie im Kern); die Zahl der Vorgänge
+  ist die des Kerns mit Eurer Fertigkeit.
+- **Schweres Thoriumvorkommen:** Edelsteine unbekannt, gerechnet nur das Erz.
+- **GatherMate2s deutsche Menüs** („Import, Bergbau, Zusammenführen“) sind nicht im Spiel geprüft.
+- **Seltene Arten je Gegend, nicht je Stelle:** Die Anteile einer Zelle gelten für alle Stellen dort; ob gerade diese
+  Stelle Echtsilber tragen kann, sagt GatherMate2 nicht, weil es dort keins speichert.
+- Kein Pfad über Hindernisse (Berge, Wasser): `PATH` 1,2 ist eine Pauschale.
+
 ## 5. Prototyp
 
 **So nachrechnen** (seit Paket 1 und 2 mit den Werkzeugen des Repos; Momentaufnahme außerhalb des Repos):
@@ -750,8 +865,8 @@ Welt-Drops), fehlen dort aber.
 
 Reihenfolge so, dass jedes Paket für sich prüfbar ist und das nächste darauf steht. **Erledigt: Pakete 1 und 2**
 (2026-12-05, Branch `claude/goldguide-data`), **Paket 3** (2026-12-05, Branch `claude/goldguide-page`), **Paket 5**
-(2026-12-06, Branch `claude/goldguide-calibrate`), **Paket 6** (2026-12-06, Branch `claude/goldguide-fishing`); was anders kam
-als geplant, steht unter der Tabelle.
+(2026-12-06, Branch `claude/goldguide-calibrate`), **Paket 6** (2026-12-06, Branch `claude/goldguide-fishing`), **Paket 7**
+(2026-12-21, Branch `claude/practical-franklin-grt3nx`); was anders kam als geplant, steht unter der Tabelle.
 
 | # | Inhalt | Dateien | Tests | Annahme (fertig, wenn …) | Größe |
 |---|---|---|---|---|---|
@@ -761,6 +876,7 @@ als geplant, steht unter der Tabelle.
 | 4 | *(Entscheidung 9: nach Paket 3 entscheiden)* **Angebotszahl im Vollscan:** `n`/`q` je Tag im Auktions-Modul, Anzeige der Liquidität | `EldoUI/Modules/Auction.lua` | Tests des Speicherformats (alte Daten bleiben lesbar), Größe der SavedVariables | alte Preisdaten unverändert lesbar | klein–mittel |
 | 5 ✅ | **Eichen und daneben stellen:** Farming-Sitzungen je Zone neben der Schätzung; persönlicher Tempo-Faktor; `lv` in neuen Sitzungen; MobInfo-Hinweis bei abweichenden Drops | `Farming.lua` (ein Feld), `LootGuide/Gold.lua`, `UI/Pages/Gold.lua` | Tests: Faktor erst ab 3 Sitzungen, alte Sitzungen ohne `lv` zählen nicht für den Faktor | Schätzung und Messung stehen nebeneinander; Faktor nachvollziehbar im Tooltip | klein–mittel |
 | 6 ✅ | *(Entscheidung 7: ja, als letztes Paket, ohne Schwärme)* **Angeln:** `LD.goldFish` (Fang-Tabellen, Fertigkeit je Gebiet), Ansicht „Angeln“ mit Wert pro Fang × Erfolgschance × eigenen Würfen/h aus den gespeicherten Angel-Sitzungen | `gen/gold.py`, `export.py` (`AreaTable`), `Gold.lua`, `UI/Pages/Gold.lua`, `Fishing.lua` (Sitzungen speichern, Bonus), Forever-Overlay | Generator-Fixture; Lua-Tests der Rechnung, der Seite und der Sitzungen | Gebiete sortiert nach Wert pro Stunde mit eigener Wurfzahl; Abschnitte „Unter Eurer Fertigkeit“ und „Nichts Verkaufbares“ | klein–mittel |
+| 7 ✅ | *(Wunsch vom 2026-12-21, Abschnitt 4b)* **Bergbau:** Ansicht „Bergbau“ mit Runden durch die Vorkommen aus GatherMate2 und den eigenen Funden, Weltkarte, Minikarte, Pfeil | `gen/gold.py` (`goldMine`, `goldMineItems`, `goldMineFill`), `Gold.lua` (Vorkommen, Fertigkeit), `Mining.lua`, `MiningLoops.lua` (GatherRoutes, MIT), `MiningMap.lua`, `UI/Pages/GoldMining.lua`, `UI/Pages/Gold.lua`, `Waypoints` (`quiet`), `MapPins.lua` | Generator-Fixture; `test_mining.lua` (Rechnung, Stellen, Füllung, Planer, Folgen, Zeichnen, Zeit), `test_gold_page.lua` (Ansicht) | Runden nach Gold/h mit eigener Fertigkeit und Preisen; Pfeil und Karten folgen; nichts im Kampf | mittel–groß |
 
 
 **Paket 1, umgesetzt** (Commit „Gold farm guide data“):
@@ -1156,6 +1272,52 @@ Zahlen in Zeile, Tooltip und `ExplainFish`, der Schlüssel, die Häppchen, der a
   und haben jetzt Tests. **Gleichwertig:** `single_all` nach dem Angeln nicht zurücksetzen; die Kreaturen sind dann schon
   geschrieben. Das Zurücksetzen bleibt als Schutz, falls sich die Reihenfolge einmal ändert.
 
+**Paket 7, umgesetzt** (2026-12-21, Branch `claude/practical-franklin-grt3nx`): Bergbau wie in Abschnitt 4b. Abweichungen
+vom ersten Plan und was dabei auffiel:
+
+- **Daten aus GatherMate2 statt aus classic-db.** Der erste Plan nahm die Spawns von classic-db als Punkte. Der Nutzer
+  entschied für GatherMate2 (gepflegt, aktuell, mit Forevers eigenen Vorkommen); classic-db gibt nur noch, was ein
+  Vorkommen bringt (`LD.goldMine`) und wie oft seine Stellen gefüllt sind (`LD.goldMineFill`). Ohne GatherMate2 zählen
+  nur die eigenen Funde (Hinweis oben auf der Seite).
+- **Stellen und Füllung** (nach einem Messlauf mit den Stellen von classic-db als Ersatz): Zuerst zählte jeder Punkt mit
+  einer festen Füllung von 0,3; das zählte Stellen mehrerer Arten doppelt und hob Zonen mit vielen, dünn gefüllten
+  Stellen nach vorn (4b). Jetzt sind Punkte innerhalb von 10 Yards eine Stelle, ihre Füllung kommt je Gegend aus den
+  Pools, und eine Station zählt die Summe ihrer Stellen (GatherRoutes: die Chance auf mindestens eine).
+- **GatherRoutes** (`MiningLoops.lua`): Gold statt Erz je Minute, der Respawn als Grenze, `PATH`, die Nachbarzonen
+  (Startpunkte je Zone, Wachstum über alle Stationen in Reichweite), keine eigene Coroutine; dazu die „kürzere Runde“,
+  wenn die Stationen in Reichweite keine Runde der kürzesten Länge geben, und die Stationen nach Abstand zum Startpunkt
+  sortiert (halbiert die Zeit). Lizenz im Kopf der Datei und in `THIRD_PARTY_NOTICES.md`.
+- **Fertigkeit:** `E.PlainCall` gibt nur den ersten Wert zurück; `GetProfessions` und `GetProfessionInfo` brauchen alle.
+  `G:MineSkill` und das schon vorhandene `MyEnchanting` (Entzaubern mit dem aktuellen Charakter, Paket 2) nehmen jetzt
+  `E.PlainCallAll`; vorher fand `MyEnchanting` die eigene Verzauberkunst nie (die gespeicherten Charaktere zählten
+  weiter). Die Stand-ins der Tests geben jetzt wie das Original nur den ersten Wert.
+- **Waypoints:** `quiet` (keine Chatzeile, kein Ton beim Ankommen), damit 30 Stationen einer Runde nicht 30 Meldungen
+  geben; `MapPins.lua`: die Pin-Gruppe der Route in jeder Detailstufe.
+- **Daten:** `Gold.lua` 1 017 931 → 1 061 736 Bytes (+43 805: `goldMine` 21 Arten, `goldMineItems` 12 Items,
+  `goldMineFill` 1 380 Zellen mit den Arten je Zelle, `goldMineKinds` 10 Arten); `LD.version` „con-8“; die Pool-Regel ist
+  eine gemeinsame Funktion (`pool_share_fn`), die Kreaturen bleiben byte-gleich (`--check`: 0 Abweichungen).
+- **Gegenprüfung** (ein eigener Agent, vor dem PR): 11 Befunde und einige Kleinigkeiten, alle umgesetzt. Seltene Arten
+  fehlen in GatherMate2 neben den häufigen (jetzt die Arten je Zelle und `M.RARE`); Dungeons zählten mit; der erste
+  Frame dauerte bei 5 000 bis 24 000 Punkten 50 bis 340 ms (jetzt Haltepunkte überall, Stellen und Stationen gemerkt,
+  die Endliste mit gemerkten Mengen: 8,7 → 1,0 ms); jedes abgebaute Vorkommen plante neu (jetzt netto je Zone, `DRIFT`,
+  die Skill-Stufe); `GatherMate2Cleared` gibt es nicht (jetzt `ConfigChanged` und `Cleanup`); nach einem neuen Plan
+  erkannte die Seite die gefolgte Runde nicht mehr (jetzt `M.Same` über die Kennung); eine Vorschau beim Folgen zeigte
+  nichts (jetzt geht sie vor); die Minikarte zeichnete eine neue Runde erst beim Bewegen; ein gescheiterter Plan ließ die Seite warten;
+  Ausschalten ließ die Karten stehen; ohne Ticker lief eine Schleife im Kampf endlos; `MineOpens` mit `min` 0.
+  Eine zweite Gegenprüfung der Korrekturen fand drei Fehler, alle behoben: Die Skill-Stufe kannte Forevers Schweres
+  Thorium nicht (bei 300 fiel es weg; jetzt aus `byName`); `M.Same` hielt Runden anderer Länge vom selben Startpunkt für
+  dieselbe (die Kennung nennt jetzt Tempo und Länge); eine Vorschau beim Folgen verdeckte die gefolgte Runde und zeigte
+  deren Ziel auf fremden Stationen (jetzt „Karte“ auf der gefolgten Runde ohne Vorschau, eine Zeile zum Ausblenden, das
+  Ziel nur auf der gefolgten). Dazu: „ohne Stelle von classic-db“ zählt nur die Stellen der Routen, der Tooltip nennt
+  die Fertigkeit von jetzt, und jede Neuplanung auf Wunsch (Seite, Filter) zählt die neuen Vorkommen.
+- **Tests:** `test_generate.py` 806 (Vorkommen und ihre Stellen in der Fixture, die Arten je Zelle, zwei Spawns ohne Pool
+  an einer Stelle, ein Spawn zweier Arten, keine Mindest-Abbauvorgänge), `test_mining.lua` 188 (Abbauvorgänge, Wert,
+  Stellen mehrerer Arten, Füllung und Arten aus Zelle, Nachbarzellen und Mittel, seltene Arten zurück, Dungeons, echte
+  Füllungsdaten, Planer, Respawn-Grenze, Runde über die Zonengrenze, Häppchen und Kampf, Skill-Stufe, gemerkte Stellen,
+  gescheiterter Plan, C_Timer, Schlüssel, Folgen, Vorschau, `Same`, GatherMate2-Nachrichten, Zeichnen auf Welt- und
+  Minikarte, Zeit für 1 200 Punkte), `test_gold_page.lua` 351 (Ansicht Bergbau, Skill-Stufe im Tooltip, Start und Stopp,
+  Karte, Vorschau beim Folgen, neue Vorkommen und Import, ohne GatherMate2, ohne Bergbau, alte Daten), `test_gold.lua` 375.
+
 ### 6.2 Offene Fragen an den Nutzer
 
 *Beantwortet am 2026-12-05, siehe „Entscheidungen des Nutzers“ oben; die Fragen bleiben als Begründung stehen.*
@@ -1220,3 +1382,8 @@ Zahlen in Zeile, Tooltip und `ExplainFish`, der Schlüssel, die Häppchen, der a
 8. **Zone und Karte.** Die Zone eines Lagers kommt im Spiel aus der Karten-API (wie heute auf der Welt-Seite); Forever
    hat Karten, die Classic nicht hat (Mount Hyjal, Zephras-Insel, Riverglades u. a. in `UiMap`). Ob classic-db-Spawns
    dort liegen und erreichbar sind, ist **offen**.
+9. **Vorkommen auf Forever ≠ classic-db.** Wie oft eine Stelle gefüllt ist und wann ein Vorkommen wiederkommt, sind
+   Classic-Werte; Forevers Server kann anders füllen (Paket 7). Die Punkte selbst kommen aus GatherMate2 und sind die
+   echten; wo classic-db keine Stelle in der Nähe hat, gilt der Mittelwert. Auch welche Art eine Stelle trägt und wo die
+   seltenen Arten stehen, die GatherMate2 nicht speichert, kommt aus classic-db. Gegenmittel: Gruppen statt Plätze, die
+   Füllung im Tooltip, „Classic-Werte; WoW: Forever kann abweichen“.

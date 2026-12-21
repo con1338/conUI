@@ -274,7 +274,8 @@ end
 
 -- Add a waypoint. x and y are 0-1 map coordinates. opts: title, persistent
 -- (default true), silent, noArrow (don't point an existing arrow at it),
--- pinOnly (temporary map marker excluded from automatic arrow selection), source.
+-- pinOnly (temporary map marker excluded from automatic arrow selection), source,
+-- quiet (no chat line and no sound when it is reached: a route that moves on by itself).
 function M:Add(mapID, x, y, opts)
 	opts = opts or {}
 	-- Titles from other addons can be secret values: drop those.
@@ -313,7 +314,7 @@ function M:Add(mapID, x, y, opts)
 		uid = nextUid, mapID = mapID, x = x, y = y,
 		title = (opts.title and opts.title ~= "") and opts.title or nil,
 		persistent = opts.persistent ~= false and not opts.pinOnly, source = opts.source, pinOnly = opts.pinOnly or nil,
-		continent = continent, north = north, west = west,
+		continent = continent, north = north, west = west, quiet = opts.quiet or nil,
 	}
 	self.points[nextUid] = wp
 	self.order[#self.order + 1] = nextUid
@@ -734,8 +735,10 @@ end
 function M:Arrive(wp)
 	if self.arrived == wp.uid then return end
 	self.arrived = wp.uid
-	self:Say(L["Arrived at %s."]:format(Accent() .. (wp.title or FormatCoords(wp.x, wp.y)) .. "|r"))
-	if self.db.arrivalSound and self.db.arrivalSound ~= "none" then E:PlayMedia(self.db.arrivalSound) end
+	if not wp.quiet then
+		self:Say(L["Arrived at %s."]:format(Accent() .. (wp.title or FormatCoords(wp.x, wp.y)) .. "|r"))
+		if self.db.arrivalSound and self.db.arrivalSound ~= "none" then E:PlayMedia(self.db.arrivalSound) end
+	end
 	if self.db.clearOnArrival then
 		self:Remove(wp.uid, true)
 	elseif self.db.autoNext then

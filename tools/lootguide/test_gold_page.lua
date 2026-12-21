@@ -22,6 +22,10 @@
 -- tooltip blocks, the drop check on the creature page. Package 6: the
 -- Mobs | Fishing switch, the fishing head, lines, tooltip, the section under
 -- your skill, sessions, combat, older loot data and the time to open.
+-- Mining: the third view (speed, lap length, the veins line, loops from a
+-- stand-in GatherMate2 across two zones, a line and its tooltip, Start and
+-- Stop with the arrow, Map, new veins, without GatherMate2 or Mining, older
+-- loot data).
 local ROOT = (arg and arg[0] or ""):match("^(.-)tools/lootguide/") or "./"
 
 local passed, failed = 0, 0
@@ -1488,6 +1492,210 @@ do
 	fishing.active = false
 	wipe(sessions)
 	log.zones.Schlingendorntal = nil
+end
+
+---------------------------------------------------------------------------
+-- 23. Mining: the third view. The switch, the head (speed, lap length, the
+--     veins line), the loops from a stand-in GatherMate2 across two zones,
+--     a line and its tooltip, Start and Stop (the arrow, the line above the
+--     list), Map, the filters kept, without GatherMate2, without Mining,
+--     older loot data; the mob view unchanged
+---------------------------------------------------------------------------
+do
+	local M = LG.Mining
+	-- Two zones of 4000 x 4000 yards side by side on continent 1 (1500 west of 1501).
+	local ZONES = { [1500] = 0, [1501] = -4000 }
+	C_Map.GetWorldPosFromMapPos = function(mapID, vector)
+		local west = ZONES[mapID]
+		if not west then return nil end
+		local north, westPos = 4000 - vector.y * 4000, west - vector.x * 4000
+		return 1, { GetXY = function() return north, westPos end }
+	end
+	-- Mining 280.
+	local professions, professionInfo = GetProfessions, GetProfessionInfo
+	local hasMining = true
+	GetProfessions = function() if hasMining then return 1 end end
+	GetProfessionInfo = function() return "Bergbau", 0, 280, 300, 0, 0, 186, 0 end
+	-- GatherMate2: Rich Thorium on both sides of the border, Small Thorium far away.
+	local nodes = { [1500] = {}, [1501] = {} }
+	local function Node(zone, x, y, id)
+		nodes[zone][math.floor(x * 10000 + 0.5) * 1000000 + math.floor(y * 10000 + 0.5) * 100] = id
+	end
+	local function Ring(zone, cx, cy, n, r, id)
+		for i = 1, n do Node(zone, cx + r * math.cos(2 * math.pi * i / n), cy + r * math.sin(2 * math.pi * i / n), id) end
+	end
+	Ring(1500, 0.9, 0.5, 8, 0.05, 215)
+	Ring(1501, 0.08, 0.5, 8, 0.05, 215)
+	Ring(1500, 0.2, 0.2, 10, 0.08, 214)
+	local gatherMate = { gmdbs = { Mining = { __gm2_base_storage = nodes } } }
+	function gatherMate:GetNodesForZone(zone, nodeType) return pairs(nodeType == "Mining" and nodes[zone] or {}) end
+	GatherMate2 = gatherMate
+	local opened
+	local openWorldMapAt = LG.OpenWorldMapAt
+	LG.OpenWorldMapAt = function(_, mapID) opened = mapID return true end
+	local function Plan()
+		for _ = 1, 100000 do
+			if M:Status() == "idle" then break end
+			M.Step()
+		end
+		World.RunTimers(30)
+	end
+	M:Invalidate()
+	G:Invalidate()
+	GP.Forget()
+	World.RunTimers(30)
+	page.flow.scroll.GetHeight = function() return 100000 end
+	local mobsBefore = Show() and page.result and #page.result.entries
+	-- The switch
+	wipe(texts)
+	page.mineView:GetScript("OnClick")(page.mineView)
+	World.RunTimers(30)
+	Is(LG:UI().gold.view, "mine", "the switch is kept per character")
+	Check(page.mineView.on and not page.mobsView.on and not page.fishView.on, "the switch shows Mining")
+	Check(not page.level:IsShown() and not page.elite:IsShown() and not page.disenchant:IsShown()
+		and not page.paceToggle:IsShown(), "the mob filters and disenchanting hide")
+	Check(page.mineSpeed:IsShown() and page.mineLength:IsShown(), "speed and lap length show")
+	Is(Plain(page.mineSpeed.text:GetText()), "Reittier (60 %)", "level 42: the 60 % mount")
+	Is(Plain(page.mineLength.text:GetText()), "Runde 6–10 Min.", "a medium lap by default")
+	Check(page.computing and Find("Die Routen werden geplant"), "planning: the progress line")
+	Plan()
+	local result = page.result
+	Check(result and result.kind == "mine" and #result.entries >= 1, "the loops (" .. (result and #result.entries or 0) .. ")")
+	Is(result and result.skill, 275, "your mining skill 280, planned for Rich Thorium's 275")
+	Is(result and result.liveSkill, 280, "... and the live one")
+	Is(Plain(page.pace.text:GetText()), "Vorkommen: 26 aus GatherMate2 · 0 eigene", "the veins line")
+	Check(Find("Eure Fertigkeit: 280") ~= nil, "the skill line")
+	local row = page.drawn[1]
+	Check(row and row.texts and row.texts.title:find("Testzone 1500", 1, true) and row.texts.title:find("+ Testzone 1501", 1, true),
+		"the best loop crosses into the next zone: " .. Plain(row and row.texts and row.texts.title or "?"))
+	Check(row and row.texts.kill:find("/Runde · %d+ Stationen · [%d,]+ Vorkommen") ~= nil, "the line: lap, stops, veins: " .. Plain(row and row.texts.kill or "?"))
+	Check(row and Plain(row.texts.gph):find("^≈ .+/h$") ~= nil, "the line: gold per hour")
+	Check(row and Plain(row.texts.parts):find("Thorium") ~= nil, "the line: the veins of a lap: " .. Plain(row and row.texts.parts or "?"))
+	Is(Plain(row and row.start:GetText()), "Start", "the Start button")
+	local tip = {}
+	for _, line in ipairs(LG.GoldMine.TipLines(row.entry, result)) do tip[#tip + 1] = Plain(line.left) .. (line.right and ("  =>  " .. Plain(line.right)) or "") end
+	local tipText = table.concat(tip, "\n")
+	Check(tipText:find("– die Rechnung", 1, true) and tipText:find("pro Runde", 1, true) and tipText:find("Rundweg", 1, true)
+		and tipText:find("Zonen nach Gold", 1, true) and tipText:find("Classic-Werte", 1, true), "the tooltip:\n" .. tipText)
+	Check(tipText:find("Geplant für Fertigkeit 275, die höchste Anforderung eines Vorkommens bei Eurer 280", 1, true) ~= nil,
+		"the tooltip: the skill planned for and yours")
+	-- Start: the arrow, the line above the list
+	local W = E.Waypoints
+	-- (the list draws again: its lines are taken from the pool anew)
+	local best = row.entry
+	row.start:GetScript("OnClick")(row.start)
+	World.RunTimers(30)
+	Check(M:Active() == best, "Start follows the loop")
+	local _, index = M:Active()
+	Check(Find("Aktiv: Testzone 1500") ~= nil, "the line above the list names the loop")
+	Check(Find(("Bergbau %d/%d: "):format(index or 0, #best.stops)) ~= nil, "... and the next stop")
+	local arrowUid = W and W.active and W.arrowUid
+	if W and W.active then
+		local point = arrowUid and W:Get(arrowUid)
+		Check(point and tostring(point.title or ""):find("^Bergbau ") ~= nil and point.persistent == false and point.quiet,
+			"the arrow points at the stop: a quiet waypoint, not saved")
+	else
+		Check(Find("Das Modul Wegpunkte ist aus") ~= nil, "the Waypoints module off: the note")
+	end
+	local again = page.drawn[1]
+	Check(again and again.entry == best, "the followed loop is still first")
+	Is(Plain(again and again.start:GetText()), "Stopp", "the followed loop's button stops it")
+	Check(again and Plain(again.texts.notes):find("aktiv", 1, true) ~= nil, "... and its note says so")
+	wipe(texts)
+	again.start:GetScript("OnClick")(again.start)
+	World.RunTimers(30)
+	Is(M:Active(), nil, "Stop ends it")
+	Check(not arrowUid or W:Get(arrowUid) == nil, "... and takes its waypoint away")
+	Check(not Find("Aktiv: "), "the line above the list goes")
+	-- Map: shown on the maps, the world map at its zone
+	wipe(texts)
+	local first = page.drawn[1]
+	local shown = first.entry
+	first.map:GetScript("OnClick")(first.map)
+	World.RunTimers(30)
+	Check(M:Shown() == shown and M:Active() == nil, "Map shows the loop without following it")
+	Is(opened, 1500, "... and opens the world map at its zone")
+	Check(Find("Auf den Karten: Testzone 1500") ~= nil, "the line above the list: on the maps")
+	M:Preview(nil)
+	World.RunTimers(30)
+	-- Following one loop and showing another: the line to hide it; Map on the followed one shows it again
+	local other = page.drawn[2]
+	if other then
+		M:Start(shown)
+		World.RunTimers(30)
+		wipe(texts)
+		local otherRow = page.drawn[2]
+		local otherEntry = otherRow.entry   -- (the rows are taken anew when the list draws again)
+		otherRow.map:GetScript("OnClick")(otherRow.map)
+		World.RunTimers(30)
+		Check(M:Shown() == otherEntry and M.Same(M:Active(), shown), "following one, Map on another: that one on the maps")
+		Check(Find("Aktiv: ") ~= nil and Find("Auf den Karten: ") ~= nil, "... both lines above the list (Hide for the other)")
+		local followedRow
+		for _, row in ipairs(page.drawn) do if M.Same(row.entry, shown) then followedRow = row end end
+		followedRow.map:GetScript("OnClick")(followedRow.map)
+		World.RunTimers(30)
+		Check(M.Same(M:Shown(), shown), "Map on the followed loop: it is on the maps again")
+		M:Stop()
+		World.RunTimers(30)
+	end
+	-- The filters: kept, a new plan
+	page:SetFilter("mineSpeed", "foot")
+	World.RunTimers(30)
+	Plan()
+	Is(LG:UI().gold.mineSpeed, "foot", "the speed is kept per character")
+	Is(Plain(page.mineSpeed.text:GetText()), "Zu Fuß", "the speed's label")
+	Check(page.result and page.result.speed == "foot" and page.result ~= result, "on foot: a new plan")
+	page:SetFilter("mineSpeed", nil)
+	World.RunTimers(30)
+	Plan()
+	-- A new vein in GatherMate2 (its message): it waits for more, or for the page shown next
+	local before = page.result
+	Node(1500, 0.5, 0.5, 215)
+	M.VeinsChanged(false, 1500, 1)
+	World.RunTimers(30)
+	Plan()
+	Is(page.result, before, "a new vein in GatherMate2: the list stays")
+	Show()
+	Plan()
+	Check(page.result and page.result ~= before and page.result.sources.gatherMate == 27, "... the page shown: planned with it")
+	-- An import into GatherMate2: planned again at once
+	before = page.result
+	Node(1500, 0.52, 0.5, 215)
+	M.VeinsChanged(true)
+	World.RunTimers(30)
+	Plan()
+	Check(page.result and page.result ~= before and page.result.sources.gatherMate == 28, "an import: planned again")
+	-- Without GatherMate2
+	GatherMate2 = nil
+	M:Invalidate()
+	World.RunTimers(30)
+	Plan()
+	Check(Find("GatherMate2 ist nicht geladen") ~= nil and Find("Keine Route") ~= nil, "without GatherMate2: the note, no route")
+	Is(Plain(page.pace.text:GetText()), "Vorkommen: GatherMate2 nicht geladen · 0 eigene", "... and the veins line")
+	GatherMate2 = gatherMate
+	-- Without Mining
+	hasMining = false
+	Show()
+	Plan()
+	Check(page.result and page.result.noSkill and Find("Ihr habt Bergbau nicht gelernt") ~= nil, "without Mining: the hint")
+	hasMining = true
+	-- Older loot data without the veins
+	local goldMine = LD.goldMine
+	LD.goldMine = nil
+	Show()
+	Check(Find("Bergbau braucht EldoUI_LootData con-8") ~= nil, "older loot data: the hint")
+	LD.goldMine = goldMine
+	G:Invalidate()
+	-- Back to the mobs
+	page.mobsView:GetScript("OnClick")(page.mobsView)
+	World.RunTimers(30)
+	Is(LG:UI().gold.view, "mobs", "back to the mobs: kept")
+	Check(page.result and page.result.kind == nil and #page.result.entries == mobsBefore, "the mob view is as before")
+	Check(page.disenchant:IsShown() and not page.mineSpeed:IsShown(), "the mob filters again")
+	GatherMate2 = nil
+	GetProfessions, GetProfessionInfo = professions, professionInfo
+	LG.OpenWorldMapAt = openWorldMapAt
+	C_Map.GetWorldPosFromMapPos = nil
 end
 
 Is(#World.errors, 0, "no Lua errors in the offline game")
