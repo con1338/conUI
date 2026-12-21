@@ -108,8 +108,16 @@ python3 tools/forever/test_generate.py                           # Tests, ohne N
 Mit Build 1.60.1.71139 schreiben sie die Dateien byte-genau so, wie EldoUI sie geliefert hat; nur die erste Zeile
 nennt jetzt `tools/forever/generate.py`. Die Regeln stehen jeweils oben im Generator.
 
-**Stand:** alle zehn Dateien aus Build **1.60.1.71427** (Issue #61; `--check --build 1.60.1.71427`: 0 von 10).
-Gegenüber 1.60.1.71346 ändert sich außer der Build-Nummer: `ItemOverlay.lua` (10443 „Singed Letter“ hat Bindung 4,
+**Stand:** alle zehn Dateien aus Build **1.60.1.71542** (Issue #66; `--check --build 1.60.1.71542`: 0 von 10).
+Gegenüber 1.60.1.71427 ändert sich außer der Build-Nummer nur die Gegenstandsstufe: `PvPRewards.lua` (292
+„Premier“-Rangbelohnungen haben 68 statt 65, die 60 Brust-, Bein- und Robenteile darunter 70) und
+`ForeverFactions.lua` (die vier „Warden's Signet“ der Watchers, 275981 bis 275984, 70 statt 65). Die übrigen acht
+Dateien bleiben bis auf die Build-Nummer gleich. Was der Build sonst an Items ändert, führt keine Datei: die neuen
+Werteverteilungen (`StatPercentEditor`) von 44 Premier-Waffen, -Schilden und -Nebenhänden und einem Warden's Signet, 21524 und 21525 „Red/Green Winter Hat“ (neu in
+`ItemSparse`, Unterklasse 5 kosmetisch statt 1), die Kennzeichen von 13086 „Reins of the Winterspring Frostsaber“ und
+16885 „Heavy Junkbox“.
+
+Davor, 1.60.1.71427 (Issue #61), gegenüber 1.60.1.71346: `ItemOverlay.lua` (10443 „Singed Letter“ hat Bindung 4,
 Questgegenstand, statt 1; 15741 „Pattern: Stormshroud Pants“ und 18652 „Schematic: Gyrofreeze Ice Reflector“ sind
 beim Aufheben gebunden, Bindung 1 statt 0) und `ForeverQuestStarters.lua` (die sechs „Letter of Recommendation“
 268605 bis 268610, Alchemy bis Tailoring, beginnen die Quests 95356 bis 95361). `ForeverGold.lua` bleibt bis auf die
@@ -121,7 +129,24 @@ neuen Karten Hyjal Summit (2981) und The Barrow Deeps (3052) sind Raids (`Instan
 nimmt sie nicht auf (siehe „Bekannte Eigenheiten“). Item 10575 „Black Dragonflight Molt“ hat `Flags_0` 2048 (0x800,
 Gruppenbeute: jeder in der Gruppe kann es looten); das liest kein Generator und keine Datei.
 
-Von Hand nachgezogen für 1.60.1.71427 (Issue #61), weil `EldoUI/Data/Forever.lua` keinen Generator im Repo hat:
+Von Hand nachgezogen für 1.60.1.71542 (Issue #66), weil `EldoUI/Data/Forever.lua` keinen Generator im Repo hat:
+`SpellReagents` senkt die Zutaten von 26 Alchemierezepten (33 Mengen kleiner, keine größer, 5 Zutaten getauscht). 17
+davon stehen mit ganzer Liste in `crafts` (Forevers eigene Elixiere und Tränke 1244421 bis 1251747) und nennen als
+Quelle jetzt 1.60.1.71542; fünf davon (Elixir of the Owl, Elixir of Sages, Major Spellblasting, Major Frenzy und
+Major Mender's Potion) nehmen Crystal Vial (8925) statt Imbued Vial (18256). Die übrigen neun sind Classic-Rezepte aus
+`Recipes.lua` ohne Zeile in `crafts`: Elixir of Shadow Power, Mighty Rage Potion, Superior Mana Potion, Greater Arcane
+Elixir, Major Mana Potion und die vier Flasks (20 statt 30 vom Kraut, 6 statt 10 von der zweiten Zutat). Sie bekommen
+je eine Zeile, die nur die geänderten Mengen setzt (`reagents`, `result`, `source`, so wie die Zeilen aus Blizzards
+Hotfix vom 11. November); der Loot Guide legt sie über die Classic-Liste (`DecodeCraft` in
+`Modules/LootGuide/Data.lua`), `entries` zählt 1047 statt 1038. Damit stimmen alle 843 Zutatenlisten mit 71542 überein,
+so wie der Loot Guide sie liest (823 ganze Listen; 20 setzen nur Mengen eines Classic-Rezepts). Die übrigen Eingaben von `crafts`
+sind für ihre Rezepte gleich; `SkillLineAbility` ändert nur die Kategorie von 23703 (ein Classic-Rezept ohne Zeile).
+`ItemSparse` bindet acht Kochrezepte (250174 bis 250189) und Formula: Enchant Bracer - Agility (249488) nicht mehr
+(`Bonding` 0 statt 1) und gibt neun Kochrezepten 5 Silber Händlerpreis; das führt `crafts` nicht. Nicht von diesem
+Build: 64 weitere Classic-Rezepte haben bei Forever andere Mengen und 45 andere Zutaten als `Recipes.lua` (in
+1.60.1.70888, dem Build von EldoUIs Datei, schon 64 und 46); EldoUIs Datei hatte für sie keine Zeile, sie bleiben so.
+
+Von Hand nachgezogen für 1.60.1.71427 (Issue #61):
 `SpellReagents` senkt die Zutaten von 179 der 806 Rezepte in `crafts` (100 Schneiderei, 35 Lederverarbeitung, 32
 Schmiedekunst, 10 Verzauberkunst, 2 Ingenieurskunst; 335 Mengen kleiner, 31 Zutaten gestrichen, keine Menge größer,
 etwa Officer's Sabatons 12
@@ -138,7 +163,23 @@ Ergebnissen (der Rezepte 1306520 bis 1306545) und den Preis von Felblood Soul Ba
 letzte der 180 gemeldeten Zeilen, 18405 Runecloth Bag, ist ein Classic-Rezept: 71427 streicht seine zwei Farbstoffe,
 Forever verlangt jetzt dieselben Zutaten wie die Loot-Daten.
 
-Ebenfalls für 1.60.1.71427 von Hand geprüft: Keine Trait-Tabelle ändert sich (alle 16, die der Build hat, dazu `Curve`
+Ebenfalls für 1.60.1.71542 von Hand geprüft: `TraitNodeEntry` ändert einen Knoten des Talentplaners, Iron Will
+(113570, Krieger) hat 3 statt 5 Ränge. `ForeverData.lua` folgt und nennt jetzt 1.60.1.71542; der Planer vergleicht
+Zauber und Ränge jedes Knotens eines Links mit dem Spiel (`C.VerifiedRanks`) und hätte jeden Link mit Iron Will
+abgelehnt. Damit stimmen alle 467 Knoten mit 71542 überein; die Plätze in `Forever.lua` bleiben (`TraitNode`,
+`TraitNodeXTraitNodeEntry`, `TraitTree`, `TraitEdge`, `TraitCond`, `TraitNodeGroup` und `TraitDefinition` sind
+gleich). `TraitDefinitionEffectPoints` und `CurvePoint` ändern Werte von Illumination, Tidal Focus, Iron Will,
+Purification und Enrage; keins davon spielt die Kampfsimulation. Sie spielt Mortal Strike: Alle vier Ränge (12294,
+21551, 21552, 21553) haben eine neue Wirkung 2, 150 % Waffenschaden (vorher 100 %), und die Beschreibung nennt sie zuerst
+(„deals 150% weapon damage plus 160“). `Data.lua` gibt der Fähigkeit `mult = 1.5` und liest den Bonus nach der
+Prozentzahl (`afterPercent`, wie Backstab), nicht die erste Zahl; `tools/lootsim/test_forever_values.lua` prüft beides.
+Die Wirkung steht hinter dem festen Bonus wie bei Backstab, Ambush und Shred; ob der Server auch die 160 mit 1,5
+malnimmt, sagt die Tabelle nicht, die Simulation folgt wie bei diesen der Beschreibung. Sonst ändert der Build nur
+Zauber, die die Simulation nicht spielt: Drain Life (Ränge 1 bis 5 mehr Schaden je Tick) und Holy Shock (doppelte
+Heilung) stehen in `D.NOT_SIMULATED`, die anderen geänderten Talentzauber (Power Infusion, Winter's Chill, Enrage, Purification, Infusion
+of Light, Spearing Strike, Ice Barrier, Soul Warding, Riptide, Oath of Light) führt der Planer nur mit Zauber und Rängen.
+
+Für 1.60.1.71427 von Hand geprüft: Keine Trait-Tabelle ändert sich (alle 16, die der Build hat, dazu `Curve`
 und `CurvePoint`, sind byte-gleich mit 71346), und die 467 Knoten des Talentplaners stimmen mit 71427 überein. Kein
 Zauber der Kampfsimulation oder des Talentplaners (alle Ränge nach Namen, auch Procs und Auren) ändert `SpellEffect`,
 `SpellMisc`, `SpellCooldowns`, `SpellPower`, `SpellCategories`, `SpellLevels` oder `SpellAuraOptions`; die geänderten
@@ -250,7 +291,8 @@ noch in keiner Datei stehen. Scheitert ein Generator an dem Build oder warnt er,
   `EldoUI/Data/Forever.lua` (aus Spielermeldungen) und die übrigen Dateien, deren Kopf einen anderen Generator
   nennt, haben noch keinen eigenen: Deren Generatoren gehören zu EldoUI und sind nicht veröffentlicht.
   Meldet der Wächter Zeilen daraus (bei `Forever.lua` etwa Rezepte über `SpellReagents`), werden sie von Hand
-  nachgezogen, mit dem Build als Quelle; so bei 1.60.1.71309 zwei Kochrezepte und bei 1.60.1.71427 179 Rezepte
+  nachgezogen, mit dem Build als Quelle; so bei 1.60.1.71309 zwei Kochrezepte, bei 1.60.1.71427 179 Rezepte und bei
+  1.60.1.71542 26 Alchemierezepte
   (siehe „Stand“).
 - Die Loot-Daten (`EldoUI_LootData`) haben seit Stufe 3 einen eigenen Generator, `tools/lootdata/generate.py`
   ([`tools/lootdata/README.md`](../lootdata/README.md)). Sie sind Classic-Werte aus cmangos/classic-db; ein
@@ -262,7 +304,7 @@ noch in keiner Datei stehen. Scheitert ein Generator an dem Build oder warnt er,
   `--only item_overlay,gold_overlay --check` nach jedem Neubau mit.
 - Die Talentbäume (`TraitNode`, `TraitNodeEntry`, `TraitDefinition` …) beobachtet der Wächter nicht; geänderte
   Talent-Zauber meldet er über `Spell` und `SpellEffect`. Die Knoten des Talentplaners werden bei jedem Build mit
-  Trait-Änderungen von Hand gegen die Tabellen geprüft (zuletzt 1.60.1.71427, siehe „Stand“).
+  Trait-Änderungen von Hand gegen die Tabellen geprüft (zuletzt 1.60.1.71542, siehe „Stand“).
 - Eine neue Datendatei oder ein neuer Hook braucht keine Pflege: `refs.py` liest Code und Daten bei jedem Lauf neu.
   Ein neuer *Typ* von Datendatei gehört in `DATA` in `refs.py`, eine neue Tabelle in `TABLES` in
   `watch_forever.py`. Ein Test prüft, dass jede Datei aus `DATA` existiert.

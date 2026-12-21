@@ -6,6 +6,18 @@ The in-game **What's New** page (`/eui whatsnew`) shows the highlights of each v
 
 ## [Unreleased]
 
+### Loot Guide
+
+#### Improved
+
+- WoW: Forever's own data is from build 1.60.1.71542 (it was 1.60.1.71427). 26 Alchemy recipes ask for fewer reagents in the reagent-for tooltip and the profession planner: the four flasks take 20 instead of 30 of their herb and 6 instead of 10 of their second reagent (Flask of the Titans 20 Gromsblood and 6 Stonescale Oil), Major Mana Potion, Superior Mana Potion, Greater Arcane Elixir, Mighty Rage Potion, Elixir of Shadow Power and 17 of Forever's own elixirs and potions take one or two less of a reagent, and five of those (Elixir of the Owl, Elixir of Sages, Major Spellblasting Potion, Major Frenzy Potion and Major Mender's Potion) take a Crystal Vial instead of an Imbued Vial. The Premier rank rewards are item level 68 instead of 65 (their chest, leg and robe pieces 70), and The Watchers' four Warden's Signets item level 70 instead of 65. The gear simulator plays Mortal Strike with this build's 150 % weapon damage (it counted 100 %) and reads its bonus damage after the percent.
+
+### Talents and spells
+
+#### Fixed
+
+- Talent Planner: Iron Will has 3 ranks on WoW: Forever since build 1.60.1.71542 (it had 5), so a calculator link that takes Iron Will is read again instead of being turned down as a link for a different talent tree.
+
 ## [0.7.5] - 2026-12-17
 
 ### General
