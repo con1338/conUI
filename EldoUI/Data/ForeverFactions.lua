@@ -6,11 +6,11 @@
 -- items: "name|quality|class|subclass|slot|itemLevel|reqLevel|classMask|side|set|faction:standing"
 -- (standing 0 Hated .. 7 Exalted). The battleground reputations' rewards are in
 -- Data/PvPRewards.lua. Names, standings and bars on screen come from the game.
--- Client tables of WoW: Forever 1.60.1.71427.
+-- Client tables of WoW: Forever 1.60.1.71542.
 local _, E = ...
 
 E.foreverFactions = {
-	build = "1.60.1.71427",
+	build = "1.60.1.71542",
 	factions = {
 		{ 2586, "A", nil, "Azeroth Commerce Authority" },
 		{ 2587, "H", nil, "Durotar Supply and Logistics" },
@@ -49,10 +49,10 @@ E.foreverFactions = {
 		[275977] = "Watcher's Signet of Brilliance|4|4|0|11|60|60||||2819:6",
 		[275979] = "Watcher's Signet of Resolve|4|4|0|11|60|60||||2819:6",
 		[275980] = "Watcher's Signet of Vigilance|4|4|0|11|60|60||||2819:6",
-		[275981] = "Warden's Signet of Ferocity|4|4|0|11|65|60||||2819:7",
-		[275982] = "Warden's Signet of Brilliance|4|4|0|11|65|60||||2819:7",
-		[275983] = "Warden's Signet of Resolve|4|4|0|11|65|60||||2819:7",
-		[275984] = "Warden's Signet of Vigilance|4|4|0|11|65|60||||2819:7",
+		[275981] = "Warden's Signet of Ferocity|4|4|0|11|70|60||||2819:7",
+		[275982] = "Warden's Signet of Brilliance|4|4|0|11|70|60||||2819:7",
+		[275983] = "Warden's Signet of Resolve|4|4|0|11|70|60||||2819:7",
+		[275984] = "Warden's Signet of Vigilance|4|4|0|11|70|60||||2819:7",
 		[276199] = "Haughty Fellow's Monocle|3|4|5|1|1|1||||2827:6",
 		[276200] = "Crawler's Clackers|2|4|4|10|45|40||||2827:4",
 		[276201] = "Misplaced Pantaloons|2|4|3|7|45|40||||2827:4",

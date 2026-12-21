@@ -85,6 +85,8 @@ function Reader.ParseSpell(def, text, level)
 		values.apPct = nums[nums.percentIndex]
 	elseif parse == "afterPercent" and nums.afterPercent then
 		values.bonus = nums[nums.afterPercent]
+		-- The description gives the bonus before the weapon share multiplies it (Mortal Strike).
+		if def.multBonus then values.bonus = values.bonus * (def.mult or 1) end
 	elseif parse == "perTick" and nums[1] then
 		values.min = nums[1] * (def.ticks or 1)
 		values.max = values.min

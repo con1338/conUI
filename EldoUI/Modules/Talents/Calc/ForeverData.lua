@@ -1,5 +1,5 @@
 -- EldoUI Talent Planner: visible Forever class nodes and rank limits.
--- WoW: Forever build 1.60.1.71309.
+-- WoW: Forever build 1.60.1.71542.
 local _, E = ...
 
 -- Tree ID, node ID, spell ID and current maximum rank.
@@ -179,6 +179,6 @@ E.Talents.Calc.ForeverNodes = {
 		[105975] = {12297, 5}, [105976] = {12298, 5}, [105977] = {1310315, 2},
 		[105978] = {20500, 2}, [110524] = {1289682, 2}, [110856] = {12792, 3},
 		[110857] = {1323964, 5}, [110858] = {12862, 2}, [113569] = {1323967, 2},
-		[113570] = {12962, 5}, [113636] = {1329555, 1},
+		[113570] = {12962, 3}, [113636] = {1329555, 1},
 	},
 }

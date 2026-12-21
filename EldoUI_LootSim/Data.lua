@@ -19,6 +19,9 @@
 --             with a dagger in the main hand), normalized = uses the
 --             normalized weapon speed
 --   bonus     flat damage on top of the weapon; apPct = percent of attack power
+--   multBonus the weapon share multiplies the bonus too, but the description
+--             gives it unmultiplied: the reader multiplies what it reads
+--             (bonus itself, the fallback, is the multiplied value)
 --   min, max  damage of a spell (dot: total over the duration)
 --   cost      rage, energy or mana; cd = cooldown, cast = cast time (s)
 --   parse     how the description gives the numbers: "range" (x to y),
@@ -65,7 +68,12 @@ D.SPEEDS = { smooth = 4, fast = 8, turbo = 16 }
 D.SPELLS = {
 	WARRIOR = {
 		heroicStrike = { id = 78, kind = "queue", school = "physical", bonus = 157, cost = 15, parse = "first" },
-		mortalStrike = { id = 12294, kind = "melee", school = "physical", weapon = true, normalized = true, bonus = 160, cost = 30, cd = 6, parse = "first" },
+		-- Client tables 1.60.1.71542: every rank (12294, 21551, 21552, 21553) has a new effect 2, 150 % weapon
+		-- damage (100 % before), after the flat bonus (effect 1, 160 at rank 4), as Backstab, Ambush and Shred have it.
+		-- Classic Era's descriptions of those give the bonus times the share (Backstab 150 x 1.5 = "plus 225"), so
+		-- the game deals 150 % of weapon damage plus the bonus: 1.5 x (weapon + 160). Forever's new description
+		-- gives the bonus unmultiplied after the percent ("deals 150% weapon damage plus 160"), hence multBonus.
+		mortalStrike = { id = 12294, kind = "melee", school = "physical", weapon = true, normalized = true, mult = 1.5, multBonus = true, bonus = 240, cost = 30, cd = 6, parse = "afterPercent" },
 		bloodthirst = { id = 23881, kind = "melee", school = "physical", apPct = 45, cost = 30, cd = 6, parse = "percent" },
 		whirlwind = { id = 1680, kind = "melee", school = "physical", weapon = true, normalized = true, cost = 25, cd = 10 },
 		overpower = { id = 7384, kind = "melee", school = "physical", weapon = true, normalized = true, bonus = 35, cost = 5, cd = 5, noDodge = true, afterDodge = true, parse = "first" },
