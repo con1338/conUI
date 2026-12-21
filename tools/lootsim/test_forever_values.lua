@@ -1,4 +1,4 @@
--- Offline test: the Loot Sim's WoW: Forever values from builds 1.60.1.71346 and 1.60.1.71427.
+-- Offline test: the Loot Sim's WoW: Forever values from builds 1.60.1.71346, 1.60.1.71427 and 1.60.1.71542.
 -- Run from the repository root:
 --   lua5.1 tools/lootsim/test_forever_values.lua
 -- The build changed three talents and abilities the sim plays (issue #49):
@@ -11,6 +11,9 @@
 -- Hemorrhage's damage while other weapons and other abilities keep their share.
 -- Build 1.60.1.71427 (issue #61) changes the description of Life Tap: its health leaves out Improved Life Tap, its
 -- mana keeps it. The sim reads the health and adds the talent once (20 % at 2/2, not 44 %).
+-- Build 1.60.1.71542 (issue #66) gives every rank of Mortal Strike (12294, 21551, 21552, 21553) a new effect, 150 %
+-- weapon damage (100 % before), and names it first in the description: "deals 150% weapon damage plus 160". The sim
+-- plays the share (mult) and reads the bonus after the percent, not the first number (that would be the 150).
 local ROOT = (arg and arg[0] or ""):match("^(.-)tools/lootsim/") or "./"
 
 local passed, failed = 0, 0
@@ -87,6 +90,34 @@ local function Tapped(rank)
 end
 Near(Tapped(0), 520, "Life Tap without the talent: 520 mana")
 Near(Tapped(2), 624, "Life Tap with Improved Life Tap 2/2: 624 mana, the talent once")
+
+-- Mortal Strike since 1.60.1.71542: the game's description of the top rank (21553) and of rank 2 (21551).
+local ms = D.SPELLS.WARRIOR.mortalStrike
+Near(ms.mult, 1.5, "Mortal Strike: 150 % weapon damage")
+local read = Reader.ParseSpell(ms, "A vicious strike that deals 150% weapon damage plus 160 and wounds the target, "
+	.. "reducing the effectiveness of any healing by 50% for 10 sec.", 60)
+Near(read.bonus, 160, "Mortal Strike rank 4: the bonus after the percent, not the 150")
+Check(read.parsed == true, "Mortal Strike rank 4: the description is read, not the fallback")
+read = Reader.ParseSpell(ms, "A vicious strike that deals 150% weapon damage plus 110 and wounds the target, "
+	.. "reducing the effectiveness of any healing by 50% for 10 sec.", 50)
+Near(read.bonus, 110, "Mortal Strike rank 2: its own bonus")
+local function Struck(values)
+	local sheet = {
+		class = "WARRIOR", level = 60, ap = 0, crit = 0, hit = 0, startRage = 100,
+		mh = { min = 100, max = 100, speed = 3.6, skill = 300, kind = "sword", twoHand = true },
+		spells = { mortalStrike = values },
+	}
+	local fight = Engine.New(sheet, nil, { seed = 1 })
+	local seen
+	function fight:Yellow(_, _, base)
+		seen = base
+		return "hit"
+	end
+	Check(fight:Try("mortalStrike"), "Mortal Strike is used")
+	return seen
+end
+Near(Struck({ bonus = 160 }), 1.5 * 100 + 160, "Mortal Strike rank 4: 150 % of the weapon plus 160")
+Near(Struck({ bonus = 110 }), 1.5 * 100 + 110, "Mortal Strike rank 2: 150 % of the weapon plus 110")
 
 print(("%d checks passed, %d failed"):format(passed, failed))
 if failed > 0 then os.exit(1) end
