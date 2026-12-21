@@ -479,6 +479,9 @@ try:
     check("gold overlay: a broken fishing item fails", "no error", "is not an item")
 except ValueError as exc:
     ok("gold overlay: a broken fishing item fails (%s)" % exc, "LD.goldFishItems line" in str(exc))
+# con-8: the items only veins give count too
+mine_text = fish_text.replace("LD.goldNames = {", 'LD.goldMineItems = {\n[21]="250:1:40:o:0",\n}\nLD.goldNames = {')
+check("gold overlay: the items only veins give are read too", gold_overlay.gold_items(mine_text).get(21), (250, 0, 1))
 
 # ----------------------------------------------------------------------
 # generate.py: --check, writing, the default build

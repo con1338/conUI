@@ -214,7 +214,8 @@ end
 -- Message bus: LG:Fire("wishlist") ... one redraw a moment later.
 -- Messages: items, wishlist, sets, spec, gear, list, bags, quests, player,
 -- settings, data, pages, rank, gold (the gold farm guide's sums were dropped),
--- farm (a Farming bar session was saved or deleted).
+-- farm (a Farming bar session was saved or deleted), mining (the mining
+-- routes' veins changed), miningRoute (the loop followed or shown changed).
 ---------------------------------------------------------------------------
 local listeners = {}   -- key -> fn(changed) where changed = { [message] = true }
 local pending = {}
@@ -762,6 +763,7 @@ function M:OnEnable()
 	if self.HookCheckClicks then self:HookCheckClicks() end
 	if self.OnEnableMaps then self:OnEnableMaps() end
 	if self.OnEnableGold then self:OnEnableGold() end
+	if self.OnEnableMining then self:OnEnableMining() end
 	self:Fire("settings")
 end
 
@@ -773,6 +775,7 @@ function M:OnDisable()
 	if self.OnDisableTooltip then self:OnDisableTooltip() end
 	if self.OnDisableMaps then self:OnDisableMaps() end
 	if self.OnDisableGold then self:OnDisableGold() end
+	if self.OnDisableMining then self:OnDisableMining() end
 	local card = self.CheckCard and self:CheckCard()
 	if card then card:Hide() end
 end

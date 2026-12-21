@@ -7,7 +7,8 @@ Stand: Stufe 3 ist abgeschlossen, Pakete P0 bis P10 (P10: Workflow, Wächter, Li
 (2026-12-04, Version „con-2“; der Ablauf steht im BAUPLAN unter „So geht das nächste Update“), dann **`Gold.lua`** für
 den Gold-Farm-Guide (Version „con-3“, gleicher Commit; seit „con-4“ mit den Chancen je Item und `LD.goldLoot`, seit „con-5“
 mit den Angelgebieten `LD.goldFish`, seit „con-6“ von classic-db `0be6987` (2026-12-05, nur Kopfzeilen und `LD.commit`
-geändert, siehe „con-6“ unten), seit „con-7“ von classic-db `9f8848e` (2026-12-15, siehe „con-7“ unten);
+geändert, siehe „con-6“ unten), seit „con-7“ von classic-db `9f8848e` (2026-12-15, siehe „con-7“ unten), seit „con-8“
+mit den Vorkommen des Bergbaus `LD.goldMine` (gleicher Commit, siehe „con-8“ unten);
 Abschnitt „Gold.lua“ unten und
 [`tools/goldguide/BAUPLAN.md`](../goldguide/BAUPLAN.md)). Erzeugt werden alle 17 Dateien:
 `Attunements.lua`, `Instances.lua`, `Quests.lua`, `Journey.lua`, `Vendors.lua`, `Recipes.lua`, `World.lua`,
@@ -37,9 +38,22 @@ Format 2 lässt weg, was kein Leser nutzte (Durchsicht aller Leser in `EldoUI/`,
 `LD.format` ist 2; `EldoUI/Modules/LootGuide/Data.lua` nimmt nur 2 an (eine Datei in format 1 hat den Status „old“).
 Versionen nach eigenem Schema (BAUPLAN, Entscheidungen 6): `LD.version` „con-1“, `attuneVersion` „con-1-ec4f596“,
 `.toc` `Version: con-1` (seit Paket F „con-2“, „con-2-be949c5“; seit `Gold.lua` „con-3“, seit dessen Chancen
-„con-4“, seit den Angelgebieten „con-5“, seit classic-db `0be6987` „con-6“, seit `9f8848e` „con-7“; `attuneVersion` bleibt „con-2-be949c5“, weil sich die Zugangsdaten nicht änderten). `tools/lootguide/test_lootdata_format.lua` prüft die umgestellten Leser an bekannten
+„con-4“, seit den Angelgebieten „con-5“, seit classic-db `0be6987` „con-6“, seit `9f8848e` „con-7“, seit den Vorkommen „con-8“; `attuneVersion` bleibt „con-2-be949c5“, weil sich die Zugangsdaten nicht änderten). `tools/lootguide/test_lootdata_format.lua` prüft die umgestellten Leser an bekannten
 Datensätzen der echten Dateien und den Format-Check. Dass jeder verbliebene Wert gleich blieb (format 1 gegen 2, nach
 Abbildung der Feldpositionen), zeigte beim Umbau ein einmaliges Skript; es liegt nicht im Repo.
+
+## con-8: Vorkommen in `Gold.lua`
+
+Gleicher Commit `9f8848e`. `Gold.lua` bekommt `LD.goldMine` (21 Arten von Vorkommen, je Name: die Abbauvorgänge und was
+ein Abbauvorgang bringt), `LD.goldMineItems` (12 Items, die nur Vorkommen geben) und `LD.goldMineFill` (die Stellen der
+Vorkommen in Zellen von 200 Yards und wie viele davon die Pools gleichzeitig füllen, gesamt und je Art
+(`LD.goldMineKinds`, 10 Arten): 1 380 Zellen, 3 182 Stellen; in den Östlichen Königreichen 0,17, in Kalimdor 0,33
+Vorkommen je Stelle), für die Bergbaurouten des
+Gold-Farm-Guides (`EldoUI/Modules/LootGuide/Mining.lua`, [`tools/goldguide/BAUPLAN.md`](../goldguide/BAUPLAN.md),
+Paket 7). Die Regeln stehen unten im Abschnitt „Gold.lua“. Sonst ändert sich keine Datei außer `Core.lua`
+(`LD.version` „con-8“) und der `.toc`; die Pool-Regel der Kreaturen ist dafür eine gemeinsame Funktion geworden
+(`pool_share_fn`), ihre Ausgabe ist byte-gleich. `--check` gibt danach 0 Abweichungen. **1 062 KB** (1 061 736 Bytes,
+43 805 mehr).
 
 ## con-7: classic-db `9f8848e`
 
@@ -980,7 +994,9 @@ keinen bestehenden Datensatz ändert: `LD.format` bleibt 2, `Gold.lua` trägt `L
 2 843 Kreaturen, 337 Referenztabellen, 5 155 Items, 896 neue Namen und Spawns, **966 KB** (Ziel ≤ 1 MB); seit
 „con-4“ (Paket 5 des Gold-Bauplans) dazu 2 926 Chancen (`c<item>`) und 843 Einträge in `LD.goldLoot`: **1 014 KB**; seit
 „con-5“ (Paket 6, Angeln) 129 Angelgebiete (`LD.goldFish`) und 79 Items nur aus dem Angeln (`LD.goldFishItems`): **1 022 KB**
-(1 021 597 Bytes).
+(1 021 597 Bytes); bei `9f8848e` (con-7) 1 018 KB, seit „con-8“ (Paket 7, Bergbau) 21 Arten von Vorkommen (`LD.goldMine`)
+, 12 Items nur aus Vorkommen (`LD.goldMineItems`) und die Füllung der Stellen (`LD.goldMineFill`, 1 380 Zellen, mit
+den Arten je Zelle): **1 062 KB** (1 061 736 Bytes).
 
 ```lua
 LD.goldFormat = 1
@@ -992,6 +1008,11 @@ LD.goldSpawns = { [npc] = "map|x,y,z,count;..." }          -- nur Kreaturen ohne
 LD.goldLoot   = { [npc] = chance }                         -- seit con-4: Chance auf irgendeine Beute, nur unter 1
 LD.goldFish   = { [area] = "zone|skill|drops" }            -- seit con-5: Angelgebiete der offenen Welt, drops je Fang
 LD.goldFishItems = { [item] = "sell:quality:itemLevel:kind:bound" }   -- seit con-5: Items nur aus dem Angeln
+LD.goldMine   = { [name] = "min:max|drops" }               -- seit con-8: Vorkommen nach englischem Namen, drops je Abbauvorgang
+LD.goldMineItems = { [item] = "sell:quality:itemLevel:kind:bound" }   -- seit con-8: Items nur aus Vorkommen
+LD.goldMineCell = 200                                      -- seit con-8: Yards je Zelle von goldMineFill
+LD.goldMineKinds = { name, ... }                           -- seit con-8: die Arten von goldMineFill nach Index (sortiert)
+LD.goldMineFill = { ["map:cx:cy"] = "places:held|kind:held,..." }   -- seit con-8: Stellen je Zelle, held in Hundertsteln
 ```
 
 **Welche Kreaturen:** jede, die im Mittel irgendwo lebt (erwartete Exemplare über 0, unten), mit Rang 0 oder 1 (Rang
@@ -1098,8 +1119,37 @@ Kreatur verschoben. Die Fang-Referenzen stehen in `goldRefs`. **Client-Tabelle `
 liest sie als CSV, prüft Kopfzeile und sha256 der ganzen Tabelle und behält nur `ID`, `ContinentID`, `ParentAreaID`
 (`CLIENT_KEEP`). Forevers `AreaTable` (1.60.1.71309) hat alle Angelgebiete mit denselben Eltern und Karten.
 
+**Bergbau (seit con-8, `LD.goldMine`):** je Art von Vorkommen `"min:max|drops"` nach den Regeln des Kerns (`mangos-classic`
+`src/game/Loot/LootMgr.cpp` `Loot::Release`): Ein Vorkommen ist ein `gameobject_template` vom Typ 3 (`GAMEOBJECT_TYPE_CHEST`),
+dessen `minSuccessOpens` (`data4`) über 0 und dessen `maxSuccessOpens` (`data5`) darüber liegt („only vein pass this check“);
+nach jedem Abbauvorgang füllt der Kern die Beute (`data1`, `gameobject_loot_template`) neu, bis das Vorkommen erschöpft ist.
+Unter `min` Vorgängen sicher, ab `max` nie, dazwischen mit `100 × 0,8 ^ (4 × Vorgänge / max) + Fertigkeit / (Bedarf + 25)`
+Prozent; das rechnet das Addon mit der eigenen Fertigkeit (`LG.Gold.MineOpens`). Der Schlüssel ist der englische Name, unter dem
+GatherMate2 und das Modul Sammeln ein Vorkommen kennen; von mehreren Vorlagen eines Namens gibt die mit den meisten Spawns
+(`gameobject`-Zeilen ihrer `id` und `gameobject_spawn_entry`-Zeilen; bei Gleichstand die kleinste `entry`) den Datensatz.
+`drops` je Abbauvorgang mit den Regeln des Angelns (jedes Item einzeln, `c<item>` wo die Chance auf mindestens eins
+abweicht), mit einem Unterschied: Eine Zeile mit irgendeiner Bedingung zählt nichts (in den Tabellen der Vorkommen sind das
+ein Ort oder ein Item in den Taschen: Blutsplitter nur im Brachland, Verdorbenes Vitriol nur mit dem Quest-Item in Teufelswald).
+Die Referenzen laufen über einen eigenen Zwischenspeicher; eine abweichende Referenz ist eine `WARNING` (bei `9f8848e` keine).
+**`LD.goldMineItems`:** die Items von `goldMine`, die weder eine Kreatur noch das Angeln gibt, in der Form von `goldItems`.
+**`LD.goldMineFill`:** wie oft eine Stelle ein Vorkommen trägt. Jeder Spawn eines Vorkommens (jede Vorlage nach der Regel
+oben, über `id` oder `gameobject_spawn_entry`) auf Karte 0 oder 1 mit `spawnMask` über 0; Spawns innerhalb von 3 Yards
+sind eine Stelle (dort wechseln sich oft Arten ab: 1 322 der 3 182 Stellen haben Spawns mehrerer Arten, je eine eigene
+`guid`). Ein Spawn ist so oft da, wie sein Pool es nach der Regel der Kreaturen zulässt (`pool_gameobject`,
+`pool_gameobject_template` über die `id`, Kind-Pools über `pool_pool`: `max_limit` 1 nach `chance`, mehr `max_limit` /
+Mitglieder, 0 nie, mal der Anteil der Mutter; ein Pool, den `pool_template` nicht hat, nie); ohne Pool immer. Eine Stelle
+trägt die Summe ihrer Spawns, höchstens 1. Schlüssel `"map:cx:cy"` mit `cx = floor(position_x / 200)` (Norden) und
+`cy = floor(position_y / 200)` (Westen), so wie `C_Map.GetWorldPosFromMapPos` sie gibt; Wert `"Stellen:Vorkommen"`, die
+Vorkommen in Hundertsteln, dahinter nach `|` dieselben je Art (`Index:Hundertstel`, der Index in `LD.goldMineKinds`; ein
+Spawn mehrerer Vorlagen gibt jeder Art seinen Anteil zu gleichen Teilen; eine Stelle über 1 alle Arten im selben Maß
+weniger; Arten unter einem Hundertstel fehlen). Das Addon nimmt die Zelle einer Stelle und die acht um sie herum
+(`LG.Mining.Fill`), sonst den Mittelwert aller Stellen (0,24); die Arten geben die seltenen zurück, die GatherMate2 neben
+den häufigen nicht speichert (Silber, Gold, Echtsilber, Dunkeleisen), und teilen die Zeit einer Stelle unter ihren Arten auf.
+Forevers eigenes Vorkommen (Schweres Thoriumvorkommen) kennt classic-db nicht; das Addon trägt es selbst (`G.FOREVER_VEINS`
+in `EldoUI/Modules/LootGuide/Gold.lua`: ein Schweres Thoriumerz je Abbauvorgang, Händlerpreis aus Forevers ItemSparse).
+
 **Erweiterbar ohne Format-Bruch:** Ein Leser überspringt unbekannte Präfixe in `drops` und unbekannte Tabellen; so
-kamen die Chancen (con-4) und das Angeln (con-5) in `goldFormat` 1 dazu, und Kürschnern (eigener Präfix je Mob) könnte
+kamen die Chancen (con-4), das Angeln (con-5) und die Vorkommen (con-8) in `goldFormat` 1 dazu, und Kürschnern (eigener Präfix je Mob) könnte
 folgen.
 
 **Prüfen:** `generate.py --check` vergleicht `Gold.lua` wie jede andere Datei; `test_generate.py` (Abschnitt „gold“)
@@ -1111,7 +1161,12 @@ Referenz zweimal gewürfelt, Quest-Zeilen in Gruppe 0 und in einer Gruppe) und `
 seit „con-5“ das Angeln (Zone mit Unterzone, Referenz mit Gruppe, Unterzone mit eigener Fertigkeit und der Tabelle der Zone,
 Gebiet ohne Fertigkeit, Fertigkeit ohne Tabelle, Fertigkeit 0, negative Fertigkeit, Instanz, Gebiet ohne `AreaTable`-Eintrag,
 wertlose Tabelle und Questfisch-Unterzone mit leeren `drops`, seltener Fang einzeln, Saison-Referenz mit jährlichem, täglichem
-und umgekehrtem Ereignis, `goldFishItems`) und
+und umgekehrtem Ereignis, `goldFishItems`), seit „con-8“ die Vorkommen (ein Kraut ohne Abbauvorgänge, eine Truhe mit `max` nicht über `min`,
+ein Fischschwarm, zwei Vorlagen eines Namens mit Spawns über `gameobject` und über `gameobject_spawn_entry`, ein
+Gleichstand, ein Vorkommen ohne Spawn, Zeilen mit Bedingung, Händlerwert je Abbauvorgang, `goldMineItems`; in
+`goldMineFill` zwei Spawns einer Stelle in einem Pool und ohne Pool (höchstens ein Vorkommen), ein Kind-Pool mit Chance in
+einer Mutter, `max_limit` 0, ein Pool über die Vorlage, ein Spawn zweier Arten, eine Vorlage ohne Mindest-Abbauvorgänge,
+`spawnMask` 0, eine Instanz, Kräuter, negative Zellen und die Arten je Zelle) und
 den Export einer Client-Tabelle mit Text-Spalten ab; `tools/lootguide/test_lootdata_format.lua` liest die
 echte Datei zurück, `tools/lootguide/test_gold.lua` rechnet mit ihr.
 

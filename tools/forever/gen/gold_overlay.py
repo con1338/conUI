@@ -2,7 +2,7 @@
 guide (EldoUI/Modules/LootGuide/Gold.lua), against the Classic values of
 EldoUI_LootData/Gold.lua (tools/goldguide/BAUPLAN.md 2.2).
 
-items: for every item of Gold.lua's LD.goldItems and LD.goldFishItems that Forever's ItemSparse
+items: for every item of Gold.lua's LD.goldItems, LD.goldFishItems and LD.goldMineItems that Forever's ItemSparse
 has, its sell price, whether it is bound and its quality ("sell:bound:quality",
 bound 1 when Bonding is 1, bound on pickup, or 4, a quest item;
 OverallQualityID), when any of them differs from Gold.lua. The quality decides
@@ -58,12 +58,14 @@ def _block(text, name, needed):
 
 
 def gold_items(text):
-    """{itemID: (sell, bound, quality)} of Gold.lua's LD.goldItems and
-    LD.goldFishItems (the items only fishing gives, since con-5; an older
-    file has none). ValueError when LD.goldItems is missing or a line is not
+    """{itemID: (sell, bound, quality)} of Gold.lua's LD.goldItems,
+    LD.goldFishItems (the items only fishing gives, since con-5) and
+    LD.goldMineItems (the items only veins give, since con-8); an older
+    file has neither. ValueError when LD.goldItems is missing or a line is not
     an item: a changed format must not give an empty overlay."""
     out = _block(text, "goldItems", True)
     out.update(_block(text, "goldFishItems", False))
+    out.update(_block(text, "goldMineItems", False))
     return out
 
 

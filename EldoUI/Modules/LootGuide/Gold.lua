@@ -29,6 +29,12 @@
 --   LG.Gold:FishSkill()           your fishing skill, live, with the bonus
 --   LG.Gold:HasFish()             whether the loot data has the fishing areas
 --   LG.Gold.FishChance(skill, need) the core's chance that a cast catches
+--   LG.Gold:MineValues(opts)      mining (the routes of Mining.lua): what one
+--                                 vein of each kind is worth with your skill
+--   LG.Gold:ExplainMine(name, opts) the sums behind one kind of vein
+--   LG.Gold:MineSkill()           your mining skill, live, with the bonus
+--   LG.Gold:HasMine()             whether the loot data has the veins (con-8)
+--   LG.Gold.MineOpens(low, high, skill, need) the core's opens of one vein
 -- When the sums are dropped (new prices, data, level, enchanters, a new pace
 -- factor) the bus gets "gold" (LG:Fire), so an open page ranks again; a
 -- saved or deleted Farming session also gives "farm" (the measurements), a
@@ -104,6 +110,21 @@ G.CHECK_TAIL = 0.01      -- and the binomial tail below this
 G.FISH_CASTS = 300       -- casts per hour assumed until your sessions say (BAUPLAN 4)
 G.FISH_SESSIONS = 2      -- sessions your own casts per hour need
 G.FISH_MIN_CASTS = 30    -- casts a session needs to count
+
+-- Mining (the mining routes, Mining.lua): a vein's worth x the opens the
+-- core gives it with your skill.
+G.MINING = 186           -- skill line
+G.MINE_RATE = 0.8        -- the core's CONFIG_FLOAT_RATE_MINING_NEXT at 1: 0.8 ^ (4 x uses / max)
+-- WoW: Forever's own veins, which the loot data (Classic) lacks: the yield
+-- one open gives for sure (gems unknown), opens like the other veins, and
+-- the yield's values from Forever's ItemSparse (build 1.60.1.71542:
+-- Heavy Thorium Ore sells for 375 copper, quality 1, item level 60).
+G.FOREVER_VEINS = {
+	["Heavy Thorium Vein"] = { opens = "2:4", drops = "248815:1" },
+}
+local FOREVER_ITEMS = {
+	[248815] = "375:1:60:o:0",
+}
 
 local OPEN_WORLD = { [0] = true, [1] = true }
 local ARMOR, WEAPON = 4, 2
@@ -240,6 +261,9 @@ local function Item(LD, id)
 	-- The items only fishing gives have a table of their own (con-5), so the
 	-- lump factors (Factors: goldItems only) stay the creatures'.
 	if text == nil and type(LD.goldFishItems) == "table" then text = LD.goldFishItems[id] end
+	-- So do the items only veins give (con-8), and Forever's own vein yields.
+	if text == nil and type(LD.goldMineItems) == "table" then text = LD.goldMineItems[id] end
+	if text == nil then text = FOREVER_ITEMS[id] end
 	local sell, quality, level, kind, bound
 	if type(text) == "string" then sell, quality, level, kind, bound = text:match("^(%d+):(%d+):(%d+):(%a):(%d)$") end
 	if not sell then
@@ -301,11 +325,11 @@ end
 -- The current character's Enchanting skill, live from the game (nil without it).
 local function MyEnchanting()
 	if not (GetProfessions and GetProfessionInfo) then return nil end
-	local indexes = { E.PlainCall(GetProfessions) }
+	local indexes = { E.PlainCallAll(GetProfessions) }
 	for slot = 1, 6 do
 		local index = indexes[slot]
 		if type(index) == "number" then
-			local _, _, rank, _, _, _, line = E.PlainCall(GetProfessionInfo, index)
+			local _, _, rank, _, _, _, line = E.PlainCallAll(GetProfessionInfo, index)
 			if line == G.ENCHANTING and type(rank) == "number" then return rank end
 		end
 	end
@@ -1507,6 +1531,154 @@ function G:ExplainFish(area, opts)
 	return entry
 end
 
+---------------------------------------------------------------------------
+-- Mining (the mining routes of Mining.lua): what one vein of each kind of
+-- LD.goldMine brings, with the opens the core gives it on your skill
+---------------------------------------------------------------------------
+-- name -> { name, low, high (the vein's min and max success opens), text
+-- (drops per open), coins, forever (one of Forever's own veins: G.FOREVER_VEINS) }
+local mineHeaders = {}
+function G.MineHeader(LD, name)
+	local vein = mineHeaders[name]
+	if vein ~= nil then return vein or nil end
+	local text = type(LD.goldMine) == "table" and LD.goldMine[name]
+	local forever = G.FOREVER_VEINS[name]
+	if type(text) ~= "string" and forever then text = forever.opens .. "|" .. forever.drops end
+	local low, high, drops
+	if type(text) == "string" then low, high, drops = text:match("^(%d+):(%d+)|(.*)$") end
+	if not low then
+		mineHeaders[name] = false
+		return nil
+	end
+	vein = { name = name, low = tonumber(low), high = tonumber(high), text = drops, coins = 0,
+		forever = (type(LD.goldMine) ~= "table" or LD.goldMine[name] == nil) and forever ~= nil or nil }
+	mineHeaders[name] = vein
+	return vein
+end
+
+-- The opens one vein gives in the mean (mangos-classic src/game/Loot/
+-- LootMgr.cpp, Loot::Release, a chest with minSuccessOpens and
+-- maxSuccessOpens): after each open the core counts a use; below `low`
+-- uses the vein is filled again for sure, from `high` uses it is gone, in
+-- between it is filled again with 100 x 0.8 ^ (4 x uses / high) + skill /
+-- (need + 25) percent (need: the vein's lock skill, the skill it needs).
+function G.MineOpens(low, high, skill, need)
+	low, high = tonumber(low) or 1, tonumber(high) or 1
+	if low < 1 or high <= low then return 1 end   -- no min uses (data4 0): the core opens it once
+	local bonus = (tonumber(skill) or 0) / ((tonumber(need) or 175) + 25)
+	local opens, alive = 1, 1
+	for uses = 1, high - 1 do
+		local again = 1
+		if uses >= low then again = min(1, G.MINE_RATE ^ (4 * uses / high) + bonus / 100) end
+		alive = alive * again
+		opens = opens + alive
+	end
+	return opens
+end
+
+-- Your mining skill, live: { rank, bonus (gear, the profession's skill
+-- modifier), total } or nil without Mining.
+function G:MineSkill()
+	if not (GetProfessions and GetProfessionInfo) then return nil end
+	local indexes = { E.PlainCallAll(GetProfessions) }
+	for slot = 1, 6 do
+		local index = indexes[slot]
+		if type(index) == "number" then
+			local _, _, rank, _, _, _, line, bonus = E.PlainCallAll(GetProfessionInfo, index)
+			if line == G.MINING and type(rank) == "number" then
+				bonus = tonumber(bonus) or 0
+				return { rank = rank, bonus = bonus, total = max(0, rank + bonus) }
+			end
+		end
+	end
+end
+
+-- Whether the loot data has the veins (con-8).
+function G:HasMine()
+	local LD = Data()
+	return LD ~= nil and type(LD.goldMine) == "table"
+end
+
+-- The required skill of a vein (E.NodeSkill, Gathering/Skill.lua), or nil.
+local function VeinNeed(name)
+	local info = E.NodeSkill and E.NodeSkill.byName and E.NodeSkill.byName[name]
+	return info and info.kind == "ore" and info.rank or nil
+end
+G.VeinNeed = VeinNeed
+
+-- The worth of one vein: { name, perOpen, opens, perNode, need, unsure,
+-- top, forever }. skill: the mining skill of the opens (nil: none learned).
+local function VeinEntry(st, LD, vein, skill)
+	local worth = KillWorth(st, LD, vein)
+	local need = VeinNeed(vein.name)
+	local opens = G.MineOpens(vein.low, vein.high, skill, need)
+	return { name = vein.name, perOpen = worth.total, opens = opens, perNode = worth.total * opens, need = need,
+		unsure = worth.unsure, top = worth.top, forever = vein.forever }
+end
+
+-- Mining options: skill (default your live skill; nil without Mining),
+-- disenchant (default on; nothing a vein gives is disenchanted), and for
+-- tests cut and factors.
+function G:MineOptions(opts)
+	local out = {}
+	for k, v in pairs(opts or {}) do out[k] = v end
+	if tonumber(out.skill) then
+		out.skill = tonumber(out.skill)
+	else
+		local skill = self:MineSkill()
+		out.skill = skill and skill.total or nil
+	end
+	return out
+end
+
+-- name -> VeinEntry for every vein of the data (and Forever's own), and the
+-- price key they were worked out with (key): Mining.lua plans again when
+-- it changes. Kept until the prices, the data or the skill change.
+local mineValues
+function G:MineValues(opts)
+	local LD = Data()
+	if not LD then return nil end
+	opts = self:MineOptions(opts)
+	local st = State(opts)
+	local key = table.concat({ st.key, "mine", tostring(opts.skill) }, "|")
+	if mineValues and mineValues.key == key then return mineValues end
+	local out = { key = key, veins = {}, skill = opts.skill, noScan = not st.any, cut = st.cut, at = st.now }
+	local names = {}
+	for name in pairs(type(LD.goldMine) == "table" and LD.goldMine or {}) do names[name] = true end
+	for name in pairs(G.FOREVER_VEINS) do names[name] = true end
+	for name in pairs(names) do
+		local vein = G.MineHeader(LD, name)
+		if vein then out.veins[name] = VeinEntry(st, LD, vein, opts.skill) end
+	end
+	mineValues = out
+	return out
+end
+
+-- The sums behind one kind of vein: its entry, the parts of one open (most
+-- valuable first), the prices' age.
+function G:ExplainMine(name, opts)
+	local LD = Data()
+	local vein = LD and G.MineHeader(LD, name)
+	if not vein then return nil end
+	opts = self:MineOptions(opts)
+	local st = State(opts)
+	local parts = {}
+	local worth = KillWorth(st, LD, vein, parts)
+	local entry = VeinEntry(st, LD, vein, opts.skill)
+	entry.parts, entry.noPrice, entry.share = parts, worth.noPrice, worth.top
+	entry.low, entry.high, entry.skill = vein.low, vein.high, opts.skill
+	entry.noScan, entry.cut = not st.any, st.cut
+	local oldest, counted = nil, 0
+	for _, part in ipairs(parts) do
+		if counted >= 3 then break end
+		counted = counted + 1
+		if part.at and (not oldest or part.at < oldest) then oldest = part.at end
+	end
+	entry.priceAt = oldest
+	entry.priceOld = oldest and st.now - oldest > G.OLD or nil
+	return entry
+end
+
 -- { state = "none" | "prices", market, at, items, partial, deUnsure }:
 -- whether this realm and faction has saved prices, the last full scan, and
 -- whether the current sums left out a disenchant material with only 1-2
@@ -1551,9 +1723,10 @@ end
 -- New data: forget everything, decoded records included.
 function G:Invalidate()
 	version = version + 1
-	lastState, instanceMaps, farmed, fishPace, subAreas = nil, nil, nil, nil, nil
+	lastState, instanceMaps, farmed, fishPace, subAreas, mineValues = nil, nil, nil, nil, nil, nil
 	wipe(zoneNames)
 	wipe(fishHeaders)
+	wipe(mineHeaders)
 	wipe(states)
 	wipe(results)
 	wipe(headers)
@@ -1565,7 +1738,7 @@ end
 -- Prices, enchanters: the sums go, the decoded records stay.
 local function PricesChanged()
 	version = version + 1
-	lastState = nil
+	lastState, mineValues = nil, nil
 	wipe(states)
 	wipe(results)
 	Changed()

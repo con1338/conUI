@@ -252,7 +252,9 @@ function E:MapPinsShown()
 	return db.shown ~= false
 end
 
-local CLEAN_GROUPS = { user = true, waypoints = true, transport = true, entrances = true, gathering = true }
+-- The mining route (LootGuide/MiningMap.lua) is one you started yourself,
+-- like a waypoint: every detail level shows it.
+local CLEAN_GROUPS = { user = true, waypoints = true, transport = true, entrances = true, gathering = true, miningRoute = true }
 local STANDARD_GROUPS = { metRares = true, zonequests = true, ["pack:services"] = true }
 
 local function GroupConfigured(db, id)

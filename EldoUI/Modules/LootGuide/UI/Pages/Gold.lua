@@ -39,6 +39,12 @@
 -- of the same name (a subzone: its zone), off without one. A saved Fishing
 -- session ("fish") paints the casts line again; a new casts per hour comes
 -- as "gold".
+--
+-- Mining (the mining routes): the switch's third view, the loops of
+-- LG.Mining through the veins of GatherMate2 and your own finds (its lines,
+-- tooltip, Start and Map: UI/Pages/GoldMining.lua, LG.GoldMine). New veins
+-- ("mining") plan again; the loop followed or shown ("miningRoute")
+-- paints the list again.
 local _, E = ...
 local LG = E.LootGuide
 local Kit = LG.Kit
@@ -77,7 +83,7 @@ local function State()
 	if s.elite ~= true then s.elite = false end
 	if s.disenchant ~= false then s.disenchant = true end
 	if s.pace ~= false then s.pace = true end
-	if s.view ~= "fish" then s.view = "mobs" end
+	if s.view ~= "fish" and s.view ~= "mine" then s.view = "mobs" end
 	return s
 end
 GP.State = State
@@ -106,6 +112,7 @@ end
 local function Money(copper)
 	return E:FormatMoney(math.max(0, copper or 0)) or ""
 end
+GP.Hex, GP.Money = Hex, Money
 
 -- Gold per hour, rounded to whole gold (to silver below one gold).
 local function PerHour(copper)
@@ -120,6 +127,7 @@ local function Decimal(value, digits)
 	text = text:gsub("0+$", ""):gsub("%.$", "")
 	return (E:LocalDecimals(text))
 end
+GP.Decimal = Decimal
 
 local function LevelRange(minLevel, maxLevel)
 	if not minLevel then return "?" end
@@ -146,6 +154,7 @@ local function Duration(seconds)
 	if rest == 0 then return (L["%d min"]):format(minutes) end
 	return (L["%d min %d s"]):format(minutes, rest)
 end
+GP.Duration = Duration
 
 local QUALITY_LUMP = {
 	[0] = Key("grey world drops"), [1] = Key("white world drops"), [2] = Key("green world drops"),
@@ -993,6 +1002,7 @@ local function ShowLines(owner, lines)
 	end
 	GameTooltip:Show()
 end
+GP.ShowLines = ShowLines
 
 local function ShowFishTip(row)
 	if not row.area or InCombatLockdown() then return end
@@ -1135,9 +1145,19 @@ local function Create(parent)
 	page.fishView = P.Toggle(header, L["Fishing"], function() page:SetView("fish") end, L["Fishing"],
 		L["Fishing areas by gold per hour: what a catch brings at your prices, the chance with your skill and your casts per hour. Without fish schools."])
 	page.fishView:SetPoint("LEFT", page.mobsView, "RIGHT", 4, 0)
+	page.mineView = P.Toggle(header, L["Mining"], function() page:SetView("mine") end, L["Mining"],
+		L["Mining routes by gold per hour: loops through the veins of GatherMate2 and your own finds, at your prices and with your skill, also across into the next zone."])
+	page.mineView:SetPoint("LEFT", page.fishView, "RIGHT", 4, 0)
 	page.level = P.Toggle(header, "", function(self) LevelMenu(self, page) end, L["Level"],
 		L["Creatures from 4 levels below yours to 3 above, or every level."])
-	page.level:SetPoint("LEFT", page.fishView, "RIGHT", 12, 0)
+	page.level:SetPoint("LEFT", page.mineView, "RIGHT", 12, 0)
+	-- Mining: the speed and the lap length.
+	page.mineSpeed = P.Toggle(header, "", function(self) LG.GoldMine.SpeedMenu(self, page) end, L["Speed"],
+		L["How fast you ride between the veins: on foot, the 60 % or the 100 % mount. By default the 60 % mount from level 40."])
+	page.mineSpeed:SetPoint("LEFT", page.mineView, "RIGHT", 12, 0)
+	page.mineLength = P.Toggle(header, "", function(self) LG.GoldMine.LengthMenu(self, page) end, L["Lap length"],
+		L["The riding time of one lap: short loops stay in one place, long ones take in more veins and the zones next to it."])
+	page.mineLength:SetPoint("LEFT", page.mineSpeed, "RIGHT", 6, 0)
 	page.where = P.Toggle(header, "", function(self) WhereMenu(self, page) end, L["Where"],
 		L["Camps in the open world, or inside dungeons and raids."])
 	page.where:SetPoint("LEFT", page.level, "RIGHT", 6, 0)
@@ -1192,6 +1212,8 @@ local function Create(parent)
 						PaintFish(widget, FishSummary(widget.area))
 						FillFishMap(widget)
 					end
+				elseif widget.flowKind == "goldMine" then
+					LG.GoldMine.Paint(widget)
 				end
 			end
 		end
@@ -1219,15 +1241,27 @@ local function Create(parent)
 	function page:DrawHeader()
 		local s = State()
 		local level = PlayerLevel()
-		local fish = s.view == "fish"
-		self.mobsView:SetOn(not fish)
+		local fish, mine = s.view == "fish", s.view == "mine"
+		local mobs = not (fish or mine)
+		self.mobsView:SetOn(mobs)
 		self.fishView:SetOn(fish)
-		self.level:SetShown(not fish)
-		self.where:SetShown(not fish)
-		self.elite:SetShown(not fish)
-		self.paceToggle:SetShown(not fish)
+		self.mineView:SetOn(mine)
+		self.level:SetShown(mobs)
+		self.where:SetShown(mobs)
+		self.elite:SetShown(mobs)
+		self.paceToggle:SetShown(mobs)
+		self.disenchant:SetShown(not mine)
+		self.mineSpeed:SetShown(mine)
+		self.mineLength:SetShown(mine)
+		if mine then
+			local opts = LG.GoldMine.Resolved()
+			self.mineSpeed:SetLabel(LG.GoldMine.SpeedName(opts.speed), true)
+			self.mineSpeed:SetOn(s.mineSpeed ~= nil)
+			self.mineLength:SetLabel(LG.GoldMine.LengthName(opts.length), true)
+			self.mineLength:SetOn(s.mineLength ~= nil)
+		end
 		self.disenchant:ClearAllPoints()
-		self.disenchant:SetPoint("LEFT", fish and self.fishView or self.elite, "RIGHT", fish and 12 or 6, 0)
+		self.disenchant:SetPoint("LEFT", fish and self.mineView or self.elite, "RIGHT", fish and 12 or 6, 0)
 		self.level:SetLabel(s.scope == "all" and L["All levels"] or (L["Level %d-%d"]):format(level - LEVEL_BELOW, level + LEVEL_ABOVE), true)
 		self.level:SetOn(s.scope == "all")
 		self.where:SetLabel(s.where == "instance" and L["Instances"] or L["Open world"], true)
@@ -1252,6 +1286,14 @@ local function Create(parent)
 	function page:DrawPace()
 		local G = Gold()
 		local s = State()
+		if s.view == "mine" then
+			local result = self.result and self.result.kind == "mine" and self.result or nil
+			local has = G and G:HasData() and G:HasMine()
+			self.pace.text:SetText(has and LG.GoldMine.SourcesText(result) or "")
+			self.paceLineTip = has and LG.GoldMine.SourcesTip(result) or nil
+			Kit.Tooltip(self.pace, L["Veins"], self.paceLineTip)
+			return
+		end
 		if s.view == "fish" then
 			local has = G and G:HasData()
 			local pace = has and G:FishPace()
@@ -1315,6 +1357,12 @@ local function Create(parent)
 				else
 					PaintFish(widget, fishSummaries[widget.area] or nil)
 				end
+			elseif widget.flowKind == "goldMine" and widget.entry and not widget.pending and not npcs then
+				if not self:InView(widget) then
+					widget.pending = true
+				else
+					LG.GoldMine.Paint(widget)
+				end
 			end
 		end
 		if npcs then self:FillVisible() end
@@ -1346,8 +1394,9 @@ local function Create(parent)
 		self.token = token
 		local done = false
 		local old = self.result
-		local fish = State().view == "fish"
-		if fish and not G:HasFish() then
+		local view = State().view
+		local fish, mine = view == "fish", view == "mine"
+		if (fish and not G:HasFish()) or (mine and not (G:HasMine() and LG.Mining)) then
 			self.result, self.computing, self.recomputing = nil, false, false
 			Forget()
 			self:Draw()
@@ -1356,7 +1405,8 @@ local function Create(parent)
 		-- The fishing skill as the head shows it now (a lure may have run out
 		-- without a skill event): a change tells the bus, the list below uses it.
 		if fish then G.FishSkillMaybeChanged() end
-		local ask = fish and function(fn) return G:RankFish(FishOptions(), fn) end
+		local ask = (mine and function(fn) return LG.Mining:Rank(LG.GoldMine.Options(), fn, mode ~= "refresh") end)
+			or (fish and function(fn) return G:RankFish(FishOptions(), fn) end)
 			or function(fn) return G:Rank(Options(), fn) end
 		ask(function(result)
 			if self.token ~= token then return end
@@ -1387,8 +1437,13 @@ local function Create(parent)
 		C_Timer.After(PROGRESS_GAP, function()
 			if self.token ~= token or not self.computing then return end
 			if self.progress and self.progress.text then
-				local _, done, total = Gold():Status()
-				self.progress.text:SetText(self.ProgressText(done, total))
+				if State().view == "mine" then
+					local _, done, total = LG.Mining:Status()
+					self.progress.text:SetText(LG.GoldMine.ProgressText(done, total))
+				else
+					local _, done, total = Gold():Status()
+					self.progress.text:SetText(self.ProgressText(done, total))
+				end
 			end
 			if self:IsVisible() then self:Progress(token) end
 		end)
@@ -1412,9 +1467,17 @@ local function Create(parent)
 			LG:UpdatePageEmpty("gold")
 			return
 		end
-		local fish = State().view == "fish"
-		for _, note in ipairs(Notes()) do P.FlowText(flow, Hex(note[2]) .. note[1] .. "|r", 12, nil, 0, 6) end
+		local view = State().view
+		local fish, mine = view == "fish", view == "mine"
+		local notes = mine and LG.GoldMine.Notes(self.result) or Notes()
+		for _, note in ipairs(notes) do P.FlowText(flow, Hex(note[2]) .. note[1] .. "|r", 12, nil, 0, 6) end
 		if fish then P.FlowText(flow, SkillText(), 12, "secondary", 0, 6) end
+		if mine then P.FlowText(flow, LG.GoldMine.SkillText(), 12, "secondary", 0, 6) end
+		if mine and not G:HasMine() then
+			P.FlowText(flow, Hex(Kit.WARN) .. L["Mining needs EldoUI_LootData con-8 or newer (the veins). Update it and reload."] .. "|r", 12)
+			flow:Finish()
+			return
+		end
 		if fish and not G:HasFish() then
 			P.FlowText(flow, Hex(Kit.WARN) .. L["Fishing needs EldoUI_LootData con-5 or newer (the fishing areas). Update it and reload."] .. "|r", 12)
 			flow:Finish()
@@ -1426,13 +1489,18 @@ local function Create(parent)
 			return
 		end
 		if self.computing then
-			local _, done, total = G:Status()
-			self.progress = P.FlowText(flow, self.ProgressText(done, total), 12, "secondary")
+			local _, done, total = (mine and LG.Mining or G):Status()
+			local text = mine and LG.GoldMine.ProgressText(done, total) or self.ProgressText(done, total)
+			self.progress = P.FlowText(flow, text, 12, "secondary")
 			flow:Finish()
 			LG:UpdatePageEmpty("gold")
 			return
 		end
 		local result = self.result
+		if mine then
+			LG.GoldMine.Draw(self, result, keepScroll)
+			return
+		end
 		if fish then
 			self:DrawFish(result, keepScroll)
 			return
@@ -1549,8 +1617,11 @@ local function Hide()
 end
 
 local function Refresh(page, changed)
-	if changed.gold or changed.data or changed.player or changed.settings then
+	local mine = State().view == "mine"
+	if changed.gold or changed.data or changed.player or changed.settings or (mine and changed.mining) then
 		page:Compute("refresh")
+	elseif mine and changed.miningRoute then
+		if not page.computing and not page.combat then page:Draw(true) end
 	else
 		if changed.farm then page:RepaintFarm() end
 		if changed.fish then page:RepaintFish() end
@@ -1577,7 +1648,7 @@ local function Empty(page)
 				{ L["Show data status"], function() LG:PrintDataStatus() end, L["Prints where the loot data comes from (same as /lg data)."] },
 			}
 	end
-	if page and page.result and page.result.kind ~= "fish" and not page.computing and not page.combat
+	if page and page.result and page.result.kind ~= "fish" and page.result.kind ~= "mine" and not page.computing and not page.combat
 		and #page.result.entries == 0 then
 		local s = State()
 		local list = {}

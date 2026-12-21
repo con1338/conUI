@@ -10,6 +10,11 @@ farmed, for the gold farm guide (tools/goldguide/BAUPLAN.md, package 1).
   LD.goldLoot    npc  = chance                    (only below 1: the chance a corpse has any loot)
   LD.goldFish    area = "zone|skill|drops"        (fishing: what a catch brings in each area; con-5)
   LD.goldFishItems item = "sell:quality:itemLevel:kind:bound"   (the items only fishing gives)
+  LD.goldMine    name = "opens|drops"             (mining: what one open of a vein brings, by its English name; con-8)
+  LD.goldMineItems item = "sell:quality:itemLevel:kind:bound"   (the items only veins give)
+  LD.goldMineCell = 200 (yards: the cells of goldMineFill)
+  LD.goldMineKinds = { name, ... }  (the kinds of goldMineFill by index)
+  LD.goldMineFill "map:cx:cy" = "places:held|kind:held,..."  (how often the vein places of a cell hold a vein; con-8)
 
 Which creatures: every creature that lives somewhere in the mean (Presence:
 expected copies above 0, so not one that only comes with an event or a quest
@@ -140,6 +145,38 @@ cast catches nothing). goldFishItems: the items of
 goldFish that no creature gives (goldItems' format); goldItems stays the
 creatures' alone, so the lump factors of the creatures do not change.
 
+goldMine (the mining routes of the gold farm guide): what one open of a vein
+brings, by the rules of the CMaNGOS classic core (mangos-classic src/game/
+Loot/LootMgr.cpp, Loot::Release): a vein is a gameobject_template of type 3
+(GAMEOBJECT_TYPE_CHEST) whose minSuccessOpens (data4) is above 0 and whose
+maxSuccessOpens (data5) is above that ("only vein pass this check"); its
+loot (data1, gameobject_loot_template) is filled again after each open until
+the vein is used up, which the addon works out from opens and your skill.
+The key is the English name, the way GatherMate2 and the Gathering module
+know a vein; of the templates of one name the one with the most spawns
+(gameobject rows of its id and gameobject_spawn_entry rows of it; the
+lowest entry on a tie) gives the record. opens: "minSuccessOpens:
+maxSuccessOpens". drops: per open, as in goldFish (every item single, c<item>
+where the chance differs), with one difference: a row with a condition
+counts nothing (in the vein tables these are a place or an item in the
+bags: Blood Shard only in The Barrens, Tainted Vitriol only with the quest's
+item in Felwood). goldMineItems: the items of goldMine that neither a
+creature nor fishing gives (goldItems' format).
+
+goldMineFill (the mining routes: how often a place holds a vein): every
+spawn of a vein (a template of the rule above, by id or by
+gameobject_spawn_entry) on map 0 or 1 with spawnMask above 0; spawns within
+PLACE yards are one place (kinds often take turns there, each its own
+guid). A spawn is there as often as its pool lets it by the creatures'
+rule (pool_share_fn: pool_gameobject, pool_gameobject_template by id,
+child pools by pool_pool); without a pool always. A place holds the sum of
+its spawns, at most 1. The key: map, cx = floor(position_x / FILL_CELL)
+(north), cy = floor(position_y / FILL_CELL) (west), the world axes
+C_Map.GetWorldPosFromMapPos gives; places: how many, held: the veins they
+hold at once, in hundredths, then the same by kind (kind: an index of
+goldMineKinds, the sorted names; a spawn of several entries counts each
+as likely; a place above 1 scaled down; kinds below a hundredth left out).
+
 Licensed Apache-2.0 like the rest of conUI (tools/lootdata/README.md).
 """
 import math
@@ -152,7 +189,9 @@ OUTPUTS = ["Gold.lua"]
 TABLES = ["creature_template", "creature", "creature_loot_template", "reference_loot_template", "conditions",
           "item_template", "client.FactionTemplate", "creature_spawn_entry", "spawn_group", "spawn_group_entry",
           "spawn_group_spawn", "pool_template", "pool_creature", "pool_creature_template", "pool_pool", "game_event",
-          "game_event_creature", "fishing_loot_template", "skill_fishing_base_level", "client.AreaTable"]
+          "game_event_creature", "fishing_loot_template", "skill_fishing_base_level", "client.AreaTable",
+          "gameobject_template", "gameobject", "gameobject_spawn_entry", "gameobject_loot_template",
+          "pool_gameobject", "pool_gameobject_template"]
 OVERRIDES = os.path.join(overrides_.FOLDER, "gold.json")
 FORMAT = 1
 
@@ -161,6 +200,9 @@ CHANCE_OFF = 0.01             # a chance this much (relative) off the expected c
 OPEN_WORLD = (0, 1)           # Eastern Kingdoms, Kalimdor
 RANKS = (0, 1)                # normal, elite
 CRITTER = 8                   # CreatureType
+CHEST = 3                     # GAMEOBJECT_TYPE_CHEST (veins and herbs)
+FILL_CELL = 200               # yards: the cells of goldMineFill
+PLACE = 3                     # yards: vein spawns this close are one place
 NOT_ATTACKABLE = 0x2 | 0x100 | 0x2000000   # UNIT_FLAG_NON_ATTACKABLE, _IMMUNE_TO_PLAYER, _NOT_SELECTABLE
 PLAYER_SIDE = 2 | 4           # FactionGroup: Alliance, Horde
 HORDE, ALLIANCE = 2, 1        # FactionTemplate of a Horde (orc) and an Alliance (human) player
@@ -262,11 +304,13 @@ class Drops:
     """The expected amount per kill of the loot tables, unflattened:
     table(kind, entry) -> ({item: ev}, {ref: times}) of its own rows."""
 
-    def __init__(self, snap, skip=(), yearly=None):
+    def __init__(self, snap, skip=(), yearly=None, plain=False):
         self.yearly = yearly      # condition id -> share of the year, or None (fishing only)
+        self.plain = plain        # a row with any condition gives nothing (veins)
         self.tables = {"creature": loot._rows_by_entry(snap, "creature_loot_template"),
                        "reference": loot._rows_by_entry(snap, "reference_loot_template"),
-                       "fishing": loot._rows_by_entry(snap, "fishing_loot_template")}
+                       "fishing": loot._rows_by_entry(snap, "fishing_loot_template"),
+                       "gameobject": loot._rows_by_entry(snap, "gameobject_loot_template")}
         self.conditions = loot.Conditions(snap)
         self.skip = set(skip)
         self._cache = {}
@@ -274,8 +318,11 @@ class Drops:
     def row_share(self, row):
         """How much of the time a row can give: 1, 0 for a row that needs a
         game event or holiday (loot.Conditions.is_event), or with `yearly` the
-        share of the year its event runs (yearly_share)."""
+        share of the year its event runs (yearly_share); with `plain` 0 for
+        a row with any condition."""
         condition = int_(row, "condition_id")
+        if self.plain and condition:
+            return 0.0
         if not self.conditions.is_event(condition):
             return 1.0
         return self.yearly(condition) if self.yearly else 0.0
@@ -454,6 +501,35 @@ def yearly_share(snap, conditions):
     return share
 
 
+def is_vein(row):
+    """A gameobject_template row is a vein (the module docstring, goldMine)."""
+    low, high = int_(row, "data4"), int_(row, "data5")
+    return int_(row, "type") == CHEST and low > 0 and high > low
+
+
+def pool_share_fn(limits, members, mothers):
+    """share(pool, chance): the share of the time a member of `pool` with
+    its own `chance` is spawned, by the core's pool rules (Presence's
+    docstring): limits {pool: max_limit}, members {pool: [chance of each
+    member, child pools too]}, mothers {pool: (mother pool, its chance)}."""
+    def pool_share(pool, chance, busy=()):
+        limit = limits.get(pool, 0)   # a pool pool_template lacks has no limit: the core spawns none of it
+        share_list = members.get(pool, [])
+        if limit <= 0:
+            share = 0.0
+        elif limit == 1:
+            explicit = sum(c for c in share_list if c)
+            equal = sum(1 for c in share_list if not c)
+            share = chance / 100 if chance else max(0.0, 1 - explicit / 100) / equal if equal else 0.0
+        else:
+            share = min(1.0, limit / len(share_list)) if share_list else 0.0
+        if pool in mothers and pool not in busy:
+            mother, own_chance = mothers[pool]
+            share *= pool_share(mother, own_chance, busy + (pool,))
+        return share
+    return pool_share
+
+
 def coins_miss(low, high):
     """The chance a corpse gets no coins (Loot::GenerateMoneyLoot)."""
     if high <= 0:
@@ -562,21 +638,7 @@ class Presence:
             guid_events.setdefault(int_(r, "guid"), []).append(int_(r, "event"))
         self.events = events
 
-        def pool_share(pool, chance, busy=()):
-            limit = limits.get(pool, 0)
-            share_list = pool_members.get(pool, [])
-            if limit <= 0:
-                share = 0.0
-            elif limit == 1:
-                explicit = sum(c for c in share_list if c)
-                equal = sum(1 for c in share_list if not c)
-                share = chance / 100 if chance else max(0.0, 1 - explicit / 100) / equal if equal else 0.0
-            else:
-                share = min(1.0, limit / len(share_list)) if share_list else 0.0
-            if pool in mothers and pool not in busy:
-                mother, own_chance = mothers[pool]
-                share *= pool_share(mother, own_chance, busy + (pool,))
-            return share
+        pool_share = pool_share_fn(limits, pool_members, mothers)
 
         def group_most(gid):
             most = int_(groups[gid], "MaxCount")
@@ -731,6 +793,10 @@ class Gold:
         self.fish, self.fish_used, self.unknown_areas, self.ref_conflicts = {}, set(), set(), set()
         self.fish_drops = Drops(snap, self.skip, yearly_share(snap, self.drops.conditions))
         self._build_fish()
+        self.mine, self.mine_used, self.mine_conflicts = {}, set(), set()
+        self.mine_drops = Drops(snap, self.skip, plain=True)
+        self._build_mine()
+        self.mine_fill = self._mine_fill()
         self.known_mobs = set(luaread.assignment(data("Creatures.lua"), "mobs"))
         self.known_spawns = set(luaread.assignment(data("Spawns.lua"), "spawns"))
 
@@ -892,6 +958,122 @@ class Gold:
         self.written_refs(roots, used)
         self.fish_used = used - self.used
 
+    def _build_mine(self):
+        """goldMine (the module docstring): the fishing rules (every item
+        single) with Drops' plain rows; the references through a cache of
+        their own, a conflict noted apart from fishing's."""
+        creature = (self.drops, self.chances, self.ref_cache, self.ref_conflicts)
+        self.drops, self.chances, self.ref_cache, self.single_all, self.ref_conflicts = (
+            self.mine_drops, Chances(self.mine_drops), {}, True, set())
+        try:
+            self._veins()
+        finally:
+            self.mine_conflicts = self.ref_conflicts
+            self.drops, self.chances, self.ref_cache, self.ref_conflicts = creature
+            self.single_all = False
+
+    def vein_templates(self):
+        """{English name: template row} of every vein (the module
+        docstring): the template of that name with the most spawns."""
+        spawns = {}
+        for row in self.snap.rows("gameobject"):
+            entry = int_(row, "id")
+            if entry:
+                spawns[entry] = spawns.get(entry, 0) + 1
+        for row in self.snap.rows("gameobject_spawn_entry"):
+            entry = int_(row, "entry")
+            spawns[entry] = spawns.get(entry, 0) + 1
+        out = {}
+        for row in sorted(self.snap.rows("gameobject_template"), key=lambda r: int_(r, "entry")):
+            if not is_vein(row):
+                continue
+            name = row["name"] or ""
+            if not name:
+                continue
+            had = out.get(name)
+            if had is None or spawns.get(int_(row, "entry"), 0) > spawns.get(int_(had, "entry"), 0):
+                out[name] = row
+        return out
+
+    def _veins(self):
+        roots, used = set(), set()
+        for name, row in sorted(self.vein_templates().items()):
+            loot_id = int_(row, "data1")
+            items, refs = self.drops.table("gameobject", loot_id) if loot_id else ({}, {})
+            inner = set()
+            parts = self.entries(items, refs, False, used, inner)
+            roots |= inner
+            parts += self.chance_entries("gameobject", loot_id, parts)
+            self.mine[name] = "%d:%d|%s" % (int_(row, "data4"), int_(row, "data5"), ",".join(parts))
+        self.written_refs(roots, used)
+        self.mine_used = used - self.used - self.fish_used
+
+    def _mine_fill(self):
+        """goldMineFill (the module docstring): {(map, cx, cy): (places,
+        hundredths of a vein held at once, {kind name: hundredths})}."""
+        snap = self.snap
+        veins = {int_(r, "entry"): r["name"] or "" for r in snap.rows("gameobject_template") if is_vein(r)}
+        rows = sorted(snap.rows("gameobject"), key=lambda r: int_(r, "guid"))
+        entries = {}
+        for r in snap.rows("gameobject_spawn_entry"):
+            entries.setdefault(int_(r, "guid"), []).append(int_(r, "entry"))
+        by_id = {}
+        for r in rows:
+            by_id.setdefault(int_(r, "id"), []).append(int_(r, "guid"))
+        limits = {int_(r, "entry"): int_(r, "max_limit") for r in snap.rows("pool_template")}
+        guid_pool = {}
+        for r in snap.rows("pool_gameobject"):
+            guid_pool[int_(r, "guid")] = (int_(r, "pool_entry"), float(r["chance"]))
+        for r in snap.rows("pool_gameobject_template"):
+            for guid in by_id.get(int_(r, "id"), []):
+                guid_pool[guid] = (int_(r, "pool_entry"), float(r["chance"]))
+        members = {}
+        for pool, chance in guid_pool.values():
+            members.setdefault(pool, []).append(chance)
+        mothers = {}
+        for r in snap.rows("pool_pool"):
+            mothers[int_(r, "pool_id")] = (int_(r, "mother_pool"), float(r["chance"]))
+            members.setdefault(int_(r, "mother_pool"), []).append(float(r["chance"]))
+        pool_share = pool_share_fn(limits, members, mothers)
+        where = camps.positions(snap, "gameobject")
+        places, grid = [], {}
+        for r in rows:
+            guid = int_(r, "guid")
+            ids = [int_(r, "id")] if int_(r, "id") else entries.get(guid, [])
+            if not any(i in veins for i in ids) or not int_(r, "spawnMask"):
+                continue
+            m, x, y, _z = where[guid]
+            if m not in OPEN_WORLD:
+                continue
+            alive = pool_share(*guid_pool[guid]) if guid in guid_pool else 1.0
+            kinds = [veins[i] for i in ids if i in veins]
+            kx, ky = math.floor(x / PLACE), math.floor(y / PLACE)
+            place = None
+            for dx in (-1, 0, 1):
+                for dy in (-1, 0, 1):
+                    for other in grid.get((m, kx + dx, ky + dy), ()):
+                        if place is None and (other[1] - x) ** 2 + (other[2] - y) ** 2 <= PLACE * PLACE:
+                            place = other
+            if place is None:
+                place = [m, x, y, 0.0, {}]
+                places.append(place)
+                grid.setdefault((m, kx, ky), []).append(place)
+            place[3] += alive
+            # a spawn of several entries takes one of them, each as likely (only the veins among them count)
+            for name in kinds:
+                place[4][name] = place[4].get(name, 0.0) + alive / len(ids)
+        cells = {}
+        for m, x, y, alive, kinds in places:
+            key = (m, math.floor(x / FILL_CELL), math.floor(y / FILL_CELL))
+            n, held, by_kind = cells.get(key, (0, 0.0, {}))
+            scale = min(1.0, 1.0 / alive) if alive > 0 else 0.0
+            for name, share in kinds.items():
+                by_kind[name] = by_kind.get(name, 0.0) + share * scale
+            cells[key] = (n + 1, held + min(1.0, alive), by_kind)
+        return {key: (n, int(round(held * 100)), {name: int(round(v * 100)) for name, v in by_kind.items()
+                                                    if round(v * 100) > 0})
+                for key, (n, held, by_kind) in cells.items()}
+
     def reader_items(self, parts, scale=1.0, out=None, busy=()):
         """{item: ev} as the reader sums them: the single items of the parts
         and of the references they roll, times the rolls."""
@@ -965,6 +1147,12 @@ HEADS = {
     "goldFish": '-- area = "zone|skill|drops" of each fishing area of the open world: zone the AreaTable parent (0 for a '
                 'zone), skill the fishing skill the core takes there (empty: none), drops per catch as in goldMobs',
     "goldFishItems": '-- item = "sell:quality:itemLevel:kind:bound" of the items only fishing gives',
+    "goldMine": '-- name = "opens|drops" of each vein by its English name: opens minSuccessOpens:maxSuccessOpens (the '
+                'core fills the loot again until the vein is used up), drops per open as in goldFish',
+    "goldMineItems": '-- item = "sell:quality:itemLevel:kind:bound" of the items only veins give',
+    "goldMineFill": '-- "map:cx:cy" = "places:held|kind:held,...": the vein places of the open world in cells of '
+                    'goldMineCell yards (cx = floor(north / goldMineCell), cy = floor(west / goldMineCell)); held the '
+                    'veins they hold at once by the pools, in hundredths, in all and by kind (an index of goldMineKinds)',
 }
 
 
@@ -988,6 +1176,18 @@ def generate(snap, data, overrides_path=None):
     lines.append("}")
     lines += _block("goldFish", g.fish)
     lines += _block("goldFishItems", {item: g.item_text(item) for item in g.fish_used})
+    lines += [HEADS["goldMine"], "LD.goldMine = {"]
+    lines += ["[%s]=%s," % (common.lua_string(name), common.lua_string(text)) for name, text in sorted(g.mine.items())]
+    lines.append("}")
+    lines += _block("goldMineItems", {item: g.item_text(item) for item in g.mine_used})
+    kinds = sorted({name for _n, _h, by_kind in g.mine_fill.values() for name in by_kind})
+    index = {name: i + 1 for i, name in enumerate(kinds)}
+    lines += [HEADS["goldMineFill"], common.lua_assign("goldMineCell", FILL_CELL),
+              "LD.goldMineKinds = {%s}" % ",".join(common.lua_string(name) for name in kinds), "LD.goldMineFill = {"]
+    for key, (n, held, by_kind) in sorted(g.mine_fill.items()):
+        parts = ",".join("%d:%d" % (index[name], v) for name, v in sorted(by_kind.items(), key=lambda kv: index[kv[0]]))
+        lines.append('["%d:%d:%d"]="%d:%d%s",' % (key + (n, held, "|" + parts if parts else "")))
+    lines.append("}")
     lines.append("")
     return {OUTPUTS[0]: "\n".join(lines)}
 
@@ -998,7 +1198,7 @@ def warnings(snap, data, overrides_path=None):
     g = gold(snap, data, overrides_path)
     out = []
     droppers = set()
-    for kind in ("creature", "reference", "fishing"):
+    for kind in ("creature", "reference", "fishing", "gameobject"):
         for rows in g.drops.tables[kind].values():
             droppers.update(int_(r, "item") for r in rows if int_(r, "mincountOrRef") >= 0)
     for item in sorted(g.skip):
@@ -1012,4 +1212,7 @@ def warnings(snap, data, overrides_path=None):
     for ref in sorted(g.ref_conflicts):
         out.append("gold: reference %d is rolled by creatures and fishing and differs by their rules; goldRefs keeps "
                    "the creatures'" % ref)
+    for ref in sorted(g.mine_conflicts):
+        out.append("gold: reference %d is rolled by veins and differs by their rules from the creatures' or fishing's; "
+                   "goldRefs keeps the first" % ref)
     return out

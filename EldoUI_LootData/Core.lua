@@ -2,7 +2,7 @@
 
 EldoUI_LootData = EldoUI_LootData or {}
 local LD = EldoUI_LootData
-LD.version = "con-7"
+LD.version = "con-8"
 LD.format = 2
 LD.commit = "9f8848e66d1abe778e21a3d2c190156613cdf63b"
 LD.build = "2026-12-15"
