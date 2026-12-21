@@ -109,13 +109,17 @@ Mit Build 1.60.1.71139 schreiben sie die Dateien byte-genau so, wie EldoUI sie g
 nennt jetzt `tools/forever/generate.py`. Die Regeln stehen jeweils oben im Generator.
 
 **Stand:** alle zehn Dateien aus Build **1.60.1.71542** (Issue #66; `--check --build 1.60.1.71542`: 0 von 10).
-Gegenüber 1.60.1.71427 ändert sich außer der Build-Nummer nur die Gegenstandsstufe: `PvPRewards.lua` (292
-„Premier“-Rangbelohnungen haben 68 statt 65, die 60 Brust-, Bein- und Robenteile darunter 70) und
+Gegenüber 1.60.1.71427 ändert sich außer der Build-Nummer nur die Gegenstandsstufe: `PvPRewards.lua` (die 292
+epischen „Premier“-Rangbelohnungen haben 68 statt 65, die 245 seltenen bleiben bei 60; die 60 Brust-, Bein- und Robenteile darunter 70) und
 `ForeverFactions.lua` (die vier „Warden's Signet“ der Watchers, 275981 bis 275984, 70 statt 65). Die übrigen acht
 Dateien bleiben bis auf die Build-Nummer gleich. Was der Build sonst an Items ändert, führt keine Datei: die neuen
-Werteverteilungen (`StatPercentEditor`) von 44 Premier-Waffen, -Schilden und -Nebenhänden und einem Warden's Signet, 21524 und 21525 „Red/Green Winter Hat“ (neu in
-`ItemSparse`, Unterklasse 5 kosmetisch statt 1), die Kennzeichen von 13086 „Reins of the Winterspring Frostsaber“ und
-16885 „Heavy Junkbox“.
+Werteverteilungen (`StatPercentEditor`) von 44 Premier-Waffen, -Schilden und -Nebenhänden und einem Warden's Signet,
+21524 und 21525 „Red/Green Winter Hat“ (neu in `ItemSparse`, Unterklasse 5 kosmetisch statt 1), die Kennzeichen von
+13086 „Reins of the Winterspring Frostsaber“ und `Flags_2` 0x20000 (in TrinityCores Liste `PUSH_LOOT`, Beute direkt in die Taschen), das 25 Behälter
+verlieren: die Schließkassetten 4632 bis 5760, 19425 und 241233, die Junkboxes 16882 bis 16885, Pirate's Footlocker,
+Thaurissan Family Jewels, die Darkmoon Prizes, die Sacks of Gems und zwei weitere. Sie öffnen jetzt wohl wieder ein
+Beutefenster; der Behälteröffner (`Modules/LootFilter.lua`) wartet auf `LOOT_OPENED` oder darauf, dass der Behälter
+aus dem Platz verschwindet, beides geht.
 
 Davor, 1.60.1.71427 (Issue #61), gegenüber 1.60.1.71346: `ItemOverlay.lua` (10443 „Singed Letter“ hat Bindung 4,
 Questgegenstand, statt 1; 15741 „Pattern: Stormshroud Pants“ und 18652 „Schematic: Gyrofreeze Ice Reflector“ sind
@@ -142,7 +146,8 @@ Hotfix vom 11. November); der Loot Guide legt sie über die Classic-Liste (`Deco
 so wie der Loot Guide sie liest (823 ganze Listen; 20 setzen nur Mengen eines Classic-Rezepts). Die übrigen Eingaben von `crafts`
 sind für ihre Rezepte gleich; `SkillLineAbility` ändert nur die Kategorie von 23703 (ein Classic-Rezept ohne Zeile).
 `ItemSparse` bindet acht Kochrezepte (250174 bis 250189) und Formula: Enchant Bracer - Agility (249488) nicht mehr
-(`Bonding` 0 statt 1) und gibt neun Kochrezepten 5 Silber Händlerpreis; das führt `crafts` nicht. Nicht von diesem
+(`Bonding` 0 statt 1) und gibt neun Kochrezepten 5 Silber Händlerpreis, die Zutat Hyjal Berries (249796) kostet beim
+Händler 1 statt 1,5 Silber; das führt `crafts` nicht. Nicht von diesem
 Build: 64 weitere Classic-Rezepte haben bei Forever andere Mengen und 45 andere Zutaten als `Recipes.lua` (in
 1.60.1.70888, dem Build von EldoUIs Datei, schon 64 und 46); EldoUIs Datei hatte für sie keine Zeile, sie bleiben so.
 
@@ -171,13 +176,21 @@ abgelehnt. Damit stimmen alle 467 Knoten mit 71542 überein; die Plätze in `For
 gleich). `TraitDefinitionEffectPoints` und `CurvePoint` ändern Werte von Illumination, Tidal Focus, Iron Will,
 Purification und Enrage; keins davon spielt die Kampfsimulation. Sie spielt Mortal Strike: Alle vier Ränge (12294,
 21551, 21552, 21553) haben eine neue Wirkung 2, 150 % Waffenschaden (vorher 100 %), und die Beschreibung nennt sie zuerst
-(„deals 150% weapon damage plus 160“). `Data.lua` gibt der Fähigkeit `mult = 1.5` und liest den Bonus nach der
-Prozentzahl (`afterPercent`, wie Backstab), nicht die erste Zahl; `tools/lootsim/test_forever_values.lua` prüft beides.
-Die Wirkung steht hinter dem festen Bonus wie bei Backstab, Ambush und Shred; ob der Server auch die 160 mit 1,5
-malnimmt, sagt die Tabelle nicht, die Simulation folgt wie bei diesen der Beschreibung. Sonst ändert der Build nur
+(„deals 150% weapon damage plus 160“). Die Wirkung steht hinter dem festen Bonus (Wirkung 1), so wie bei Backstab,
+Ambush und Shred, und Classic Eras Beschreibungen dieser drei nennen den Bonus mal den Anteil (Backstab 150 × 1,5:
+„plus 225“, Shred 80 × 2,25: „plus 180“, Ambush 116 × 2,5: „plus 290“): Das Spiel nimmt den Bonus mit mal, Mortal
+Strike macht 1,5 × (Waffe + 160). Forevers neue Beschreibung nennt den Bonus ohne den Anteil. `Data.lua` gibt der
+Fähigkeit `mult = 1.5` und `multBonus` (der Leser nimmt den Bonus nach der Prozentzahl, `afterPercent`, nicht die
+erste Zahl, und mal 1,5; der Ersatzwert ist 240); `tools/lootsim/test_forever_values.lua` prüft beides. Was der
+Server rechnet, zeigen die Tabellen nicht; im Spiel an einer Puppe prüfen. Französisch steht ein geschütztes
+Leerzeichen vor „%“; das liest der Leser nicht als Prozent, Mortal Strike bekommt dort den Ersatzwert. Sonst ändert der Build nur
 Zauber, die die Simulation nicht spielt: Drain Life (Ränge 1 bis 5 mehr Schaden je Tick) und Holy Shock (doppelte
 Heilung) stehen in `D.NOT_SIMULATED`, die anderen geänderten Talentzauber (Power Infusion, Winter's Chill, Enrage, Purification, Infusion
 of Light, Spearing Strike, Ice Barrier, Soul Warding, Riptide, Oath of Light) führt der Planer nur mit Zauber und Rängen.
+Nicht von diesem Build, offen: Forevers Beschreibung von Backstab nennt den Bonus jetzt ohne den Anteil (`$s1`, 150
+statt Classics „plus 225“), die Simulation liest also 150 und rechnet 1,5 × Waffe + 150; Shred macht bei Forever 200 %
+(die Simulation 225 %), und Claw macht 140 % Waffenschaden plus den Bonus, die Simulation liest die 140 als Bonus und
+spielt 100 %. `multBonus` und `afterPercent` passen auf alle drei.
 
 Für 1.60.1.71427 von Hand geprüft: Keine Trait-Tabelle ändert sich (alle 16, die der Build hat, dazu `Curve`
 und `CurvePoint`, sind byte-gleich mit 71346), und die 467 Knoten des Talentplaners stimmen mit 71427 überein. Kein
