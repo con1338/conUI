@@ -179,7 +179,7 @@ class Uses:
 
     def __init__(self):
         self.calls = {}     # "C_Item.GetItemInfo"
-        self.globals = {}   # names from tools/ci/globals.lua, plus _G["…"] reads
+        self.globals = {}   # names from tools/ci/globals.lua, plus _G["…"] and _G.… reads
         self.strings = {}   # "BAG_UPDATE" and other upper-case strings (events)
         self.enums = {}     # "Enum.ItemQuality"
         self.hooks = {}     # "QuestInfo_Display" or "GameTooltip.SetHyperlink"
@@ -203,7 +203,8 @@ HOOK_TABLE = re.compile(r"hooksecurefunc\(\s*([A-Za-z_][\w.]*)\s*,\s*[\"']([A-Za
 METHOD = re.compile(r":\s*([A-Z][A-Za-z0-9_]*)\s*\(")
 CONSTANTS = re.compile(r"\bConstants\.([A-Za-z_][A-Za-z0-9_]*)")
 QUOTED = re.compile(r"[\"']([A-Za-z_][A-Za-z0-9_]*(?:[A-Z_][A-Za-z0-9_]*))[\"']")
-G_READ = re.compile(r"(?:_G\[\s*[\"']([A-Za-z_]\w*)[\"']\s*\]|rawget\(\s*_G\s*,\s*[\"']([A-Za-z_]\w*)[\"']\s*\))")
+G_READ = re.compile(r"(?:_G\[\s*[\"']([A-Za-z_]\w*)[\"']\s*\]|rawget\(\s*_G\s*,\s*[\"']([A-Za-z_]\w*)[\"']\s*\)"
+                    r"|\b_G\.([A-Za-z_]\w*))")
 NAME = re.compile(r"\b([A-Za-z_][A-Za-z0-9_]*)\b")
 SKIP_DIRS = ("EldoUI_LootData", "EldoUI_GuideData", "EldoUI_Locale_")
 
@@ -241,8 +242,8 @@ def code_uses(root):
         for table, method in HOOK_TABLE.findall(text):
             if table in listed or table.endswith("Mixin"):
                 uses._add(uses.hooks, "%s.%s" % (table, method), rel)
-        for a, b in G_READ.findall(text):
-            uses._add(uses.globals, a or b, rel)
+        for a, b, c in G_READ.findall(text):
+            uses._add(uses.globals, a or b or c, rel)
         for name in METHOD.findall(text):
             uses._add(uses.methods, name, rel)
         for name in CONSTANTS.findall(text):

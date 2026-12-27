@@ -365,6 +365,11 @@ end
 
 ---------------------------------------------------------------------------
 -- Bank: Blizzard's bank window (Forever's tab bank)
+--
+-- Client 1.60.2 lays the slots out in a paged grid (BankPanel.
+-- PaginatedContainerGrid): its headers are the bank's bag slots, its entries
+-- the item slots, and it fills them itself, so the panel's own methods for
+-- that are gone. Both layouts are handled here by what the window has.
 ---------------------------------------------------------------------------
 local function PaintBankButton(button)
 	if not (button and button.GetBankTabID) then return end
@@ -382,6 +387,8 @@ local function PaintBankButton(button)
 	else
 		PaintSlot(button, skin, false, nil, nil, nil, false, true)
 	end
+	-- 1.60.2 tints the slot's background on every refresh, which can bring it back.
+	if skin then Alpha(button.Background, 0) end
 end
 
 local function PaintBankItems(panel)
@@ -400,6 +407,12 @@ local function SkinPool(pool)
 	for button in pool:EnumerateActive() do SkinIconButton(button) end
 end
 
+-- The bank's bag slots in 1.60.2's grid.
+local function SkinGridHeaders(grid)
+	if not (grid and grid.EnumerateValidHeaders) then return end
+	for button in grid:EnumerateValidHeaders() do SkinIconButton(button) end
+end
+
 local function SkinBankFrame()
 	local frame = _G.BankFrame
 	if not (frame and SkinBank()) then return end
@@ -412,6 +425,8 @@ local function SkinBankFrame()
 	if panel then
 		Alpha(panel.NineSlice, 0)
 		Alpha(panel.EdgeShadows, 0)
+		Alpha(panel.TopBackgroundStripHost, 0)
+		Alpha(panel.BankDivider, 0)
 		if panel.MoneyFrame then
 			Alpha(panel.MoneyFrame.Border, 0)
 			E:SkinButton(panel.MoneyFrame.WithdrawButton)
@@ -422,6 +437,7 @@ local function SkinBankFrame()
 		if prompt and prompt.TabCostFrame then E:SkinButton(prompt.TabCostFrame.PurchaseButton) end
 		SkinPool(panel.bankTabPool)
 		if panel.PurchaseTab then SkinIconButton(panel.PurchaseTab) end
+		SkinGridHeaders(panel.PaginatedContainerGrid)
 	end
 	E:SkinButton(_G.BankFramePurchaseButton)
 	SkinPool(frame.itemButtonBagPool)
@@ -443,10 +459,20 @@ local function HookBank()
 	local frame = _G.BankFrame
 	if not frame or hooked[frame] then return end
 	hooked[frame] = true
+	-- 1.60.2: the grid made or turned a page. Its item slots repaint themselves
+	-- after that (PaintBankItems hooks each one's Refresh).
+	local function GridChanged(grid)
+		if SkinBank() then SkinGridHeaders(grid) end
+		PaintBankItems(frame.BankPanel)
+	end
 	frame:HookScript("OnShow", function()
 		SkinBankFrame()
 		-- The panel manager places the frame after it is shown.
-		C_Timer.After(0, PlaceBank)
+		C_Timer.After(0, function()
+			PlaceBank()
+			local grid = frame.BankPanel and frame.BankPanel.PaginatedContainerGrid
+			if grid and frame:IsShown() then GridChanged(grid) end
+		end)
 	end)
 	if frame.RefreshBagButtons then
 		hooksecurefunc(frame, "RefreshBagButtons", function(self) if SkinBank() then SkinPool(self.itemButtonBagPool) end end)
@@ -462,6 +488,9 @@ local function HookBank()
 		if panel.RefreshBankTabs then
 			hooksecurefunc(panel, "RefreshBankTabs", function(self) if SkinBank() then SkinPool(self.bankTabPool) end end)
 		end
+		-- The grid registers this method each time it is shown.
+		local grid = panel.PaginatedContainerGrid
+		if grid and grid.OnPagedFramesUpdate then hooksecurefunc(grid, "OnPagedFramesUpdate", GridChanged) end
 	end
 end
 

@@ -398,6 +398,22 @@ check("hook through mixin", refs.hook_matches(hooks, "WorldMapMixin.OnShow"), ["
 check("hook other mixin", refs.hook_matches(hooks, "QuestMapMixin.OnShow"), [])
 check("hook other method", refs.hook_matches(hooks, "WorldMapMixin.OnHide"), [])
 
+# Reads of a Blizzard name that luacheck does not see, so tools/ci/globals.lua does not list it: _G.Name too
+# (1.60.2 renamed BLACK_LISTED_MESSAGE_TYPES, which the code reads that way, and the report said nothing).
+reads = tempfile.mkdtemp()
+os.makedirs(os.path.join(reads, "EldoUI"))
+with open(os.path.join(reads, "EldoUI", "A.lua"), "w", encoding="utf-8") as fh:
+    fh.write('local a = _G.LIST_A\nlocal b = _G["ListB"]\nlocal c = rawget(_G, "ListC")\nlocal d = MY_G.ListD\n')
+try:
+    uses = refs.code_uses(reads)
+finally:
+    shutil.rmtree(reads)
+check("reads of _G, all three ways", sorted(uses.globals), ["LIST_A", "ListB", "ListC"])
+check("a removed name read as _G.Name is reported",
+      F.interface_ours({"removed": [], "changed": []}, {"globals_removed": ["LIST_A", "ListD"], "functions_removed": [],
+                                                       "functions_changed": []}, uses),
+      [("weg", "Blizzard-Name `LIST_A` ist weg", ["EldoUI/A.lua"])])
+
 # The real repository: the data files are where refs.DATA expects them.
 ROOT = os.path.dirname(os.path.dirname(HERE))
 real = refs.data_ids(ROOT)

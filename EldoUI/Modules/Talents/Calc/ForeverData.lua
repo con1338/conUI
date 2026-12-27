@@ -1,5 +1,5 @@
 -- EldoUI Talent Planner: visible Forever class nodes and rank limits.
--- WoW: Forever build 1.60.1.71542.
+-- WoW: Forever build 1.60.1.71619.
 local _, E = ...
 
 -- Tree ID, node ID, spell ID and current maximum rank.
