@@ -1953,6 +1953,21 @@ function Bin.Icons()
 	return _G.LibStub and _G.LibStub("LibDBIcon-1.0", true)
 end
 
+-- Does the bin of an addon conUI does not know hold this button? LibDBIcon
+-- makes every button on the map, so one inside a frame that is neither the
+-- map's nor EldoUI's was gathered there, also out of conUI's bin. Pulling it
+-- out again would have the two addons take it from each other.
+function Bin.HeldElsewhere(button)
+	local parent = button:GetParent()
+	if not parent or parent == UIParent or parent == Minimap or parent == MinimapBackdrop or parent == M.bin then return false end
+	for _, rail in pairs(M.rails) do
+		if parent == rail then return false end
+	end
+	if not Usable(parent) then return true end
+	local name = parent:GetName()
+	return not (name and (name:find("^EldoUI") or name:find("^Minimap")))
+end
+
 -- Addon buttons on the map, on the map's backdrop, and the ones LibDBIcon
 -- made (some addons keep theirs elsewhere), each once.
 function Bin.Candidates()
@@ -1986,7 +2001,7 @@ function Bin.Candidates()
 				local got, value = pcall(icons.GetMinimapButton, icons, name)
 				if got then button = value end
 			end
-			Add(button)
+			if Usable(button) and not Bin.HeldElsewhere(button) then Add(button) end
 		end
 	end
 	-- Buttons the player added by name, whatever their frame name says.
@@ -2007,6 +2022,22 @@ function Bin.Visible()
 		if button:IsShown() then list[#list + 1] = button end
 	end
 	return list
+end
+
+-- Buttons another addon took out of the bin are that addon's: they stay
+-- where they are. Only LibDBIcon's, which no addon moves for itself.
+function Bin.LetGo()
+	local gone = false
+	for index = #binOrder, 1, -1 do
+		local button = binOrder[index]
+		local name = button:GetName()
+		if name and name:find("^LibDBIcon10_") and Bin.HeldElsewhere(button) then
+			binned[button], railHeld[button] = nil, nil
+			table.remove(binOrder, index)
+			gone = true
+		end
+	end
+	return gone
 end
 
 -- An addon showed or hid one of its buttons, or moved it: the bin is laid
@@ -2089,7 +2120,7 @@ function M:CreateBin()
 	end)
 	toggle:SetScript("OnClick", function(clicked, button)
 		if E:IsOptionsLinkClick(clicked, button) then return end
-		if M.db.binMode == "drawer" or M.db.binMode == "rail" then M:OpenBin(not bin:IsShown()) end
+		if M.db.binMode == "drawer" or M.db.binMode == "rail" then M:OpenBin(not E:StaysOpen(bin)) end
 	end)
 	bin:SetScript("OnLeave", function()
 		if M.db.binMode == "hover" then M:CloseBinLater() end
@@ -2118,11 +2149,11 @@ function M:OpenBin(open)
 		if #Bin.Visible() == 0 then return end
 	end
 	if self.db.binMode == "drawer" then self.db.binOpen = open and true or false end
-	if open and not bin:IsShown() then
+	if open and not E:StaysOpen(bin) then
 		-- The map may have moved since the bin was laid out.
 		self:PlaceBin()
 		E:SlideIn(bin, "UP")
-	elseif not open and bin:IsShown() then
+	elseif not open and E:StaysOpen(bin) then
 		E:SlideOut(bin, "UP")
 	end
 end
@@ -2236,6 +2267,7 @@ end
 
 function M:PlaceBinButtons()
 	if not self.bin then return end
+	Bin.LetGo()
 	placing = true
 	local db = self.db
 	local size, per, gap = db.binSize, math.max(1, db.binPerRow), db.binSpacing
@@ -2383,6 +2415,7 @@ function M:CollectButtons(discoveryOnly)
 	if Bin.StandsBack() then return self:ReleaseButtons() end
 	local changed = not self.bin
 	if not self.bin then self:CreateBin() end
+	if Bin.LetGo() then changed = true end
 	local exclude = self.db.binExclude
 	-- Buttons the player keeps on the map go back to their addon first.
 	local icons = Bin.Icons()

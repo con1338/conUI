@@ -599,9 +599,11 @@ end
 -- Desaturate while on cooldown. Only the game's own cooldown state
 -- is read: C_ActionBar.GetActionCooldown's isActive and isOnGCD are never
 -- secret (API docs: NeverSecret), so no time is read or compared. The
--- global cooldown alone never grays a button.
+-- global cooldown alone never grays a button. The game sends no event when
+-- a cooldown runs out, so the button's own cooldown frame says so.
 ---------------------------------------------------------------------------
 local desaturated = setmetatable({}, { __mode = "k" })  -- buttons EldoUI grayed
+local doneHooked = setmetatable({}, { __mode = "k" })   -- cooldown frames that tell when they end
 
 local function OnCooldown(button)
 	if not (C_ActionBar and C_ActionBar.GetActionCooldown and button.GetAction) then return false end
@@ -619,6 +621,14 @@ function M:UpdateDesaturation(button)
 	if not icon then return end
 	local grey = self.active and self.db.desaturateCooldown and OnCooldown(button)
 	if grey then
+		local cooldown = button.cooldown
+		if cooldown and not doneHooked[cooldown] then
+			doneHooked[cooldown] = true
+			-- The next frame: the game's state may still say "active" now.
+			cooldown:HookScript("OnCooldownDone", function()
+				if desaturated[button] then C_Timer.After(0, function() M:UpdateDesaturation(button) end) end
+			end)
+		end
 		icon:SetDesaturated(true)
 		desaturated[button] = true
 	elseif desaturated[button] then

@@ -377,7 +377,7 @@ function E:CommTrusted(sender, scope)
 	local short = ShortName(sender)
 	local any = scope == true
 	if any or scope == "group" then
-		if UnitInParty(short) or UnitInRaid(short) then return true end
+		if UnitInParty(short) or UnitInRaid(short) or E:SenderUnit(sender) then return true end
 	end
 	if (any or scope == "guild") and IsInGuild() and C_GuildInfo and C_GuildInfo.MemberExistsByName then
 		local ok, member = pcall(C_GuildInfo.MemberExistsByName, sender)

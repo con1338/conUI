@@ -759,6 +759,9 @@ function M:SetupDetails()
 				onMoved = function() M:PlaceDetails(id) end,
 				sizeKeys = { width = SizeKey("width", 150, 800), height = SizeKey("height", 80, 600) },
 			})
+			-- A box made before keeps its old size until Details opens the
+			-- window: a style picked meanwhile shows in move mode at once.
+			self:SizeDetailsProxy(id)
 		elseif self.proxies[def.name] then
 			self:HideProxy(def.name)
 		end

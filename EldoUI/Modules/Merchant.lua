@@ -1051,7 +1051,7 @@ end
 
 function M:ToggleEditor()
 	if not self.editor then self:CreateEditor() end
-	self.editor:SetShown(not self.editor:IsShown())
+	self.editor:Toggle()
 end
 
 ---------------------------------------------------------------------------

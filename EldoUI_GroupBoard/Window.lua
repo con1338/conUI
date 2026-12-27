@@ -195,7 +195,7 @@ function Window:Close()
 end
 
 function Window:Toggle()
-	if self.frame and self.frame:IsShown() then self:Close() else self:Open() end
+	if self.frame and E:StaysOpen(self.frame) then self:Close() else self:Open() end
 end
 
 function Window:Invite(post)

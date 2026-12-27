@@ -196,6 +196,7 @@ return {
 	"ChatFrame_RemoveMessageEventFilter",
 	"ChatFrame_SendTell",
 	"ChatTypeInfo",
+	"CheckInbox",
 	"CinematicFrame",
 	"ClearActionButtonCooldowns",
 	"ClearCursor",

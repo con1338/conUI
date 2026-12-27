@@ -488,7 +488,7 @@ function M:ToggleGroupBoard()
 	self:SyncGroupBoard()
 	if not state then E:Print(L["Turn on the Group board and enable Improve for Chat and Group finder."]) return end
 	local win = window or CreateWindow()
-	win:SetShown(not win:IsShown())
+	win:Toggle()
 end
 
 E:OnThemeChanged("publicGroupBoard", Refresh)

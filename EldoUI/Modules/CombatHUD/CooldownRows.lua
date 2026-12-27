@@ -401,6 +401,8 @@ end
 ---------------------------------------------------------------------------
 -- Icons
 ---------------------------------------------------------------------------
+local UpdateState -- set below
+
 local function CreateIcon(container)
 	local button = CreateFrame("Frame", nil, container)
 	button.icon = button:CreateTexture(nil, "ARTWORK")
@@ -413,6 +415,13 @@ local function CreateIcon(container)
 	button.cooldown = CreateFrame("Cooldown", nil, button, "CooldownFrameTemplate")
 	button.cooldown:SetAllPoints()
 	button.cooldown:SetSwipeTexture(E.media.flat)
+	-- No event tells that a cooldown ran out, so its own frame does. The next
+	-- frame: the game's state may still say "active" now.
+	button.cooldown:HookScript("OnCooldownDone", function()
+		C_Timer.After(0, function()
+			if M.active and button:IsShown() then UpdateState(button) end
+		end)
+	end)
 	local overlay = CreateFrame("Frame", nil, button)
 	overlay:SetAllPoints()
 	overlay:SetFrameLevel(button.cooldown:GetFrameLevel() + 2)
@@ -500,7 +509,7 @@ local function InRange(button)
 end
 
 -- Alpha, gray and tint from the game's flags.
-local function UpdateState(button)
+function UpdateState(button)
 	local look = LookOf(button.rowKey)
 	local state, ready
 	if button.spellID then

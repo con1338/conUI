@@ -392,7 +392,8 @@ function M:OnShare(payload, sender)
 		end
 		if not next(values) then return end
 		local percent = tonumber(durability)
-		self.sharedResistances[sender] = { resistances = values, durability = percent and math.min(100, percent),
+		-- By the name with the realm; on Forever, where a name is unique, without.
+		self.sharedResistances[E.SurnameClient() and ShortName(sender) or sender] = { resistances = values, durability = percent and math.min(100, percent),
 			version = version ~= "" and version or nil }
 		self:QueueRefresh()
 		return
@@ -501,12 +502,14 @@ function M:Row(unit, wanted)
 		if next(self.sharedResistances) then
 			local full = Read(E.UnitWhisperName, E, unit)
 			entry = full and self.sharedResistances[full]
-			if not entry and not E.SurnameClient() then
+			if not entry and E.SurnameClient() then
+				entry = E:FromSender(self.sharedResistances, unit)
+			elseif not entry then
 				local key = Read(E.UnitNameKey, E, unit, true)
 				entry = key and self.sharedResistances[key]
 			end
 		end
-		entry = entry or self.shared[ShortName(name) or ""]
+		entry = entry or E:FromSender(self.shared, unit)
 		if entry then
 			row.durability, row.version, row.shared = entry.durability, entry.version, true
 			row.resistances = entry.resistances

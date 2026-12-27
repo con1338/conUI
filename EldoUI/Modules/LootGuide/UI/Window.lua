@@ -716,7 +716,7 @@ function LG:DefaultRoute()
 end
 
 function LG:IsOpen()
-	return window ~= nil and window:IsShown()
+	return E:StaysOpen(window)
 end
 
 function LG:CurrentPage()
@@ -775,13 +775,13 @@ function LG:Open(key, arg)
 	if key and not self:IsPageOn(key) then key, arg = self:StartPage(), nil end
 	LayoutTabs()
 	UpdateFooter()
-	if not window:IsShown() then E:SlideIn(window, "DOWN") end
+	if not E:StaysOpen(window) then E:SlideIn(window, "DOWN") end
 	ShowPage(key, arg)
 	ShowFirstRun()
 end
 
 function LG:Close()
-	if window and window:IsShown() then E:SlideOut(window, "DOWN") end
+	if E:StaysOpen(window) then E:SlideOut(window, "DOWN") end
 end
 
 function LG:Toggle()

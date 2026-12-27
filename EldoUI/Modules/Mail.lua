@@ -7,8 +7,9 @@
 --   improve  * Open all: gold and items one mail at a time, each action
 --              after the server answered the last, skips cash-on-delivery
 --              mail (and mail from Blizzard staff) and what the game
---              refuses, stops before your bags are full and prints the gold
---              collected.
+--              refuses, leaves items your bags have no room for (gold and
+--              what fits on a stack still come out), waits for letters the
+--              mailbox did not show yet and prints the gold collected.
 --            * Select letters with a tick box on each row (Shift-click
 --              selects a range), then open them or return them to their
 --              senders. Returning asks first.
@@ -209,11 +210,14 @@ end
 -- before the next ticked letter when new letters came in or its place
 -- shows another sender or subject, since the ticks could then point at
 -- other letters.
-local run -- { kind = "open" | "return", all, queue = { index, ... }, marks, gold, count, refused, skip, head, ids, total, cameIn }
+local run -- { kind = "open" | "return", all, queue = { index, ... }, marks, gold, count, refused, skip, head, ids, total, cameIn, full, more }
 -- The last mail action sent, by this run or one stopped since, until the
 -- game has answered it.
 local awaiting
 local ANSWER_WAIT = 5
+-- The longest wait for letters the mailbox holds but doesn't show, and how
+-- many it shows at most (Blizzard's MAX_INBOX_SIZE).
+local MORE_WAIT, INBOX_MAX = 60, 100
 
 local function FreeSlots()
 	local free = 0
@@ -222,6 +226,30 @@ local function FreeSlots()
 		if family == 0 then free = free + slots end
 	end
 	return free
+end
+
+-- What the bags can take right now: empty slots beyond the ones the player
+-- keeps free, and per item ID the room left on stacks already there.
+local function BagRoom()
+	local stacks = {}
+	for bag = 0, NUM_BAG_SLOTS do
+		for slot = 1, C_Container.GetContainerNumSlots(bag) or 0 do
+			local info = C_Container.GetContainerItemInfo(bag, slot)
+			local id, count = info and info.itemID, info and info.stackCount
+			if id and count and not info.isLocked then
+				local size = C_Item.GetItemMaxStackSizeByID and C_Item.GetItemMaxStackSizeByID(id)
+				if size and size > count then stacks[id] = (stacks[id] or 0) + size - count end
+			end
+		end
+	end
+	return { slots = FreeSlots() - M.db.keepFree, stacks = stacks }
+end
+
+local function Fits(room, index, attachment)
+	if room.slots > 0 then return true end
+	local _, id, _, count, _, _, isCurrency = GetInboxItem(index, attachment)
+	if isCurrency then return true end
+	return id and count and count > 0 and (room.stacks[id] or 0) >= count or false
 end
 
 local function OpeningAll(on)
@@ -380,8 +408,9 @@ end
 -- What the run takes next from a letter: "money", or "item" with its
 -- attachment and link, and its key; nothing from cash-on-delivery mail,
 -- Blizzard staff mail (unless the player wants it) or what the game refused
--- this run. seen counts the keys met so far, skip the refusals per key.
-local function NextTake(index, seen, skip)
+-- this run. seen counts the keys met so far, skip the refusals per key. An
+-- item the bags have no room for stays too, and the run says so at its end.
+local function NextTake(index, seen, skip, room)
 	local h = Header(index)
 	if h.cod > 0 or (h.gm and M.db.skipGM) then return end
 	if h.money > 0 then
@@ -394,7 +423,10 @@ local function NextTake(index, seen, skip)
 			local id = link and link:match("item:(%d+)")
 			if link and not (id and run.ids[id]) then
 				local key = TakeKey(h, "item", link)
-				if Unrefused(seen, skip, key) then return h, "item", attachment, link, key end
+				if Unrefused(seen, skip, key) then
+					if Fits(room, index, attachment) then return h, "item", attachment, link, key end
+					run.full = true
+				end
 			end
 		end
 	end
@@ -404,10 +436,12 @@ end
 -- inbox from the last letter, Open (n) goes down the ticked ones.
 local function NextLetter()
 	local shown = Counts()
+	local room = BagRoom()
 	if run.all then
 		local seen = {}
+		run.full = nil
 		for index = shown, 1, -1 do
-			local h, what, attachment, link, key = NextTake(index, seen, run.skip)
+			local h, what, attachment, link, key = NextTake(index, seen, run.skip, room)
 			if h then return index, h, what, attachment, link, key end
 		end
 		return
@@ -415,7 +449,7 @@ local function NextLetter()
 	while run.queue[1] do
 		local index = run.queue[1]
 		if index <= shown then
-			local h, what, attachment, link, key = NextTake(index, {}, run.head)
+			local h, what, attachment, link, key = NextTake(index, {}, run.head, room)
 			if h then return index, h, what, attachment, link, key end
 		end
 		table.remove(run.queue, 1)
@@ -423,12 +457,52 @@ local function NextLetter()
 	end
 end
 
+-- Open all found nothing more in the letters shown, but the mailbox holds
+-- more: ask the game for them (it takes that request only now and then) and
+-- wait for one to show up. more.shown is the count of letters shown when it
+-- asked: no other letter, no second try.
+local function WaitForMore()
+	if not run.all then return false end
+	local shown, total = Counts()
+	local more = run.more
+	if total <= shown or shown >= INBOX_MAX then return false end
+	if more and more.asked then
+		if shown > more.shown then
+			run.more = nil
+			return true
+		end
+		return GetTime() - more.asked < ANSWER_WAIT
+	end
+	if not CheckInbox then return false end
+	more = more or { shown = shown }
+	run.more = more
+	local can, wait = true, 0
+	if C_Mail and C_Mail.CanCheckInbox then can, wait = C_Mail.CanCheckInbox() end
+	if not can then
+		-- At most a minute in all, should the game never allow it.
+		more.since = more.since or GetTime()
+		if GetTime() - more.since > MORE_WAIT then return false end
+		if not more.told then
+			more.told = true
+			M:Print(L["The mailbox holds more letters than it shows. Waiting up to %d s for the game to hand them over."]:format(min(MORE_WAIT, math.ceil(wait or 0) + ANSWER_WAIT)))
+		end
+		return true
+	end
+	more.asked, more.shown = GetTime(), shown
+	CheckInbox()
+	return true
+end
+
 local function OpenStep()
 	if not run or run.kind ~= "open" then return end
 	if not InboxFrame or not InboxFrame:IsVisible() then return M:StopRun() end
 	if Waiting() then return Later(OpenStep) end
 	local index, h, what, attachment, link, key = NextLetter()
-	if not index then return M:StopRun() end
+	if not index then
+		if WaitForMore() then return Later(OpenStep) end
+		return M:StopRun(run.full and L["Stopped: bags are full."])
+	end
+	run.more = nil
 	if not run.all and TicksMoved(index) then
 		return M:StopRun(L["Stopped: new letters came in, so the ticks may point at other letters now."])
 	end
@@ -437,9 +511,6 @@ local function OpenStep()
 		run.gold = run.gold + h.money
 		TakeInboxMoney(index)
 	else
-		if FreeSlots() <= M.db.keepFree then
-			return M:StopRun(L["Stopped: bags are full."])
-		end
 		Send(index, h, what, attachment, link, key)
 		TakeInboxItem(index, attachment)
 	end
@@ -476,7 +547,7 @@ end
 function M:Open(indices)
 	if run then return self:StopRun() end
 	if indices and #indices == 0 then return end
-	if not indices and Counts() == 0 then return end
+	if not indices and select(2, Counts()) == 0 then return end
 	run = NewRun("open", indices)
 	OpeningAll(true)
 	self:UpdateInbox()
@@ -1561,9 +1632,9 @@ M.options = {
 	{ type = "execute", label = "Open Blizzard UI switches", desc = "Opens the Blizzard UI page, where you choose what EldoUI may change on the mailbox.",
 		func = function() E:ToggleConfig("blizzard") end },
 	{ type = "header", label = "Open all" },
-	{ type = "toggle", key = "openAll", disabled = HandledBy("openAll"), label = "Open all button", desc = "EldoUI's Open all takes gold and items from every letter, skips cash-on-delivery mail and stops before your bags are full." },
+	{ type = "toggle", key = "openAll", disabled = HandledBy("openAll"), label = "Open all button", desc = "EldoUI's Open all takes gold and items from every letter and skips cash-on-delivery mail. When your bags are full, items that don't fit stay in the mailbox." },
 	{ type = "range", key = "delay", label = "Delay between letters", unit = "s", desc = "The shortest pause between two mail actions. Each action also waits until the server has answered the last one.", min = 0.05, max = 1, step = 0.05 },
-	{ type = "range", key = "keepFree", label = "Keep bag slots free", desc = "Opening stops when only this many free bag slots are left.", min = 0, max = 10, step = 1 },
+	{ type = "range", key = "keepFree", label = "Keep bag slots free", desc = "When only this many free bag slots are left, items stay in the mailbox. Gold still comes out, and so do items that fit on a stack in your bags.", min = 0, max = 10, step = 1 },
 	{ type = "toggle", key = "skipGM", label = "Skip mail from Blizzard staff", desc = "Letters from Game Masters stay in the inbox, so you read them yourself." },
 	{ type = "toggle", key = "summary", label = "Print the gold collected", desc = "One chat line with the gold an open run collected, and how many letters were returned." },
 	{ type = "header", label = "Select letters" },
@@ -1620,7 +1691,7 @@ E.Tour:Register("mail:openall", {
 		return E.Tour:Spot("mail:openall", {
 			force = force, target = OpenAllButton,
 			title = L["Open all"],
-			text = L["Open all takes the gold and items from every letter, one letter at a time. It skips cash-on-delivery mail and stops before your bags are full. Click it again to stop."],
+			text = L["Open all takes the gold and items from every letter, one letter at a time. It skips cash-on-delivery mail, and items that don't fit in your bags stay in the mailbox. Click it again to stop."],
 		})
 	end,
 	replay = function(def) def.offer(def, true) end,

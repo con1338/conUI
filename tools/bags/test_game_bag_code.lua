@@ -100,6 +100,7 @@ function UpdateNewItemList() world.newItems = world.newItems + 1 end
 
 local E = { charKey = "Hermano-Doomhowl" }
 function E:SlideOut(frame) frame:Hide() end
+function E:StaysOpen(frame) return frame ~= nil and frame:IsShown() end -- nothing slides here
 
 local M = {}
 function M:OwnBags() return world.own end

@@ -338,7 +338,7 @@ ShowOwn = function(data, refresh)
 	end
 	card:SetHeight(8 + top + (shown > 0 and 32 or 8))
 	anchor:Show()
-	if not refresh then E:SlideIn(card, "UP") end
+	if not refresh or not E:StaysOpen(card) then E:SlideIn(card, "UP") end
 	ArmTimer(tonumber(data.duration) or 8)
 	return card
 end

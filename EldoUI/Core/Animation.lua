@@ -4,6 +4,8 @@
 --
 --   E:SlideIn(frame, "LEFT")   -- slides 24 px in from the left while fading in
 --   E:SlideOut(frame, "RIGHT", function() ... end)  -- fades out, then hides
+--   E:StaysOpen(frame)          shown and not sliding out: ask this, not
+--                               IsShown, before opening a window that slides
 --   E:FadeIn(frame, 0.15)      -- fades a shown frame in (unit frames, cast bars)
 local _, E = ...
 
@@ -109,6 +111,15 @@ function E:SlideOut(frame, to, onDone)
 		if onDone then onDone() end
 	end)
 	group:Play()
+end
+
+-- Shown, and not on its way out. A frame that slides out is still shown for
+-- a moment: whoever opens it again then has to slide it in, or it vanishes
+-- right after.
+function E:StaysOpen(frame)
+	if not (frame and frame:IsShown()) then return false end
+	local out = frame.eldoAnim and frame.eldoAnim.out
+	return not (out and out:IsPlaying())
 end
 
 -- Pop: the frame grows from `fromScale` to a little over full size and

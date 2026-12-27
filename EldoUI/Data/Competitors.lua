@@ -377,6 +377,10 @@ Add({ addon = "AutoSpellRanks", module = "ActionBars", feature = "spellranks", s
 	note = "Moves bars to the highest rank by itself, so the rank check has nothing to show." }) -- no-L (maintainer note, never shown)
 Add({ addon = "LootPro", module = "CombatText", feature = "combattext", scope = "overlap",
 	note = "Replaces the scrolling combat and loot text with its own two feeds." }) -- no-L (maintainer note, never shown)
+Add({ addon = "LootPro", module = "Merchant", feature = "selljunk", scope = "overlap", label = Key("Selling gray items"),
+	note = "Sells gray items at a vendor." }) -- no-L (maintainer note, never shown)
+Add({ addon = "RepairBroker", module = "Merchant", feature = "repair", scope = "overlap", label = Key("Repairing at vendors"),
+	note = "Repairs at vendors." }) -- no-L (maintainer note, never shown)
 Add({ addon = "MakeRoomClassic", module = "Merchant", feature = "selljunk", scope = "overlap", label = Key("Selling gray items"),
 	note = "Sells gray items at a vendor." }) -- no-L (maintainer note, never shown)
 
@@ -490,7 +494,6 @@ local ALONGSIDE = {
 	{ "iWillRemember", "PlayerNotes", "full", "Marks on players you grouped with." },
 	{ "LagBar", "InfoBar", "full", "Latency and frame rate." },
 	{ "xanDurability", "InfoBar", "full", "Durability." },
-	{ "RepairBroker", "Merchant", "full", "Repairs at vendors." },
 	{ "RepairBroker", "InfoBar", "full", "Repair cost on a data bar." },
 	{ "xanGoldMine", "Counters", "full", "Gold earned and spent." },
 	{ "xanEXP", "StatusBars", "full", "An experience display." },
@@ -527,7 +530,6 @@ local ALONGSIDE = {
 	{ "GatheringTracker", "Counters", "part", "Gathered material totals." },
 	{ "IceHUD", "ClassPower", "part", "Curved bars around the character." },
 	{ "LootPro", "Loot", "part", "Loot toasts." },
-	{ "LootPro", "Merchant", "part", "Gray item selling." },
 	{ "MapPinTimers", "Waypoints", "part", "Travel time to the map pin." },
 	{ "MoveAny", "EditMode", "part", "Moves and scales any frame." },
 	{ "NiceDamage", "CombatText", "part", "The damage text font." },

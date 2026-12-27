@@ -480,7 +480,7 @@ local function Build()
 		zeroText = "Game", desc = L["Font size of Blizzard's combat text. Game keeps Blizzard's size."] })
 	Add({ type = "select", key = "blizzard.outline", label = L["Outline"], values = OUTLINES, hidden = NotSkin,
 		desc = L["Outline of Blizzard's combat text."] })
-	Add({ type = "toggle", key = "blizzard.worldFont", label = L["Numbers over targets too"], hidden = NotSkin, reload = true,
+	Add({ type = "toggle", key = "blizzard.worldFont", label = L["Numbers over targets too"], hidden = NotSkin,
 		desc = L["Uses the same font for the damage and healing numbers over targets. The game reads it when you log in, so it shows after a relog."] })
 	Add({ type = "header", label = L["Direction"], hidden = NotMove })
 	Add({ type = "select", key = "blizzard.direction", label = L["Scroll direction"], hidden = NotMove,

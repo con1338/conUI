@@ -612,7 +612,7 @@ E:RegisterFinderProvider("command", function(text)
 				local on = module.db and module.db.enabled
 				list[#list + 1] = { id = "toggle:" .. name, text = (on and L["Turn off %s"] or L["Turn on %s"]):format(L[module.title]),
 					sub = L["EldoUI module"], icon = "Interface\\Icons\\Trade_Engineering", score = match - 100, noRecent = true, combat = false,
-					open = function() E:SetModuleEnabled(name, not module.db.enabled) end }
+					open = function() E:SetModuleFromCommand(name, not module.db.enabled) end }
 			end
 		end
 	end

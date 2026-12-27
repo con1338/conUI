@@ -547,7 +547,7 @@ end
 
 function M:TogglePicker(button)
 	local win = self:Picker()
-	if win:IsShown() and win.key == button.key and win.owner == button then
+	if E:StaysOpen(win) and win.key == button.key and win.owner == button then
 		win:Close()
 		return
 	end

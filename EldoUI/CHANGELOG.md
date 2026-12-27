@@ -6,6 +6,46 @@ The in-game **What's New** page (`/eui whatsnew`) shows the highlights of each v
 
 ## [Unreleased]
 
+### General
+
+#### Improved
+
+- Ready for WoW: Forever 1.60.2, going by the test client's interface code; on 1.60.1 nothing changes. That client rebuilds four of the game's windows conUI adds to, and conUI now knows both versions: the group finder's rows are still dimmed by your filters and keep their age, lockout and Player Notes marks, the taxi window still shows the flight times you learned and keeps its map and title in the EldoUI look, Blizzard's bank window keeps the EldoUI look with its new paged slots, and error messages the game hides on its own stay hidden after you turn conUI's error filter off.
+
+#### Fixed
+
+- A conUI window you open again while it still closes stays open: the windows of the modules and tools, the Loot Guide, the bag and bank windows, the minimap's button bin and the AFK screen. Before, a second press of the key in that moment or the next vendor right after the last let it vanish. A window you closed just before a fight no longer comes back after it.
+- What your group shares finds its sender when names have a surname, as on Forever: party members' quest progress and requests in Party Quests, durability and resistances in the Ready Check Report, other shamans' totems, ankhs and cooldowns, and blessing plans from other paladins. A sender the game names with the surname was not recognized before. Of two members with the same first name each keeps their own in Party Quests and the Ready Check Report. The leader's note that instances were reset finds its sender too, and a chat line with your own surname counts as yours.
+- Finder: "Turn off" for a module asks for the reload it needs, as /eui <module> off does.
+- Farming bar: gold, items and XP no longer end in "..."; what does not fit goes on another row and the bar grows with it. Its box shows in move mode's Combat mode. A session paused because you were away goes on when you log in or reload and are back.
+
+### Action bars
+
+#### Fixed
+
+- An icon that is gray for its cooldown gets its color back when the cooldown runs out, on the action bars and in the cooldown rows; before, it could stay gray until something else happened.
+- The bag bar keeps its place when you open a vendor or hold an item on the cursor, which makes Blizzard's bar open and close.
+
+### Bags and loot
+
+#### Fixed
+
+- Loot rolls: with the roll spot low on the screen every bar is shown; the list moves up by what is missing (down when it grows upward) instead of cutting bars off. When the same item drops from two corpses, each bar takes the winner of the roll that started with it; before, it could show the other one's.
+- Mail, Open all with full bags: letters whose items don't fit stay, gold and items that go on a stack you carry still come out, and the last line says that your bags are full. With more letters than the mailbox shows at once it waits for the next ones and goes on by itself.
+
+### Map and minimap
+
+#### Fixed
+
+- The minimap's button bin leaves a button alone that another addon has gathered in its own bin, also when that addon takes it later.
+- Map Notes: the button on the world map steps clear of all buttons other addons place in that corner, also of wide ones.
+
+### Layouts and move mode
+
+#### Fixed
+
+- Close Combat layout: action bar 7 stays clear of the consumables bar above it at every UI scale. With the pixel-perfect scale the two touched at 1920x1200 and overlapped at 1920x1080. A bar you moved yourself stays where it is.
+
 ### Loot Guide
 
 #### New
@@ -18,7 +58,7 @@ The in-game **What's New** page (`/eui whatsnew`) shows the highlights of each v
 
 #### Improved
 
-- WoW: Forever's own data is from build 1.60.1.71542 (it was 1.60.1.71427). 26 Alchemy recipes ask for fewer reagents in the reagent-for tooltip and the profession planner: the four flasks take 20 instead of 30 of their herb and 6 instead of 10 of their second reagent (Flask of the Titans 20 Gromsblood and 6 Stonescale Oil), Major Mana Potion, Superior Mana Potion, Greater Arcane Elixir, Mighty Rage Potion, Elixir of Shadow Power and 17 of Forever's own elixirs and potions take one or two fewer of a reagent, and five of those (Elixir of the Owl, Elixir of Sages, Major Spellblasting Potion, Major Frenzy Potion and Major Mender's Potion) take a Crystal Vial instead of an Imbued Vial. The epic Premier rank rewards are item level 68 instead of 65 (their chest, leg and robe pieces 70), and The Watchers' four Warden's Signets item level 70 instead of 65. The gear simulator plays Mortal Strike with this build's 150 % weapon damage (it counted 100 %), and the 150 % counts for its bonus damage too (rank 4: 1.5 × (weapon damage + 160)); it reads the bonus after the percent in the spell's description.
+- WoW: Forever's own data is from build 1.60.1.71619 (it was 1.60.1.71427). Since build 1.60.1.71542, 26 Alchemy recipes ask for fewer reagents in the reagent-for tooltip and the profession planner: the four flasks take 20 instead of 30 of their herb and 6 instead of 10 of their second reagent (Flask of the Titans 20 Gromsblood and 6 Stonescale Oil), Major Mana Potion, Superior Mana Potion, Greater Arcane Elixir, Mighty Rage Potion, Elixir of Shadow Power and 17 of Forever's own elixirs and potions take one or two fewer of a reagent, and five of those (Elixir of the Owl, Elixir of Sages, Major Spellblasting Potion, Major Frenzy Potion and Major Mender's Potion) take a Crystal Vial instead of an Imbued Vial. The epic Premier rank rewards are item level 68 instead of 65 (their chest, leg and robe pieces 70), and The Watchers' four Warden's Signets item level 70 instead of 65. The gear simulator plays Mortal Strike with the 150 % weapon damage it has since then (it counted 100 %), and the 150 % counts for its bonus damage too (rank 4: 1.5 × (weapon damage + 160)); it reads the bonus after the percent in the spell's description. Build 1.60.1.71619 changes nothing else in this data; the higher damage it gives Mage spells (Fireball, Fire Blast, Scorch, Pyroblast, Arcane Missiles, Arcane Blast and Arcane Wrath) reaches the gear simulator through the game's spell descriptions.
 
 ### Talents and spells
 
@@ -31,6 +71,12 @@ The in-game **What's New** page (`/eui whatsnew`) shows the highlights of each v
 #### New
 
 - ForeverLFG's whispers are worded differently each time and go out in the language of the player they are for. ForeverLFG's button for writing to a group leader or to a player who looks for a group still opens the whisper with the dungeons and roles filled in, now with one of 6 to 12 texts for the occasion and never the same twice in a row; you read it and send it yourself. conUI writes in German or English: German for players who came up in a search for German only or who write German in the public chat channels or whisper it to you, English for the others. Shift-click the button to take the other language, which conUI keeps for that player (a text you already changed stays); the button's tooltip names the language and why. For players it knows nothing of it writes in English, or in German if you set that. ForeverLFG's files and settings stay as they are, also when it updates, and a text you wrote in ForeverLFG yourself is left alone. Everything is under Integrations > ForeverLFG, and each part can be switched off.
+
+#### Fixed
+
+- Repairs are left to RepairBroker and selling gray items to LootPro while those addons run, so nothing is done twice; the Other addons page still lets you pick conUI.
+- Details!: the box in move mode takes the size of a style you pick right away.
+- Combat text: "Numbers over targets too" no longer asks for a reload, which changed nothing; the game reads that font when you log in.
 
 ## [0.7.5] - 2026-12-17
 

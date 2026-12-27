@@ -348,7 +348,7 @@ end
 -- show: true opens, false closes, nil toggles. Returns the window.
 function E:ToggleErrorWindow(show)
 	if not window then CreateWindow() end
-	if show == nil then show = not window:IsShown() end
+	if show == nil then show = not E:StaysOpen(window) end
 	if show then
 		window:Open()
 		Refresh()
