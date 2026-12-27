@@ -28,7 +28,7 @@ Each module name links to its section in the showcase.
 | [Window Skins](../showcase/features/interface.md#window-skins) | Spellbook, talents, professions, trainer, Legacy, collections, socketing, dressing room, and inspect windows in the conUI look. | `skins` | On |
 | [System Windows](../showcase/features/interface.md#system-windows) | Game menu, Settings, AddOn list, keybinds, macros and pop-ups in the conUI look, with a few safe extras. | `systemui` | On |
 | [Edit Mode](../showcase/features/interface.md#edit-mode) | conUI's frames inside Blizzard's Edit Mode, positions per Edit Mode layout, and warnings when both place the same frame. | `editmode` | On |
-| [Integrations](../showcase/features/interface.md#integrations) | Layouts place Details!, RestedXP guides, BigWigs bars and Questie's tracker, with a conUI look where the addon allows it. | `integrations` | On |
+| [Integrations](../showcase/features/interface.md#integrations) | Layouts place Details!, RestedXP guides, BigWigs bars and Questie's tracker, with a conUI look where the addon allows it. ForeverLFG's whispers get varied texts in German or English. | `integrations` | On |
 | [Buff and Consumable Reminders](../showcase/features/interface.md#buff-and-consumable-reminders) | A large icon when a class buff, gathering tracking or a chosen consumable is missing or running out. | `reminders` | On |
 | [Counters](../showcase/features/interface.md#counters) | Watch items, currencies and gold as small movable counters, with goals and the session gain. | `counters` | On |
 | [AFK Screen](../showcase/features/interface.md#afk-screen) | A calm screen with your character, zone, away time and whispers while you are marked Away. | `afk` | Off |

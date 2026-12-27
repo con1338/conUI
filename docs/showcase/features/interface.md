@@ -72,7 +72,7 @@ conUI's frames inside Blizzard's Edit Mode, positions saved per Edit Mode layout
 
 ## Integrations
 
-Layouts also place Details!, RestedXP guides, BigWigs bars and Questie's tracker, with a conUI look where the addon allows it.
+Layouts also place Details!, RestedXP guides, BigWigs bars and Questie's tracker, with a conUI look where the addon allows it. ForeverLFG's whispers to groups and players get another wording each time, in German or English.
 
 ## Buff and Consumable Reminders
 

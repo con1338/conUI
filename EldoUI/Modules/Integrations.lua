@@ -31,6 +31,10 @@
 --     option "Show step list" uses. Opening it, EldoUI then writes the
 --     height the list had back into RestedXP's saved window height, as
 --     RestedXP's own resize does (section "RestedXP's step list on a click").
+--   * ForeverLFG's whispers take EldoUI's wording and the reader's language:
+--     during a click on its "Write" button only, EldoUI sets the language
+--     there and answers for its empty text settings
+--     (Modules/IntegrationsForeverLFG.lua).
 --   * One exception to "never changes their code": on a client in another
 --     language, "Fit RestedXP to this game language" wraps a few RestedXP
 --     functions so its English paid guides work there
@@ -44,6 +48,7 @@
 --   BigWigs                v427.6
 --   Questie                12.1.0 with QuestieDB 1.0.6
 --   Guidelime              6.008
+--   ForeverLFG             0.9.47
 -- A newer release keeps working as long as the calls named in each
 -- section are still there; a missing one leaves that addon alone.
 local _, E = ...
@@ -65,7 +70,7 @@ local M = E:NewModule("Integrations", {
 		"EldoUI_RXPItems", "EldoUI_RXPTargets",
 	},
 	blizzard = {},
-	savedKeys = { "profile.modules.Integrations", "EldoUIDB.companionChanges" },
+	savedKeys = { "profile.modules.Integrations", "EldoUIDB.companionChanges", "global.lfgLanguages" },
 	optionsPage = "module:Integrations",
 	presets = { "Full", "Glass", "Off", "Positions", "Stacked" },
 	reload = false,
@@ -109,6 +114,12 @@ local M = E:NewModule("Integrations", {
 			corner = true,      -- set Questie's grow corner to match the layout
 			width = 260, height = 400,
 		},
+		flfg = {
+			enabled = true,
+			variety = true,     -- another wording for each whisper (IntegrationsForeverLFG.lua)
+			match = true,       -- German or English, by what EldoUI knows of the player
+			language = "enUS",  -- enUS | deDE: for a player it knows nothing of
+		},
 	},
 })
 
@@ -117,6 +128,7 @@ local ADDONS = {
 	rxp = "RXPGuides",
 	bigwigs = "BigWigs",
 	questie = "Questie",
+	flfg = "ForeverLFG",
 }
 
 M.proxies = {}
@@ -2601,6 +2613,7 @@ function M:Setup()
 	self:SetupBigWigs()
 	if self:On("bigwigs") then self:RegisterBigWigsStyle() end
 	self:SetupQuestie()
+	self:SetupForeverLFG()
 	self:UpdateRXPTheme()
 	self:RefreshSetupTicks()
 	self:WatchQuestieReady()
@@ -2650,6 +2663,9 @@ function M:OnEnable()
 			E:GuideProviderChanged()
 		elseif name == "Questie" or name == "Details" then
 			if M.active then M:Setup() end
+		elseif name == "ForeverLFG" or name == "Blizzard_GroupFinder_VanillaStyle" then
+			-- The group finder's window loads on demand, often after ForeverLFG.
+			M:SetupForeverLFG()
 		end
 	end)
 	if C_AddOns.IsAddOnLoaded("RXPGuides") then self.rxpThemeRead = true end
@@ -2673,6 +2689,8 @@ function M:OnDisable()
 	self:SetupRXPLocale()
 	-- The step list button goes; the list stays as the player left it.
 	self:RefreshRXPStepListButton()
+	-- ForeverLFG writes its own texts again.
+	self:SetupForeverLFG()
 	E:GuideProviderChanged()
 end
 
@@ -2889,6 +2907,23 @@ M.options = {
 		desc = "Width of the \"Questie Tracker\" mover. Questie sizes the tracker itself; its corner sits at the mover's corner." },
 	{ type = "range", unit = "px", key = "questie.height", label = "Area height", min = 100, max = 900, step = 1,
 		desc = "Height of the \"Questie Tracker\" mover." },
+
+	{ type = "tab", label = "ForeverLFG" },
+	Status("flfg"),
+	{ type = "header", label = "ForeverLFG's whispers" },
+	{ type = "description", label = function() return M:ForeverLFGStatus() end, hidden = NotLoaded("flfg") },
+	{ type = "toggle", key = "flfg.enabled", label = "ForeverLFG integration",
+		desc = "Words the whisper that ForeverLFG's button for writing to a group leader or a player opens. It waits in the edit box as before: you read it, change it and send it yourself. ForeverLFG's files and settings stay as they are. Off: ForeverLFG writes its own text." },
+	{ type = "toggle", key = "flfg.variety", label = "Another wording each time",
+		desc = "Picks one of several texts for every whisper, and none twice in a row. A text you wrote in ForeverLFG yourself stays. Off: ForeverLFG's one text." },
+	{ type = "toggle", key = "flfg.match", label = "In the player's language",
+		desc = "Writes in German or English. The game doesn't name a player's language, so EldoUI goes by your searches (who comes up in a search for German only counts as German) and by what the player writes in the public chat channels or whispers to you. Shift-click ForeverLFG's button to take the other language; EldoUI keeps that for the player. Off: the language set in ForeverLFG." },
+	{ type = "select", key = "flfg.language", label = "Language when it isn't known", values = { enUS = "English", deDE = "German" },
+		desc = "For players EldoUI has no sign of yet, for example after a search in all languages." },
+	{ type = "execute", label = "Forget the players' languages", width = 260,
+		desc = "Clears which players EldoUI noted as German or English, your own picks included.",
+		disabled = function() if not M:ForeverLFGNoted() then return L["Nothing noted yet."] end end,
+		func = function() M:ForgetForeverLFGLanguages() end },
 }
 
 -- Every row of an integration waits on its own switch; a few also wait on
@@ -2910,6 +2945,7 @@ local NEEDS = {
 	["details.height"] = { "details.enabled", "details.size" },
 	["details.width2"] = { "details.enabled", "details.window2", "details.size" },
 	["details.height2"] = { "details.enabled", "details.window2", "details.size" },
+	["flfg.language"] = { "flfg.enabled", "flfg.match" },
 }
 for _, row in ipairs(M.options) do
 	local key = type(row.key) == "string" and row.key
@@ -3114,6 +3150,7 @@ E:RegisterStyles("Integrations", {
 			rxp = { enabled = true, move = true, theme = true },
 			bigwigs = { enabled = true, messages = true },
 			questie = { enabled = true, move = true, corner = true },
+			flfg = { enabled = true },
 		} },
 	{ key = "Stacked", title = "Stacked meters", desc = "Two Details windows stacked in the meter corner, each 440 x 200, with the EldoUI frame.",
 		settings = {
@@ -3131,11 +3168,12 @@ E:RegisterStyles("Integrations", {
 			details = { enabled = true, move = true, size = true, width = 360, height = 180, skin = true, transparent = true, padding = 0 },
 			rxp = { enabled = true, theme = true },
 		} },
-	{ mode = true, key = "Off", title = "Hands off", desc = "EldoUI leaves Details, RestedXP, BigWigs and Questie exactly as they are.",
+	{ mode = true, key = "Off", title = "Hands off", desc = "EldoUI leaves Details, RestedXP, BigWigs, Questie and ForeverLFG exactly as they are.",
 		settings = {
 			details = { enabled = false },
 			rxp = { enabled = false },
 			bigwigs = { enabled = false },
 			questie = { enabled = false },
+			flfg = { enabled = false },
 		} },
 })
