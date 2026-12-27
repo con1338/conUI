@@ -107,6 +107,8 @@ check_tests() {
 	lua5.1 tools/integrations/test_rxp_steplist.lua || bad+=("$name")
 	name="RestedXP: sizes to fit EldoUI, the arrow and windows on layout spots"; step "$name"
 	lua5.1 tools/integrations/test_rxp_parts.lua || bad+=("$name")
+	name="ForeverLFG: whispers in other words and in the reader's language, its settings untouched"; step "$name"
+	lua5.1 tools/integrations/test_foreverlfg.lua || bad+=("$name")
 	name="Quality of Life: Wowhead links in the game's language"; step "$name"
 	lua5.1 tools/qol/test_wowhead.lua || bad+=("$name")
 	name="Quality of Life: XP after each title in the quest log"; step "$name"

@@ -40,6 +40,7 @@ Boss-Mod oder Nameplate-Scripting wie in Plater sind deshalb nicht machbar.
 | C13 | Einheitenrahmen: klare Kanten, helle Leistenkanten, Leistentextur „Clean“, dunkle Leisten (Wunsch des Nutzers) | mittel | umgesetzt, im Spiel ungetestet | |
 | C14 | Loot Guide: Tooltip-Zeile „Reagenz für“, wofür ein Handwerksmaterial ist (Wunsch des Nutzers) | klein–mittel | umgesetzt, im Spiel ungetestet; am 03.12.2026 entfernt und am selben Tag wiederhergestellt (EldoUIs eigener Abschnitt braucht das Modul Alts, beim Nutzer aus) | `dbf743e`, Entfernung `4f24ace` zurückgenommen |
 | C15 | Gruppenquests: Panel im Kampf ausblenden, an und aus über einen Minimap-Knopf (Wunsch des Nutzers) | klein | umgesetzt, im Spiel teilweise geprüft | |
+| C16 | ForeverLFG: Flüstertexte abwechselnd formuliert, auf Deutsch oder Englisch je nach Empfänger (Wunsch des Nutzers) | mittel | umgesetzt, im Spiel ungetestet | |
 | D1 | Upstream-Updates: Releases unverändert importieren, Eigenes als Plugin | klein | umgesetzt | `c77d98e`, `8b8f957`, `c323ceb`, `775b23d`, `f9c0fc9`, `8f839e4` |
 | D2 | CI: Syntax, luacheck, TOC, Tests, Release-ZIP | klein–mittel | umgesetzt | `9eb8305` |
 | D3 | Version und Fehler-Links des Forks | klein | umgesetzt | `260d193` |
@@ -1532,6 +1533,37 @@ Inspect-Anfragen, automatische Loot-Verteilung.
       ist weg.
     - Sichtbarkeit des Panels auf „Anzeigen: Im Kampf“: Das Panel steht im Kampf, „Im Kampf ausblenden“ ist gesperrt
       und nennt den Grund. Zurück auf „Immer“.
+    - `/eui errors` ohne neue Fehler.
+- **C16 ForeverLFG: abwechselnde Flüstertexte auf Deutsch oder Englisch:** Wunsch des Nutzers (27.12.2026): Der Knopf
+  „Schreiben“ von ForeverLFG öffnet immer denselben Text auf Englisch. Gewünscht: jedes Mal ein anderer, in der Sprache
+  des Empfängers (nur Deutsch oder Englisch, sonst Englisch), und so, dass ein Update von ForeverLFG nichts kaputt macht.
+  - **Umgesetzt** in der neuen Datei `Modules/IntegrationsForeverLFG.lua` (Reiter „ForeverLFG“ im Modul Integrationen):
+    - ForeverLFG liest Sprache und Vorlage beim Klick aus `ForeverLFGCharacterDB` (`leaderWhisperLanguage`,
+      `leaderWhisperTemplate`, `recruitDungeonWhisperTemplate`, `recruitNoDungeonWhisperTemplate`). conUI setzt sie in
+      `PreClick` und stellt sie in `PostClick` zurück, zur Sicherheit auch einen Frame später. Dungeonnamen, Rollen,
+      Eingabefeld und Markierungen macht weiter ForeverLFG. Keine Datei von ForeverLFG wird geändert und kein Code
+      daraus übernommen (Lizenz „All Rights Reserved“). Heißen die Felder einmal anders, kommt der Text von ForeverLFG.
+    - Ein selbst geschriebener Text in ForeverLFG hat Vorrang (getrennt für Gruppenleiter und Spieler), im Kampf
+      passiert nichts.
+    - Je Sprache 12 Texte an Gruppenleiter und 40 an Spieler (mit und ohne Dungeon, mit und ohne Rolle), aus einem
+      gemischten Stapel, nie zweimal derselbe hintereinander.
+    - Sprache: Das Spiel nennt sie Addons nicht, nur `C_LFGList.Search` hat einen Sprachfilter. Reihenfolge: eigene
+      Wahl (Umschalt-Klick auf „Schreiben“, wird gemerkt), deutsches Zeichen (Suche nur auf Deutsch, deutsche Zeile in
+      einem Chatkanal oder Flüstern), anderes Zeichen (Suche ohne Deutsch, englische Zeile), sonst die eingestellte
+      Sprache. Namen aus Suchen liegen accountweit in `global.lfgLanguages` (90 Tage, höchstens 3000), aus dem Chat nur
+      bis zum Neuladen (400).
+  - Upstream-Dateien (D1): `Modules/Integrations.lua` (rund 40 Zeilen), `EldoUI.toc`, CHANGELOG.
+  - **Test:** `tools/integrations/test_foreverlfg.lua` (643 Prüfungen, ganzer Offline-Start neben einem Modell von
+    ForeverLFG), in `check_all.sh`; 20 absichtlich eingebaute Fehler im Modul findet er alle. Einmalig (nicht im
+    Repository): alle Texte mit jeder Rollenkombination und 37 Dungeons durch den echten Code von ForeverLFG 0.9.44,
+    0.9.45 und 0.9.47, je 8068 Entwürfe ohne Lücke, höchstens 255 Bytes.
+  - **Im Spiel prüfen** (neue Datei in der TOC: Spiel ganz neu starten, `/reload` reicht nicht):
+    - Gruppensuche öffnen, mehrere Leute anschreiben: Die Texte wechseln, Dungeon und Rolle stimmen. In den
+      Einstellungen von ForeverLFG steht danach alles wie vorher.
+    - Mit der Maus auf „Schreiben“: Die letzte Zeile im Tooltip nennt Sprache und Grund. Umschalt-Klick: der Text
+      kommt in der anderen Sprache.
+    - Sprachfilter nur auf Deutsch, suchen: Sind die Treffer wirklich Deutsche? Danach auf alle Sprachen stellen: Die
+      eben gefundenen bekommen weiter Deutsch.
     - `/eui errors` ohne neue Fehler.
 
 ## D – Infrastruktur für den Fork
