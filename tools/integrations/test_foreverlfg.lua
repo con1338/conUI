@@ -16,15 +16,18 @@
 --     selectionBehavior; a row has resultID and ForeverLFGContact (the
 --     button), which it gets after the row is there; the classic layout has
 --     one button under the list, with ForeverLFGMarks;
---   * a text that still stands in the edit box is kept, "({role})" goes
---     without a role, a player already written to gets an empty whisper.
+--   * a text that still stands there for a player is kept, also when a
+--     whisper to somebody else was opened in between; "({role})" goes
+--     without a role; a player already written to gets an empty whisper. In
+--     the first and the last case ForeverLFG reads no template.
 -- Checked: ForeverLFG's settings are the same after a click, also when its
 -- click fails; the wording changes and comes round; every text has its
 -- placeholders, fits a whisper and reads well without a role; a text of the
 -- player's own stays; the language from a search (one, several, two at
--- once, too late), from chat and whispers, from Shift-click, which also
--- renews an untouched text and keeps a changed one; names with and without
--- realm; what is saved is bounded; secret values; the switches; no errors.
+-- once, too late, refused by the game), from chat and whispers (Danish,
+-- Dutch and others are not German), from Shift-click, which also renews an
+-- untouched text and keeps a changed one, and then keeps no language
+-- either; names with and without realm; what is saved is bounded; secret values; the switches; no errors.
 local ROOT = (arg and arg[0] or ""):match("^(.-)tools/integrations/") or "./"
 
 local passed, failed = 0, 0
@@ -94,6 +97,7 @@ local WORDS = {
 }
 local ownRole, noDungeon, breaks = true, false, false
 local contacted, used = {}, nil
+local writes, refuse = 0, nil
 
 -- The game's chat edit box.
 local box = CreateFrame("EditBox", "TestEditBox", UIParent)
@@ -102,13 +106,27 @@ rawset(box, "GetText", function() return boxText end)
 rawset(box, "SetText", function(_, text) boxText = text end)
 rawset(_G, "GetCurrentKeyBoardFocus", function() return focus end)
 local target
+local parked = {} -- texts that stand for a player while another one's is open
 local function CloseBox() boxText, focus, target = "", nil, nil end
 
 local function Write(id)
 	local info = results[id].info
 	local name, solo = info.leaderName, info.numMembers == 1
 	used = nil
-	if target == name and boxText ~= "" then return end -- goes on with the text there
+	writes = writes + 1
+	if refuse and writes >= refuse then return end -- "wait for the search"
+	-- It looks for its settings of old at every click, a field that is empty.
+	if db.recruitWhisperTemplate ~= nil then error("ForeverLFG found an old setting") end
+	if target == name and boxText ~= "" then focus = box return end -- goes on with the text there
+	if target and boxText ~= "" then parked[target] = boxText end
+	if parked[name] then
+		boxText, target, focus, parked[name] = parked[name], name, box, nil
+		return
+	end
+	if contacted[name] then
+		boxText, target, focus = "", name, box
+		return
+	end
 	if breaks then error("ForeverLFG broke") end
 	local language = WORDS[db.leaderWhisperLanguage or "enUS"]
 	local template
@@ -121,7 +139,7 @@ local function Write(id)
 	used = { template = template, language = db.leaderWhisperLanguage }
 	local has = false
 	for _, on in pairs(results[id].roles or {}) do has = has or on end
-	boxText = contacted[name] and "" or (template:gsub("{(%a+)}", { dungeons = noDungeon and "" or language.dungeon,
+	boxText = (template:gsub("{(%a+)}", { dungeons = noDungeon and "" or language.dungeon,
 		role = solo and (has and size < 5 and language.role or "") or language.own, class = language.class, level = "24" }))
 	target, focus = name, box
 end
@@ -345,9 +363,15 @@ Fresh(anna)
 breaks = false
 Equal(Snapshot(), before, "a click that fails leaves the settings alone")
 anna:GetScript("PreClick")(anna)
+Fresh(bert)
+Equal(select(2, Kind(used.template)), "leader", "a click right after one that never ended gets its own text")
+Equal(Snapshot(), before, "and gives all back")
+anna:GetScript("PreClick")(anna)
 Check(Snapshot() ~= before, "between PreClick and PostClick the settings hold EldoUI's text")
 World.RunTimers(1)
 Equal(Snapshot(), before, "without a PostClick they come back a frame later")
+Equal(getmetatable(db), nil, "and nothing answers for them any more")
+Check(rawget(db, "recruitDungeonWhisperTemplate") == nil, "no text of EldoUI's is ever saved there")
 
 -- The player's own texts and language in ForeverLFG.
 db.leaderWhisperTemplate, db.leaderWhisperLanguage = "Mine {class}", "frFR"
@@ -420,6 +444,37 @@ Search({ deDE = true }, false)
 clock = clock + 40
 World.Fire("LFG_LIST_SEARCH_RESULTS_RECEIVED")
 Equal(next(names), nil, "an answer after 40 seconds is not the search's")
+Search(ALL, false)
+clock = clock + 40
+Search({ deDE = true })
+Equal(next(names), nil, "a late answer can be for the search before")
+-- A search the game refuses: the hook runs all the same, nothing was sent.
+for _, event in ipairs({ "ADDON_ACTION_BLOCKED", "ADDON_ACTION_FORBIDDEN" }) do
+	World.Fire(event, "EldoUI", "UNKNOWN()")
+	Search(nil, false)
+	clock = clock + 6
+	Search({ deDE = true })
+	Check(names["Anna Berg"] and names["Anna Berg"].l == "deDE", "a refused search doesn't spoil the next one: " .. event)
+	Forget()
+	clock = clock + 6
+end
+-- Refused calls that are not the search.
+World.Fire("ADDON_ACTION_BLOCKED", "SomeAddon", "CastSpellByName()")
+Search({ deDE = true })
+Check(names["Anna Berg"] ~= nil, "another call was refused: the search counts")
+Forget()
+World.Fire("ADDON_ACTION_BLOCKED", "SomeAddon", "UNKNOWN()")
+clock = clock + 1
+Search({ deDE = true })
+Check(names["Anna Berg"] ~= nil, "refused a second before: the search counts")
+Search({ enUS = true })
+Equal(names["Anna Berg"].l, "deDE", "found in a German search first: German stays")
+Forget()
+Search({ deDE = true }, false)
+World.Fire("ADDON_ACTION_BLOCKED", "EldoUI", "C_LFGList.Search()")
+Search({ enUS = true })
+Check(names["Anna Berg"] and names["Anna Berg"].l == "deDE", "the answer is for the search that went out")
+Forget()
 Search({ deDE = true }, false)
 World.Fire("LFG_LIST_SEARCH_FAILED")
 World.Fire("LFG_LIST_SEARCH_RESULTS_RECEIVED")
@@ -453,9 +508,24 @@ for message, want in pairs({
 	["any guild with room for my priest"] = "enUS", ["|cffffffff|Hitem:1::|h[Trank für die Suche und noch mehr]|h|r 5g"] = "nil",
 	["søger gruppe til BFD"] = "nil", ["Ищу группу"] = "nil", [""] = "nil",
 	["die die die"] = "nil", ["cherche groupe pour les mortemines"] = "nil",
+	-- Shared words don't make German, however many or often.
+	["Hej er der nogen der vil med til Deadmines?"] = "nil", ["Hallo er der nogen healer"] = "nil",
+	["Hallo, wie wil er mee naar Deadmines?"] = "nil", ["wie heeft er lust in SFK?"] = "nil",
+	["Nederlandse gilde zoekt nieuwe spelers!"] = "nil", ["ci sono gilde italiane?"] = "nil",
+	["ktoś widział ich w Barrens?"] = "nil", ["har du ein tank"] = "nil", ["servus, caut grup"] = "nil",
+	["vil gerne med, mit guild er der"] = "nil", ["an über tank for SFK"] = "nil", ["procuro uns amigos das minas"] = "nil",
+	["FÜR BFD TANK"] = "deDE", ["TANK GESUCHT"] = "deDE", ["Deutsche Gilde sucht Member"] = "deDE",
+	["Hat jemand Bock auf Kloster"] = "deDE", ["wo finde ich den Flugmeister?"] = "nil",
+	["det er ingen hast"] = "nil", ["den eine questen i Westfall"] = "nil", ["any and all with you, danke"] = "enUS",
+	["ja klar kein Problem"] = "deDE", ["Guten Abend"] = "deDE", ["bin gleich da"] = "deDE", ["brauch Hilfe"] = "deDE",
 }) do
 	Equal(tostring(X.LineLanguage(message)), want, ("language of %q"):format(message))
 end
+Forget()
+Line("CHAT_MSG_CHANNEL", "Suche Gruppe für SFK, bin Heiler", "Bert Stein")
+Line("CHAT_MSG_CHANNEL", "LFG SFK, anyone still looking for a healer?", "Bert Stein")
+Fresh(bert)
+Equal((Kind(used.template)), "deDE", "who wrote German stays German after an English line")
 Equal(X.LineLanguage(SECRET), nil, "a secret line is not read")
 Line("CHAT_MSG_CHANNEL", SECRET, "Anna Berg")
 Line("CHAT_MSG_CHANNEL", "Suche Gruppe für BFD", SECRET)
@@ -489,16 +559,92 @@ Fresh(anna)
 Equal((Kind(used.template)), "deDE", "also after an English search")
 Click(anna, true)
 Equal((Kind(used.template)), "enUS", "Shift-click again goes back")
+Search({ deDE = true })
+Equal(names["Anna Berg"].l, "enUS", "a pick of English stays after a German search too")
+Search(ALL)
+local said = #World.chat
 boxText = boxText .. " My own words"
 local mine = boxText
 Click(anna, true)
 Equal(boxText, mine, "a text you changed is never taken away")
+Equal(names["Anna Berg"].l, "enUS", "and then the language stays as well")
+Check(#World.chat == said + 1 and World.chat[#World.chat]:find("Anna Berg stays", 1, true), "conUI says why")
 CloseBox()
 boxText, focus, target = "typed by hand", box, "Anna Berg"
 Click(anna)
 Click(anna, true)
 Equal(boxText, "typed by hand", "nor one you typed yourself")
 CloseBox()
+-- Every kind of text gives way, also one without a placeholder and
+-- ForeverLFG's own.
+local function Switches(button, name, what)
+	Forget()
+	parked = {}
+	local one = Fresh(button)
+	local two = Click(button, true)
+	Check(one ~= "" and two ~= "" and two ~= one, what .. ": Shift-click writes a new text")
+	Equal(used and used.language, "deDE", what .. ": in German")
+	Check(names[name] and names[name].l == "deDE" and names[name].y, what .. ": and keeps German")
+	local three = Click(button, true)
+	Check(three ~= "" and three ~= two and used and used.language == "enUS", what .. ": the next Shift-click goes back")
+	Equal(names[name] and names[name].l, "enUS", what .. ": and keeps English")
+	Equal(Snapshot(), "nil|nil|nil|nil", what .. ": ForeverLFG's settings are its own again")
+end
+Switches(anna, "Anna Berg", "dungeon and role")
+Switches(carl, "Carl Holz", "dungeon, no role")
+noDungeon = true
+Switches(anna, "Anna Berg", "role, no dungeon")
+for _ = 1, #TEXTS.enUS.open do Switches(carl, "Carl Holz", "no dungeon, no role") end
+noDungeon = false
+Switches(bert, "Bert Stein", "group")
+cfg.variety = false
+Switches(anna, "Anna Berg", "ForeverLFG's text to a player")
+Switches(bert, "Bert Stein", "ForeverLFG's text to a leader")
+cfg.variety = true
+-- Somebody else's whisper was opened in between.
+Forget()
+first = Fresh(bert)
+Click(anna)
+Click(bert, true)
+Check(boxText ~= first and boxText:find("Magier", 1, true), "Shift-click renews a text that was set aside: " .. boxText)
+Equal(names["Bert Stein"].l, "deDE", "with its language")
+Click(anna)
+Check(boxText:find("Blackfathom Deeps", 1, true), "the other player's text is still there")
+-- Already written to: no text, so no pick either.
+Forget()
+parked, contacted["Anna Berg"] = {}, true
+Equal(Fresh(anna, true), "", "a player already written to gets an empty whisper")
+Equal(next(names), nil, "Shift-click keeps nothing without a text")
+contacted["Anna Berg"] = nil
+-- The text gives way, but no new one comes: written to in another way, or
+-- ForeverLFG refuses the click.
+Forget()
+first = Fresh(anna)
+contacted["Anna Berg"] = true
+Equal(Click(anna, true), first, "written to in another way meanwhile: the old text returns")
+contacted["Anna Berg"] = nil
+Forget()
+first = Fresh(anna)
+writes, refuse = 0, 2
+Equal(Click(anna, true), first, "ForeverLFG refuses to write again: the old text returns")
+Equal(next(names), nil, "and no language is kept")
+-- It refuses at once while you type something else.
+CloseBox()
+refuse, said = 0, #World.chat
+local other = CreateFrame("EditBox", "TestOtherEditBox", UIParent)
+rawset(other, "GetText", function() return "a line for the guild" end)
+rawset(other, "SetText", function() error("another edit box was changed") end)
+focus = other
+Click(anna, true)
+Equal(#World.chat, said, "nothing is said about a line that isn't for this player")
+CloseBox()
+refuse = nil
+-- Somebody else already answers for ForeverLFG's settings.
+setmetatable(db, { __index = function() end })
+Fresh(anna)
+Equal(used.template, DEFAULT.dungeon, "settings with a metatable of another addon are left alone")
+Check(getmetatable(db) ~= nil, "and keep it")
+setmetatable(db, nil)
 -- Without a role ForeverLFG takes the brackets out.
 ownRole = false
 Fresh(bert)
@@ -526,6 +672,13 @@ Check(Hover(anna):find("German (from a search). Shift-click: in English", 1, tru
 anna:Mark(true)
 Equal(Hover(anna), "", "nothing for a player already written to")
 anna:Mark(false)
+local hidden = 0
+rawset(tip, "Hide", function() hidden = hidden + 1 end)
+Fresh(anna)
+Equal(hidden, 0, "a click leaves the tooltip alone")
+Click(anna, true)
+Equal(hidden, 1, "Shift-click takes it away: it names the language from before")
+Check(Hover(anna):find("English (your pick). Shift-click: in German", 1, true), "and then it names the new one: " .. Hover(anna))
 db.recruitDungeonWhisperTemplate = "Mine"
 Equal(Hover(anna), "", "nothing when your own text goes out")
 db.recruitDungeonWhisperTemplate = nil
@@ -545,6 +698,7 @@ local count = 0
 for _ in pairs(names) do count = count + 1 end
 Equal(count, X.KEEP_NAMES, "at most KEEP_NAMES players are saved")
 Check(names["Player1"] and not names["Player" .. X.KEEP_NAMES + 20], "the newest stay")
+Check(names["Old pick"] ~= nil, "your own picks stay before all others")
 Check(not names["Old"] and not names["Broken"] and not names["Broken too"], "old and broken entries go")
 Forget()
 Equal(next(names), nil, "Forget clears them")

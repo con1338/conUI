@@ -32,8 +32,9 @@
 --     height the list had back into RestedXP's saved window height, as
 --     RestedXP's own resize does (section "RestedXP's step list on a click").
 --   * ForeverLFG's whispers take EldoUI's wording and the reader's language:
---     its saved text settings hold EldoUI's values during a click on its
---     "Write" button only (Modules/IntegrationsForeverLFG.lua).
+--     during a click on its "Write" button only, EldoUI sets the language
+--     there and answers for its empty text settings
+--     (Modules/IntegrationsForeverLFG.lua).
 --   * One exception to "never changes their code": on a client in another
 --     language, "Fit RestedXP to this game language" wraps a few RestedXP
 --     functions so its English paid guides work there
@@ -2916,7 +2917,7 @@ M.options = {
 	{ type = "toggle", key = "flfg.variety", label = "Another wording each time",
 		desc = "Picks one of several texts for every whisper, and none twice in a row. A text you wrote in ForeverLFG yourself stays. Off: ForeverLFG's one text." },
 	{ type = "toggle", key = "flfg.match", label = "In the player's language",
-		desc = "Writes in German or English. The game doesn't name a player's language, so EldoUI goes by your searches (a search for German only finds German players) and by what the player writes in the public chat channels or whispers to you. Shift-click ForeverLFG's button to take the other language; EldoUI keeps that for the player. Off: the language set in ForeverLFG." },
+		desc = "Writes in German or English. The game doesn't name a player's language, so EldoUI goes by your searches (who comes up in a search for German only counts as German) and by what the player writes in the public chat channels or whispers to you. Shift-click ForeverLFG's button to take the other language; EldoUI keeps that for the player. Off: the language set in ForeverLFG." },
 	{ type = "select", key = "flfg.language", label = "Language when it isn't known", values = { enUS = "English", deDE = "German" },
 		desc = "For players EldoUI has no sign of yet, for example after a search in all languages." },
 	{ type = "execute", label = "Forget the players' languages", width = 260,

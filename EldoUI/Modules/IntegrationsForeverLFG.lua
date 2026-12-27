@@ -4,10 +4,11 @@
 -- ForeverLFG's "Write" button opens a whisper to a group leader or to a
 -- player who looks for a group, with one fixed text in one fixed language.
 -- It reads that text and language from its saved settings at the click
--- (ForeverLFGCharacterDB: leaderWhisperLanguage and three text templates).
--- EldoUI puts its own pick there right before the click (PreClick) and
--- ForeverLFG's values back right after it (PostClick), so ForeverLFG does
--- all the rest as always: the dungeon names, the roles, the edit box, the
+-- (ForeverLFGCharacterDB: leaderWhisperLanguage and three text templates,
+-- empty as long as the player wrote none). Right before the click
+-- (PreClick) EldoUI sets the language and answers for the empty templates;
+-- right after it (PostClick) all is ForeverLFG's own again. ForeverLFG does
+-- the rest as always: the dungeon names, the roles, the edit box, the
 -- marks. The text only waits in the edit box; the player sends it.
 --   * ForeverLFG's files and saved settings stay as they are, so an update
 --     of it changes nothing here. If one of the names below is gone in a
@@ -21,7 +22,8 @@
 -- player speaks; only the search takes a language filter. EldoUI writes in
 -- German or English and goes by, first one that applies:
 --   1. your own pick: Shift-click on "Write" takes the other language, and
---      EldoUI keeps it for that player;
+--      EldoUI keeps it for that player. A text you changed is not replaced,
+--      and then nothing is kept either;
 --   2. a sign of German: found in a search for German only, or a German
 --      line in a public chat channel or a whisper;
 --   3. a sign of another language: found in a search without German, or an
@@ -200,33 +202,38 @@ end
 ---------------------------------------------------------------------------
 -- What language a chat line is in
 ---------------------------------------------------------------------------
--- Points per word; two are needed, and more than the other language has.
--- Group finder short forms (LFM, need, tank, inv) say nothing: Germans use
--- them as well. Words both languages have ("die", "was", "so"), or Danish
--- and Dutch share with German ("mit", "der"), count one point or none.
+-- Two points make a language, if the other has fewer. One word only German
+-- has is enough. The words it shares with Danish,
+-- Dutch and others ("der", "mit", "wie", "lust") add nothing without one, or
+-- a Dane would get German. Group finder short forms (LFM, need, tank, inv)
+-- say nothing: Germans use them as well.
 local function Words(points, text, into)
 	for word in text:gmatch("%S+") do into[word] = points end
 	return into
 end
-local GERMAN = Words(1, "mit der das zum zur von bei auch hallo gruppe kann gern wie alles lust", Words(2,
-	"suche suchen sucht gesucht brauche brauchen braucht für fuer und oder nicht noch ein einen eine einem einer nen wir ich "
-	.. "jemand jemanden heiler bitte danke wer kommt ist moin servus stufe verkaufe kaufe mich euch uns habe haben gerne jetzt "
-	.. "ihr schaden gilde fehlt fehlen", {}))
+local GERMAN = Words(1, "mit der das zum zur von bei auch hallo gruppe kann gern gerne wie alles lust ich ein nen uns gilde servus zu du den wo mir da über verk hast eine", Words(2,
+	"suche suchen sucht gesucht brauche brauchen braucht für fuer und oder nicht noch einen einem einer wir "
+	.. "jemand jemanden heiler bitte danke wer kommt ist moin stufe verkaufe kaufe mich euch habe hab haben jetzt "
+	.. "ihr schaden fehlt fehlen auf aber wenn wann dann nur schon dabei zusammen leute platz gibt gibts "
+	.. "möchte kein keine mehr hilfe helfen brauch gleich guten abend machen außer bist kannst willst suchst deutsch deutsche deutscher todesminen flammenschlund schattenfang", {}))
 local ENGLISH = Words(1, "the and you your with we are have any please who want wants wanna can this that from my our still there "
 	.. "more what where when how does just thanks dont needs", Words(2,
 	"anyone anybody someone looking selling buying i'm don't it's we're", {}))
+local CAPITALS = { ["Ä"] = "ä", ["Ö"] = "ö", ["Ü"] = "ü" } -- lower() leaves these
 
 local function LineLanguage(text)
 	text = Plain(text)
 	if type(text) ~= "string" then return nil end
 	-- A link's name is in this client's language, not the writer's.
 	text = text:gsub("|H.-|h.-|h", " "):gsub("|c%x%x%x%x%x%x%x%x", " "):gsub("|r", " "):lower()
-	local german, english = 0, 0
+	text = text:gsub("\195[\132\150\156]", CAPITALS)
+	local german, english, sure = 0, 0, false
 	for word in text:gmatch("[%a'\128-\255]+") do
 		german = german + (GERMAN[word] or 0)
 		english = english + (ENGLISH[word] or 0)
+		sure = sure or GERMAN[word] == 2
 	end
-	if german >= 2 and german > english then return "deDE" end
+	if sure and german > english then return "deDE" end
 	if english >= 2 and english > german then return "enUS" end
 	return nil
 end
@@ -242,6 +249,7 @@ E:RegisterGlobal("lfgLanguages", { names = {} }, {
 
 local heard, heardRing, heardNext = {}, {}, 1 -- from chat, this session
 local asked     -- the search under way: { language, at, mixed }
+local blockedAt -- when the game last refused an addon's call
 local listed    -- the language of the results on screen, when the search says it
 
 local function Today() return math.floor(time() / 86400) end
@@ -273,13 +281,16 @@ local function Note(key, language, picked)
 	local names = Names()
 	if not names then return end
 	local old = names[key]
-	if type(old) == "table" and old.y and not picked then
+	-- Your pick stays, and German wins over a later search without it.
+	if type(old) == "table" and (old.y or old.l == "deDE") and not picked then
 		old.d = Today()
 		return
 	end
 	names[key] = { l = language, d = Today(), y = picked and true or nil }
 end
 
+-- German wins over English also in chat: Germans write "LFG SFK" lines in
+-- English often enough, the others don't write German.
 local function Hear(key, language)
 	if heard[key] == nil then
 		local out = heardRing[heardNext]
@@ -287,10 +298,11 @@ local function Hear(key, language)
 		heardRing[heardNext] = key
 		heardNext = heardNext % HEARD_NAMES + 1
 	end
-	heard[key] = language
+	if heard[key] ~= "deDE" then heard[key] = language end
 end
 
--- Drops what is too old, and the oldest above KEEP_NAMES. Once per login.
+-- Drops what is too old, and the oldest above KEEP_NAMES, your own picks
+-- last. Once per login.
 local function Prune()
 	local names = Names()
 	if not names then return end
@@ -305,6 +317,7 @@ local function Prune()
 	if #list <= KEEP_NAMES then return end
 	table.sort(list, function(a, b)
 		local one, two = names[a], names[b]
+		if one.y ~= two.y then return one.y ~= nil end
 		if one.d ~= two.d then return one.d > two.d end
 		return a < b
 	end)
@@ -351,9 +364,14 @@ local function SearchSent(_, _, _, filter)
 	local ok, language = pcall(FilterLanguage, filter)
 	language = ok and language or nil
 	local now = GetTime()
-	-- Two at once: an answer can't be told apart.
-	local open = asked and now - asked.at <= ANSWER_SECONDS
-	asked = { language = language, at = now, mixed = open and (asked.mixed or asked.language ~= language) or false }
+	-- The game refused this one (it says so before this hook runs): nothing
+	-- was sent, a search before it still waits for its answer.
+	local refused = blockedAt == now
+	blockedAt = nil
+	if refused then return end
+	-- One before it has no answer yet: the next one can be for either, also
+	-- when it comes very late.
+	asked = { language = language, at = now, mixed = asked and (asked.mixed or asked.language ~= language) or false }
 end
 
 local function SearchAnswered()
@@ -375,8 +393,8 @@ end
 ---------------------------------------------------------------------------
 -- The click on "Write"
 ---------------------------------------------------------------------------
-local held   -- ForeverLFG's own values while EldoUI's are in: { db, own, put }
-local draft  -- the text the last click left in an edit box: { key, box, text }
+local held        -- what EldoUI put in for the click under way, see PutIn
+local drafts = {} -- what a click left per player: { box = edit box, text }
 
 local function Settings()
 	local db = rawget(_G, "ForeverLFGCharacterDB")
@@ -391,22 +409,36 @@ local function OwnText(db, solo)
 	return false
 end
 
+local TEXT_FIELD = {}
+for _, fields in ipairs({ LEADER_TEXTS, PLAYER_TEXTS }) do
+	for _, field in ipairs(fields) do TEXT_FIELD[field] = true end
+end
+
 local function GiveBack()
 	local was = held
 	if not was then return end
 	held = nil
-	for field, value in pairs(was.put) do
-		if was.db[field] == value then was.db[field] = was.own[field] end
+	local db = was.db
+	setmetatable(db, nil)
+	if db.leaderWhisperLanguage == was.language then db.leaderWhisperLanguage = was.own end
+	for field, text in pairs(was.texts) do
+		if db[field] == text then db[field] = nil end
 	end
 end
 
-local function PutIn(db, values)
-	GiveBack()
-	held = { db = db, own = {}, put = values }
-	for field, value in pairs(values) do
-		held.own[field] = db[field]
-		db[field] = value
-	end
+-- The language goes into its field. The texts are only an answer when
+-- ForeverLFG reads one of their fields, which are empty (see OwnText). That
+-- tells for sure whether it writes a new text (`read`): it reads none when
+-- it goes on with a text that still stands there for this player, or opens
+-- an empty whisper because it already wrote to them.
+local function PutIn(put)
+	local db = put.db
+	held, put.own, put.read = put, db.leaderWhisperLanguage, false
+	db.leaderWhisperLanguage = put.language
+	setmetatable(db, { __index = function(_, field)
+		if TEXT_FIELD[field] then put.read = true end
+		return put.texts[field]
+	end })
 	-- In case the click ends before its PostClick.
 	C_Timer.After(0, GiveBack)
 end
@@ -457,73 +489,67 @@ local function FocusedText()
 	if type(text) == "string" and text ~= "" then return box, text end
 end
 
--- Was `text` filled in from `template`? The words before the first and
--- after the last placeholder tell.
-local function MadeFrom(text, template)
-	for _, each in ipairs({ template, (template:gsub(" ?%({role}%)", "")) }) do
-		local first, last = each:match("^([^{]*)"), each:match("([^}]*)$")
-		if #first + #last >= 3 and #text >= #first + #last
-			and text:sub(1, #first) == first and text:sub(#text - #last + 1) == last then return true end
-	end
-	return false
-end
-
-local click -- { key, texts } between PreClick and PostClick
+local click -- what PutIn got, between PreClick and PostClick
 
 local function BeforeClick(button)
 	click = nil
+	GiveBack()
 	if not M:On("flfg") or InCombatLockdown() then return end
 	local db, cfg = Settings(), M.db.flfg
-	if not db then return end
+	if not db or getmetatable(db) then return end
 	local key, solo, id = Listing(button)
 	if not key or OwnText(db, solo) then return end
 
-	local language
+	local language, picked
 	if cfg.match then
 		language = LanguageOf(key)
-		if IsShiftKeyDown() then
-			language = OTHER[language]
-			Note(key, language, true)
-			-- ForeverLFG goes on with a text that still stands in the edit
-			-- box. If it is the last click's, untouched, it makes room.
-			if draft and draft.key == key and PlainCall(draft.box.GetText, draft.box) == draft.text then
-				pcall(draft.box.SetText, draft.box, "")
-			end
-		end
+		if IsShiftKeyDown() then language, picked = OTHER[language], true end
 	else
 		-- ForeverLFG's own pick; EldoUI has texts in two languages only.
 		language = db.leaderWhisperLanguage or "enUS"
 		if not TEXTS[language] then return end
 	end
 
-	local values, texts = { leaderWhisperLanguage = language }, {}
-	if cfg.variety then
-		if solo then
-			local role = HasRole(db, id)
-			values.recruitDungeonWhisperTemplate = NextText(language, role and "dungeonRole" or "dungeon")
-			values.recruitNoDungeonWhisperTemplate = NextText(language, role and "openRole" or "open")
-			texts = { values.recruitDungeonWhisperTemplate, values.recruitNoDungeonWhisperTemplate }
-		else
-			values.leaderWhisperTemplate = NextText(language, "leader")
-			texts = { values.leaderWhisperTemplate }
-		end
+	local texts = {}
+	if cfg.variety and solo then
+		local role = HasRole(db, id)
+		texts.recruitDungeonWhisperTemplate = NextText(language, role and "dungeonRole" or "dungeon")
+		texts.recruitNoDungeonWhisperTemplate = NextText(language, role and "openRole" or "open")
+	elseif cfg.variety then
+		texts.leaderWhisperTemplate = NextText(language, "leader")
 	end
-	PutIn(db, values)
-	click = { key = key, texts = texts }
+	click = { db = db, key = key, language = language, picked = picked, texts = texts }
+	PutIn(click)
 end
 
-local function AfterClick()
+local function AfterClick(button)
 	GiveBack()
 	local done = click
 	click = nil
 	if not done then return end
 	local box, text = FocusedText()
-	if not box then return end
-	for _, template in ipairs(done.texts) do
-		if MadeFrom(text, template) then
-			draft = { key = done.key, box = box, text = text }
-			return
+	local last = drafts[done.key]
+	if done.picked and not done.read and last and box then
+		if text == last.text then
+			-- The last click's text came back, untouched: it makes room, and
+			-- ForeverLFG writes again. If it doesn't, the text returns.
+			box:SetText("")
+			PutIn(done)
+			local ok, err = pcall(button:GetScript("OnClick"), button, "LeftButton", false)
+			GiveBack()
+			if not ok then geterrorhandler()(err) end
+			if not done.read then box:SetText(text) end
+			box, text = FocusedText()
+		elseif box == last.box then
+			M:Print(L["The text that already stands there for %s stays. Empty the edit box, then Shift-click writes one in the other language."]:format(done.key))
 		end
+	end
+	if not done.read then return end
+	drafts[done.key] = box and { box = box, text = text } or nil
+	if done.picked then
+		Note(done.key, done.language, true)
+		-- It still names the language from before.
+		if GameTooltip:IsOwned(button) then GameTooltip:Hide() end
 	end
 end
 
@@ -566,7 +592,7 @@ local function HookButton(button)
 		local ok, err = pcall(BeforeClick, self)
 		if not ok then GiveBack() geterrorhandler()(err) end
 	end)
-	button:HookScript("PostClick", function() pcall(AfterClick) end)
+	button:HookScript("PostClick", function(self) pcall(AfterClick, self) end)
 	button:HookScript("OnEnter", function(self) pcall(TooltipLine, self) end)
 end
 
@@ -607,12 +633,19 @@ end
 -- Switching it on and off
 ---------------------------------------------------------------------------
 local events = {} -- owner of the handlers below
+local REFUSED = { "ADDON_ACTION_BLOCKED", "ADDON_ACTION_FORBIDDEN" }
 local listening, searchHooked, pruned = false, false, false
 
 local function ChatLine(_, _, text, sender)
 	local language = LineLanguage(text)
 	local key = language and NameKey(sender)
 	if key then Hear(key, language) end
+end
+
+-- The game doesn't always name the call it refused.
+local function CallRefused(_, _, _, call)
+	call = Plain(call)
+	if type(call) == "string" and (call:find("Search", 1, true) or call:find("UNKNOWN", 1, true)) then blockedAt = GetTime() end
 end
 
 -- Runs with the integration's setup, when ForeverLFG or the group finder's
@@ -634,12 +667,14 @@ function M:SetupForeverLFG()
 			LookSoon()
 		end, events)
 		E:RegisterEvent("LFG_LIST_SEARCH_FAILED", function() asked = nil end, events)
+		for _, event in ipairs(REFUSED) do E:RegisterEvent(event, CallRefused, events) end
 	elseif not on and listening then
 		listening = false
 		E:UnregisterEvent("LFG_LIST_SEARCH_RESULTS_RECEIVED", events)
 		E:UnregisterEvent("LFG_LIST_SEARCH_FAILED", events)
+		for _, event in ipairs(REFUSED) do E:UnregisterEvent(event, events) end
 		GiveBack()
-		asked, listed, draft = nil, nil, nil
+		asked, listed = nil, nil
 	end
 	local chat = on and self.db.flfg.match and true or false
 	if chat ~= (events.chat or false) then
