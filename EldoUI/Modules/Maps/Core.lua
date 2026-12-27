@@ -676,15 +676,31 @@ local function AddFlightTime(tooltip, destination)
 	tooltip:Show()
 end
 
+-- The taxi window's node tooltip was filled by the game.
+local function TaxiNodeEntered(button)
+	local index = button and button:GetID()
+	if index and TaxiNodeGetType(index) == "REACHABLE" then
+		AddFlightTime(GameTooltip, TaxiNodeName(index))
+	end
+end
+
 function M:HookFlightTooltips()
-	if not self.taxiTooltipHooked and type(_G.TaxiNodeOnButtonEnter) == "function" then
-		self.taxiTooltipHooked = true
-		hooksecurefunc("TaxiNodeOnButtonEnter", function(button)
-			local index = button and button:GetID()
-			if index and TaxiNodeGetType(index) == "REACHABLE" then
-				AddFlightTime(GameTooltip, TaxiNodeName(index))
+	if not self.taxiTooltipHooked then
+		local mixin = _G.TaxiButtonMixin
+		if type(_G.TaxiNodeOnButtonEnter) == "function" then
+			self.taxiTooltipHooked = true
+			hooksecurefunc("TaxiNodeOnButtonEnter", TaxiNodeEntered)
+		elseif type(mixin) == "table" and type(mixin.OnEnter) == "function" then
+			-- Client 1.60.2: the node buttons' own OnEnter, copied from the
+			-- mixin when the window makes a button. Buttons it made before
+			-- the hook get it on their script instead.
+			self.taxiTooltipHooked = true
+			for index = 1, tonumber(_G.NUM_TAXI_BUTTONS) or 0 do
+				local button = _G["TaxiButton" .. index]
+				if button then button:HookScript("OnEnter", TaxiNodeEntered) end
 			end
-		end)
+			hooksecurefunc(mixin, "OnEnter", TaxiNodeEntered)
+		end
 	end
 	local mixin = _G.FlightMap_FlightPointPinMixin
 	if not self.flightPinHooked and mixin and type(mixin.OnMouseEnter) == "function" then
@@ -714,9 +730,18 @@ function M:ApplyFlightWindows()
 			if info.border then
 				ShowMapSkin(window, window[info.border], skin)
 			elseif skin or E:GetSkin(window, "panel") then
-				local inset = window.InsetBg
 				if skin and not E:GetSkin(window, "panel") then
-					E:SkinPanel(window, { keep = inset and { [inset] = true } or nil, insets = false })
+					-- The map picture stays: InsetBg, from client 1.60.2 on MapTexture.
+					local map = window.MapTexture or window.InsetBg
+					E:SkinPanel(window, { keep = map and { [map] = true } or nil, insets = false })
+					-- 1.60.2 writes the window's title on the border frame, which the skin hides.
+					local border = window.MapTexture and window.NineSlice
+					if border and border.Text and border.Text.SetFont then
+						border:SetAlpha(1)
+						E:StripTextures(border, nil, true)
+						E:SetHeaderFont(border.Text, E.tokens.size.dialogTitle)
+						border.Text:SetTextColor(1, 1, 1)
+					end
 				end
 				local parts = E:GetSkin(window, "panel")
 				if parts and parts.bd then parts.bd:SetShown(skin) end

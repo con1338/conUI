@@ -21,7 +21,10 @@
 -- An item the game refuses (unique) stays, the run goes on and doesn't ask
 -- for that item again; refused gold leaves out that one letter, not the
 -- ones that look the same; a refusal without MAIL_FAILED counts after a
--- wait. Full bags stop before the last free slot the player keeps. Stop and
+-- wait. Full bags stop before the last free slot the player keeps; gold and
+-- items that fit on a stack in the bags still come out (EldoUI 0.8.0's fix,
+-- issue #70). Letters the mailbox holds but doesn't show are asked for and
+-- waited for, not forever. Stop and
 -- Open all again at once runs one chain of actions, also without
 -- C_Mail.IsCommandPending. Open (n) only touches the ticked letters, also
 -- when emptied ones go away; Return waits for each answer too; both stop
@@ -57,7 +60,8 @@ local server
 local function Reset(options)
 	server = { latency = 0.4, letters = {}, hidden = {}, queue = {}, lastAnswer = 0, free = 100, unique = {},
 		silent = {}, gold = 0, bag = {}, returned = 0, sent = 0, overlap = 0, failures = {}, nextID = 0,
-		noSuccess = false, refuseGoldOnce = false, staleTotal = false }
+		noSuccess = false, refuseGoldOnce = false, staleTotal = false,
+		stacks = {}, noRefill = false, checkAt = 0, checks = 0 }
 	for key, value in pairs(options or {}) do server[key] = value end
 end
 Reset()
@@ -108,7 +112,7 @@ end)
 rawset(_G, "GetInboxItem", function(index, slot)
 	local l = server.letters[index]
 	local item = l and l.items[slot]
-	if item then return item.name, item.id, 132889, 1, 1, true end
+	if item then return item.name, item.id, 132889, item.count or 1, 1, true end
 end)
 rawset(_G, "InboxItemCanDelete", function(index)
 	local l = server.letters[index]
@@ -120,9 +124,19 @@ rawset(_G, "C_CurrencyInfo", { GetCoinTextureString = function(copper) return to
 
 local pendingAPI = function() return #server.queue > 0 end
 rawset(_G, "C_Mail", { IsCommandPending = function() return pendingAPI() end, SetOpeningAll = function() end,
+	CanCheckInbox = function()
+		if server.checkAt <= World.clock then return true, 0 end
+		return false, server.checkAt - World.clock
+	end,
 	HasInboxMoney = function(index) local l = server.letters[index]; return l and l.money > 0 or false end })
 rawset(_G, "C_Container", setmetatable({
 	GetContainerNumFreeSlots = function(bag) if bag == 0 then return server.free, 0 end return 0, 0 end,
+	-- The stacks in the bags: { { id, count }, ... }, 20 to a stack.
+	GetContainerNumSlots = function(bag) return bag == 0 and #server.stacks or 0 end,
+	GetContainerItemInfo = function(bag, slot)
+		local stack = bag == 0 and server.stacks[slot]
+		return stack and { itemID = stack.id, stackCount = stack.count, isLocked = false } or nil
+	end,
 }, { __index = C_Container }))
 
 -- Time: C_Timer.After waits its delay; Advance runs the callbacks in order.
@@ -134,8 +148,10 @@ end
 
 local function Fire(event, ...) World.Fire(event, ...) end
 
-local function Refill()
-	if #server.hidden == 0 then return end
+rawset(C_Item, "GetItemMaxStackSizeByID", function() return 20 end)
+
+local function Refill(asked)
+	if #server.hidden == 0 or (server.noRefill and not asked) then return end
 	At(World.clock + 0.5, function()
 		while #server.hidden > 0 and #server.letters < INBOX_MAX do
 			table.insert(server.letters, table.remove(server.hidden, 1))
@@ -143,6 +159,11 @@ local function Refill()
 		Fire("MAIL_INBOX_UPDATE")
 	end)
 end
+
+rawset(_G, "CheckInbox", function()
+	server.checks = server.checks + 1
+	Refill(true)
+end)
 
 local function Fail(action, itemID)
 	server.failures[#server.failures + 1] = action.kind
@@ -190,8 +211,18 @@ local function Answer(action)
 	elseif action.kind == "item" then
 		local item = letter.items[action.slot]
 		if not item then return Fail(action) end
-		if server.unique[item.id] or server.free == 0 then return Fail(action, item.id) end
-		server.free = server.free - 1
+		if server.unique[item.id] then return Fail(action, item.id) end
+		local onto
+		for _, stack in ipairs(server.stacks) do
+			if stack.id == item.id and stack.count + (item.count or 1) <= 20 then onto = stack end
+		end
+		if onto then
+			onto.count = onto.count + (item.count or 1)
+		elseif server.free == 0 then
+			return Fail(action, item.id)
+		else
+			server.free = server.free - 1
+		end
 		server.bag[#server.bag + 1] = item.id
 		letter.items[action.slot] = nil
 		return Succeed(letter, item.id)
@@ -425,6 +456,63 @@ Check(Finish(), "full bags: the run ends")
 Check(server.free == M.db.keepFree, ("full bags: %d slot kept free (%d)"):format(M.db.keepFree, server.free))
 Check(#server.failures == 0, "full bags: no MAIL_FAILED")
 Check(Said(L["Stopped: bags are full."]) == 1, "full bags: says why it stopped")
+
+-- Gold needs no room: it comes out of every letter, also below one whose
+-- item stays, and so does an item that fits on a stack.
+Fresh({ free = 1, stacks = { { id = LINEN, count = 14 } } })
+for i = 1, 3 do Letter({ sender = "Auction House", subject = "Auction successful: Linen Cloth", money = 100 * i, ah = true }) end
+local mixed = Letter({ sender = "Brakka", subject = "Cloth and gold", money = 50, text = true, items = {
+	[1] = { id = WOOL, name = "Wool Cloth" }, [2] = { id = LINEN, name = "Linen Cloth", count = 5 }, [3] = { id = LINEN, name = "Linen Cloth", count = 4 } } })
+Letter({ sender = "Auction House", subject = "Auction won: Wool Cloth", ah = true, items = { [1] = { id = WOOL, name = "Wool Cloth" } } })
+M:Open()
+Check(Finish(), "full bags, gold left: the run ends")
+Check(server.gold == 650, ("full bags, gold left: the gold of every letter is taken (%d of 650)"):format(server.gold))
+Check(mixed.items[1] and not mixed.items[2] and mixed.items[3] and server.stacks[1].count == 19,
+	"full bags: an item that fits on a stack is taken, the others stay")
+Check(server.free == 1 and #server.failures == 0, "full bags, gold left: the free slot stays free, no MAIL_FAILED")
+Check(Said(L["Stopped: bags are full."]) == 1 and Said(Collected(650)) == 1, "full bags, gold left: says what was collected and why items stayed")
+
+-- Open (n) the same: the gold of every ticked letter.
+Fresh({ free = 1 })
+for i = 1, 3 do
+	Letter({ sender = "Player" .. i, subject = "Hi", money = 10, text = true, items = { [1] = { id = WOOL, name = "Wool Cloth" } } })
+end
+M:Open({ 3, 1 })
+Check(Finish(), "Open (n), full bags: the run ends")
+Check(server.gold == 20 and #server.bag == 0 and Said(L["Stopped: bags are full."]) == 1,
+	("Open (n), full bags: the gold of both ticked letters is taken (%d of 20)"):format(server.gold))
+
+---------------------------------------------------------------------------
+-- 5b. Letters the mailbox holds but doesn't show: asked for and opened
+---------------------------------------------------------------------------
+local function Unseen()
+	for _ = 1, 2 do Letter({ sender = "Auction House", subject = "Auction successful: Linen Cloth", money = 100, ah = true }) end
+	for _ = 1, 3 do Letter({ sender = "Auction House", subject = "Auction successful: Wool Cloth", money = 200, ah = true }, true) end
+end
+Fresh({ noRefill = true })
+Unseen()
+M:Open()
+Check(Finish(), "letters not shown: the run ends")
+Check(server.gold == 800 and #server.letters + #server.hidden == 0,
+	("letters not shown: they are asked for and opened (%d of 800)"):format(server.gold))
+Check(server.checks == 1 and Said("Waiting up to") == 0, "letters not shown: asked for once, no line about it")
+
+-- The game takes that request only now and then: the run waits for it.
+Fresh({ noRefill = true })
+server.checkAt = World.clock + 40
+Unseen()
+M:Open()
+Check(Finish(20) and server.checks == 0 and Said("Waiting up to 4") == 1, "letters not shown yet: it waits and says for how long at most")
+Check(Finish() and server.gold == 800, ("letters not shown yet: opened once the game hands them over (%d of 800)"):format(server.gold))
+
+-- None shown at all, and a game that never hands them over: it gives up.
+Fresh({ noRefill = true, checkAt = math.huge })
+Letter({ sender = "Brakka", subject = "Hi", money = 5 }, true)
+M:Open()
+Finish(70)
+wipe(lines)
+M:Open() -- starts a run again: the last one has ended
+Check(server.checks == 0 and Said("Waiting up to") == 1, "letters never handed over: the run gives up by itself")
 
 ---------------------------------------------------------------------------
 -- 6. Stop and Open all again at once: one chain of actions

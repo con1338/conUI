@@ -48,7 +48,7 @@ local function ShortName(name)
 	return short ~= "" and short or nil
 end
 
--- The shamans in your group (names), you first.
+-- The shamans in your group (names), you first; and name -> unit.
 function M:GroupShamans()
 	local list, seen = {}, {}
 	local function Add(unit)
@@ -56,7 +56,7 @@ function M:GroupShamans()
 		if Secret(class) or class ~= "SHAMAN" then return end
 		local name = ShortName(Plain(Try(UnitName, unit)))
 		if name and not seen[name] then
-			seen[name] = true
+			seen[name] = unit
 			list[#list + 1] = name
 		end
 	end
@@ -67,7 +67,7 @@ function M:GroupShamans()
 	for index = 1, math.min(count, 40) do
 		Add(raid and ("raid" .. index) or ("party" .. index))
 	end
-	return list
+	return list, seen
 end
 
 ---------------------------------------------------------------------------
@@ -130,7 +130,7 @@ end
 ---------------------------------------------------------------------------
 -- The shaman column (Ready Check Report)
 ---------------------------------------------------------------------------
-M.shared = {} -- short name -> { totems = { EARTH = bool, ... }, ankh = number }
+M.shared = {} -- sender without "-Realm" -> { totems = { EARTH = bool, ... }, ankh = number }
 
 local function ItemCount(id)
 	local count = C_Item and C_Item.GetItemCount and Plain(Try(C_Item.GetItemCount, id))
@@ -294,7 +294,7 @@ M.ManaText = ManaText
 function M:KitOf(row)
 	if not (row and row.class == "SHAMAN") then return nil end
 	if row.unit and Plain(Try(UnitIsUnit, row.unit, "player")) then return self:OwnKit() end
-	return self.shared[ShortName(row.name) or ""]
+	return row.unit and E:FromSender(self.shared, row.unit) or self.shared[ShortName(row.name) or ""]
 end
 
 local report = E.ReadyReport
@@ -363,7 +363,7 @@ M.GROUP_COOLDOWNS = {
 	{ key = "reincarnation", spell = 20608 }, -- Reincarnation
 }
 local MAX_LEFT = 2 * 60 * 60 -- the longest cooldown a message may carry (seconds)
-M.sharedCooldowns = {} -- short name -> { manatide = s, reincarnation = s, ankh = n, at = time }
+M.sharedCooldowns = {} -- sender without "-Realm" -> { manatide = s, reincarnation = s, ankh = n, at = time }
 
 -- Seconds left on one of your spells (0 = ready), false when you don't
 -- know it, nil when the game doesn't say (in combat, secret values).
@@ -443,13 +443,14 @@ end
 function M:GroupRows()
 	local rows, plan = {}, self:PlanInUse()
 	local me = ShortName(Plain(Try(UnitName, "player")))
-	for _, name in ipairs(self:GroupShamans()) do
+	local names, units = self:GroupShamans()
+	for _, name in ipairs(names) do
 		local row = { name = name, me = name == me, jobs = {} }
 		if row.me then
 			for _, cooldown in ipairs(self.GROUP_COOLDOWNS) do row[cooldown.key] = self:OwnCooldown(cooldown.spell) end
 			row.ankh = self:Known(20608) and ItemCount(D.SPELLS[2].item) or nil
 		else
-			local shared = self.sharedCooldowns[name]
+			local shared = E:FromSender(self.sharedCooldowns, units[name])
 			if shared then
 				local since = math.max(0, GetTime() - shared.at)
 				for _, cooldown in ipairs(self.GROUP_COOLDOWNS) do

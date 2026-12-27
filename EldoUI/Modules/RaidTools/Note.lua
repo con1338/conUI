@@ -238,7 +238,7 @@ end
 function M:ToggleRaidNote()
 	if not self.active then return E:Print(E:ModuleOffHint("RaidTools")) end
 	viewer = viewer or OpenViewer()
-	viewer:SetShown(not viewer:IsShown())
+	viewer:Toggle()
 end
 
 function M:EnableRaidNote()

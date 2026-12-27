@@ -464,9 +464,11 @@ end
 ---------------------------------------------------------------------------
 -- The bar
 ---------------------------------------------------------------------------
-function M:Text()
+local SEPARATOR = "  ·  "
+
+function M:TextParts()
 	local s = self.session
-	if not s then return L["Farming: no session. Click to start."] end
+	if not s then return { L["Farming: no session. Click to start."] } end
 	local parts = { Clock(self:Elapsed()) .. (s.paused and " " .. E:TextHex("secondary") .. "(" .. s.paused .. ")|r" or "") }
 	if self.db.showGold then
 		local perHour = self:PerHour(s.gold)
@@ -481,7 +483,38 @@ function M:Text()
 		local perHour = self:PerHour(s.xp)
 		parts[#parts + 1] = ("%s XP"):format(Short(s.xp)) .. (perHour and (" " .. E:TextHex("secondary") .. "(" .. Short(perHour) .. "/h)|r") or "")
 	end
-	return table.concat(parts, "  ·  ")
+	return parts
+end
+
+function M:Text()
+	return table.concat(self:TextParts(), SEPARATOR)
+end
+
+-- The bar's text: what does not fit beside the buttons goes on another row,
+-- and the bar grows with it.
+local BAR_HEIGHT, BUTTON_ROOM = 20, 50 -- the left edge, two buttons and the gaps
+function M:DrawText()
+	local bar = self.bar
+	local room = math.max(self.db.barWidth - BUTTON_ROOM, 1)
+	local rows, row = {}, nil
+	for _, part in ipairs(self:TextParts()) do
+		local longer = row and row .. SEPARATOR .. part or part
+		bar.measure:SetText(longer)
+		if row and bar.measure:GetStringWidth() > room then
+			rows[#rows + 1] = row
+			row = part
+		else
+			row = longer
+		end
+	end
+	rows[#rows + 1] = row
+	bar.text:SetWidth(room)
+	bar.text:SetText(table.concat(rows, "\n"))
+	local height = math.max(BAR_HEIGHT, math.ceil(bar.text:GetStringHeight() + 8))
+	if height ~= bar.rowsHeight then
+		bar.rowsHeight = height
+		bar:SetHeight(height)
+	end
 end
 
 -- The kit's icon button in a flat box: a glyph (play, pause) or a flat
@@ -505,13 +538,15 @@ function M:BuildBar()
 	E:SetStyleEdge(bar) -- WoW Forever art style frame line
 	bar.text = E:CreateText(bar, E.tokens.size.small, "LEFT")
 	bar.text:SetPoint("LEFT", 6, 0)
+	bar.text:SetWordWrap(true)
+	bar.measure = E:CreateText(bar, E.tokens.size.small, "LEFT") -- never shown
+	bar.measure:Hide()
 	bar.stop = SmallButton(bar, E.media.flat, function() M:Stop() end, L["Stop and save the session"])
 	bar.stop.square = bar.stop.icon
 	bar.stop.square:SetSize(6, 6)
 	bar.stop:SetPoint("RIGHT", -2, 0)
 	bar.toggle = SmallButton(bar, "pause", function() M:Toggle() end, L["Pause or go on"])
 	bar.toggle:SetPoint("RIGHT", bar.stop, "LEFT", -2, 0)
-	bar.text:SetPoint("RIGHT", bar.toggle, "LEFT", -4, 0)
 	bar:SetScript("OnClick", function(_, button)
 		if E:IsOptionsLinkClick(bar, button) then return end
 		if button == "RightButton" then M:OpenMenu(bar) else M:Toggle() end
@@ -523,13 +558,13 @@ function M:BuildBar()
 	-- bar is on screen.
 	bar:SetScript("OnShow", function()
 		E.Ticker:Subscribe(BAR_TICK, 1, function()
-			if M:Running() then bar.text:SetText(M:Text()) end
+			if M:Running() then M:DrawText() end
 		end, M)
 	end)
 	bar:SetScript("OnHide", function() E.Ticker:Unsubscribe(BAR_TICK) end)
 	bar:Hide()
 	self.bar = bar
-	E:CreateMover(bar, "EldoUI_FarmBar", L["Farming Bar"], { "TOP", "UIParent", "TOP", 300, -8 }, { sample = { kind = "icons" } })
+	E:CreateMover(bar, "EldoUI_FarmBar", L["Farming Bar"], { "TOP", "UIParent", "TOP", 300, -8 }, { sample = { kind = "icons" }, combat = true })
 end
 
 -- The session's tooltip rows: { label, value, kind } (kind "item" for the
@@ -598,7 +633,7 @@ function M:Refresh()
 	local show = self.active and (self.session ~= nil or self.db.alwaysShow or moveMode) and (moveMode or not OnTaxi())
 	if not show then bar:Hide() return end
 	bar:SetWidth(self.db.barWidth)
-	bar.text:SetText(self:Text())
+	self:DrawText()
 	bar.toggle:SetArt(self:Running() and "pause" or "play")
 	bar.stop:SetShown(self.session ~= nil)
 	bar:Show()
@@ -870,6 +905,9 @@ events:SetScript("OnEvent", function(_, event, a)
 		wipe(openWindows)
 		M.lastMoney = GetMoney and Clean(GetMoney()) or nil
 		M:OnXP()
+		-- Paused for being away, then logged out or reloaded: no flag changes
+		-- at the login, so the session would stay paused.
+		if M.session and M.session.paused == "away" and not (UnitIsAFK and Clean(UnitIsAFK("player"))) then M:Start() end
 		M:Refresh()
 	end
 end)

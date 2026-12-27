@@ -959,12 +959,18 @@ end
 function M:HookBags()
 	if self.bagsHooked or not BagsBar then return end
 	self.bagsHooked = true
-	if type(BagsBar.Layout) == "function" then
-		hooksecurefunc(BagsBar, "Layout", function()
-			if M.active and M.bagHolder and M.bagHolder:IsShown() and (E:BlizzardAllowed(BAGS, "move") or E:BlizzardAllowed(BAGS, "replace")) then
-				E:RunOutOfCombat(function() M:PlaceBagButtons() end)
-			end
-		end)
+	local function Again()
+		if M.active and M.bagHolder and M.bagHolder:IsShown() and (E:BlizzardAllowed(BAGS, "move") or E:BlizzardAllowed(BAGS, "replace")) then
+			E:RunOutOfCombat(function() M:PlaceBagButtons() end)
+		end
+	end
+	if type(BagsBar.Layout) == "function" then hooksecurefunc(BagsBar, "Layout", Again) end
+	-- An item on the cursor or a vendor's goods open and close Blizzard's bar.
+	-- It lays the buttons out again through a callback that holds the
+	-- function itself, so the hook on Layout never hears of it.
+	local manager = _G.MainMenuBarBagManager
+	if type(manager) == "table" and type(manager.OnExpandBarChanged) == "function" then
+		hooksecurefunc(manager, "OnExpandBarChanged", Again)
 	end
 end
 

@@ -15,8 +15,9 @@
 -- does not let addons read, so the text filter matches the leader and the
 -- activity names only.
 --
--- Hooks are post-hooks only: LFGBrowseSearchEntry_Update (a row was drawn)
--- and LFGBrowseUtil_SortSearchResults (the list was sorted, only counted).
+-- Hooks are post-hooks only: LFGBrowseSearchEntry_Update (a row was drawn;
+-- from client 1.60.2 on LFGBrowseSearchEntryMixin.Update) and
+-- LFGBrowseUtil_SortSearchResults (the list was sorted, only counted).
 -- Listings that don't match are dimmed, never taken out: the group finder
 -- is a secure Blizzard addon, and writing into its result list would taint it.
 -- Written from scratch for EldoUI.
@@ -605,12 +606,30 @@ function GF:StyleRow(row, afterLayout)
 	ContextTip(row, parts, age, savedUntil, marks, shown)
 end
 
+-- Client 1.60.2: a row draws itself with row:Update(), which the game copies
+-- from LFGBrowseSearchEntryMixin when it makes the row. The hook on the mixin
+-- (Hook, below) reaches the rows made after it; one made before keeps the
+-- game's own function and gets the hook itself, once.
+local function RowDrawn(row)
+	if M.active then Try(GF.StyleRow, GF, row) end
+end
+local rowHooked = setmetatable({}, { __mode = "k" })
+local function HookRow(row)
+	local mixin = rawget(_G, "LFGBrowseSearchEntryMixin")
+	if rowHooked[row] or not mixin or type(row.Update) ~= "function" or row.Update == mixin.Update then return end
+	rowHooked[row] = true
+	hooksecurefunc(row, "Update", RowDrawn)
+end
+
 local function ForEachRow(fn)
 	local browse = _G.LFGBrowseFrame
 	local box = Usable(browse) and browse.ScrollBox
 	if box and box.ForEachFrame then
 		pcall(box.ForEachFrame, box, function(row)
-			if row and (PositiveID(row.resultID) or rowParts[row]) then Try(fn, row) end
+			if row and (PositiveID(row.resultID) or rowParts[row]) then
+				Try(HookRow, row)
+				Try(fn, row)
+			end
 		end)
 	end
 end
@@ -948,7 +967,7 @@ local function Listen(wanted)
 end
 
 -- Post-hooks, installed again if the page's functions were replaced.
-local hookedSort, hookedRow
+local hookedSort, hookedRow, hookedMixin
 local function Hook()
 	local sort = rawget(_G, "LFGBrowseUtil_SortSearchResults")
 	if type(sort) == "function" and sort ~= hookedSort then
@@ -959,10 +978,13 @@ local function Hook()
 	end
 	local update = rawget(_G, "LFGBrowseSearchEntry_Update")
 	if type(update) == "function" and update ~= hookedRow then
-		hooksecurefunc("LFGBrowseSearchEntry_Update", function(row)
-			if M.active then Try(GF.StyleRow, GF, row) end
-		end)
+		hooksecurefunc("LFGBrowseSearchEntry_Update", RowDrawn)
 		hookedRow = rawget(_G, "LFGBrowseSearchEntry_Update")
+	end
+	local mixin = rawget(_G, "LFGBrowseSearchEntryMixin")
+	if type(mixin) == "table" and type(mixin.Update) == "function" and mixin.Update ~= hookedMixin then
+		hooksecurefunc(mixin, "Update", RowDrawn)
+		hookedMixin = mixin.Update
 	end
 end
 

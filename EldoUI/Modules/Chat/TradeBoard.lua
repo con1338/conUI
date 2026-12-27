@@ -494,7 +494,7 @@ function M:ToggleTradeBoard()
 	if not Enabled() then E:Print(L["Turn on the Trade board in Chat settings."]) return end
 	self:SyncTradeBoard()
 	local win = window or CreateWindow()
-	win:SetShown(not win:IsShown())
+	win:Toggle()
 end
 
 E:OnThemeChanged("chatTradeBoard", Layout)

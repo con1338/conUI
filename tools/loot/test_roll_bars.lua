@@ -30,6 +30,11 @@
 -- three and one-by-one rolls are all shown, also when the bars are used
 -- again; a point the client refuses once is set by the next layout; no
 -- errors.
+-- Also here, from EldoUI's fixes (issues #69 to #73): with the roll spot low
+-- on the screen all but the first bar were cut off, so the list moves up (or
+-- down, growing up) by what is missing; and a bar takes its winner from the
+-- game's loot history, which names no roll, only the item: with the same
+-- item from two corpses a bar showed the winner of the other one.
 local ROOT = (arg and arg[0] or ""):match("^(.-)tools/loot/") or "./"
 
 local passed, failed = 0, 0
@@ -192,8 +197,11 @@ end)
 ---------------------------------------------------------------------------
 local open = {}
 rawset(_G, "GetLootRollTimeLeft", function(rollID) return open[rollID] and 60000 or 0 end)
+local itemOf = {} -- roll -> item id, for two rolls on the same item
+local function Link(item) return ("|cff1eff00|Hitem:%d::::::::39:::::|h[Item %d]|h|r"):format(item, item) end
 rawset(_G, "GetLootRollItemLink", function(rollID)
 	if not open[rollID] then return nil end
+	if itemOf[rollID] then return Link(itemOf[rollID]) end
 	return ("|cff1eff00|Hitem:%d::::::::39:::::|h[Item %d]|h|r"):format(10000 + rollID, rollID)
 end)
 rawset(_G, "GetLootRollItemInfo", function(rollID)
@@ -355,6 +363,216 @@ for index = #World.errors, before + 1, -1 do
 end
 Check(refused == 1 and refuseOnce == nil, "the refused point was the one error of that step (" .. refused .. ")")
 EndAll()
+
+---------------------------------------------------------------------------
+-- The roll spot near the screen's edge
+---------------------------------------------------------------------------
+local place = { left = 800, bottom = 30 }
+-- The stand-in's effective scale leaves the parent's out: here the same.
+rawset(M.rollAnchor, "GetEffectiveScale", function() return UIParent:GetEffectiveScale() end)
+rawset(M.rollAnchor, "GetRect", function() return place.left, place.bottom, M.db.rollWidth, M.db.rollHeight end)
+-- Bottom and top of the area on the screen, from its one point.
+local function AreaRange()
+	local area, point = M.rollViewport, M.rollViewport.__points[1]
+	if point[1] == "TOPLEFT" then
+		local top = place.bottom + M.db.rollHeight + point[5]
+		return top - area.__height, top
+	end
+	local bottom = place.bottom + point[5]
+	return bottom, bottom + area.__height
+end
+local function AtTheEdge(what)
+	Start({ 21, 22, 23, 24 })
+	World.RunTimers(3)
+	local bottom, top = AreaRange()
+	Check(VisibleRolls() == 4, what .. ": all four bars are shown (" .. VisibleRolls() .. "; " .. State() .. ")")
+	Check(bottom >= 0 and top <= UIParent:GetHeight(), what .. ": the list is on the screen (" .. bottom .. " to " .. top .. ")")
+	EndAll()
+end
+AtTheEdge("the spot near the bottom")
+M.db.rollGrow, place.bottom = "UP", UIParent:GetHeight() - 60
+AtTheEdge("growing up near the top")
+-- Room enough: the list stays on its spot.
+place.bottom = 200
+Start({ 25, 26 })
+World.RunTimers(3)
+Check(AreaRange() == 200, "growing up with room: the list stays on its spot (" .. AreaRange() .. ")")
+EndAll()
+M.db.rollGrow, place.bottom = "DOWN", 780
+Start({ 27, 28 })
+World.RunTimers(3)
+Check(select(2, AreaRange()) == 780 + M.db.rollHeight, "growing down with room: the list stays on its spot")
+EndAll()
+
+---------------------------------------------------------------------------
+-- The winner from the loot history
+---------------------------------------------------------------------------
+local clock = 100
+local encounters = {} -- { encounterID, startTime, drops = { drop } }
+local function Drop(encounterID, listKey, item, start)
+	local drop = { lootListKey = listKey, itemHyperlink = Link(item), playerRollState = 3, isTied = false, allPassed = false,
+		rollInfos = {}, startTime = start, duration = 60 }
+	local encounter
+	for _, entry in ipairs(encounters) do if entry.encounterID == encounterID then encounter = entry end end
+	if not encounter then
+		encounter = { encounterID = encounterID, encounterName = "Corpse " .. encounterID, startTime = start, duration = 60, drops = {} }
+		encounters[#encounters + 1] = encounter
+	end
+	table.insert(encounter.drops, drop)
+	return drop
+end
+local function Win(drop, name)
+	drop.winner = { playerName = name, playerGUID = "Player-1-" .. name, playerClass = "PRIEST", isSelf = false, state = 3, isWinner = true, roll = 77 }
+	World.Fire("LOOT_HISTORY_UPDATE_DROP", 1, 1)
+end
+rawset(_G, "C_LootHistory", {
+	GetLootHistoryTime = function() return clock end,
+	GetAllEncounterInfos = function() return encounters end,
+	GetSortedDropsForEncounter = function(id)
+		for _, encounter in ipairs(encounters) do if encounter.encounterID == id then return encounter.drops end end
+	end,
+	GetSortedInfoForDrop = function(id, key)
+		for _, encounter in ipairs(encounters) do
+			if encounter.encounterID == id then
+				for _, drop in ipairs(encounter.drops) do if drop.lootListKey == key then return drop end end
+			end
+		end
+	end,
+})
+local function BarOf(rollID)
+	for _, bar in ipairs(M.rollBars) do if bar.rollID == rollID then return bar end end
+end
+-- The player rolls Greed: the bar waits for the winner.
+local function Roll(rollID)
+	local bar = BarOf(rollID)
+	bar.choice = 2
+	open[rollID] = nil
+	World.Fire("CANCEL_LOOT_ROLL", rollID)
+	return bar
+end
+local function Says(bar) return bar.result and tostring(bar.status:GetText()) or "no result" end
+local function Reset()
+	EndAll()
+	World.Fire("CANCEL_ALL_LOOT_ROLLS")
+	World.RunTimers(3)
+	encounters = {}
+end
+
+-- The first corpse's drop is decided; the same item drops again and its
+-- roll reaches the history a moment after the bar.
+itemOf[31] = 500
+Win(Drop(1, 1, 500, 90), "Alda")
+Start({ 31 })
+local late = Drop(2, 1, 500, 100)
+World.Fire("LOOT_HISTORY_UPDATE_DROP", 2, 1)
+local bar = Roll(31)
+Check(not bar.result, "the same item again: the bar waits for its own roll (" .. Says(bar) .. ")")
+Win(late, "Bram")
+Check(Says(bar):find("Bram", 1, true) ~= nil, "the same item again: the bar shows its own winner (" .. Says(bar) .. ")")
+Reset()
+
+-- The first corpse's drop is still open (you passed, the others still roll).
+itemOf[32] = 500
+local first = Drop(1, 1, 500, 70)
+Start({ 32 })
+local second = Drop(2, 1, 500, 100)
+World.Fire("LOOT_HISTORY_UPDATE_DROP", 2, 1)
+bar = Roll(32)
+Win(first, "Alda")
+Check(not bar.result, "an older open roll on the item: its winner is not the bar's (" .. Says(bar) .. ")")
+Win(second, "Bram")
+Check(Says(bar):find("Bram", 1, true) ~= nil, "an older open roll on the item: the bar shows its own winner (" .. Says(bar) .. ")")
+Reset()
+
+-- Two corpses at nearly the same time: each bar keeps its own drop.
+itemOf[33], itemOf[34] = 500, 500
+local one = Drop(1, 1, 500, 100)
+Start({ 33 })
+clock = 104
+local two = Drop(2, 1, 500, 104)
+Start({ 34 })
+local barOne, barTwo = Roll(33), Roll(34)
+Win(two, "Bram")
+Check(not barOne.result and Says(barTwo):find("Bram", 1, true) ~= nil, "two corpses: the second bar shows the second winner (" .. Says(barOne) .. "; " .. Says(barTwo) .. ")")
+Win(one, "Alda")
+Check(Says(barOne):find("Alda", 1, true) ~= nil, "two corpses: the first bar shows the first winner (" .. Says(barOne) .. ")")
+Reset()
+
+-- The first corpse's drop is decided, and you roll on the same item again
+-- before the new drop is in the history.
+itemOf[41] = 500
+clock = 100
+Win(Drop(1, 1, 500, 80), "Alda")
+Start({ 41 })
+bar = Roll(41)
+Check(not bar.result, "rolled before the history has the drop: the last winner is not the bar's (" .. Says(bar) .. ")")
+Win(Drop(2, 1, 500, 100), "Bram")
+Check(Says(bar):find("Bram", 1, true) ~= nil, "rolled before the history has the drop: the bar shows its own winner (" .. Says(bar) .. ")")
+Reset()
+
+-- You passed on the first corpse's item, its roll is still open; the second
+-- corpse's reaches the history after its bar, 4 seconds later.
+itemOf[42], itemOf[43] = 500, 500
+local passedOn = Drop(1, 1, 500, 100)
+Start({ 42 })
+open[42] = nil
+World.Fire("CANCEL_LOOT_ROLL", 42)
+World.RunTimers(1)
+clock = 104
+Start({ 43 })
+local own = Drop(2, 1, 500, 104)
+World.Fire("LOOT_HISTORY_UPDATE_DROP", 2, 1)
+bar = Roll(43)
+Win(passedOn, "Alda")
+Check(not bar.result, "4 seconds apart, the history late: the first corpse's winner is not the bar's (" .. Says(bar) .. ")")
+Win(own, "Bram")
+Check(Says(bar):find("Bram", 1, true) ~= nil, "4 seconds apart, the history late: the bar shows its own winner (" .. Says(bar) .. ")")
+Reset()
+
+-- Two corpses less than a second apart: the first drop is the first bar's.
+clock = 100
+itemOf[44], itemOf[45] = 500, 500
+local early, soon = Drop(1, 1, 500, 100), Drop(2, 1, 500, 100.4)
+Start({ 44, 45 })
+barOne, barTwo = Roll(44), Roll(45)
+Win(early, "Alda")
+Win(soon, "Bram")
+Check(Says(barOne):find("Alda", 1, true) ~= nil and Says(barTwo):find("Bram", 1, true) ~= nil,
+	"0.4 seconds apart: each bar shows its own winner (" .. Says(barOne) .. "; " .. Says(barTwo) .. ")")
+Reset()
+
+-- The history's clock runs 3 seconds off, and the encounter has the item
+-- once more than you have rolls: a bar keeps the drop it took.
+clock = 103
+itemOf[46] = 500
+local mine, spare = Drop(1, 1, 500, 100), Drop(1, 2, 500, 100)
+Start({ 46 })
+bar = Roll(46)
+Win(mine, "Alda")
+Check(Says(bar):find("Alda", 1, true) ~= nil, "the clocks differ: the bar keeps its drop (" .. Says(bar) .. ")")
+Check(spare.winner == nil, "the clocks differ: the other drop is still open")
+Reset()
+clock = 104
+
+-- The game's history starts over while a bar waits: the same numbers now
+-- name another item.
+itemOf[35] = 500
+Drop(1, 1, 500, 104)
+Start({ 35 })
+bar = Roll(35)
+encounters = {}
+Win(Drop(1, 1, 501, 104), "Alda")
+Check(not bar.result, "the history starts over: another item's winner is not the bar's (" .. Says(bar) .. ")")
+Reset()
+
+-- One roll as ever: the winner shows.
+itemOf[36] = 502
+local plain = Drop(3, 1, 502, 104)
+Start({ 36 })
+bar = Roll(36)
+Win(plain, "Cora")
+Check(Says(bar):find("Cora", 1, true) ~= nil, "one roll: its winner shows (" .. Says(bar) .. ")")
+Reset()
 
 local errors = {}
 for _, entry in ipairs(World.errors) do errors[#errors + 1] = ("[%s] %s"):format(entry.phase, entry.message:match("^[^\n]*")) end

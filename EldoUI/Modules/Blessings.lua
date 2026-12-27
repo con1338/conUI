@@ -283,7 +283,7 @@ function M:SenderInGroup(sender)
 	for index = 1, math.min(count, 40) do
 		local unit = raid and ("raid" .. index) or ("party" .. index)
 		local name = Try(UnitName, unit)
-		if (name and (name == short or name == sender)) or Try(UnitIsUnit, unit, short) == true then
+		if (name and (name == short or name == sender)) or E:SenderIsUnit(sender, unit) or Try(UnitIsUnit, unit, short) == true then
 			local lead = Try(UnitIsGroupLeader, unit) == true or (raid and Try(UnitIsGroupAssistant, unit) == true)
 			return Clean(E:UnitNameKey(unit)), lead and true or false
 		end

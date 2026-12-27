@@ -343,6 +343,8 @@ local PLAYER_EVENTS = {
 local function IsMe(sender)
 	sender = Readable(sender)
 	if type(sender) ~= "string" then return false end
+	-- On Forever a chat line names you with your surname.
+	if E.SurnameClient() then return E:IsMe(sender) end
 	local name = E:PlayerName()
 	return type(name) == "string" and Ambiguate(sender, "none") == name
 end

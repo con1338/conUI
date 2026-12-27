@@ -117,7 +117,11 @@ function M:OnResetComm(payload, sender)
 		if IsSecret(leader) then return end
 		if leader then break end
 	end
-	if not leader then return end
+	if not leader then
+		unit = E:SenderUnit(sender)
+		leader = unit and UnitIsGroupLeader(unit)
+		if IsSecret(leader) or not leader then return end
+	end
 	local names = {}
 	for name in payload:sub(2):gmatch("[^\t]+") do
 		-- Shown as plain words: a doubled bar turns any link, color or

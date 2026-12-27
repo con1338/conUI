@@ -343,7 +343,7 @@ end
 
 function Rolls:Toggle()
 	local win = self:BuildWindow()
-	if win:IsShown() then win:Close() else self:Open() end
+	if E:StaysOpen(win) then win:Close() else self:Open() end
 end
 
 -- Closes the window after the set time without rolls; the mouse over it

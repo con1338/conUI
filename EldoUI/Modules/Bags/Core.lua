@@ -3443,7 +3443,7 @@ function M:OpenBags()
 		return
 	end
 	if not self:AnyBagOpen() then window.eldoOnly = true end
-	if not window:IsShown() then window.viewChar = E.charKey end
+	if not E:StaysOpen(window) then window.viewChar = E.charKey end
 	self:OpenWindow(window, self:WindowSide(window))
 end
 
@@ -3451,7 +3451,7 @@ end
 -- frames.
 function M:CloseBags()
 	local window = windows.bags
-	if window and window.eldoOnly and window:IsShown() then
+	if window and window.eldoOnly and E:StaysOpen(window) then
 		self:CloseWindow(window)
 	else
 		self:CloseGameBags()
@@ -3463,7 +3463,7 @@ function M:ToggleBags()
 	local window = windows.bags
 	if not (window and self:OwnBags() and self:GameBagsParked()) then
 		ToggleAllBags()
-	elseif window:IsShown() then
+	elseif E:StaysOpen(window) then
 		self:CloseWindow(window)
 	else
 		self:OpenBags()
@@ -3512,7 +3512,7 @@ E.Tour:Register("bags:first", {
 })
 
 function M:OpenWindow(window, side)
-	if not window:IsShown() then
+	if not E:StaysOpen(window) then
 		local opening
 		if window.kind == "bags" then
 			opening = {}
@@ -3536,7 +3536,7 @@ function M:CloseWindow(window)
 		window.eldoOnly = nil
 		self:CloseGameBags()
 	end
-	if window:IsShown() then E:SlideOut(window, self:WindowSide(window)) end
+	if E:StaysOpen(window) then E:SlideOut(window, self:WindowSide(window)) end
 end
 
 function M:SyncOpen()
@@ -3547,11 +3547,11 @@ function M:SyncOpen()
 		return
 	end
 	if self:AnyBagOpen() then
-		if not window:IsShown() then
+		if not E:StaysOpen(window) then
 			window.viewChar = E.charKey
 			self:OpenWindow(window, self:WindowSide(window))
 		end
-	elseif window:IsShown() and not window.eldoOnly then
+	elseif E:StaysOpen(window) and not window.eldoOnly then
 		-- A window EldoUI opened alone (M:OpenBags) stays until the player
 		-- closes it, like bags that were open before a bank or vendor
 		-- opened and closed them.
@@ -3564,7 +3564,7 @@ end
 function M:ToggleBank(charKey)
 	local window = windows.bank
 	if not window then return end
-	if window:IsShown() and not bankOpen then
+	if E:StaysOpen(window) and not bankOpen then
 		E:SlideOut(window, self:WindowSide(window))
 		return
 	end
@@ -3642,7 +3642,7 @@ function M:OnBankClosed()
 		self.blizzardBankVisible = nil
 	end
 	local window = windows.bank
-	if window and window:IsShown() then
+	if E:StaysOpen(window) then
 		if window.viewChar == E.charKey then
 			E:SlideOut(window, self:WindowSide(window))
 		else
@@ -3747,7 +3747,7 @@ function M:OnAutoBagEvent(event)
 	local kind, shown = entry[1], entry[2]
 	if shown then
 		local window = windows.bags
-		if self.db.autoOpen[kind] and not AnyOpen() and not (window and window:IsShown()) then
+		if self.db.autoOpen[kind] and not AnyOpen() and not E:StaysOpen(window) then
 			self:OpenBags()
 			eventOpened = kind
 		end

@@ -1101,7 +1101,7 @@ end
 
 function M:ToggleWindow()
 	local window = self.window or self:CreateWindow()
-	window:SetShown(not window:IsShown())
+	window:Toggle()
 end
 
 ---------------------------------------------------------------------------

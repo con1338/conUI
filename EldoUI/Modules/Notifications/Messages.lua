@@ -162,7 +162,8 @@ local function SetTypeHidden(messageType, hide)
 	local frame = UIErrorsFrame
 	if not (frame and frame.SetMessageTypeEnabled) then return end
 	if hide and disabledTypes[messageType] == nil then
-		local list = _G.BLACK_LISTED_MESSAGE_TYPES
+		-- The game's own list of hidden messages (new name from client 1.60.2 on).
+		local list = _G.BLOCK_LISTED_MESSAGE_TYPES or _G.BLACK_LISTED_MESSAGE_TYPES
 		disabledTypes[messageType] = not (list and list[messageType])
 		frame:SetMessageTypeEnabled(messageType, false)
 	elseif not hide and disabledTypes[messageType] ~= nil then

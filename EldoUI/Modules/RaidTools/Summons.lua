@@ -187,7 +187,7 @@ function M:ToggleSummonRoster()
 	if not self.active then return E:Print(E:ModuleOffHint("RaidTools")) end
 	if Read(IsInGroup) ~= true then return E:Print(L["Join a group to open the summon list."]) end
 	window = window or OpenWindow()
-	window:SetShown(not window:IsShown())
+	window:Toggle()
 end
 
 E:OnThemeChanged("summonRoster", function() Refresh() end)

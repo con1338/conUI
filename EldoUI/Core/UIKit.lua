@@ -4663,7 +4663,7 @@ function Window:Open(key, arg)
 	self:LayoutTabs()
 	self:UpdateFooter()
 	-- The screen or UI scale may have changed since it was built.
-	if not self.frame:IsShown() then
+	if not E:StaysOpen(self.frame) then
 		self:ApplyPosition()
 		-- The saved size, also for a window that places itself (a mover).
 		if self.frame.grip then self.frame.grip:Restore() end
@@ -4675,7 +4675,7 @@ end
 
 function Window:Close()
 	self.combatOpen = nil
-	if self.frame and self.frame:IsShown() then E:SlideOut(self.frame, "DOWN") end
+	if E:StaysOpen(self.frame) then E:SlideOut(self.frame, "DOWN") end
 end
 
 function Window:Toggle(key, arg)
@@ -4683,7 +4683,7 @@ function Window:Toggle(key, arg)
 end
 
 function Window:IsOpen()
-	return self.frame ~= nil and self.frame:IsShown()
+	return E:StaysOpen(self.frame)
 end
 
 function Window:Current()
@@ -5029,16 +5029,22 @@ function Kit.CreateToolWindow(name, opts)
 		Kit.PaintToolSubline(sub)
 		sub:Show()
 	end
+	-- Many callers open their window with Show: also that brings back one
+	-- that is sliding out.
+	local Show = win.Show
+	function win:Show()
+		if self:IsShown() and not E:StaysOpen(self) then E:SlideIn(self, "DOWN") else Show(self) end
+	end
 	function win:Open()
-		if not self:IsShown() then self:Show() end
+		self:Show()
 		self:Raise()
 		return self
 	end
 	function win:Close()
-		if self:IsShown() then E:SlideOut(self, "DOWN") end
+		if E:StaysOpen(self) then E:SlideOut(self, "DOWN") end
 	end
 	function win:Toggle()
-		if self:IsShown() then self:Close() else self:Open() end
+		if E:StaysOpen(self) then self:Close() else self:Open() end
 	end
 	function win:ResetPosition()
 		local store = ToolStore(self)
@@ -5570,8 +5576,9 @@ end)
 
 E:RegisterEvent("PLAYER_REGEN_DISABLED", function()
 	for _, win in ipairs(windows) do
-		if win.opts.hideInCombat ~= false and win:IsOpen() then
-			if win.opts.backAfterCombat ~= false then win.combatOpen = { key = win.current } end
+		if win.opts.hideInCombat ~= false and win.frame and win.frame:IsShown() then
+			-- One that slides out was closed: it goes now and stays closed.
+			if win.opts.backAfterCombat ~= false and win:IsOpen() then win.combatOpen = { key = win.current } end
 			win.frame:Hide()
 		end
 	end

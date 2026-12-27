@@ -3221,7 +3221,7 @@ end
 -- Opens the cog of `option` next to its row; focusChild flashes one row.
 OpenCog = function(cell, option, page, parentTab, focusChild)
 	local frame = CogPopup()
-	if frame:IsShown() and frame.option == option and not focusChild then
+	if E:StaysOpen(frame) and frame.option == option and not focusChild then
 		frame:Hide()
 		return
 	end
@@ -5432,7 +5432,7 @@ end
 
 function Recent.ToggleChanges()
 	local frame = Recent.ChangesPopup()
-	if frame:IsShown() then
+	if E:StaysOpen(frame) then
 		frame:Hide()
 		return
 	end

@@ -17,6 +17,7 @@ local M = E.MapNotes
 
 local Try = M.Try
 local BUTTON = 26
+local WIDE = 220 -- a child wider than this is a part of the map, not a button
 
 ---------------------------------------------------------------------------
 -- Menu (shared by the button and the map's filter menu)
@@ -189,7 +190,8 @@ local function Container(map)
 	return map.ScrollContainer or (map.GetCanvasContainer and map:GetCanvasContainer())
 end
 
--- Step left of other addons' buttons in the top right corner.
+-- Step left of whatever other addons have in the top right corner: small
+-- buttons near it, and wider ones that reach into the button's row.
 local function Place()
 	local map = M.WorldMap and M.WorldMap()
 	if not (button and map) then return end
@@ -199,19 +201,28 @@ local function Place()
 	local offset = 4
 	if top and right then
 		local leftmost = right - offset
+		local blockers = {}
 		local function Scan(parent)
 			for _, child in ipairs({ parent:GetChildren() }) do
 				if child ~= button and child.IsShown and child:IsShown() and child.GetTop then
 					local ct, cr, cl = child:GetTop(), child:GetRight(), child:GetLeft()
 					local w, h = child:GetWidth() or 0, child:GetHeight() or 0
-					if ct and cr and cl and w > 0 and w <= 48 and h <= 48 and math.abs(ct - top) <= 40 and cr > leftmost - 4 and cr <= right + 4 then
-						leftmost = math.min(leftmost, cl - 4)
+					local small = w <= 48 and h <= 48
+					local inRow = ct and ct > top - 4 - BUTTON and ct - h < top - 4
+					if ct and cr and cl and w > 0 and cr <= right + 4
+						and (small and math.abs(ct - top) <= 40 or w <= WIDE and h <= 48 and inRow) then
+						blockers[#blockers + 1] = { left = cl, right = cr }
 					end
 				end
 			end
 		end
 		Scan(map)
 		Scan(container)
+		-- From right to left, so each one pushes the button on to the next.
+		table.sort(blockers, function(a, b) return a.right > b.right end)
+		for _, blocker in ipairs(blockers) do
+			if blocker.right > leftmost - 4 - BUTTON then leftmost = math.min(leftmost, blocker.left - 4) end
+		end
 		offset = right - leftmost
 	end
 	button:ClearAllPoints()

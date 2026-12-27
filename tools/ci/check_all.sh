@@ -156,6 +156,9 @@ check_tests() {
 	lua5.1 tools/bags/test_search_redraw_loop.lua || bad+=("$name")
 	name="Maps: EldoUI never opens the map or the quest log with the game's map code (F29)"; step "$name"
 	lua5.1 tools/maps/test_map_open_code.lua || bad+=("$name")
+	name="Blizzard's windows on client 1.60.1 and 1.60.2: group finder rows, taxi window, bank, hidden error messages"; step "$name"
+	lua5.1 tools/forever/test_client_layouts.lua 1.60.1 || bad+=("$name (1.60.1)")
+	lua5.1 tools/forever/test_client_layouts.lua 1.60.2 || bad+=("$name (1.60.2)")
 	name="Tooltip: the mover in Combat mode, the tooltip grows away from the edge"; step "$name"
 	lua5.1 tools/tooltip/test_tooltip_mover.lua || bad+=("$name")
 	name="Mail: the address book's alts with their surname (F27)"; step "$name"
@@ -185,8 +188,16 @@ check_tests() {
 	lua5.1 tools/chat/test_board_words.lua || bad+=("$name")
 	name="Party Quests: the panel steps aside in combat, a minimap button shows or hides it"; step "$name"
 	lua5.1 tools/partyquests/test_combat_hide.lua || bad+=("$name")
-	name="Loot: every open roll gets a visible bar, also the next time (F32)"; step "$name"
+	name="Loot: every open roll gets a visible bar, also the next time (F32) and near the edge, and its own winner"; step "$name"
 	lua5.1 tools/loot/test_roll_bars.lua || bad+=("$name")
+	name="Windows: opened again while they close, they stay open"; step "$name"
+	lua5.1 tools/windows/test_reopen_while_closing.lua || bad+=("$name")
+	name="Names: what the group sends finds its member with the surname"; step "$name"
+	lua5.1 tools/names/test_group_senders.lua || bad+=("$name")
+	name="Farming bar: all of its text, Combat mode, away at the login"; step "$name"
+	lua5.1 tools/farming/test_farm_bar.lua || bad+=("$name")
+	name="Small fixes from EldoUI 0.7.4005 to 0.8.0003"; step "$name"
+	lua5.1 tools/qol/test_eldoui_080_fixes.lua || bad+=("$name")
 	name="Loot filter: clams open by themselves, listed items stay behind"; step "$name"
 	lua5.1 tools/loot/test_loot_filter.lua || bad+=("$name")
 	name="conUI name: prose is renamed, names stay"; step "$name"

@@ -33,6 +33,11 @@
 --   E:UnitNameKey(unit, full)         "Name" or "Name-Realm", one key per player
 --   E:UnitWhisperName(unit)           the name a whisper to the unit goes to
 --   E:IsMe(name)                      a sender, link or roster name is you
+--   E:SenderIsUnit(sender, unit)      a sender is that unit: true, "first"
+--                                     (only the first name fits) or false
+--   E:SenderUnit(sender)              the party or raid unit a sender is, or nil
+--   E:FromSender(store, unit)         what a table keyed by senders without
+--                                     "-Realm" holds for that unit
 --
 -- The tag engine (Core/Tags.lua) draws [name] through E:DisplayName with
 -- the name user the text was bound for (E:BindTag's 4th argument), so a
@@ -265,6 +270,57 @@ function E:IsMe(name)
 	if surname and short == me .. Separator() .. surname then return true end
 	local shown = Plain((UnitName("player")))
 	return shown ~= nil and short == shown
+end
+
+-- The sender of an addon message or chat line and a unit of your group. On
+-- Forever the sender comes as "First Surname", while UnitName gives the two
+-- parts apart, so the one never equals the other. How the game writes a
+-- sender is not certain, so a first name alone fits as well: the answer is
+-- "first" then, as another member may have the same one.
+local function Spaced(name)
+	local sep = Separator()
+	return sep ~= " " and name and name:gsub(sep:gsub("%p", "%%%0"), " ") or name
+end
+
+function E:SenderIsUnit(sender, unit)
+	sender = Plain(sender)
+	if not sender then return false end
+	if not SurnameClient() then
+		local ok, short = pcall(Ambiguate, sender, "none")
+		return (ok and Plain(short) or sender) == self:UnitNameKey(unit)
+	end
+	local short = Spaced(sender:match("^([^%-]+)") or sender)
+	local full = self:UnitWhisperName(unit)
+	if not full then return false end
+	if short == Spaced(full) then return true end
+	return short == self:UnitNameRealm(unit) and "first" or false
+end
+
+-- Walks the group: the game's own look-up by name may not know a sender's
+-- "First Surname".
+function E:SenderUnit(sender)
+	local raid, count = IsInRaid(), GetNumGroupMembers()
+	if self:IsSecret(raid) or self:IsSecret(count) or type(count) ~= "number" then return nil end
+	local first
+	for index = 1, raid and math.min(count, 40) or math.min(count - 1, 4) do
+		local unit = (raid and "raid" or "party") .. index
+		local match = self:SenderIsUnit(sender, unit)
+		if match == true then return unit end
+		first = first or match and unit
+	end
+	return first or nil
+end
+
+-- store: what senders sent, by their name without "-Realm" (with the
+-- surname or not, as the game gave it).
+function E:FromSender(store, unit)
+	local name = self:UnitNameRealm(unit)
+	if not name then return nil end
+	local full = SurnameClient() and self:UnitWhisperName(unit)
+	local entry = full and store[full]
+	if entry == nil and full then entry = store[Spaced(full)] end
+	if entry == nil then entry = store[name] end
+	return entry
 end
 
 function E:FormatName(first, last, mode)

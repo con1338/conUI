@@ -429,7 +429,7 @@ end
 
 function M:Close()
 	self:ScreenHidden()
-	if screen and screen:IsShown() then E:SlideOut(screen, "DOWN") end
+	if E:StaysOpen(screen) then E:SlideOut(screen, "DOWN") end
 end
 
 local function IsAway()
@@ -447,7 +447,7 @@ function M:Check()
 			state.started = GetTime()
 			state.whispers = 0
 		end
-		if not (screen and screen:IsShown()) then self:Open() end
+		if not E:StaysOpen(screen) then self:Open() end
 	else
 		state.started = nil
 		wipe(state.lines)

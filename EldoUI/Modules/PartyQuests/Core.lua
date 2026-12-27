@@ -111,8 +111,15 @@ function PQ:InScope()
 end
 
 -- "Name" on your realm, "Name-Realm" from another: what Ambiguate(sender,
--- "none") gives for an addon message from that member.
+-- "none") gives for an addon message from that member. On Forever the full
+-- name: UnitName's second value is the surname there, not a realm, and a
+-- message to a member goes to "First Surname".
 local function UnitKey(unit)
+	if E.SurnameClient() then
+		local full = Read(E.UnitWhisperName, E, unit)
+		if type(full) ~= "string" then return nil end
+		return full, Read(E.UnitNameRealm, E, unit) or full
+	end
 	local name, realm = Read(UnitName, unit)
 	if type(name) ~= "string" or name == "" then return nil end
 	local own = Read(GetNormalizedRealmName)
@@ -139,6 +146,20 @@ function PQ:Members()
 		end
 	end
 	return list
+end
+
+-- The party member an addon message is from, or nil.
+function PQ:MemberFor(sender)
+	local key = SenderKey(sender)
+	if not key then return nil end
+	local first, several
+	for _, entry in ipairs(self:Members()) do
+		if entry.key == key then return entry end
+		local fits = E.SurnameClient() and E:SenderIsUnit(sender, entry.unit)
+		if fits == true then return entry end
+		if fits then first, several = entry, first ~= nil end
+	end
+	return not several and first or nil
 end
 
 ---------------------------------------------------------------------------
@@ -295,13 +316,9 @@ end
 
 function PQ:OnState(payload, sender)
 	if not (self.active and self.db.sync and self:InScope()) or InPvP() then return end
-	local key = SenderKey(sender)
-	if not key then return end
-	local member
-	for _, entry in ipairs(self:Members()) do
-		if entry.key == key then member = entry end
-	end
+	local member = self:MemberFor(sender)
 	if not member then return end
+	local key = member.key
 	local quests = PQ.DecodeState(payload)
 	if not quests then return end
 	local before = synced[key]
@@ -375,13 +392,9 @@ end
 function PQ:OnAsk(payload, sender)
 	if not (self.active and self:InScope()) then return end
 	local questID = tonumber(payload:match("^A(%d+)$"))
-	local key = SenderKey(sender)
-	if not (questID and key) then return end
-	local member
-	for _, entry in ipairs(self:Members()) do
-		if entry.key == key then member = entry end
-	end
+	local member = questID and self:MemberFor(sender)
 	if not member then return end
+	local key = member.key
 	if not Read(C_QuestLog.GetLogIndexForQuestID, questID) then return end
 	local seenKey = key .. ":" .. questID
 	local now = self:Now()

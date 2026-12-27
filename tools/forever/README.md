@@ -108,8 +108,13 @@ python3 tools/forever/test_generate.py                           # Tests, ohne N
 Mit Build 1.60.1.71139 schreiben sie die Dateien byte-genau so, wie EldoUI sie geliefert hat; nur die erste Zeile
 nennt jetzt `tools/forever/generate.py`. Die Regeln stehen jeweils oben im Generator.
 
-**Stand:** alle zehn Dateien aus Build **1.60.1.71542** (Issue #66; `--check --build 1.60.1.71542`: 0 von 10).
-Gegenüber 1.60.1.71427 ändert sich außer der Build-Nummer nur die Gegenstandsstufe: `PvPRewards.lua` (die 292
+**Stand:** alle zehn Dateien aus Build **1.60.1.71619** (Issue #71; `--check --build 1.60.1.71619`: 0 von 10).
+Gegenüber 1.60.1.71542 ändert sich nur die Build-Nummer. Die zwei geänderten Items führt keine Datei mit dem
+geänderten Wert: 17756 „Shadowshard Fragment“ hat `Flags_0` 2048 (0x800, Gruppenbeute: jeder in der Gruppe kann es
+looten), 286415 „Reliquary of Tyr“ dasselbe Kennzeichen und Qualität 3 (selten) statt 4 (episch);
+`ForeverDungeonLoot.lua` nennt von ihr nur die Nummer und die Quelle, die Farbe kommt vom Spiel.
+
+Davor, 1.60.1.71542 (Issue #66), gegenüber 1.60.1.71427: außer der Build-Nummer nur die Gegenstandsstufe: `PvPRewards.lua` (die 292
 epischen „Premier“-Rangbelohnungen haben 68 statt 65, die 245 seltenen bleiben bei 60; die 60 Brust-, Bein- und Robenteile darunter 70) und
 `ForeverFactions.lua` (die vier „Warden's Signet“ der Watchers, 275981 bis 275984, 70 statt 65). Die übrigen acht
 Dateien bleiben bis auf die Build-Nummer gleich. Was der Build sonst an Items ändert, führt keine Datei: die neuen
@@ -132,6 +137,10 @@ nach Ring of Law), Isalien (Dire Maul), Jarien and Sothos (Stratholme) und Mor G
 neuen Karten Hyjal Summit (2981) und The Barrow Deeps (3052) sind Raids (`InstanceType` 2) ohne Bosse; `dungeons`
 nimmt sie nicht auf (siehe „Bekannte Eigenheiten“). Item 10575 „Black Dragonflight Molt“ hat `Flags_0` 2048 (0x800,
 Gruppenbeute: jeder in der Gruppe kann es looten); das liest kein Generator und keine Datei.
+
+Für 1.60.1.71619 (Issue #71) war an `EldoUI/Data/Forever.lua` nichts nachzuziehen: `SpellReagents`, `SpellTotems`,
+`SkillLineAbility`, `TradeSkillCategory`, `SpellFocusObject`, `TotemCategory`, `Item` und `TaxiNodes` sind gleich mit
+71542. Die Rezeptzeilen nennen als Quelle weiter den Build, aus dem ihre Werte stammen.
 
 Von Hand nachgezogen für 1.60.1.71542 (Issue #66), weil `EldoUI/Data/Forever.lua` keinen Generator im Repo hat:
 `SpellReagents` senkt die Zutaten von 26 Alchemierezepten (33 Mengen kleiner, keine größer, 5 Zutaten getauscht). 17
@@ -167,6 +176,15 @@ setzen nur Mengen eines Classic-Rezepts aus `Recipes.lua` und bleiben gleich). D
 Ergebnissen (der Rezepte 1306520 bis 1306545) und den Preis von Felblood Soul Bag; beides führt `crafts` nicht. Die
 letzte der 180 gemeldeten Zeilen, 18405 Runecloth Bag, ist ein Classic-Rezept: 71427 streicht seine zwei Farbstoffe,
 Forever verlangt jetzt dieselben Zutaten wie die Loot-Daten.
+
+Ebenfalls für 1.60.1.71619 von Hand geprüft: `TraitNode`, `TraitNodeEntry`, `TraitNodeXTraitNodeEntry`, `TraitTree`,
+`TraitEdge`, `TraitCond`, `TraitNodeGroup` und `TraitDefinition` sind gleich mit 71542, alle 467 Knoten des
+Talentplaners stimmen also auch mit 71619 überein. Von den Talentzaubern ändern sich Iron Will (12962: `EffectMiscValue_0`
+5 statt 1, eine zweite Wirkung und die Kurve jetzt −5/−10/−15 statt positiv; der Text nennt die Dauer von Betäubung und
+Furcht), Bastion (16538: Text jetzt „all Physical damage“) sowie Arcane Subtlety und Arcane Focus (nur die Maske der
+betroffenen Zauber); der Planer führt Zauber und Ränge und zeigt den Text des Spiels. Mehr Schaden machen Fireball,
+Fire Blast, Scorch, Pyroblast, Arcane Missiles, Arcane Blast und Arcane Wrath: Die Kampfsimulation liest den Schaden
+aus der Beschreibung im Spiel, ihre Ersatzwerte in `EldoUI_LootSim/Data.lua` sind Classic-Werte und folgen keinem Build.
 
 Ebenfalls für 1.60.1.71542 von Hand geprüft: `TraitNodeEntry` ändert einen Knoten des Talentplaners, Iron Will
 (113570, Krieger) hat 3 statt 5 Ränge. `ForeverData.lua` folgt und nennt jetzt 1.60.1.71542; der Planer vergleicht
@@ -317,7 +335,12 @@ noch in keiner Datei stehen. Scheitert ein Generator an dem Build oder warnt er,
   `--only item_overlay,gold_overlay --check` nach jedem Neubau mit.
 - Die Talentbäume (`TraitNode`, `TraitNodeEntry`, `TraitDefinition` …) beobachtet der Wächter nicht; geänderte
   Talent-Zauber meldet er über `Spell` und `SpellEffect`. Die Knoten des Talentplaners werden bei jedem Build mit
-  Trait-Änderungen von Hand gegen die Tabellen geprüft (zuletzt 1.60.1.71542, siehe „Stand“).
+  Trait-Änderungen von Hand gegen die Tabellen geprüft (zuletzt 1.60.1.71619, siehe „Stand“).
+- Der Wächter vergleicht vom Interface-Code Funktionen und globale Namen, aber keine Felder von Rahmen
+  (`parentKey`, `self.x = …`). Beim Vergleich des Testclients 1.60.2 (Build 71567) mit 1.60.1.71619 fehlte deshalb
+  der Bank-Skin in seiner Liste; solche Felder zeigt nur ein Blick in Blizzards Fenster, die conUI anfasst.
+  `tools/forever/test_client_layouts.lua` prüft die vier Stellen, die 1.60.2 umbaut (Gruppensuche, Flugfenster,
+  Bank, Fehlertexte), mit beiden Clients (`1.60.1` oder `1.60.2` als Argument).
 - Eine neue Datendatei oder ein neuer Hook braucht keine Pflege: `refs.py` liest Code und Daten bei jedem Lauf neu.
   Ein neuer *Typ* von Datendatei gehört in `DATA` in `refs.py`, eine neue Tabelle in `TABLES` in
   `watch_forever.py`. Ein Test prüft, dass jede Datei aus `DATA` existiert.

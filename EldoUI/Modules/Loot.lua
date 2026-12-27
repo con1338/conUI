@@ -1523,6 +1523,7 @@ LayoutRolls = function()
 		return Current()
 	end
 	local content, view
+	local shift = 0
 	if #rows > 0 then
 		local screen, anchor = RollRect(UIParent), RollRect(own.anchor)
 		if not screen or not anchor then return end
@@ -1532,10 +1533,12 @@ LayoutRolls = function()
 		-- The shared scroll range uses whole UI units. Round the capacity
 		-- outward and the available view inward, without shrinking any row.
 		content = math.ceil(content)
-		-- Every open roll shows at once; only rolls that no longer fit on the
+		-- Every open roll shows at once: a list that would run off the screen
+		-- moves back by what is missing. Only rolls that don't fit on the whole
 		-- screen scroll.
-		view = math.max(math.ceil(height), math.min(content, math.floor(available)))
+		view = math.max(math.ceil(height), math.min(content, math.floor(screen[4] - screen[2]) - 1))
 		if not RollNumber(view, true) then return end
+		shift = math.max(0, math.ceil(view - available)) * (growth == "UP" and -1 or 1)
 	end
 	rollLayoutBusy = true
 	-- Update may size the child only after the viewport acquires its anchors.
@@ -1556,7 +1559,7 @@ LayoutRolls = function()
 		own.options.step = height + 4
 		if not ViewWrite("SetSize", width + E.UIKit.SCROLL_WIDTH + 4, view) or not ViewWrite("ClearAllPoints") then return end
 		local edge = growth == "UP" and "BOTTOMLEFT" or "TOPLEFT"
-		if not ViewWrite("SetPoint", edge, own.anchor, edge, 0, 0) then return end
+		if not ViewWrite("SetPoint", edge, own.anchor, edge, 0, shift) then return end
 		if not ChildHeight(content) then return end
 		for index, bar in ipairs(rows) do
 			if not Current() or not RollRowOwned(bar, own.child) then return end
@@ -1897,35 +1900,102 @@ end
 
 local function DropKey(encounterID, lootListKey) return encounterID .. ":" .. lootListKey end
 
--- The bar's drop, found once and then read fresh each time.
-local function BarDrop(bar)
+-- When a drop's roll started; false when the game gives no time.
+local function DropStart(drop)
+	local start = drop.startTime
+	return not E:IsSecret(start) and type(start) == "number" and start or false
+end
+
+-- When the bar's roll started, on the clock of the loot history: the time
+-- there as the bar was made, and the part of the roll already over then.
+-- And the drops decided by then: none of those is the bar's.
+local function HistoryStart(bar, left, duration)
 	local history = C_LootHistory
+	local now = history and history.GetLootHistoryTime and E.PlainCall(history.GetLootHistoryTime)
+	bar.historyNow = type(now) == "number" and now or nil
+	bar.historyPart = math.min(math.max(1 - left / duration, 0), 1)
+	bar.historyOver = {}
+	for _, entry in ipairs(HistoryDrops()) do
+		local drop = entry.drop
+		if drop.winner or drop.allPassed then bar.historyOver[DropKey(entry.encounterID, drop.lootListKey)] = DropStart(drop) end
+	end
+end
+
+-- How far a drop's start is from the start of the bar's roll, and whether
+-- its roll had run out before the bar's began; nil when the game gives no
+-- times.
+local function DropDistance(bar, drop)
+	local start, duration = drop.startTime, drop.duration
+	if not bar.historyNow or E:IsSecret(start) or E:IsSecret(duration)
+		or type(start) ~= "number" or type(duration) ~= "number" then return nil end
+	local began = bar.historyNow - bar.historyPart * duration
+	return math.abs(start - began), start + duration < began
+end
+
+-- The bar's drop, found once and then read fresh each time. The history
+-- names no roll, only the item. After a pull with several corpses the same
+-- item can be in it more than once, so the drop that started with the bar's
+-- roll is the bar's, never one decided before it or while you can still
+-- roll. Starts less than ROLL_SAME of a roll apart (a second of a minute)
+-- count as the same: the bar's own is only read off its timer.
+local ROLL_SAME = 1 / 60
+local BarDrop
+BarDrop = function(bar)
+	local history = C_LootHistory
+	local key = ItemKey(bar.link)
+	local kept, keptDistance
 	if bar.dropEncounter and history and history.GetSortedInfoForDrop then
 		local ok, drop = pcall(history.GetSortedInfoForDrop, bar.dropEncounter, bar.dropList)
-		if ok and type(drop) == "table" then return drop end
-	end
-	local key = ItemKey(bar.link)
-	if not key then return nil end
-	local held = {}
-	for _, other in ipairs(rollBars) do
-		if other ~= bar and other.dropEncounter then held[DropKey(other.dropEncounter, other.dropList)] = true end
-	end
-	-- In the newest encounter that has the item: a drop still rolling
-	-- first, else one already decided (the player may have rolled last).
-	local open, decided, encounter
-	for _, entry in ipairs(HistoryDrops()) do
-		if encounter and entry.encounterID ~= encounter then break end
-		local drop = entry.drop
-		if not held[DropKey(entry.encounterID, drop.lootListKey)] and ItemKey(drop.itemHyperlink) == key then
-			encounter = entry.encounterID
-			if drop.winner or drop.allPassed then
-				decided = decided or entry
-			else
-				open = open or entry
+		if ok and type(drop) == "table" then
+			-- The game numbers its drops again when its history starts over.
+			local item, distance = ItemKey(drop.itemHyperlink), DropDistance(bar, drop)
+			if not (key and item) or item == key then
+				if not distance or distance <= drop.duration * ROLL_SAME then return drop end
+				-- Another corpse's perhaps, found while the bar's own had not
+				-- reached the history yet: a closer one takes its place.
+				kept, keptDistance = drop, distance
 			end
 		end
 	end
-	local found = open or decided
+	if not kept then bar.dropEncounter, bar.dropList = nil, nil end
+	if not key then return kept end
+	-- Rolls that started before this one pick first.
+	if not kept then
+		for _, other in ipairs(rollBars) do
+			if other ~= bar and not other.dropEncounter and (other.rollID or other.waiting)
+				and (other.rollOrder or 0) < (bar.rollOrder or 0) and ItemKey(other.link) == key then BarDrop(other) end
+		end
+	end
+	local held = {}
+	for _, other in ipairs(rollBars) do
+		if other.dropEncounter then held[DropKey(other.dropEncounter, other.dropList)] = true end
+	end
+	-- The closest start wins, of several at the same time the first. Without
+	-- times it is the newest encounter that has the item. In one encounter a
+	-- drop still rolling goes first, else one already decided (the player
+	-- may have rolled last).
+	local found, nearest, over = nil, keptDistance, nil
+	for _, entry in ipairs(HistoryDrops()) do
+		local drop = entry.drop
+		local dropKey = DropKey(entry.encounterID, drop.lootListKey)
+		local before = bar.historyOver and bar.historyOver[dropKey]
+		if not held[dropKey] and ItemKey(drop.itemHyperlink) == key and (before == nil or before ~= DropStart(drop)) then
+			local decided = (drop.winner or drop.allPassed) and true or false
+			local distance, older = DropDistance(bar, drop)
+			if not (decided and (bar.rollID or older)) then
+				local better = not (found or kept)
+				if distance and nearest and math.abs(distance - nearest) > drop.duration * ROLL_SAME then
+					better = distance < nearest
+				elseif found and entry.encounterID == found.encounterID then
+					better = over and not decided
+				elseif found and distance and nearest then
+					better = drop.startTime < found.drop.startTime
+				end
+				if better then found, nearest, over = entry, distance, decided end
+			end
+		end
+	end
+	if not found and kept then return kept end
 	if not found then return nil end
 	bar.dropEncounter, bar.dropList = found.encounterID, found.drop.lootListKey
 	return found.drop
@@ -1985,6 +2055,7 @@ function M:FreeRollBar()
 	bar.rollOrder = M.rollOrder
 	bar.choice, bar.result, bar.waiting, bar.grace, bar.rollPreview = nil, nil, nil, nil, nil
 	bar.dropEncounter, bar.dropList, bar.needsInfo, bar.askedItem, bar.infoFailure = nil, nil, nil, nil, nil
+	bar.historyNow, bar.historyPart, bar.historyOver = nil, nil, nil
 	bar.status:SetText("")
 	bar.status:Hide()
 	bar.timer:Show()
@@ -2493,6 +2564,7 @@ do
 		bar.timer:SetMinMaxValues(0, duration)
 		bar.timer:SetValue(left)
 		bar.endsAt = now + left / 1000
+		HistoryStart(bar, left, duration)
 		TimerColor(bar, left, duration)
 		UpdateBarArrow(bar)
 		if not ContinueRollRead(rollID, wait, bar, serial) then return end
