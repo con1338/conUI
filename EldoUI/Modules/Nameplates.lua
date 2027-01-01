@@ -569,10 +569,13 @@ local THREAT_COLORS = {
 	lead = { [0] = "good", [1] = "transition", [2] = "transition", [3] = "bad" },
 }
 
--- The player's role: group role, else the spec's role.
+-- The player's role: group role, else what the talents are for, else the
+-- role the game gives the class.
 local function PlayerRole()
 	local role = Query(UnitGroupRolesAssigned, "player")
 	if role and role ~= "NONE" then return role end
+	role = E:TalentRole()
+	if role then return role == "tank" and "TANK" or role == "healer" and "HEALER" or "DAMAGER" end
 	local specInfo = C_SpecializationInfo
 	if specInfo and specInfo.GetSpecialization and specInfo.GetSpecializationInfo then
 		local spec = Query(specInfo.GetSpecialization)
@@ -2175,13 +2178,12 @@ end
 -- Facts that are the same for every plate during one evaluation pass.
 local function FilterContext()
 	local inside, instance = InInstance()
-	local specInfo = C_SpecializationInfo
 	return {
 		combat = InCombatLockdown() or Query(UnitAffectingCombat, "player") and true or false,
 		inside = inside,
 		instance = inside and (instance or "unknown") or "none",
 		role = PlayerRole(),
-		spec = specInfo and Query(specInfo.GetSpecialization),
+		spec = E:TalentGroup(),
 		target = PlateFor("target"),
 		focus = PlateFor("focus"),
 		hover = hoverPlate,

@@ -68,10 +68,10 @@ CD.HasOffHandWeapon = HasOffHandWeapon
 ---------------------------------------------------------------------------
 -- Role sets: until the player ticks spells themselves, the bar shows the
 -- set for their role (healer, melee or caster). The role comes from the
--- set picked in the options, else the Role page (or the role the game
--- gives the character), else the talents the character knows.
+-- set picked in the options, else the Role page, else the talent tree with
+-- the most points, else the group role or a talent only one tree has.
 ---------------------------------------------------------------------------
-local ROLE_FROM_GAME = { healer = "healer", tank = "melee" }
+local ROLE_SET = { healer = "healer", tank = "melee", ranged = "caster" }
 
 -- The set the bar uses now: "healer", "melee" or "caster".
 function M:CooldownRole()
@@ -80,10 +80,11 @@ function M:CooldownRole()
 	local role = E.GetRole and E:GetRole() or "none"
 	if role == "none" and E.DetectRole then
 		local detected, source = E:DetectRole()
+		if source == "spec" and detected == "melee" then return "melee" end
 		-- The class alone says nothing about a shaman's way.
 		if source ~= "class" then role = detected or "none" end
 	end
-	if ROLE_FROM_GAME[role] then return ROLE_FROM_GAME[role] end
+	if ROLE_SET[role] then return ROLE_SET[role] end
 	for _, talent in ipairs(D.ROLE_TALENTS) do
 		if (role == "none" or talent.role ~= "healer") and self:Known(talent.id) then return talent.role end
 	end

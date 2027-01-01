@@ -204,6 +204,8 @@ check_tests() {
 	lua5.1 tools/brand/test_brand.lua || bad+=("$name")
 	name="Version notice: conUI's own prefix and version, plugins checked against the EldoUI base"; step "$name"
 	lua5.1 tools/plugins/test_version_notice.lua || bad+=("$name")
+	name="Talent tree with the most points: spec, role and names from it"; step "$name"
+	lua5.1 tools/character/test_talent_tree.lua || bad+=("$name")
 	name="German pack: Fork.lua rules"; step "$name"
 	python3 tools/locale/test_fork.py || bad+=("$name")
 	name="German pack: the key list from the code, the pack complete against it"; step "$name"

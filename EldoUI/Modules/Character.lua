@@ -376,17 +376,13 @@ end
 
 ---------------------------------------------------------------------------
 -- Header: "Name the Title" and "Level 60 Spec Class" in class color.
--- Everything comes from the game (UnitPVPName, UnitLevel, the active
--- specialization); Blizzard's own lines are made invisible while ours show.
+-- Everything comes from the game (UnitPVPName, UnitLevel, the talent tree
+-- with the most points); Blizzard's own lines are made invisible while ours
+-- show.
 ---------------------------------------------------------------------------
 local function SpecName()
-	local getSpec = (C_SpecializationInfo and C_SpecializationInfo.GetSpecialization) or _G.GetSpecialization
-	local getInfo = (C_SpecializationInfo and C_SpecializationInfo.GetSpecializationInfo) or _G.GetSpecializationInfo
-	if type(getSpec) ~= "function" or type(getInfo) ~= "function" then return end
-	local ok, index = pcall(getSpec)
-	if not ok or type(index) ~= "number" or index < 1 then return end
-	local ok2, _, name = pcall(getInfo, index)
-	if ok2 and type(name) == "string" and name ~= "" then return name end
+	local _, name = E:TalentTree()
+	return name
 end
 
 function M:UpdateHeader()
@@ -2847,6 +2843,7 @@ function M:OnEnable()
 	pcall(self.RegisterEvent, self, "EQUIPMENT_SWAP_FINISHED", function() if Live() then M:UpdateGear() end end)
 	pcall(self.RegisterEvent, self, "PLAYER_SPECIALIZATION_CHANGED", function(_, _, unit) if unit == nil or unit == "player" then Header() end end)
 	pcall(self.RegisterEvent, self, "ACTIVE_TALENT_GROUP_CHANGED", Header)
+	pcall(self.RegisterEvent, self, "TRAIT_CONFIG_UPDATED", Header)
 	self:Apply()
 end
 
@@ -2858,7 +2855,7 @@ function M:OnDisable()
 	self:UnregisterEvent("ADDON_LOADED")
 	self:UnregisterUnitEvent("UNIT_NAME_UPDATE", "player")
 	for _, event in ipairs({ "PLAYER_LEVEL_UP", "KNOWN_TITLES_UPDATE",
-		"PLAYER_SPECIALIZATION_CHANGED", "ACTIVE_TALENT_GROUP_CHANGED", "EQUIPMENT_SETS_CHANGED",
+		"PLAYER_SPECIALIZATION_CHANGED", "ACTIVE_TALENT_GROUP_CHANGED", "TRAIT_CONFIG_UPDATED", "EQUIPMENT_SETS_CHANGED",
 		"EQUIPMENT_SWAP_FINISHED", "UPDATE_SHAPESHIFT_FORM" }) do
 		pcall(self.UnregisterEvent, self, event)
 	end

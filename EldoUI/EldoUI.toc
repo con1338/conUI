@@ -58,6 +58,7 @@ Data\Styles.lua
 Data\Packs.lua
 Data\UIAmounts.lua
 Core\AddonSetup.lua
+Core\TalentTree.lua
 Data\RoleProfiles.lua
 Core\Roles.lua
 Core\Conveniences.lua

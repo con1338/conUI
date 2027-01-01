@@ -1268,15 +1268,12 @@ E:RegisterDataText("Speed", {
 ---------------------------------------------------------------------------
 -- Mail: Modules/InfoBar/Mail.lua (every character's saved mail).
 
+-- The talent tree with the most points (the game's own specialization is
+-- the class), else which talent group is in use.
 local function SpecName()
+	local _, name, icon = E:TalentTree()
+	if name then return name, icon end
 	local info = C_SpecializationInfo
-	if info and info.GetSpecialization and info.GetSpecializationInfo then
-		local ok, index = pcall(info.GetSpecialization)
-		if ok and index and index > 0 then
-			local ok2, _, name, _, icon = pcall(info.GetSpecializationInfo, index)
-			if ok2 and name then return name, icon end
-		end
-	end
 	local group = info and info.GetActiveSpecGroup and info.GetActiveSpecGroup()
 	if group then return (E:GameText(TALENTS, L["Talents"])) .. " " .. group end
 end
@@ -1298,7 +1295,7 @@ local function TalentPlannerTooltip(tooltip)
 end
 
 E:RegisterDataText("Spec", {
-	events = { "ACTIVE_TALENT_GROUP_CHANGED", "PLAYER_SPECIALIZATION_CHANGED", "PLAYER_LOOT_SPEC_UPDATED", "PLAYER_LEVEL_UP" },
+	events = { "ACTIVE_TALENT_GROUP_CHANGED", "TRAIT_CONFIG_UPDATED", "PLAYER_SPECIALIZATION_CHANGED", "PLAYER_LOOT_SPEC_UPDATED", "PLAYER_LEVEL_UP" },
 	text = function()
 		local name, icon = SpecName()
 		if not name then return Label(E:GameText(TALENTS, L["Talents"])) end

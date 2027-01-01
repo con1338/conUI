@@ -905,7 +905,7 @@ local function Setup()
 	return E.addonSetups and E.addonSetups.CooldownManager
 end
 
--- The class and spec in plain words ("Arms Warrior").
+-- What the saved set is for in plain words ("Warrior").
 local function SpecName(setup)
 	return setup and setup.keyLabel and setup.keyLabel() or L["this spec"]
 end
