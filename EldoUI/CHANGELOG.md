@@ -36,6 +36,36 @@ The in-game **What's New** page (`/eui whatsnew`) shows the highlights of each v
 - Icons fill their buttons again in the flat look. The game's round mask, its place for the cooldown and for the highlights came back each time a button showed another action.
 - The micro menu's box in move mode is as large as the menu, also with another menu size in Edit Mode.
 
+### Unit frames
+
+#### Fixed
+
+- Buffs and debuffs: "Yours first" can be turned off for real, and the row then follows the sort order alone. It is off on most rows to begin with, where your own still came first, so the order can change for you. With it on, a buff whose caster the game doesn't know no longer shows twice.
+- A name set to the left or right stands at that end of the health bar; short names stood closer to the middle.
+- The pet's happiness icon sits on the pet's health bar and no longer covers the frames beside it. In the Classic style, whose bar is too thin for it, it stays beside the frame.
+- Classic style: the target's buffs and debuffs are under the frame, as on the game's original one. In the Vanilla Original layout they went past the top of the screen. Rows you moved or resized yourself stay.
+- A hunter who feigns death is no longer shown as dead on unit and group frames.
+- Searching the options no longer changes the effects preset of the unit you edit.
+- Aura filters: the flag "Cast by you or your pet" is now called "Cast by a player", for the game means every player's auras by it.
+
+### Group frames
+
+#### Fixed
+
+- When someone leaves and the next member moves up, the frame shows the new member's buffs and debuffs at once. The mark for a missing buff no longer shows on members who are out of sight.
+
+### Nameplates
+
+#### Fixed
+
+- Style rules by "Your role" follow your talents when you have no group role, rules by "Your talent group" compare the one in use, and rules by name also reach a unit whose name arrives a moment late. With "Enemy plates only in combat" the plates stay when you reload during a fight.
+
+### Click casting
+
+#### Fixed
+
+- A binding with a lower spell rank keeps that rank, typed or dragged; it was saved as the highest one. Target and Open menu work on a click with a modifier key and on the middle and side mouse buttons.
+
 ### Bags and loot
 
 #### Fixed
@@ -55,15 +85,20 @@ The in-game **What's New** page (`/eui whatsnew`) shows the highlights of each v
 - The minimap's button bin leaves a button alone that another addon has gathered in its own bin, also when that addon takes it later.
 - Map Notes: the button on the world map steps clear of all buttons other addons place in that corner, also of wide ones.
 
-### Info Bar and chat
+### Info Bar
 
 #### Fixed
 
-- Info Bar: a bar or panel you hide takes its click areas along. They stayed where the blocks had been and caught clicks there.
-- Info Bar: blocks are up to date at once when a friend or a group member comes online, when you reach a new level, and when you pick other currencies to watch. The Played block's session goes on after a reload, as the gold and XP rates do, and a new level starts its time at zero.
-- Info Bar: the Quests tooltip marks finished quests and says how many more there are past 20; the Zone tooltip gives the PvP status in the game's words, and free-for-all areas and PvP zones have the hostile color; the Profession block shows your second profession when the first place is empty; the Reputation block shows the faction's whole name; each tooltip has its title once.
-- Info Bar: today's calendar events, open invites and the next guild event show without opening the calendar first.
-- Chat: a web address that ends in a bracket ("wiki/Mage_(class)") is a link as a whole. The right chat window's box leaves move mode when you turn that window off.
+- A bar or panel you hide takes its click areas along. They stayed where the blocks had been and caught clicks there.
+- Blocks are up to date at once when a friend or a group member comes online, when you reach a new level, and when you pick other currencies to watch. The Played block's session goes on after a reload, as the gold and XP rates do, and a new level starts its time at zero.
+- The Quests tooltip marks finished quests and says how many more there are past 20; the Zone tooltip gives the PvP status in the game's words, and free-for-all areas and PvP zones have the hostile color; the Profession block shows your second profession when the first place is empty; the Reputation block shows the faction's whole name; each tooltip has its title once.
+- Today's calendar events, open invites and the next guild event show without opening the calendar first.
+
+### Chat
+
+#### Fixed
+
+- A web address that ends in a bracket ("wiki/Mage_(class)") is a link as a whole. The right chat window's box leaves move mode when you turn that window off.
 
 ### Layouts and move mode
 
@@ -98,8 +133,20 @@ The in-game **What's New** page (`/eui whatsnew`) shows the highlights of each v
 
 #### Fixed
 
+- Item scores, the suggested role and the spec named in the Info Bar and the character window follow your talents: the tree with the most points counts. WoW: Forever gives each class one specialization of its own name, so every warrior was Arms before and everyone a damage dealer.
+- Channel ticks on your cast bar: the right number for the first ranks of Arcane Missiles, and ticks for Mend Pet, Starshards, Wrack, Penance, Rapid Regeneration and bandages. Cast effects use the game's own spell schools, such as arcane for Starfire, Moonfire and Volley.
+- "Show my interrupt" knows Silence and the druid's Feral Charge, which also shows in the mobility row. Prayer of Mending's button lights up while it is on the target.
 - Training: the pin for the nearest class trainer no longer leads to a trainer of the other side, such as Grom'gol for Alliance hunters. Riding shows as free for Paladins and Warlocks, whose class mounts bring it.
 - Talent Planner: Iron Will has 3 ranks on WoW: Forever since build 1.60.1.71542 (it had 5), so a calculator link that takes Iron Will is read again instead of being turned down as a link for a different talent tree.
+
+### Classes
+
+#### Fixed
+
+- Druid: the class setup has Claw from its first rank, cat spells only for melee and Moonfire for Balance.
+- Paladin: the reminders start with Blessing of Wisdom and Concentration Aura for healers and with Seal of Fury for tanks, until you cast or pick another.
+- Rogue: the poison reminder and the class setup know Deadly Poison V.
+- Shaman: on the cooldown bar the off hand follows the main hand's pick, and without a pick the icons cast the shield and the imbue you cast last, else those for your role. The class setup finds Lightning Shield, the weapon imbues and Healing Wave at every rank, with Windfury for melee and tanks and Flametongue for casters and healers.
 
 ### Other addons
 

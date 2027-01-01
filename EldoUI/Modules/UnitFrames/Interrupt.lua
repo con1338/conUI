@@ -8,6 +8,8 @@ local ranks = {
 	WARRIOR = { 6554, 6552, 1672, 1671, 72 },
 	MAGE = { 2139 },
 	SHAMAN = { 10414, 10413, 10412, 8046, 8045, 8044, 8042 },
+	PRIEST = { 15487 },  -- Silence
+	DRUID = { 1238122 }, -- Feral Charge
 }
 local listening = false
 

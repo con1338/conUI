@@ -112,11 +112,12 @@ local IsSecret = E.Secret
 -- spells, no click), newest (Automatic starts on the last spell you know
 -- instead of the first).
 -- Line fields: family (lines of one family meet each other: a buff and
--- its group version), travel (Automatic never picks it).
+-- its group version), travel (Automatic never picks it), auto (the role
+-- Automatic starts on this line for).
 ---------------------------------------------------------------------------
 local ROGUE_POISONS = {
 	{ 8681, 8687, 8691, 11341, 11342, 11343 }, -- Instant Poison
-	{ 2835, 2837, 11357, 11358 },              -- Deadly Poison
+	{ 2835, 2837, 11357, 11358, 25347 },       -- Deadly Poison
 	{ 3420, 3421 },                            -- Crippling Poison
 	{ 5763, 8694, 11400 },                     -- Mind-numbing Poison
 	{ 13220, 13228, 13229, 13230 },            -- Wound Poison
@@ -127,7 +128,7 @@ local ROGUE_POISONS = {
 -- upward (item table of the game, build 1.60.1.70938).
 local POISON_LINES = {
 	{ key = "INSTANT", spells = ROGUE_POISONS[1], items = { 6947, 6949, 6950, 8926, 8927, 8928 } },
-	{ key = "DEADLY", spells = ROGUE_POISONS[2], items = { 2892, 2893, 8984, 8985 } },
+	{ key = "DEADLY", spells = ROGUE_POISONS[2], items = { 2892, 2893, 8984, 8985, 20844 } },
 	{ key = "CRIPPLING", spells = ROGUE_POISONS[3], items = { 3775, 3776 } },
 	{ key = "MINDNUMBING", spells = ROGUE_POISONS[4], items = { 5237, 6951, 9186 } },
 	{ key = "WOUND", spells = ROGUE_POISONS[5], items = { 10918, 10920, 10921, 10922 } },
@@ -205,7 +206,7 @@ local CLASS_BUFFS = {
 	PALADIN = {
 		{ key = "PALADIN_BLESSING", group = true, spells = {
 			{ 19740, 19834, 19835, 19836, 19837, 19838, 25291, family = "might" }, -- Blessing of Might
-			{ 19742, 19850, 19852, 19853, 19854, 25290, family = "wisdom" },      -- Blessing of Wisdom
+			{ 19742, 19850, 19852, 19853, 19854, 25290, family = "wisdom", auto = "healer" }, -- Blessing of Wisdom
 			{ 20217, family = "kings" },                                          -- Blessing of Kings
 			{ 25782, 25916, family = "might" },                                   -- Greater Blessing of Might
 			{ 25894, 25918, family = "wisdom" },                                  -- Greater Blessing of Wisdom
@@ -215,7 +216,7 @@ local CLASS_BUFFS = {
 		{ key = "PALADIN_AURA", spells = {
 			{ 465, 10290, 643, 10291, 1032, 10292, 10293 },      -- Devotion Aura
 			{ 7294, 10298, 10299, 10300, 10301 },                -- Retribution Aura
-			{ 19746 },                                           -- Concentration Aura
+			{ 19746, auto = "healer" },                          -- Concentration Aura
 			{ 19876, 19895, 19896 },                             -- Shadow Resistance Aura
 			{ 19888, 19897, 19898 },                             -- Frost Resistance Aura
 			{ 19891, 19899, 19900 },                             -- Fire Resistance Aura
@@ -230,7 +231,7 @@ local CLASS_BUFFS = {
 			{ 20166, 20356, 20357 },                             -- Seal of Wisdom
 			{ 20164 },                                           -- Seal of Justice
 			{ 20375, 20915, 20918, 20919, 20920 },               -- Seal of Command
-			{ 1311649, 1311656, 20163, 20419, 20421, 20422, 20423 }, -- Seal of Fury
+			{ 1311649, 1311656, 20163, 20419, 20421, 20422, 20423, auto = "tank" }, -- Seal of Fury
 		} },
 		{ key = "PALADIN_RF", role = "tank", spells = {
 			{ 25780 },                                           -- Righteous Fury
@@ -570,8 +571,9 @@ end
 M.KnownLines = KnownLines
 
 -- The line a slot asks for: the picked one; for Automatic the one cast
--- last, else the first (or, with `newest`, the last) known line that is
--- not for travel. Second result: true when the player picked it.
+-- last, else the one for your role, else the first (or, with `newest`, the
+-- last) known line that is not for travel. Second result: true when the
+-- player picked it.
 local function SlotLine(slot, known)
 	local db = M.db or {}
 	if Pickable(slot) then
@@ -580,8 +582,11 @@ local function SlotLine(slot, known)
 		local last = LineByKey(slot, (db.lastLines or {})[slot.key])
 		if last and HighestKnown(last) then return last, false end
 	end
+	local role = E:GetRole()
+	if role == "none" then role = E:TalentRole() end
 	local first, newest
 	for _, ranks in ipairs(known) do
+		if ranks.auto and ranks.auto == role then return ranks, false end
 		if not ranks.travel then
 			first = first or ranks
 			newest = ranks

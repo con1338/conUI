@@ -54,7 +54,7 @@ local Key = E.Key
 E.classPremades = E.classPremades or {}
 
 E.classPremades.SHAMAN = {
-	version = 5,
+	version = 6,
 	-- One line on the Role step; the full list is its tooltip.
 	text = Key("Totem bar for your role, reminders and an Ankh counter"),
 	detail = Key("The totem bar with a loadout for your role, the cooldown bar, shield and imbue reminders, totem squares on party frames for healers, and an Ankh counter and restock"),
@@ -72,8 +72,11 @@ E.classPremades.SHAMAN = {
 		none = { loadout = "solo" },
 	},
 	bars = {
-		{ category = "defensive", spells = { 408510, 324 }, roles = "all" }, -- Water Shield (talent), else Lightning Shield
-		{ category = "utility1", spells = { 8232, 8024, 8017 }, roles = "all" }, -- Windfury, Flametongue or Rockbiter Weapon
+		{ category = "defensive", spells = { 408510, 10432, 10431, 8134, 945, 905, 325, 324 }, roles = "all" }, -- Water Shield (talent), else Lightning Shield
+		-- The weapon imbue: Windfury up close, Flametongue for spells; before
+		-- those Rockbiter Weapon.
+		{ category = "utility1", spells = { 16362, 10486, 8235, 8232, 16342, 16341, 16339, 8030, 8027, 8024, 16316, 16315, 16314, 10399, 8019, 8018, 8017 }, roles = { "melee", "tank", "none" } },
+		{ category = "utility1", spells = { 16342, 16341, 16339, 8030, 8027, 8024, 16316, 16315, 16314, 10399, 8019, 8018, 8017 }, roles = { "ranged", "healer" } },
 		{ category = "roleUtility", spells = { 36936 }, roles = "all" },            -- Totemic Recall
 		{ category = "cooldown", spells = { 16188 }, roles = "healer" },          -- Nature's Swiftness
 		{ category = "cooldown", spells = { 16166, 425336 }, roles = "damage" }, -- Lightning Mastery, Rage of the Farseer
@@ -86,8 +89,8 @@ E.classPremades.SHAMAN = {
 	},
 	macros = {
 		{ name = "EUI Totems", click = "EldoUI_TotemDropAll", maxLevel = 29, roles = "all" },
-		{ name = "EUI Shield", casts = { { 408510, 324 } }, self = true, roles = "all" }, -- Water Shield, else Lightning Shield
-		{ name = "EUI Swift Heal", casts = { { 16188 }, { 331 } }, roles = "healer" }, -- Nature's Swiftness, then Healing Wave
+		{ name = "EUI Shield", casts = { { 408510, 10432, 10431, 8134, 945, 905, 325, 324 } }, self = true, roles = "all" }, -- Water Shield, else Lightning Shield
+		{ name = "EUI Swift Heal", casts = { { 16188 }, { 25357, 10396, 10395, 8005, 959, 939, 913, 547, 332, 331 } }, roles = "healer" }, -- Nature's Swiftness, then Healing Wave
 	},
 }
 
@@ -275,7 +278,7 @@ E.classPremades.PRIEST = {
 }
 
 E.classPremades.DRUID = {
-	version = 5,
+	version = 6,
 	-- One line on the Role step; the full list is its tooltip.
 	text = Key("Buff reminders, combo points and spells on the form bars"),
 	detail = Key("Mark of the Wild, Thorns and Omen of Clarity reminders you click to cast, combo points on your target's nameplate, red when full, seed and berry counters with a restock, Innervate, Rebirth and spells for your role on empty action slots, and bear and cat spells on the form bars. The class bar shows your buffs, key cooldowns and reagents"),
@@ -307,13 +310,13 @@ E.classPremades.DRUID = {
 		{ id = 17021, name = Key("Wild Berries"), amount = 20, minLevel = 50, maxLevel = 59, roles = "all" },
 		{ id = 17026, name = Key("Wild Thornroot"), amount = 20, minLevel = 60, roles = "all" },
 	},
-	-- Caster form slots, then the cat page (damage and solo) and the bear
-	-- page (tanks and solo).
+	-- The cat page (melee and solo), the bear page (tanks and solo), then
+	-- the caster form.
 	bars = {
-		{ stance = 1, category = "core1", spells = { 9850, 9849, 5201, 3029, 16942 }, roles = { "damage", "none" } },       -- Claw
-		{ stance = 1, category = "core2", spells = { 9896, 9894, 9752, 9493, 9492, 1079 }, roles = { "damage", "none" } },  -- Rip
-		{ stance = 1, category = "interrupt", spells = { 9913, 6783, 5215 }, roles = { "damage", "none" } },                   -- Prowl
-		{ stance = 1, category = "movement", spells = { 9821, 1850 }, roles = { "damage", "none" } },                           -- Dash
+		{ stance = 1, category = "core1", spells = { 9850, 9849, 5201, 3029, 1082 }, roles = { "melee", "none" } },       -- Claw
+		{ stance = 1, category = "core2", spells = { 9896, 9894, 9752, 9493, 9492, 1079 }, roles = { "melee", "none" } },  -- Rip
+		{ stance = 1, category = "interrupt", spells = { 9913, 6783, 5215 }, roles = { "melee", "none" } },                   -- Prowl
+		{ stance = 1, category = "movement", spells = { 9821, 1850 }, roles = { "melee", "none" } },                           -- Dash
 		{ stance = 3, category = "interrupt", spells = { 6795 }, roles = { "tank", "none" } },                                    -- Growl
 		{ stance = 3, category = "core1", spells = { 9881, 9880, 9745, 8972, 6809, 6808, 6807 }, roles = { "tank", "none" } }, -- Maul
 		{ stance = 3, category = "core3", spells = { 9898, 9747, 9490, 1735, 99 }, roles = { "tank", "none" } },            -- Demoralizing Roar
@@ -322,6 +325,7 @@ E.classPremades.DRUID = {
 		{ category = "resurrect", spells = { 20748, 20747, 20742, 20739, 20484 }, roles = "all" },                          -- Rebirth
 		{ category = "core2", spells = { 25299, 9841, 9840, 9839, 8910, 3627, 2091, 2090, 1430, 1058, 774 }, roles = "healer" }, -- Rejuvenation
 		{ category = "groupDefensive", spells = { 9863, 9862, 8918, 740 }, roles = "healer" },                                     -- Tranquility
+		{ category = "core2", spells = { 9835, 9834, 9833, 8929, 8928, 8927, 8926, 8925, 8924, 8921 }, roles = "ranged" }, -- Moonfire
 		{ category = "core5", spells = { 9907, 9749, 778, 770 }, roles = "damage" },                                     -- Faerie Fire
 		{ category = "second1", spells = { 17402, 17401, 16914 }, roles = "damage" },                                       -- Hurricane
 		{ category = "core5", spells = { 9907, 9749, 778, 770 }, roles = "tank" },                                       -- Faerie Fire

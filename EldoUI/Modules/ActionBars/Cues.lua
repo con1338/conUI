@@ -178,6 +178,7 @@ local function CueTable(scan)
 			local id, unit, kind, mine = own[1], own[2], own[3], own[4]
 			local ids = { [id] = true }
 			AddIDs(ids, Ranks(id))
+			AddIDs(ids, own[5])
 			Add(SpellName(id), { unit = unit, kind = kind, mine = mine, ids = ids, glow = GLOW_OWN })
 		end
 	end

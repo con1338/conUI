@@ -48,7 +48,7 @@ P.Plain = Plain
 -- Dead or ghost, and offline (players only), as plain flags.
 function P.State(unit)
 	if type(unit) ~= "string" then return false, false end
-	local dead = Plain(UnitIsDeadOrGhost, unit) and true or false
+	local dead = E.UnitDead(unit, true) or false
 	local offline = Plain(UnitIsPlayer, unit) and Plain(UnitIsConnected, unit) == false or false
 	return dead, offline
 end

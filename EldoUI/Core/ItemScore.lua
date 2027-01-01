@@ -1529,20 +1529,15 @@ function ItemScore:SpecWeights(spec)
 	return scale and CopyTable(scale.weights) or nil
 end
 
--- The talent tree with the most points (the game's own answer), Feral as
--- Bear when the player's group role is tank. Healer trees played for
--- damage are never detected, only picked.
+-- The talent tree with the most points, Feral as Bear when the player's
+-- group role is tank. Healer trees played for damage are never detected,
+-- only picked.
 local function DetectSpec()
 	local class = Class()
 	local specs = SPECS_BY_CLASS[class]
 	if not specs then return end
-	local index
-	local info = C_SpecializationInfo
-	if info and info.GetSpecialization then
-		local ok, value = pcall(info.GetSpecialization)
-		index = ok and Safe(value) or nil
-	end
-	if type(index) ~= "number" or index < 1 then
+	local index = E:TalentTree()
+	if not index then
 		-- No talents yet: the class's first damage tree.
 		for _, spec in ipairs(specs) do
 			if spec.role == "DAMAGER" and not spec.manual then
@@ -2014,6 +2009,7 @@ local function OnEvent(_, event, ...)
 	ItemScore:Redraw()
 end
 for _, event in ipairs({ "PLAYER_EQUIPMENT_CHANGED", "GET_ITEM_INFO_RECEIVED", "PLAYER_LEVEL_UP", "SKILL_LINES_CHANGED",
-	"PLAYER_TALENT_UPDATE", "CHARACTER_POINTS_CHANGED", "ACTIVE_TALENT_GROUP_CHANGED", "PLAYER_ROLES_ASSIGNED" }) do
+	"PLAYER_TALENT_UPDATE", "CHARACTER_POINTS_CHANGED", "ACTIVE_TALENT_GROUP_CHANGED", "TRAIT_CONFIG_UPDATED",
+	"TRAIT_CONFIG_LIST_UPDATED", "PLAYER_ROLES_ASSIGNED" }) do
 	E:RegisterEvent(event, OnEvent, ItemScore)
 end
