@@ -204,6 +204,8 @@ check_tests() {
 	lua5.1 tools/loot/test_loot_filter.lua || bad+=("$name")
 	name="Eldostar: the guides' points on the four zone maps Forever shows differently land on the thing they name"; step "$name"
 	lua5.1 tools/eldostar/test_guide_points.lua || bad+=("$name")
+	name="Training: class trainers of your own side, riding free for Paladins and Warlocks"; step "$name"
+	lua5.1 tools/training/test_class_trainers.lua || bad+=("$name")
 	name="conUI name: prose is renamed, names stay"; step "$name"
 	lua5.1 tools/brand/test_brand.lua || bad+=("$name")
 	name="Version notice: conUI's own prefix and version, plugins checked against the EldoUI base"; step "$name"

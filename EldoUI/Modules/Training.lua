@@ -187,6 +187,13 @@ local RIDING = {
 	{ id = 33391, level = 60, cost = 10000000, requires = { 33388 } }, -- Journeyman Riding, 1,000 g
 }
 M.RIDING = RIDING
+-- Paladins and Warlocks get riding with their mounts: the spell each class
+-- quest teaches brings the riding rank with it (SpellEffect, build
+-- 1.60.1.71619). Riding spell -> the mount spell of that quest.
+local MOUNT_QUESTS = {
+	PALADIN = { [33388] = 13819, [33391] = 23214 }, -- Summon Warhorse, Summon Charger
+	WARLOCK = { [33388] = 5784, [33391] = 23161 },  -- Summon Felsteed, Summon Dreadsteed
+}
 
 local function RaceAllowed(spell)
 	if spell.race == nil and spell.races == nil then return true end
@@ -237,9 +244,16 @@ local function BuildCatalog()
 	end
 	-- Riding, for every class.
 	local seen = type(Store().ridingCost) == "table" and Store().ridingCost or {}
+	local mounts = MOUNT_QUESTS[classToken]
 	for _, riding in ipairs(RIDING) do
-		local cost = tonumber(seen[riding.id]) or riding.cost
-		Add(catalog.spells, { kind = "riding", id = riding.id, key = riding.id, cost = cost, level = riding.level, requiredIds = riding.requires })
+		local cost, quest = tonumber(seen[riding.id]) or riding.cost, nil
+		if mounts then
+			-- No place when the data has no quest for this race (Undead Paladins).
+			local mount = catalog.byKey[mounts[riding.id]]
+			cost, quest = 0, mount and mount.quest or {}
+		end
+		Add(catalog.spells, { kind = "riding", id = riding.id, key = riding.id, cost = cost, level = riding.level,
+			requiredIds = riding.requires, quest = quest })
 	end
 	-- Warlock grimoires.
 	if classToken == "WARLOCK" and D.warlockTomes then
@@ -1142,16 +1156,21 @@ function M:ClassTrainers(portal)
 	end
 	if not (type(LD) == "table" and type(LD.services) == "table" and LG and LG.MapPosition) then return out end
 	local zones = E.zoneData and E.zoneData.zones or {}
+	local WP = E.WorldPlaces
 	for _, text in pairs(LD.services) do
-		local kinds, map, camps, name, sub = tostring(text):match("^(%a+)|%d+|(%d+)|([^|]*)|([^|]*)|?(.*)$")
+		local kinds, faction, map, camps, name, sub = tostring(text):match("^(%a+)|(%d+)|(%d+)|([^|]*)|([^|]*)|?(.*)$")
 		local teaches = sub and (portal and sub:find(PORTAL_WORD, 1, true) or not portal and sub:find(word, 1, true) and not sub:find(PORTAL_WORD, 1, true))
 		if kinds and kinds:find("c", 1, true) and teaches and not seen[name] then
 			local x, y = (camps or ""):match("^(%-?[%d%.]+),(%-?[%d%.]+)")
 			local uiMapID, px, py = LG:MapPosition({ map = tonumber(map), x = tonumber(x), y = tonumber(y) })
 			local zone = uiMapID and zones[uiMapID]
 			local zoneSide = type(zone) == "table" and zone.faction
+			-- In a contested zone only the trainer's own side tells: Kragg of
+			-- Grom'gol teaches no Alliance hunter.
+			local own = WP and WP:ServiceSide(tonumber(faction))
 			if uiMapID and px and px >= 0 and px <= 1 and py >= 0 and py <= 1
-				and not (side and (zoneSide == "Alliance" or zoneSide == "Horde") and zoneSide ~= side) then
+				and not (side and (zoneSide == "Alliance" or zoneSide == "Horde") and zoneSide ~= side)
+				and not (side and own and own ~= side) then
 				out[#out + 1] = { uiMapID = uiMapID, x = px * 100, y = py * 100, names = { enUS = name },
 					zoneName = LG.MapName and LG:MapName(uiMapID) or nil }
 			end
@@ -1429,7 +1448,7 @@ function M:ShowTooltip(owner, row)
 		local talent = SpellData(entry.requiredTalentId)
 		GameTooltip:AddLine(L["Needs the talent %s"]:format(talent and talent.name or "?"), E:TokenColor("warn"))
 	end
-	if entry.quest then
+	if entry.quest and entry.quest[1] then
 		local areas = {}
 		for _, area in ipairs(entry.quest) do areas[#areas + 1] = AreaName(area) end
 		local where = areas[1] or ""
@@ -1442,7 +1461,7 @@ function M:ShowTooltip(owner, row)
 		E.UIKit.TipText(GameTooltip, L["For your %s. Sold by the demon trainer's vendor."]:format(FamilyName(entry.family)))
 	elseif entry.kind == "pet" then
 		E.UIKit.TipText(GameTooltip, L["Your pet learns it from the pet trainer. EldoUI notes what you know when you open Beast Training."])
-	elseif entry.kind == "riding" then
+	elseif entry.kind == "riding" and not entry.quest then
 		E.UIKit.TipText(GameTooltip, L["A riding trainer teaches it, next to the mount vendor of each race. The cost is the one a trainer asked, once you have opened one."])
 	elseif entry.kind == "weapon" then
 		for _, trainer in ipairs(entry.trainers) do
