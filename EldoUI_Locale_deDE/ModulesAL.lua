@@ -5515,7 +5515,7 @@ E:RegisterLocale("deDE", function() return {
 	["Raise %s"] = "%s steigern",
 	["Raise limit"] = "Limit anheben",
 	["Raises the Sniper's gold per session just enough for this buy list."] = "Hebt das Sniper-Gold pro Sitzung gerade so weit an, dass es für diese Kaufliste reicht.",
-	["Raises the sound effects and master volume while fishing and turns sound and sound effects on, also in the background. Your own values come back when fishing mode ends."] = "Erhöht beim Angeln die Lautstärke der Soundeffekte und die Gesamtlautstärke und schaltet Ton und Soundeffekte ein, auch im Hintergrund. Eure eigenen Werte kommen zurück, wenn der Angelmodus endet.",
+	["Raises the sound effects and master volume while fishing and turns sound effects on, also in the background. Your own values come back when fishing mode ends."] = "Erhöht beim Angeln die Lautstärke der Soundeffekte und die Gesamtlautstärke und schaltet die Soundeffekte ein, auch im Hintergrund. Eure eigenen Werte kommen zurück, wenn der Angelmodus endet.",
 	["Ram"] = "Widder",
 	["Range"] = "Zeitraum",
 	["Range %d color"] = "Farbe von Bereich %d",

@@ -209,16 +209,16 @@ Same(AuraRow("debuffs", { sort = "NAME" }), "5 4 3 2 1", "your debuffs by name")
 ---------------------------------------------------------------------------
 local target = M.frames.target
 rawset(target.nameText, "SetJustifyH", function(self, side) self.side = side end)
-for _, case in ipairs({ { "LEFT", "LEFT" }, { "RIGHT", "RIGHT" }, { "CENTER", "CENTER" }, { "TOP", "LEFT" } }) do
+for _, case in ipairs({ { "LEFT", "LEFT" }, { "RIGHT", "RIGHT" }, { "CENTER", "CENTER" }, { "TOP", "CENTER" } }) do
 	M.db.units.target.nameText = case[1]
 	target.nameText.side = nil
 	Refresh()
 	Same(target.nameText.side or "CENTER", case[2], "name set to " .. case[1])
 end
--- In the name panel: left of the panel's own text, in the middle alone.
+-- In the name panel: in the middle of its room, with and without the panel's own text.
 M.db.units.target.nameText = "INFO"
 M.db.units.target.infoPanel.enabled = true
-for _, case in ipairs({ { "[race]", "LEFT" }, { "", "CENTER" } }) do
+for _, case in ipairs({ { "[race]", "CENTER" }, { "", "CENTER" } }) do
 	M.db.units.target.infoPanel.tag = case[1]
 	target.nameText.side = nil
 	Refresh()

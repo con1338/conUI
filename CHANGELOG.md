@@ -22,7 +22,7 @@ The in-game **What's New** page (`/eui whatsnew`) shows the highlights of each v
 - Cooldowns of your characters' items and your Hearthstone show the right time when your computer has been on for weeks; they could come out 49 days too long.
 - Quests: one that flags you for PvP is no longer accepted by itself. Its window stays open, and the game's Accept button asks.
 - Macros: a line with a "%" in a spell's name no longer breaks the check in the macro window.
-- Fishing: the best lure also knows Camper's Lure and "Secret" Bait. Louder splash turns on sound and sound effects too, also while the game is in the background, and puts your own settings back after.
+- Fishing: the best lure also knows Camper's Lure and "Secret" Bait. Louder splash turns on the sound effects too, also while the game is in the background, and puts your own settings back after; a game you muted stays silent.
 - The XP food reminder stays quiet under three more XP bonuses (Winds of Inspiration, Well-Rested, Adventure Awaits), and the XP bar names them.
 - Trivia: answers that are wrong in WoW: Forever are corrected or gone, such as the profession that makes healing potions.
 - Farming bar: gold, items and XP no longer end in "..."; what does not fit goes on another row and the bar grows with it. Its box shows in move mode's Combat mode. A session paused because you were away goes on when you log in or reload and are back.
@@ -40,8 +40,8 @@ The in-game **What's New** page (`/eui whatsnew`) shows the highlights of each v
 
 #### Fixed
 
-- Buffs and debuffs: "Yours first" can be turned off for real, and the row then follows the sort order alone. It is off on most rows to begin with, where your own still came first, so the order can change for you. With it on, a buff whose caster the game doesn't know no longer shows twice.
-- A name set to the left or right stands at that end of the health bar; short names stood closer to the middle.
+- Buffs and debuffs: "Yours first" can be turned off for real, and the row then follows the sort order alone. It is off on most rows to begin with, where your own still came first. There the order can change, and in a full row that shows everyone's auras your own can drop out; turn "Yours first" on to keep them at the front. With it on, a plain row (one filter, not reversed, not sorted by importance) leaves the order to the game: a buff whose caster the game doesn't know no longer shows twice, and your pet's auras stand among the others.
+- A name set to Left or Right stands at that end of the health bar; short names stood closer to the middle.
 - The pet's happiness icon sits on the pet's health bar and no longer covers the frames beside it. In the Classic style, whose bar is too thin for it, it stays beside the frame.
 - Classic style: the target's buffs and debuffs are under the frame, as on the game's original one. In the Vanilla Original layout they went past the top of the screen. Rows you moved or resized yourself stay.
 - A hunter who feigns death is no longer shown as dead on unit and group frames.

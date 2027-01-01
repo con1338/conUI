@@ -53,6 +53,10 @@ allen 17 Dateien nur die erste Zeile, dazu in `Core.lua` `LD.version` „con-9�
 `attuneVersion` bleibt „con-2-be949c5“, ebenso `ItemOverlay.lua` und `ForeverGold.lua`
 (`tools/forever/generate.py --only item_overlay,gold_overlay --check`: 0 Abweichungen).
 
+Dazu kommen in `Instances.lua` die Stufen von zehn Dungeon-Einträgen aus dem Gruppenfinder von Forever
+(`GroupFinderActivity`, Build 1.60.1.71619), gepflegt in `overrides/instances.json`; `tools/lootguide/test_dungeon_levels.lua`
+prüft sie.
+
 ## con-8: Vorkommen in `Gold.lua`
 
 Gleicher Commit `9f8848e`. `Gold.lua` bekommt `LD.goldMine` (21 Arten von Vorkommen, je Name: die Abbauvorgänge und was

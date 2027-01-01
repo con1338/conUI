@@ -3226,11 +3226,10 @@ local function LayoutTexts(frame, db, fontSize)
 	else
 		frame.nameText:SetPoint("LEFT", frame.health, "LEFT", 6, 0)
 	end
-	-- The text box is wider than a short name, so the name keeps to its side
-	-- in there too. Alone in the name panel it stays in the middle, as on
-	-- the game's original frames.
-	local middle = position == "CENTER" or (position == "TOP" and IsOrb(frame, db))
-		or (position == "INFO" and frame.infoPanel:IsShown() and (db.infoPanel and db.infoPanel.tag or "") == "")
+	-- The text box is wider than a short name, so a name on the health bar
+	-- keeps to its side in there too. Above the frame and in the name panel
+	-- it stays in the middle, as on the game's original frames.
+	local middle = position == "CENTER" or position == "TOP" or (position == "INFO" and frame.infoPanel:IsShown())
 	frame.nameText:SetJustifyH(position == "RIGHT" and "RIGHT" or middle and "CENTER" or "LEFT")
 	-- The name never reaches past the area it sits in (the game cuts it
 	-- with "..."): the name panel less its corners and the panel's own

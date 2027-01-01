@@ -353,6 +353,13 @@ do
 	Check(Switches() == "111111011", "louder splash: effects and the sound in the background come on, nothing goes off: " .. Switches())
 	FishingOff(M)
 	Check(Switches() == "100111011", "louder splash: the player's own switches are back: " .. Switches())
+	-- A game the player muted stays silent.
+	NewWorld({ Sound_EnableAllSound = "0" })
+	_, M = Start()
+	FishingOn(M)
+	Check(Switches() == "011111011", "louder splash: a muted game stays muted: " .. Switches())
+	FishingOff(M)
+	Check(Switches() == "010111011", "louder splash, muted: the player's own switches are back: " .. Switches())
 end
 
 do

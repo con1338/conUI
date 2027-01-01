@@ -66,7 +66,8 @@ ships both folders side by side is an aggregate (GPLv3 section 5).
   routes, same commit, changing no other file but `Core.lua` and the
   `.toc`. `con-9` comes from classic-db c68b2b7, three commits that change
   only its installer and its release scripts: no record changes, as with
-  `con-6`.
+  `con-6`. Its dungeon levels in `Instances.lua` are those of WoW:
+  Forever's own group finder (`tools/lootdata/overrides/instances.json`).
 - Values are Classic-era emulator values. **WoW: Forever may differ.**
 - Blizzard owns World of Warcraft and its names; classic-db's own copyright
   note (`COPYRIGHT.md` in that repository) applies to the game content.
