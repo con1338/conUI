@@ -105,8 +105,10 @@ local function BuildPanel(panel, preview)
 	-- The map opens through the game's own map button (Kit.GameButton), so
 	-- the game opens it; without that button, through the game's own map
 	-- request (never the toggle, which would leave the map's state tainted).
+	-- The preview has a plain button: a secure one in the options window
+	-- would keep that window from closing in combat.
 	panel.map = Kit.Button(panel, { text = L["Map"], width = width,
-		secureClick = function() return Kit.GameButton("worldmap") end,
+		secureClick = not preview and function() return Kit.GameButton("worldmap") end or nil,
 		onClick = function(button)
 			M:CloseFlightView("map")
 			if not button.secureTarget then E:OpenWorldMapAt() end

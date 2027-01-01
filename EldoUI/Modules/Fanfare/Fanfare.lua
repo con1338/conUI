@@ -126,9 +126,47 @@ local function BuiltinCopy(id)
 	return copy
 end
 
+-- Lays what `saved` holds over `target`, except values that are the same
+-- in `filled`.
+local function KeepChanges(target, saved, filled)
+	for key, value in pairs(saved) do
+		local same = type(filled) == "table" and filled[key]
+		if type(value) == "table" and not E.IsList(value) and type(target[key]) == "table" then
+			KeepChanges(target[key], value, same)
+		elseif type(filled) ~= "table" or not E.DeepEqual(value, same) then
+			target[key] = type(value) == "table" and CopyTable(value) or value
+		end
+	end
+end
+
+-- A built-in whose entry says nothing of what it is (every seeded one
+-- carries `builtin`) was made by a style on a list that had not been
+-- filled: name, source and texts are the ones of a new trigger. It gets
+-- its own back, with the style in use and what the player changed on top.
+function M:RepairBuiltins()
+	local db = self.db
+	local inUse
+	for _, style in ipairs(F.styles) do
+		if style.key == db.style then inUse = style.settings.triggers end
+	end
+	for _, id in ipairs(F.builtinOrder) do
+		local saved = db.triggers[id]
+		if type(saved) == "table" and saved.builtin == nil then
+			local styled = inUse and inUse[id] or {}
+			local filled, trigger = CopyTable(styled), BuiltinCopy(id)
+			Normalize(filled)
+			KeepChanges(trigger, styled)
+			KeepChanges(trigger, saved, filled)
+			trigger.builtin = id
+			db.triggers[id] = trigger
+		end
+	end
+end
+
 -- New built-ins are added once; the player's edits are never overwritten.
 function M:Seed()
 	local db = self.db
+	self:RepairBuiltins()
 	if (db.seeded or 0) >= F.BUILTIN_VERSION and next(db.triggers) then return end
 	for _, id in ipairs(F.builtinOrder) do
 		if db.triggers[id] == nil then db.triggers[id] = BuiltinCopy(id) end
