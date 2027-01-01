@@ -70,10 +70,12 @@ local M = E:NewModule("ShamanTotems", {
 			size = 28,
 			spacing = 4,
 			shield = true,
-			shieldPick = "",       -- shield key ("" = the first you know)
+			shieldPick = "",       -- shield key ("" = automatic: cast last, else your role's)
 			imbueMain = true,
-			imbuePick = "",        -- main-hand imbue key ("" = the first you know)
+			imbuePick = "",        -- main-hand imbue key ("" = automatic, as the shield)
 			imbueOffPick = "",     -- off-hand imbue key ("" = the main hand's)
+			lastShield = "",       -- the shield cast last
+			lastImbue = "",        -- the imbue cast last
 			imbueOff = true,
 			roleSet = "auto",      -- the spell set: "auto" (your role), "healer", "melee" or "caster"
 			filledFor = "",        -- the set the ticks below were filled for ("<set>:<role>", or "<set>:own")
@@ -459,8 +461,12 @@ local EVENTS = {
 	"LOSS_OF_CONTROL_ADDED", "LOSS_OF_CONTROL_UPDATE", "ZONE_CHANGED_NEW_AREA",
 }
 local SPELLBOOK = { SPELLS_CHANGED = true, LEARNED_SPELL_IN_SKILL_LINE = true, PLAYER_LEVEL_UP = true }
-events:SetScript("OnEvent", function(_, event, unit)
+events:SetScript("OnEvent", function(_, event, unit, _, spellID)
 	if not M.active then return end
+	if event == "UNIT_SPELLCAST_SUCCEEDED" then
+		if M.Cooldowns then M.Cooldowns:NoteCast(spellID) end
+		return
+	end
 	if event == "UNIT_AURA" or event == "UNIT_INVENTORY_CHANGED" then
 		unit = Plain(unit)
 		if type(unit) ~= "string" then return end
@@ -543,6 +549,7 @@ function M:OnEnable()
 		return
 	end
 	for _, event in ipairs(EVENTS) do pcall(events.RegisterEvent, events, event) end
+	pcall(events.RegisterUnitEvent, events, "UNIT_SPELLCAST_SUCCEEDED", "player")
 	self:ForgetSpells()
 	self:SeedPicks()
 	local source = E.CombatKit and E.CombatKit.Cooldowns

@@ -123,6 +123,13 @@ D.IMBUES = {
 	{ id = 8033, key = "frostbrand" },   -- Frostbrand Weapon
 	{ id = 8232, key = "windfury" },     -- Windfury Weapon
 }
+-- The shield and the imbue of each role set, for an icon without a pick
+-- while the character has not cast one yet.
+D.ROLE_PICKS = {
+	healer = { shield = "water", imbue = "flametongue" },
+	melee = { shield = "lightning", imbue = "windfury" },
+	caster = { shield = "lightning", imbue = "flametongue" },
+}
 D.SPELLS = {
 	{ id = 36936, key = "recall", roles = "all" },           -- Totemic Recall
 	{ id = 20608, key = "reincarnation", roles = "all", passive = true, item = 17030 }, -- Reincarnation (uses an Ankh)
