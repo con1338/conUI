@@ -328,9 +328,27 @@ end
 ---------------------------------------------------------------------------
 -- Look
 ---------------------------------------------------------------------------
+-- The font sizes of a card's lines as the text size setting draws them.
+local function FontSizes()
+	local size, scale = tonumber(M.db.fontSize) or 13, E:TextScale()
+	return math.max(9, size - 2) * scale, (size + 1) * scale, LINE * scale
+end
+
+-- Width and height of a card, and the height the player set. Large text
+-- makes the card taller by what its lines grow, so the same lines fit.
 local function Size()
 	local db = M.db
-	return math.max(160, tonumber(db.width) or 280), math.max(32, tonumber(db.height) or 88)
+	local width, set = math.max(160, tonumber(db.width) or 280), math.max(32, tonumber(db.height) or 88)
+	local scale = E:TextScale()
+	if scale <= 1 then return width, set, set end
+	local small, name, line = FontSizes()
+	small, name, line = (small + line) / scale, (name + line) / scale, line / scale
+	-- The lines that fit at 100 %: source, name, then level and zone.
+	local lines = (db.showSource and set >= 72 and small or 0) + name
+	for _ = 1, set < 52 and 1 or 2 do
+		if PAD + lines + small - line <= set - PAD + 2 then lines = lines + small end
+	end
+	return width, set + math.ceil(lines * (scale - 1)), set
 end
 
 -- The panel, fonts and accent (also after a theme change).
@@ -351,10 +369,10 @@ end
 -- Size and the place of every part for the current style.
 function M:LayoutCard(card)
 	local db = self.db
-	local width, height = Size()
+	local width, height, set = Size()
 	card:SetSize(width, height)
 	card:SetScale(math.max(0.6, math.min(1.6, tonumber(db.scale) or 1)))
-	local boxSize = height - 2 * PAD
+	local boxSize = set - 2 * PAD
 	local showModel = db.model and boxSize >= 24
 	local left = PAD
 	card.box:ClearAllPoints()
@@ -367,11 +385,10 @@ function M:LayoutCard(card)
 	else
 		card.box:Hide()
 	end
-	local small = math.max(9, (tonumber(db.fontSize) or 13) - 2)
-	local nameSize = (tonumber(db.fontSize) or 13) + 1
+	local small, nameSize, line = FontSizes()
 	local y = -PAD
 	-- Source chip and time share the top line when there is room for it.
-	local chip = db.showSource and height >= 72
+	local chip = db.showSource and set >= 72
 	card.source:ClearAllPoints()
 	card.time:ClearAllPoints()
 	card.time:SetPoint("TOPRIGHT", card, "TOPRIGHT", -46, -PAD)
@@ -379,16 +396,16 @@ function M:LayoutCard(card)
 		card.source:SetPoint("TOPLEFT", card, "TOPLEFT", left, y)
 		card.source:SetPoint("TOPRIGHT", card.time, "TOPLEFT", -4, 0)
 		card.source:Show()
-		y = y - small - LINE
+		y = y - small - line
 	else
 		card.source:Hide()
 	end
 	card.name:ClearAllPoints()
 	card.name:SetPoint("TOPLEFT", card, "TOPLEFT", left, y)
 	card.name:SetPoint("TOPRIGHT", card, "TOPRIGHT", chip and -PAD or -46, y)
-	y = y - nameSize - LINE
+	y = y - nameSize - line
 	local rows = { card.sub, card.zone }
-	if height < 52 then
+	if set < 52 then
 		-- A strip: name and zone only.
 		rows = { card.zone }
 		card.sub:Hide()
@@ -399,7 +416,7 @@ function M:LayoutCard(card)
 			fs:SetPoint("TOPLEFT", card, "TOPLEFT", left, y)
 			fs:SetPoint("TOPRIGHT", card, "TOPRIGHT", -PAD, y)
 			fs:Show()
-			y = y - small - LINE
+			y = y - small - line
 		else
 			fs:Hide()
 		end

@@ -1422,6 +1422,8 @@ function M:CreateEditor()
 
 	editor.combat = E.UIKit.Text(editor, E.tokens.size.label, "LEFT", "warn")
 	editor.combat:SetPoint("BOTTOMLEFT", right, 12)
+	editor.combat:SetPoint("BOTTOMRIGHT", -24, 12) -- beside the size grip
+	editor.combat:SetWordWrap(true)
 	editor.combat:SetText(L["In combat: the menus work, edits wait until combat ends."])
 
 	editor:HookScript("OnShow", function() M:RefreshEditor() end)
@@ -1476,7 +1478,8 @@ function M:RefreshEditor(rankContext)
 	-- The window grows when the help line wraps to more lines (Large text).
 	editor.hint:SetHeight(math.max(1, editor.hint:GetStringHeight() or 0))
 	local rows = math.ceil((MAX_ENTRIES + 1) / 8)
-	editor:SetHeight(math.max(360, math.ceil(98 + (editor.hint:GetStringHeight() or 0) + 8 + rows * 46 + 36)))
+	editor:SetHeight(math.max(360, math.ceil(98 + (editor.hint:GetStringHeight() or 0) + 8 + rows * 46
+		+ math.max(36, (editor.combat:GetStringHeight() or 0) + 20))))
 	for index, slot in ipairs(editor.slots) do
 		local entry = list and list[index]
 		slot.index = index

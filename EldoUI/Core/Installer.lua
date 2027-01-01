@@ -4984,6 +4984,34 @@ BASE[#BASE + 1] = {
 	end,
 }
 
+-- The Modules step's list in its columns. A name keeps to its column and
+-- wraps there, and its row is as tall as the name (Large text, long names,
+-- the note of a module another addon holds).
+local function LayoutModuleList(frame)
+	local heights = {}
+	for column = 1, frame.columns do heights[column] = 0 end
+	local labelWidth = frame.columnWidth - 34
+	for _, group in ipairs(frame.groups) do
+		local x, y = (group.column - 1) * frame.columnWidth, heights[group.column]
+		group.caption:ClearAllPoints()
+		group.caption:SetPoint("TOPLEFT", x, -y)
+		y = y + math.max(20, math.ceil(group.caption:GetStringHeight() or 0) + 4)
+		for _, check in ipairs(group.checks) do
+			local label = check.label
+			label:SetWidth(labelWidth)
+			check:SetHitRectInsets(0, -math.min(labelWidth, math.ceil(label:GetStringWidth() or 0)) - 8, 0, 0)
+			local height = math.max(24, math.ceil(label:GetStringHeight() or 0) + 4)
+			check:ClearAllPoints()
+			check:SetPoint("TOPLEFT", x, -(y + (height - 24) / 2))
+			y = y + height
+		end
+		heights[group.column] = y + 12
+	end
+	local tallest = 10
+	for column = 1, frame.columns do tallest = math.max(tallest, heights[column]) end
+	frame.child:SetHeight(tallest)
+end
+
 BASE[#BASE + 1] = {
 	key = "modules", short = "Modules", title = "Modules",
 	desc = "Every part of EldoUI is a module. Uncheck the ones you don't want; they switch at Finish.",
@@ -5024,24 +5052,26 @@ BASE[#BASE + 1] = {
 			end
 		end
 		local columns = 3
-		local columnWidth = math.floor((CONTENT_W - 22) / columns)
-		local heights = {}
-		for column = 1, columns do heights[column] = 0 end
-		frame.checks = {}
+		frame.child, frame.columns = child, columns
+		frame.columnWidth = math.floor((CONTENT_W - 22) / columns)
+		-- Each group goes to the column with the fewest rows so far.
+		local rows = {}
+		for column = 1, columns do rows[column] = 0 end
+		frame.checks, frame.groups = {}, {}
 		for _, category in ipairs(order) do
 			local names = groups[category]
 			if names then
 				table.sort(names, function(a, b) return E.modules[a].title < E.modules[b].title end)
 				local column = 1
 				for index = 2, columns do
-					if heights[index] < heights[column] then column = index end
+					if rows[index] < rows[column] then column = index end
 				end
-				local x, y = (column - 1) * columnWidth, heights[column]
+				rows[column] = rows[column] + 20 + #names * 24 + 12
 				local caption = E:CreateText(child, E.tokens.size.label, "LEFT")
-				caption:SetPoint("TOPLEFT", x, -y)
 				caption:SetText(E:CaptionText(E.CategoryTitle and E:CategoryTitle(category) or L[category]))
 				caption:SetTextColor(E:TokenColor("accent"))
-				y = y + 20
+				local group = { column = column, caption = caption, checks = {} }
+				frame.groups[#frame.groups + 1] = group
 				for _, name in ipairs(names) do
 					local module = E.modules[name]
 					local desc = module.desc ~= "" and L[module.desc] or L["Switch %s on or off."]:format(L[module.title])
@@ -5050,17 +5080,13 @@ BASE[#BASE + 1] = {
 						if session.modules.state == "applied" then session.modules.state = "none" end
 						Installer.Update()
 					end)
-					check:SetPoint("TOPLEFT", x, -y)
+					check.label:SetWordWrap(true)
 					check.name = name
 					frame.checks[#frame.checks + 1] = check
-					y = y + 24
+					group.checks[#group.checks + 1] = check
 				end
-				heights[column] = y + 12
 			end
 		end
-		local tallest = 0
-		for column = 1, columns do tallest = math.max(tallest, heights[column]) end
-		child:SetHeight(math.max(10, tallest))
 	end,
 	Refresh = function(frame)
 		local states = ModuleTicks()
@@ -5084,6 +5110,7 @@ BASE[#BASE + 1] = {
 			total = total + 1
 			if states[check.name] then on = on + 1 end
 		end
+		LayoutModuleList(frame)
 		local changes = #ModuleChanges()
 		local count = L["%d of %d on"]:format(on, total)
 		if changes > 0 then
@@ -5278,18 +5305,25 @@ BASE[#BASE + 1] = {
 		frame.sizes = {}
 		local sizes = { false }
 		for _, size in ipairs(ChatData.CHAT_FONT_SIZES) do sizes[#sizes + 1] = size end
-		local x = 412 + 90
 		for _, size in ipairs(sizes) do
 			local button = Choice(frame, size and 44 or 60, 24, size and tostring(size) or L["Keep"], nil, function()
 				session.chat.fontSize = size or nil
 				if session.chat.state == "applied" then session.chat.state = "none" end
 				Installer.Update()
 			end)
-			button:SetPoint("TOPLEFT", x, y - 30)
-			x = x + (size and 44 or 60) + 4
 			button.size = size
 			Tooltip(button, L["Font size"], size and L["Every chat window uses size %d."]:format(size) or L["Each chat window keeps its own font size."])
 			frame.sizes[#frame.sizes + 1] = button
+		end
+		-- Side by side after the caption, each as wide as its word needs.
+		function frame.PlaceSizes()
+			local x = 412 + math.max(90, math.ceil(frame.sizeLabel:GetStringWidth() or 0) + 12)
+			for _, button in ipairs(frame.sizes) do
+				button:SetWidth(math.max(button.size and 44 or 60, math.ceil(button.title:GetStringWidth() or 0) + 18))
+				button:ClearAllPoints()
+				button:SetPoint("TOPLEFT", x, y - 30)
+				x = x + button:GetWidth() + 4
+			end
 		end
 		frame.note = Secondary(Paragraph(frame, E.tokens.size.label, L["Tabs that already exist with these names are reused. You can rename, move or close them later from the tab's right-click menu, like any chat tab."]))
 		-- Top corners only: a text below the middle of the page keeps the
@@ -5330,6 +5364,7 @@ BASE[#BASE + 1] = {
 		frame.preview = preview
 	end,
 	Refresh = function(frame)
+		frame.PlaceSizes()
 		local c = session.chat
 		local available = ChatAvailable()
 		for _, choice in ipairs(frame.choices) do
@@ -5500,6 +5535,8 @@ BASE[#BASE + 1] = {
 			check:SetHitRectInsets(0, -math.min(ADDON_LABEL_W, math.ceil(check.label:GetStringWidth())) - 8, 0, 0)
 			check.status = E:CreateText(frame, E.tokens.size.label, "LEFT")
 			check.status:SetPoint("LEFT", check, "LEFT", ADDON_STATUS_X, 0)
+			check.status:SetWidth(CONTENT_W - ADDON_STATUS_X)
+			check.status:SetWordWrap(true)
 			check.name = name
 			frame.rows[index] = check
 		end
@@ -5576,26 +5613,6 @@ BASE[#BASE + 1] = {
 		end
 	end,
 	Refresh = function(frame)
-		-- A row is 30 px, or taller when its name wraps; the check and
-		-- the status stay centered on the name. An addon whose profile
-		-- comes from a saved export string shows only while there is one
-		-- for this layout or spec, so the step offers only what exists.
-		local top = 0
-		for _, check in ipairs(frame.rows) do
-			local setup = E.addonSetups[check.name]
-			local offered = not (setup and not setup.profile and E:GetAddonSetupStatus(check.name) == "noprofile")
-			check:SetShown(offered)
-			check.status:SetShown(offered)
-			if offered then
-				local height = math.max(30, math.ceil(check.label:GetStringHeight() or 0) + 12)
-				check:ClearAllPoints()
-				check:SetPoint("TOPLEFT", 0, -(top + (height - 30) / 2))
-				top = top + height
-			end
-		end
-		frame.note:ClearAllPoints()
-		frame.note:SetPoint("TOPLEFT", 0, -top - 12)
-		frame.note:SetPoint("TOPRIGHT", frame, "TOPRIGHT", 0, -top - 12)
 		for _, check in ipairs(frame.rows) do
 			local status = E:GetAddonSetupStatus(check.name)
 			local text = StatusText(status)
@@ -5615,6 +5632,27 @@ BASE[#BASE + 1] = {
 			check:SetChecked(session.addons.selected[check.name] and true or false)
 			check:SetEnabledLook(status == "ready")
 		end
+		-- A row is 30 px, or taller when its name or its status wraps; the
+		-- check and the status stay centered on the name. An addon whose profile
+		-- comes from a saved export string shows only while there is one
+		-- for this layout or spec, so the step offers only what exists.
+		local top = 0
+		for _, check in ipairs(frame.rows) do
+			local setup = E.addonSetups[check.name]
+			local offered = not (setup and not setup.profile and E:GetAddonSetupStatus(check.name) == "noprofile")
+			check:SetShown(offered)
+			check.status:SetShown(offered)
+			if offered then
+				local height = math.max(30, math.ceil(check.label:GetStringHeight() or 0) + 12,
+					math.ceil(check.status:GetStringHeight() or 0) + 4)
+				check:ClearAllPoints()
+				check:SetPoint("TOPLEFT", 0, -(top + (height - 30) / 2))
+				top = top + height
+			end
+		end
+		frame.note:ClearAllPoints()
+		frame.note:SetPoint("TOPLEFT", 0, -top - 12)
+		frame.note:SetPoint("TOPRIGHT", frame, "TOPRIGHT", 0, -top - 12)
 		if frame.specNote then frame.specNote:SetShown(E:GetAddonSetupStatus("BigWigs") ~= "missing") end
 		local above = frame.specNote:IsShown() and frame.specNote or frame.note
 		frame.places:SetPoint("TOPLEFT", above, "BOTTOMLEFT", 0, 0)
@@ -7901,13 +7939,28 @@ function Entry.FlushRemind()
 		end
 		return
 	end
-	Entry.remindPending = nil
-	if not (Entry.NeedsInstall() and Entry.RemindOn()) then return end
+	if not (Entry.NeedsInstall() and Entry.RemindOn()) then
+		Entry.remindPending = nil
+		return
+	end
 	local state, kind = Entry.LoginState(), Entry.RemindKind()
 	if not state.hinted then
 		state.hinted = true
 		E:Print(Entry.RemindLine(kind))
 	end
+	-- Never over an open EldoUI window (the options, a dialog): the alert
+	-- waits until the last one is closed.
+	if not state.later and E.UIKit.TopWindow() then
+		if not Entry.remindAfterWindow then
+			Entry.remindAfterWindow = true
+			C_Timer.After(1, function()
+				Entry.remindAfterWindow = nil
+				Entry.FlushRemind()
+			end)
+		end
+		return
+	end
+	Entry.remindPending = nil
 	if state.later then return end
 	E:PushAlert({ key = Entry.REMIND_KEY, title = L["Finish your EldoUI setup"], options = { page = "general" },
 		text = L["Choose your layout and review your addons in one place."],
