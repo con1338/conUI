@@ -1019,17 +1019,18 @@ E:RegisterStyles("UnitFrames", {
 		settings = Orbs() },
 }, { playerLists = { "texts", "buffs", "debuffs" } })
 
--- The Classic style had the target's buffs and debuffs above the frame. A
--- profile with that style gets the rows under it, once; a row the player
--- placed or sized stays.
+-- The Classic style and the Vanilla Original layout had the target's buffs
+-- and debuffs above the frame. A profile with one of them gets the rows
+-- under it, once; a row the player placed or sized stays.
 function M.MigrateClassicAuras(profile)
-	local modules = type(profile) == "table" and type(profile.modules) == "table" and profile.modules
-	local own = modules and type(modules.UnitFrames) == "table" and modules.UnitFrames
-	if not own or own.style ~= "Classic" then return end
+	if type(profile) ~= "table" then return end
+	local classic = E.GetPath(profile, "modules.UnitFrames.style") == "Classic"
+	if not classic and E.GetPath(profile, "general.layout") ~= "EldoVanilla1000" then return end
 	local defaults = M.defaults.units.target
-	local target = E.GetPath(own, "units.target")
-	for which, settings in pairs(UNDER_TARGET) do
-		local block = type(target) == "table" and target[which] or nil
+	for which, style in pairs(UNDER_TARGET) do
+		-- The layout gives the side alone, the style the icons too.
+		local settings = classic and style or { anchor = style.anchor, growthY = style.growthY }
+		local block = E.GetPath(profile, "modules.UnitFrames.units.target." .. which)
 		local untouched = block == nil
 		if type(block) == "table" then
 			untouched = (block.x or 0) == 0 and (block.y or 0) == 0
@@ -1038,7 +1039,7 @@ function M.MigrateClassicAuras(profile)
 			end
 		end
 		if untouched then
-			for key, value in pairs(settings) do E.SetPath(own, "units.target." .. which .. "." .. key, value) end
+			for key, value in pairs(settings) do E.SetPath(profile, "modules.UnitFrames.units.target." .. which .. "." .. key, value) end
 		end
 	end
 end

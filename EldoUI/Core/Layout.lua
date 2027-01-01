@@ -592,6 +592,8 @@ E.layouts = {
 			-- large minimap.
 			EldoUI_ChatRight = { "BOTTOMRIGHT", "UIParent", "BOTTOMRIGHT", -30, 279 },
 			EldoUI_EnemySpotter = { "BOTTOMLEFT", "UIParent", "TOPLEFT", 325, -460 },
+			-- The consumable bar sits above the totem bar.
+			EldoUI_ConsumableBar = { "BOTTOM", "UIParent", "BOTTOM", 252, 300 },
 		},
 		narrowPoints = {
 			EldoUI_TalkingHead = { below = 2400, point = { "TOP", "UIParent", "TOP", -88, -88 } },

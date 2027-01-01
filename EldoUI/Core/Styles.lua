@@ -445,6 +445,13 @@ function E:StyleRestores(moduleName, style, sizedBy)
 	return out
 end
 
+-- The settings a layout writes for a module, or nil.
+local function LayoutSettings(self, layoutKey, moduleName)
+	local layout = layoutKey and self.layouts and self.layouts[layoutKey]
+	local settings = layout and type(layout.modules) == "table" and layout.modules[moduleName]
+	return type(settings) == "table" and settings or nil
+end
+
 -- What a setting `style` leaves out is on layout `layoutKey`, as
 -- value(path): in a part the style writes (a unit, a bar, the raid block)
 -- the layout's own setting, else the default; in a part it doesn't touch,
@@ -454,7 +461,7 @@ local function LeftOutValues(self, moduleName, style, sizedBy, layoutKey)
 	local module = self.modules[moduleName]
 	local defaults = module.defaults or {}
 	local layout = layoutKey and self.layouts and self.layouts[layoutKey]
-	local fromLayout = layout and type(layout.modules) == "table" and layout.modules[moduleName]
+	local fromLayout = LayoutSettings(self, layoutKey, moduleName)
 	local suggested = layout and type(layout.suggest) == "table" and layout.suggest[moduleName]
 	local fromLook
 	for _, other in ipairs(self.styles[moduleName] or {}) do
@@ -503,6 +510,17 @@ function E:CarryStyles(from, to, changing)
 					if not E.DeepEqual(old, new) and not InPlayerList(self.styleOptions[moduleName], path)
 						and E.DeepEqual(E.GetPath(module.db, path), old) then
 						list[#list + 1] = { module = module, path = path, value = new }
+					end
+				end
+				-- A setting of the style that layout `from` wrote over goes back
+				-- to the default with that layout: the style's own value returns.
+				local own = self:StyleSettings(style, sizedBy)
+				local wrote, writes = LayoutSettings(self, from, moduleName), LayoutSettings(self, to, moduleName)
+				for _, path in ipairs(wrote and self:StyleOwnedPaths(moduleName) or {}) do
+					local mine, was = E.GetPath(own, path), E.GetPath(wrote, path)
+					if mine ~= nil and was ~= nil and not (writes and E.GetPath(writes, path) ~= nil)
+						and E.DeepEqual(E.GetPath(module.db, path), was) then
+						list[#list + 1] = { module = module, path = path, value = mine }
 					end
 				end
 			end

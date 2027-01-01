@@ -308,6 +308,20 @@ debuffsAt = Saved({ style = "Classic", units = { target = { debuffs = { y = 20 }
 Same(debuffsAt, nil, "a saved Classic profile: debuffs the player shifted stay")
 debuffsAt = Saved({ style = "Clean" })
 Same(debuffsAt, nil, "a saved profile with another style stays")
+-- The Vanilla Original layout has the target at the top of the screen with
+-- every style.
+do
+	local profile = { general = { layout = "EldoVanilla1000" }, modules = { UnitFrames = { style = "Portrait" } } }
+	M.MigrateClassicAuras(profile)
+	local row = E.GetPath(profile, "modules.UnitFrames.units.target.debuffs") or {}
+	Same(("%s %s %s"):format(tostring(row.anchor), tostring(row.growthY), tostring(row.size)), "BOTTOM DOWN nil", "a saved Vanilla Original profile with another style: the side alone")
+	profile = { general = { layout = "EldoVanilla1000" } }
+	M.MigrateClassicAuras(profile)
+	Same(E.GetPath(profile, "modules.UnitFrames.units.target.buffs.anchor"), "BOTTOM", "a saved Vanilla Original profile without unit frame settings")
+	profile = { general = { layout = "EldoModern2000" } }
+	M.MigrateClassicAuras(profile)
+	Same(profile.modules, nil, "a saved profile of another layout gets nothing")
+end
 
 ---------------------------------------------------------------------------
 -- The Effects tab and the settings search
