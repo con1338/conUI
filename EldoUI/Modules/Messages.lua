@@ -662,6 +662,7 @@ local function CreateWindow(key, title)
 		self:StopMovingOrSizing()
 		SaveWindowPoint(self)
 	end)
+	E:LetGoOnHide(window)
 	local count = #order % 5
 	local last = M.db.lastPoint
 	if type(last) == "table" and last[1] then

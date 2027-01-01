@@ -2961,6 +2961,7 @@ local function CreateNudge()
 	nudge:RegisterForDrag("LeftButton")
 	nudge:SetScript("OnDragStart", nudge.StartMoving)
 	nudge:SetScript("OnDragStop", nudge.StopMovingOrSizing)
+	E:LetGoOnHide(nudge)
 	nudge:SetClampedToScreen(true)
 	-- Opaque: the test frames' sample text never shows through it.
 	E:SetPanelTemplate(nudge, false, 1)

@@ -3480,7 +3480,6 @@ local function TabButton(index, pool)
 	local button = bar[pool][index]
 	if button then return button end
 	button = CreateFrame("Button", nil, bar)
-	button:SetHeight(E.tokens.height.tab)
 	button.text = Text(button, E.tokens.size.body, "CENTER", SECONDARY)
 	button.text:SetPoint("CENTER", 0, 1)
 	button.underline = button:CreateTexture(nil, "OVERLAY")
@@ -3493,13 +3492,18 @@ local function TabButton(index, pool)
 	return button
 end
 
-Tree.TAB_ROW = 26       -- one line of tabs (24 px tab and a 2 px gap)
+Tree.TAB_GAP = 2        -- between two lines of tabs
 Tree.SUB_TAB = 20       -- a tab of the second, smaller row
-Tree.SUB_ROW = 22       -- one line of that row (20 px tab and a 2 px gap)
 Tree.SHARE = 76         -- width of the Share menu button
 Tree.PAGE_SEARCH = 188  -- room the page search takes on the first line (Share comes on top)
 
--- kind "top": a tab of the main row; "sub": the smaller second row.
+-- kind "top": a tab of the main row; "sub": the smaller second row. Both
+-- grow with Large text.
+function Tree.TabHeight(kind)
+	if kind == "sub" then return E.UIKit.TabHeight(E.tokens.size.label, Tree.SUB_TAB) end
+	return E.UIKit.TabHeight()
+end
+
 function Tree.StyleTab(button, kind, active)
 	local size = kind == "sub" and E.tokens.size.label or E.tokens.size.body
 	local info = texts[button.text]
@@ -3508,7 +3512,7 @@ function Tree.StyleTab(button, kind, active)
 		ApplyTextFont(button.text, info)
 	end
 	button.kind = kind
-	button:SetHeight(kind == "sub" and Tree.SUB_TAB or 24)
+	button:SetHeight(Tree.TabHeight(kind))
 	if active then button.text:SetTextColor(E:TokenColor("accent")) else button.text:SetTextColor(unpack(SECONDARY)) end
 	button.underline:SetColorTexture(Accent())
 	button.underline:SetShown(active and kind ~= "sub")
@@ -3539,7 +3543,7 @@ UpdateTabBar = function()
 	end
 	local page = currentPage
 	if searching or not page then
-		bar:SetHeight(E.tokens.height.tab)
+		bar:SetHeight(Tree.TabHeight())
 		return
 	end
 	local hub = Tree.HubOf(page)
@@ -3547,7 +3551,7 @@ UpdateTabBar = function()
 	if members and #members < 2 then members = nil end
 	local ownTabs = page.hasTabs and not IsOffView(page)
 	if not (members or ownTabs) then
-		bar:SetHeight(E.tokens.height.tab)
+		bar:SetHeight(Tree.TabHeight())
 		return
 	end
 	local width = bar:GetWidth()
@@ -3557,7 +3561,7 @@ UpdateTabBar = function()
 	-- overflowing; returns the lines it used and their height.
 	local function Row(list, kind, top, firstRoom)
 		local x, line = 0, 0
-		local lineHeight = kind == "sub" and Tree.SUB_ROW or Tree.TAB_ROW
+		local lineHeight = Tree.TabHeight(kind) + Tree.TAB_GAP
 		for _, button in ipairs(list) do
 			button:SetWidth(math.ceil((button.text:GetStringWidth() + (kind == "sub" and 16 or 24)) / 4) * 4)
 			local room = width - (line == 0 and firstRoom or 0)
@@ -3585,7 +3589,8 @@ UpdateTabBar = function()
 			end)
 			list[#list + 1] = button
 		end
-		height = Row(list, "top", 0, searchRoom) * Tree.TAB_ROW
+		local lines, lineHeight = Row(list, "top", 0, searchRoom)
+		height = lines * lineHeight
 	end
 	if ownTabs then
 		local kind = members and "sub" or "top"
@@ -3605,7 +3610,7 @@ UpdateTabBar = function()
 		local lines, lineHeight = Row(list, kind, height, members and 0 or searchRoom)
 		height = height + lines * lineHeight
 	end
-	bar:SetHeight(math.max(24, height - 2))
+	bar:SetHeight(math.max(Tree.TabHeight(), height - Tree.TAB_GAP))
 end
 
 -- Left and Right: the tab before or after the open one, through the hub's
@@ -3942,7 +3947,15 @@ function Tree.Foot(sidebar)
 	foot.stats = Text(statsArea, E.tokens.size.small, "LEFT", SECONDARY)
 	foot.stats:SetPoint("LEFT", 4, 0)
 	foot.stats:SetPoint("RIGHT", -4, 0)
-	foot.stats:SetWordWrap(false)
+	foot.stats:SetWordWrap(true)
+	foot.stats:SetMaxLines(2)
+	-- The line wraps once where the foot is too narrow for it (the CPU time,
+	-- Large text), and the foot grows by that.
+	foot.Resize = function()
+		local area = math.max(20, math.ceil(foot.stats:GetStringHeight() or 0) + 4)
+		statsArea:SetHeight(area)
+		foot:SetHeight(Tree.FOOT + (foot.rows or 0) * Tree.FOOT_ROW + area - 20)
+	end
 	statsArea:SetScript("OnEnter", function() Tree.UpdateStats() end)
 	AddTooltip(statsArea, L["EldoUI version and memory"], L["The memory EldoUI uses right now. It is measured when this window opens and each time you point at this line."])
 	foot.Update = function()
@@ -3970,7 +3983,8 @@ function Tree.Foot(sidebar)
 				x = x + link:GetWidth() + 8
 			end
 		end
-		foot:SetHeight(Tree.FOOT + row * Tree.FOOT_ROW)
+		foot.rows = row
+		foot.Resize()
 	end
 	return foot
 end
@@ -4688,7 +4702,7 @@ end
 
 -- Is the page's one line of text cut short?
 -- The page description under the title wraps to this many lines.
-Tree.SUBTITLE_LINES = 2
+Tree.SUBTITLE_LINES = 3
 
 function Tree.SubtitleCut()
 	local subtitle = window and window.subtitle
@@ -4785,6 +4799,7 @@ function Tree.UpdateStats()
 		if ms and ms > 0 then text = text .. "   " .. L["CPU %.0f ms"]:format(ms) end
 	end
 	window.stats:SetText(text)
+	if window.foot then window.foot.Resize() end
 end
 
 ---------------------------------------------------------------------------
@@ -5935,7 +5950,7 @@ local function CreateWindow()
 	window.subtitle = Text(header, E.tokens.size.label, "LEFT", SECONDARY)
 	window.subtitle:SetPoint("TOPLEFT", window.title, "BOTTOMLEFT", 0, -4)
 	window.subtitle:SetWidth(Size.Width() - MAIN_LEFT - 48)
-	-- Up to two muted lines; a longer text is cut and shows whole in a
+	-- Up to three muted lines; a longer text is cut and shows whole in a
 	-- tooltip.
 	window.subtitle:SetWordWrap(true)
 	window.subtitle:SetMaxLines(Tree.SUBTITLE_LINES)
@@ -5989,7 +6004,7 @@ local function CreateWindow()
 	local tabBar = CreateFrame("Frame", nil, window)
 	tabBar:SetPoint("TOPLEFT", header, "BOTTOMLEFT", 0, -4)
 	tabBar:SetPoint("TOPRIGHT", header, "BOTTOMRIGHT", 0, -4)
-	tabBar:SetHeight(E.tokens.height.tab)
+	tabBar:SetHeight(Tree.TabHeight())
 	tabBar.buttons = {}
 	local tabLine = tabBar:CreateTexture(nil, "ARTWORK")
 	tabLine:SetColorTexture(unpack(E.tokens.edge.divider))

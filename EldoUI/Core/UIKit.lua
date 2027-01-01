@@ -1185,20 +1185,33 @@ end
 --       onSelect(key)[, { edge = "BOTTOM" | "TOP", size, height, gap }])
 --   strip.tabs, strip.selected, strip:Select(key[, silent]), strip:Repaint()
 ---------------------------------------------------------------------------
+-- A tab's height for a label of `size`: the token's (or `base`), and what
+-- Large text adds to the label's line.
+function Kit.TabHeight(size, base)
+	local line = (size or E.tokens.size.body) * 1.2
+	return (base or E.tokens.height.tab) + math.ceil(line * E:TextScale()) - math.ceil(line)
+end
+
 function Kit.TabStrip(parent, defs, onSelect, opts)
 	opts = opts or {}
 	local strip = { tabs = {}, selected = nil }
+	local function Fit(tab)
+		-- Take the font object's new size now.
+		local normal = tab:GetNormalFontObject()
+		if normal then tab:SetNormalFontObject(normal) end
+		local text = tab:GetFontString()
+		tab:SetHeight(Kit.TabHeight(opts.size, opts.height))
+		tab:SetWidth(math.max(64, math.ceil((text and text:GetStringWidth() or 48) + 24)))
+	end
 	local function IsSelected(tab) return tab.kitKey == strip.selected end
 	local previous
 	for _, def in ipairs(defs or {}) do
 		local tab = CreateFrame("Button", nil, parent)
-		tab:SetHeight(opts.height or E.tokens.height.tab)
 		tab.kitKey = def.key
 		-- The skin gives the tab its font objects before the first text.
 		E:SkinTabs({ tab }, { edge = opts.edge, size = opts.size or E.tokens.size.body, isSelected = IsSelected })
 		tab:SetText(E:Translate(def.label) or def.key)
-		local text = tab:GetFontString()
-		tab:SetWidth(math.max(64, math.ceil((text and text:GetStringWidth() or 48) + 24)))
+		Fit(tab)
 		if previous then tab:SetPoint("LEFT", previous, "RIGHT", opts.gap or 4, 0) end
 		tab:SetScript("OnClick", function() strip:Select(def.key) end)
 		if def.desc then Kit.Tooltip(tab, E:Translate(def.label), E:Translate(def.desc)) end
@@ -1216,6 +1229,10 @@ function Kit.TabStrip(parent, defs, onSelect, opts)
 	function strip:Repaint()
 		E:UpdateTabs()
 	end
+	-- A new text size or font: the tabs follow their labels.
+	E:RegisterThemed(strip, function(self)
+		for _, tab in ipairs(self.tabs) do Fit(tab) end
+	end)
 	return strip
 end
 
@@ -1546,6 +1563,17 @@ function Kit.Input(parent, opts)
 	box.hint:SetPoint("LEFT", 6, 0)
 	box.hint:SetPoint("RIGHT", -6, 0)
 	box.hint:SetText(opts.hint or "")
+	-- Large text: the box grows where its line wouldn't fit. A height the
+	-- window set later counts as the box's own.
+	local own, fitted
+	local function FitHeight()
+		local height = box:GetHeight()
+		if height ~= fitted then own = height end
+		fitted = math.max(own, math.ceil(E.tokens.size.label * 1.2 * E:TextScale()) + 2)
+		if fitted ~= height then box:SetHeight(fitted) end
+	end
+	FitHeight()
+	E:RegisterThemed(box.hint, FitHeight)
 	local function UpdateHint(self)
 		self.hint:SetShown((self:GetText() or "") == "" and not self:HasFocus())
 	end
@@ -1843,6 +1871,37 @@ local function TextWidth(fs)
 	return type(width) == "number" and width or 0
 end
 
+local function RowHeight(item)
+	return (item.divider or item.spacer) and Kit.MENU_GAP or Kit.MENU_ROW
+end
+
+-- The height of the rows that fit into `room` whole.
+local function WholeRows(items, room)
+	local y = 0
+	for _, item in ipairs(items) do
+		if y + RowHeight(item) > room + 0.5 then break end
+		y = y + RowHeight(item)
+	end
+	return y
+end
+
+-- Where a list that scrolls opens: with the one checked entry (a font, a
+-- texture, a sound) in the middle, else at its top. Starts at a whole row.
+local function OpenAt(items, view)
+	local top, y
+	y = 0
+	for _, item in ipairs(items) do
+		local height = RowHeight(item)
+		if height == Kit.MENU_ROW and ItemValue(item, "checked") then
+			if top then return 0 end
+			top = y
+		end
+		y = y + height
+	end
+	if not top or y <= view + 0.5 then return 0 end
+	return WholeRows(items, math.max(0, top + (Kit.MENU_ROW - view) / 2))
+end
+
 -- Lays the rows out from frame.items; returns the width they need and
 -- their height.
 local function FillRows(frame)
@@ -1855,7 +1914,7 @@ local function FillRows(frame)
 		if item then
 			row.item = item
 			local gap = item.divider or item.spacer
-			local height = gap and Kit.MENU_GAP or Kit.MENU_ROW
+			local height = RowHeight(item)
 			row:ClearAllPoints()
 			row:SetPoint("TOPLEFT", 0, -y)
 			row:SetPoint("TOPRIGHT", 0, -y)
@@ -1913,13 +1972,14 @@ local function ScreenHeight()
 end
 
 -- Size and scroll from the rows: the list shows at most maxHeight (and
--- never more than the screen) and scrolls the rest.
+-- never more than the screen), down to a whole row, and scrolls the rest.
 local function Fill(frame)
 	local need, height = FillRows(frame)
 	local opts = frame.opts or {}
 	local limit = math.min(opts.maxHeight or math.huge, ScreenHeight() - 40)
 	local shown = math.min(height, math.max(Kit.MENU_ROW * 3, limit))
 	local scrolls = height > shown + 0.5
+	if scrolls then shown = WholeRows(frame.items, shown) end
 	local bar = scrolls and (Kit.SCROLL_WIDTH + 4) or 0
 	local width = math.max(opts.width or 0, Kit.MENU_MIN_WIDTH, need)
 	width = math.min(width, math.max(Kit.MENU_MAX_WIDTH, opts.width or 0))
@@ -1973,7 +2033,7 @@ OpenLevel = function(level, owner, items, opts)
 	frame.Fill = Fill
 	Fill(frame)
 	Anchor(frame, owner, frame.opts)
-	frame.area:SetScroll(0)
+	frame.area:SetScroll(OpenAt(frame.items, frame:GetHeight() - 8))
 	-- Above the click catcher, each submenu above its parent.
 	frame:SetFrameLevel(menus[1].catcher:GetFrameLevel() + 10 * level)
 	frame:Show()
@@ -4550,7 +4610,6 @@ function Window:LayoutTabs()
 		local button = self.tabButtons[index]
 		if not button then
 			button = CreateFrame("Button", nil, frame.tabBar)
-			button:SetHeight(E.tokens.height.tab)
 			button:SetScript("OnClick", function(own) win:Open(own.tabKey) end)
 			-- The skin gives the tab its font objects before the first text.
 			E:SkinTabs({ button }, { isSelected = function(own) return own.tabKey == win.current end, size = 13 })
@@ -4560,6 +4619,7 @@ function Window:LayoutTabs()
 		button.tabKey = tab.key
 		button:SetText(TabLabel(tab))
 		local text = button:GetFontString()
+		button:SetHeight(Kit.TabHeight())
 		button:SetWidth(math.max(64, math.ceil((text and text:GetStringWidth() or 60) + 24)))
 		button:ClearAllPoints()
 		button:SetPoint("LEFT", frame.tabBar, "LEFT", x, 0)
@@ -4641,7 +4701,7 @@ function Window:Restyle()
 	local frame = self.frame
 	if not frame then return end
 	E:SetPanelTransparent(frame, Value(self.opts.transparent))
-	E:UpdateTabs()
+	self:LayoutTabs()
 end
 
 function Window:Open(key, arg)
@@ -4820,6 +4880,7 @@ function Kit.Layer(frame, opts)
 	frame:HookScript("OnShow", OnShow)
 	frame:HookScript("OnHide", OnHide)
 	frame:HookScript("OnMouseDown", function(self) Kit.Raise(self) end)
+	E:LetGoOnHide(frame)
 	-- escape = false: the window's own keys call Kit.LayerEscape (or it
 	-- closes on Escape by itself, as dialogs do).
 	if opts.escape ~= false then

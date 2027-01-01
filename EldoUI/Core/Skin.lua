@@ -910,6 +910,20 @@ function E:SkinInset(inset, opts)
 	return parts.bd
 end
 
+-- A window that hides while it is dragged or resized (Esc, a fight, a
+-- cinematic) lets go of the cursor; it would hang on it when it shows
+-- again. A child of its own hears the hide, whatever the window's OnHide is.
+local lettingGo = setmetatable({}, { __mode = "k" })
+function E:LetGoOnHide(window)
+	if lettingGo[window] then return end
+	local child = CreateFrame("Frame", nil, window)
+	lettingGo[window] = child
+	child:SetScript("OnHide", function()
+		if InCombatLockdown() and E.FrameCheck(window, "IsProtected") then return end
+		window:StopMovingOrSizing()
+	end)
+end
+
 -- opts: transparent, accentLine (default true), accentOffset (24), strip
 -- (default true), keep (regions to leave visible), insets (default true),
 -- close (default true), title (default true).
@@ -2467,6 +2481,7 @@ function Kit.Choice(parent, width, height, title, desc, onClick)
 			return self:GetHeight()
 		end
 		text:SetWidth(math.max((self:GetWidth() or 0) - 20, 1))
+		self.title:SetWordWrap(true)
 		local need = math.ceil(8 + (self.title:GetStringHeight() or 0) + 4 + (text:GetStringHeight() or 0) + 8)
 		local fit = math.max(self.minHeight or 0, need)
 		if math.abs((self:GetHeight() or 0) - fit) > 0.5 then self:SetHeight(fit) end

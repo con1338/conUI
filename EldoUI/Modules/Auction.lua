@@ -3724,7 +3724,7 @@ do
 		self.view.tabs[1]:SetPoint("TOPLEFT", 0, -30)
 		local dealPage = CreateFrame("Frame", nil, frame)
 		dealPage:Hide()
-		dealPage:SetPoint("TOPLEFT", 0, -60)
+		dealPage:SetPoint("TOPLEFT", 0, -36 - Kit.TabHeight())
 		dealPage:SetPoint("BOTTOMRIGHT")
 		self.dealPage = dealPage
 		self.source = TabStrip(dealPage, { { key = "search", label = "Last search" }, { key = "scan", label = "Last full scan" } },
@@ -4921,7 +4921,7 @@ function Selling:Create(frame)
 
 	local function Area(view)
 		view:SetPoint("TOPLEFT", right, "TOPLEFT", 0, 0)
-		view:SetPoint("BOTTOMRIGHT", right, "BOTTOMRIGHT", 0, 28)
+		view:SetPoint("BOTTOMRIGHT", right, "BOTTOMRIGHT", 0, Kit.TabHeight() + 4)
 		return view
 	end
 	self.priceList = Area(CreateListView(right, {
