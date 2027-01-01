@@ -181,12 +181,14 @@ local function CraftIndex()
 	if indexes.crafts then return indexes.crafts end
 	local data = LD()
 	local out = {}
+	local facts, gone = E.foreverData and E.foreverData.crafts or {}, E.goneCrafts or {}
 	for spellID, packed in pairs(data and data.crafts or {}) do
-		local skill = tonumber((Field(packed, 3) or ""):match("^(%d+):"))
+		-- Forever gave some recipes to another profession.
+		local skill = facts[spellID] and facts[spellID].skill or tonumber((Field(packed, 3) or ""):match("^(%d+):"))
 		if not skill and data.trainer and data.trainer[spellID] then
 			skill = tonumber((Field(data.trainer[spellID], 1) or ""):match("^(%d+):"))
 		end
-		if skill then
+		if skill and not gone[spellID] then
 			out[skill] = out[skill] or {}
 			table.insert(out[skill], spellID)
 		end
@@ -550,8 +552,9 @@ local function ReagentIndex()
 		list[#list + 1] = spellID
 	end
 	local data = LD()
+	local gone = E.goneCrafts or {}
 	for spellID, packed in pairs(data and data.crafts or {}) do
-		local reagents = Field(packed, 2)
+		local reagents = not gone[spellID] and Field(packed, 2)
 		if reagents then
 			for itemID in reagents:gmatch("(%d+):%d+") do Add(itemID, spellID) end
 		end

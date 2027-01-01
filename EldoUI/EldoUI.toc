@@ -183,6 +183,7 @@ Modules\Gathering\Map.lua
 Data\Zones.lua
 Data\StoryWorld.lua
 Data\Forever.lua
+Data\RecipeChanges.lua
 Data\ItemOverlay.lua
 Data\RecipeThresholds.lua
 Modules\ZoneInfo.lua

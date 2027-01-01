@@ -325,6 +325,9 @@ noch in keiner Datei stehen. Scheitert ein Generator an dem Build oder warnt er,
   nachgezogen, mit dem Build als Quelle; so bei 1.60.1.71309 zwei Kochrezepte, bei 1.60.1.71427 179 Rezepte und bei
   1.60.1.71542 26 Alchemierezepte
   (siehe „Stand“).
+- `EldoUI/Data/RecipeChanges.lua` (Rezepte, die Forever einem anderen Beruf gegeben, mit neuen Rezeptitems versehen
+  oder gestrichen hat) wird ebenfalls von Hand gepflegt, aus `SkillLineAbility`, `SpellName`, `SpellReagents`,
+  `SpellEffect`, `ItemEffect` und `ItemSparse`.
 - Die Loot-Daten (`EldoUI_LootData`) haben seit Stufe 3 einen eigenen Generator, `tools/lootdata/generate.py`
   ([`tools/lootdata/README.md`](../lootdata/README.md)). Sie sind Classic-Werte aus cmangos/classic-db; ein
   Forever-Build ändert sie nicht. Was Forever an einem Item ändert, steht in `EldoUI/Data/ItemOverlay.lua`
