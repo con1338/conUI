@@ -1656,9 +1656,10 @@ local function UpdateLatency(castbar, unit, startMS, endMS)
 	zone:Show()
 end
 
--- Channel ticks for your own channels. Our own small table of
--- classic channeled spells: rank 1 spell ID -> number of ticks. The names
--- come from the client, so every rank and every language matches.
+-- Channel ticks for your own channels. Our own small table of channeled
+-- spells: spell ID -> number of ticks (the client's duration and period).
+-- The names come from the client, so every rank and every language matches;
+-- a rank with a count of its own stands in the table too.
 local CHANNEL_TICKS = {
 	[689] = 5,     -- Drain Life
 	[1120] = 5,    -- Drain Soul
@@ -1667,16 +1668,31 @@ local CHANNEL_TICKS = {
 	[5740] = 4,    -- Rain of Fire
 	[1949] = 15,   -- Hellfire
 	[15407] = 3,   -- Mind Flay
-	[5143] = 5,    -- Arcane Missiles
+	[5145] = 5,    -- Arcane Missiles, 3 and 4 in the first two ranks
 	[10] = 8,      -- Blizzard
 	[12051] = 4,   -- Evocation
 	[740] = 5,     -- Tranquility
 	[16914] = 10,  -- Hurricane
 	[1510] = 6,    -- Volley
+	[136] = 5,     -- Mend Pet
+	[10797] = 6,   -- Starshards
+	[1316697] = 6, -- Wrack
+	[1260270] = 5, -- Rapid Regeneration
+	[402261] = 2,  -- Penance
 }
+-- Counts of one spell ID only: ranks that differ, and First Aid, whose
+-- names every bandage's buff shares.
+local CHANNEL_TICKS_BY_ID = { [5143] = 3, [5144] = 4, [746] = 6, [1159] = 6, [3267] = 7, [3268] = 7, [30020] = 10 }
+for _, id in ipairs({ 7926, 7927, 10838, 10839, 18608, 18610, 23567, 23568, 23569, 23696, 24412, 24413, 24414,
+	470345, 1290863, 1290865, 1290867 }) do
+	CHANNEL_TICKS_BY_ID[id] = 8
+end
 local ticksByName
 local function ChannelTicks(spellID, name)
-	if not issecret(spellID) and spellID and CHANNEL_TICKS[spellID] then return CHANNEL_TICKS[spellID] end
+	if not issecret(spellID) and spellID then
+		local ticks = CHANNEL_TICKS_BY_ID[spellID] or CHANNEL_TICKS[spellID]
+		if ticks then return ticks end
+	end
 	if not ticksByName then
 		ticksByName = {}
 		for id, ticks in pairs(CHANNEL_TICKS) do

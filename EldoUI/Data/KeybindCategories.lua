@@ -735,7 +735,7 @@ C.classes = {
 		-- Bar 1
 		core1 = {
 			{ roles = { "tank", "melee", "ranged" }, spells = { 9912, 8905, 6780, 5180, 5179, 5178, 5177, 5176 }, tier = { tank = 4, melee = 4, ranged = 1 } }, -- Wrath
-			{ page = "cat", spells = { 9850, 9849, 5201, 3029, 16942 }, tier = 1 }, -- Claw
+			{ page = "cat", spells = { 9850, 9849, 5201, 3029, 1082 }, tier = 1 }, -- Claw
 			{ page = "bear", spells = { 9881, 9880, 9745, 8972, 6809, 6808, 6807 }, tier = 1 }, -- Maul
 			{ roles = "healer", spells = { 9889, 9888, 9758, 8903, 6778, 5189, 5188, 5187, 5186, 5185 }, tier = 1 }, -- Healing Touch
 		},
@@ -932,6 +932,7 @@ C.offBar = {
 		{ home = "craft", spells = { 11342 }, tier = 5 }, -- Instant Poison V
 		{ home = "craft", spells = { 11400 }, tier = 5 }, -- Mind-numbing Poison III
 		{ home = "craft", spells = { 11358 }, tier = 5 }, -- Deadly Poison IV
+		{ home = "craft", spells = { 25347 }, tier = 5 }, -- Deadly Poison V
 		{ home = "craft", spells = { 13230 }, tier = 5 }, -- Wound Poison IV
 		{ home = "craft", spells = { 11343 }, tier = 5 }, -- Instant Poison VI
 		{ home = "craft", spells = { 6510 }, tier = 5 }, -- Blinding Powder
