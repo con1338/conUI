@@ -216,6 +216,8 @@ check_tests() {
 	lua5.1 tools/lootguide/test_chronicle.lua || bad+=("$name")
 	name="Fishing: what is remembered as a fishing pool"; step "$name"
 	lua5.1 tools/fishing/test_pool_names.lua || bad+=("$name")
+	name="Trivia, My Adventure sounds and XP bonuses for Forever"; step "$name"
+	lua5.1 tools/qol/test_forever_facts.lua || bad+=("$name")
 	name="conUI name: prose is renamed, names stay"; step "$name"
 	lua5.1 tools/brand/test_brand.lua || bad+=("$name")
 	name="Version notice: conUI's own prefix and version, plugins checked against the EldoUI base"; step "$name"

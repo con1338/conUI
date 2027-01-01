@@ -931,7 +931,7 @@ end
 
 ---------------------------------------------------------------------------
 -- XP bonuses: auras that raise the XP you gain (spell IDs from the client's
--- spell table, build 1.60.1.70862). The bonus is the aura's own value; the
+-- spell table, build 1.60.1.71619). The bonus is the aura's own value; the
 -- percent here stands in only when the aura carries none.
 ---------------------------------------------------------------------------
 local XP_BONUSES = {
@@ -939,6 +939,9 @@ local XP_BONUSES = {
 	{ spell = 335924, percent = 50 },    -- Winds of Wisdom (event)
 	{ spell = 436412, percent = 50 },    -- Discoverer's Delight
 	{ spell = 1328127, percent = 200 },  -- Elixir of Endless Experience
+	{ spell = 430496, percent = 50 },    -- WoW Variety Show - The Winds of Inspiration! (event)
+	{ spell = 429959, percent = 1 },     -- Well-Rested
+	{ spell = 362859, percent = 100 },   -- Adventure Awaits (quests only)
 }
 M.XP_BONUSES = XP_BONUSES
 

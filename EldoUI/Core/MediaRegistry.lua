@@ -298,6 +298,7 @@ local GAME_KITS = {
 	{ "PVP_THROUGH_QUEUE", "Queue pop" },
 	{ "IG_PLAYER_INVITE", "Invite" },
 	{ "IG_QUEST_LIST_COMPLETE", "Quest complete" },
+	{ "IG_QUEST_LOG_OPEN", "Quest log" },
 	{ "UI_EPICLOOT_TOAST", "Epic loot" },
 	{ "UI_LEGENDARY_LOOT_TOAST", "Legendary loot" },
 	{ "UI_BNET_TOAST", "Battle.net toast" },
