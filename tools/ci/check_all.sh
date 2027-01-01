@@ -208,6 +208,8 @@ check_tests() {
 	lua5.1 tools/character/test_talent_tree.lua || bad+=("$name")
 	name="Spells named per class: every rank, the right IDs, ticks and schools"; step "$name"
 	lua5.1 tools/classdata/test_class_spells.lua || bad+=("$name")
+	name="Click-casting: a lower rank stays, target and menu on any click"; step "$name"
+	lua5.1 tools/clickcast/test_rank_and_target.lua || bad+=("$name")
 	name="German pack: Fork.lua rules"; step "$name"
 	python3 tools/locale/test_fork.py || bad+=("$name")
 	name="German pack: the key list from the code, the pack complete against it"; step "$name"
