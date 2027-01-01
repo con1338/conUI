@@ -16,7 +16,8 @@
 --     leaves alone, and no value the player changed.
 --   * Click-casting suggests a spell once.
 --   * Move mode: no box for the power orb, the combat timer, the threat
---     meter, the swing bars and the bag bar while they are not in use.
+--     meter, the swing bars and the bag bar while they are not in use; the
+--     names of different boxes do not cover each other.
 --   * Vendor, mail, auction and trade windows go back on their spot after
 --     the window mover scaled them.
 --   * UI amount: every module is in exactly one of the two lists, and
@@ -289,6 +290,76 @@ Part("move mode: bag bar", function()
 	Check(not Active("EldoUI_BagBar"), "move mode: no box while the bag bar sits on the bag window")
 	rawset(M, "docked", nil)
 	Set("enabled", false)
+end)
+
+-- The offline game has no frame geometry: these boxes say where they are, and
+-- the rectangle of a name is worked out from its anchor.
+Part("move mode: names", function()
+	local spots = {
+		Mail = { 20, 896, 338, 424, "Mailbox window" }, Vendor = { 20, 873, 336, 447, "Vendor window" }, Trade = { 20, 880, 336, 440, "Trading window" },
+		IconA = { 1000, 700, 30, 30, "Trinket cooldowns" }, IconB = { 1034, 700, 30, 30, "Potion cooldowns" }, IconC = { 1068, 700, 30, 30, "Racial cooldowns" },
+		Corner = { 1600, 1410, 30, 30, "Corner cooldowns" }, Edge = { 2530, 700, 30, 30, "Border cooldowns" },
+	}
+	local boxes = {}
+	local screenW, screenH = UIParent:GetSize()
+	UIParent:SetSize(2560, 1440)
+	for name, spot in pairs(spots) do
+		local frame = CreateFrame("Frame", "NameTest" .. name, UIParent)
+		frame:SetSize(spot[3], spot[4])
+		local mover = E:CreateMover(frame, "EldoUI_NameTest" .. name, spot[5], { "CENTER", "UIParent", "CENTER", 0, 0 })
+		rawset(mover, "GetRect", function() return spot[1], spot[2], spot[3], spot[4] end)
+		rawset(mover, "GetTop", function() return spot[2] + spot[4] end)
+		boxes[name] = mover
+	end
+	-- Left, bottom, right and top of the name a box shows.
+	local function NameRect(name)
+		local mover, spot = boxes[name], spots[name]
+		local text, tab = mover.overlay.text, mover.overlay.tab
+		local holder = text:IsShown() and text or tab
+		local width = holder == text and text:GetStringWidth() or tab:GetWidth()
+		local height = holder == text and text:GetStringHeight() or tab:GetHeight()
+		local points = rawget(holder, "__points")
+		local point = points and points[#points] or { "CENTER" }
+		local own, to, x, y = point[1], point[3], point[4] or 0, point[5] or 0
+		if type(point[2]) == "number" then to, x, y = own, point[2], point[3] or 0 end
+		to = to or own
+		local function Share(at, low, high) return at:find(low) and 0 or at:find(high) and 1 or 0.5 end
+		local left = spot[1] + spot[3] * Share(to, "LEFT", "RIGHT") + x - width * Share(own, "LEFT", "RIGHT")
+		local bottom = spot[2] + spot[4] * Share(to, "BOTTOM", "TOP") + y - height * Share(own, "BOTTOM", "TOP")
+		return { left, bottom, left + width, bottom + height }
+	end
+	local function Apart(names, what)
+		local clear, inside = true, true
+		for index, name in ipairs(names) do
+			local a = NameRect(name)
+			if a[1] < 0 or a[2] < 0 or a[3] > 2560 or a[4] > 1440 then inside = false end
+			for other = index + 1, #names do
+				local b = NameRect(names[other])
+				if a[1] < b[3] and a[3] > b[1] and a[2] < b[4] and a[4] > b[2] then clear = false end
+			end
+		end
+		Check(clear, "move mode: " .. what .. " do not cover each other")
+		Check(inside, "move mode: " .. what .. " are on the screen")
+	end
+	E:ToggleMoveMode(true, function(mover) return rawget(mover, "GetRect") ~= nil end)
+	World.RunTimers(1)
+	Apart({ "Mail", "Vendor", "Trade" }, "the names of windows on one corner")
+	Apart({ "IconA", "IconB", "IconC" }, "the names beside small boxes")
+	Apart({ "Corner", "Edge" }, "names at the edge of the screen")
+	local before = NameRect("IconB")
+	boxes.IconB:GetScript("OnEnter")(boxes.IconB)
+	boxes.IconB:GetScript("OnLeave")(boxes.IconB)
+	local after = NameRect("IconB")
+	Check(before[1] == after[1] and before[2] == after[2], "move mode: a name keeps its spot under the mouse")
+	-- Alone again, the name goes back to the usual spot.
+	spots.IconA[1], spots.IconC[1] = 300, 700
+	E:SetMoverTitle("EldoUI_NameTestIconB", "Potion timers of mine")
+	World.RunTimers(1)
+	local alone = NameRect("IconB")
+	Check(alone[1] == 1034 and alone[2] == 731, "move mode: a name with room around it sits above the left end of its box")
+	E:ToggleMoveMode(false)
+	for _, mover in pairs(boxes) do mover.frame:Hide(); mover:Hide() end
+	UIParent:SetSize(screenW, screenH)
 end)
 
 ---------------------------------------------------------------------------

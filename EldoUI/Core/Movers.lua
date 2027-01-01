@@ -1475,17 +1475,23 @@ local function TabMode(mover)
 	return testing ~= nil and mover.contentShown and true or false
 end
 
+-- The spots of a tab around its box, the usual one first.
+local TAB_SPOTS = {
+	{ "BOTTOMLEFT", "TOPLEFT", 0, 1 }, { "TOPLEFT", "BOTTOMLEFT", 0, -1 },
+	{ "BOTTOMRIGHT", "TOPRIGHT", 0, 1 }, { "TOPRIGHT", "BOTTOMRIGHT", 0, -1 },
+	{ "LEFT", "RIGHT", 1, 0 }, { "RIGHT", "LEFT", -1, 0 },
+}
+
 local function PlaceTab(mover)
 	local tab = mover.overlay.tab
 	local height = tab:GetHeight()
 	local top, screenTop = mover:GetTop(), UIParent:GetTop()
+	-- The spot SpreadLabels found; otherwise above the box, or below it when
+	-- the box touches the top of the screen.
+	local below = type(top) == "number" and type(screenTop) == "number" and top + height > screenTop
+	local spot = TAB_SPOTS[mover.tabSpot or (below and 2 or 1)]
 	tab:ClearAllPoints()
-	-- Above the box, or below it when the box touches the top of the screen.
-	if type(top) == "number" and type(screenTop) == "number" and top + height > screenTop then
-		tab:SetPoint("TOPLEFT", mover.overlay, "BOTTOMLEFT", 0, -1)
-	else
-		tab:SetPoint("BOTTOMLEFT", mover.overlay, "TOPLEFT", 0, 1)
-	end
+	tab:SetPoint(spot[1], mover.overlay, spot[2], spot[3], spot[4])
 end
 
 local function CreateTab(mover)
@@ -1606,6 +1612,85 @@ local function SpotOf(mover)
 	return ("%d:%d:%d:%d"):format(Round(left), Round(bottom), Round(width), Round(height))
 end
 
+-- Names of different boxes keep clear of each other. A name in the middle of
+-- its box moves up or down inside it, in steps of half its height; a tab
+-- takes the first free spot around its box that is on the screen. The name
+-- of a box that lies under the others stays at its top. A name without a
+-- free spot stays at the usual one.
+local function SpreadLabels()
+	local middles, tabs, taken = {}, {}, {}
+	for _, mover in pairs(E.movers) do
+		local overlay = mover.overlay
+		local left, bottom, width, height = mover:GetRect()
+		if overlay:IsShown() and left and width then
+			local box = { mover = mover, left = left, bottom = bottom, right = left + width, top = bottom + height, size = width * height }
+			mover.tabSpot = nil
+			if overlay.text:IsShown() then
+				box.width = math.min(overlay.text:GetStringWidth() or 0, math.max(width - LABEL_PAD * 2, 0))
+				box.height = overlay.text:GetStringHeight() or 0
+				middles[#middles + 1] = box
+			elseif overlay.tab and overlay.tab:IsShown() then
+				box.width, box.height = overlay.tab:GetSize()
+				tabs[#tabs + 1] = box
+			end
+		end
+	end
+	-- A name keeps its spot as long as the boxes stay where they are. The
+	-- smallest box has the least room, so it goes first.
+	local function First(a, b)
+		local underA, underB = a.mover.underLevel and true or false, b.mover.underLevel and true or false
+		if underA ~= underB then return underA end
+		if a.size ~= b.size then return a.size < b.size end
+		return a.mover.name < b.mover.name
+	end
+	table.sort(middles, First)
+	table.sort(tabs, First)
+	local function Free(left, bottom, box)
+		local right, top = left + box.width, bottom + box.height
+		for _, other in ipairs(taken) do
+			if left < other[3] and right > other[1] and bottom < other[4] and top > other[2] then return false end
+		end
+		return true
+	end
+	local function Take(left, bottom, box)
+		taken[#taken + 1] = { left, bottom, left + box.width, bottom + box.height }
+	end
+	for _, box in ipairs(middles) do
+		local x = (box.left + box.right - box.width) / 2
+		if box.mover.underLevel then
+			Take(x, box.top - LABEL_PAD - box.height, box)
+		else
+			local y = (box.bottom + box.top - box.height) / 2
+			local room, step = y - box.bottom - LABEL_PAD, math.ceil(box.height / 2) + 1
+			local shift = 0
+			for count = 0, math.max(math.floor(room / step), 0) do
+				if Free(x, y + count * step, box) then shift = count * step; break end
+				if Free(x, y - count * step, box) then shift = -count * step; break end
+			end
+			box.mover.overlay.text:ClearAllPoints()
+			box.mover.overlay.text:SetPoint("CENTER", 0, shift)
+			Take(x, y + shift, box)
+		end
+	end
+	local screenLeft, screenBottom, screenWidth, screenHeight = UIParent:GetRect()
+	for _, box in ipairs(tabs) do
+		local across, up = box.right - box.width, (box.bottom + box.top - box.height) / 2
+		local above, below = box.top + 1, box.bottom - 1 - box.height
+		local spots = { { box.left, above }, { box.left, below }, { across, above }, { across, below }, { box.right + 1, up }, { box.left - 1 - box.width, up } }
+		for index, spot in ipairs(spots) do
+			local x, y = spot[1], spot[2]
+			if screenLeft and x >= screenLeft and y >= screenBottom and x + box.width <= screenLeft + screenWidth
+				and y + box.height <= screenBottom + screenHeight and Free(x, y, box) then
+				box.mover.tabSpot = index
+				Take(x, y, box)
+				break
+			end
+		end
+		if not box.mover.tabSpot then Take(box.left, above, box) end
+		PlaceTab(box.mover)
+	end
+end
+
 local function ShareBoxes()
 	wipe(shared)
 	if not moveMode then return end
@@ -1647,6 +1732,7 @@ local function ShareBoxes()
 			mover:EnableMouse(not (overlayHidden or peeking) and SharedLead(mover))
 		end
 	end
+	SpreadLabels()
 end
 
 local function QueueShare()
@@ -1672,6 +1758,7 @@ function E:SetMoverContent(mover, shown, named)
 	if moveMode and mover.overlay:IsShown() then
 		PaintOverlayFill(mover)
 		PaintOverlayText(mover)
+		QueueShare()
 	end
 end
 
@@ -1690,6 +1777,7 @@ function E:SetMoverLocked(name, locked)
 	self.db.moverLocks = self.db.moverLocks or {}
 	self.db.moverLocks[name] = locked and true or nil
 	PaintOverlayText(mover)
+	QueueShare()
 	if mover == selected then self:SelectMover(mover) end
 	return true
 end
@@ -1701,6 +1789,7 @@ function E:SetMoverTitle(name, title)
 	if mover.title ~= title then
 		mover.title = title
 		PaintOverlayText(mover)
+		QueueShare()
 	end
 	return true
 end
@@ -2042,6 +2131,7 @@ function E:ConfirmResetMovers()
 			if moveMode then
 				for _, mover in pairs(E.movers) do PaintOverlayText(mover) end
 				E:SelectMover(selected)
+				QueueShare()
 			else
 				E:ConfigNotice(L["All frames reset to the current layout."])
 			end
@@ -2312,6 +2402,7 @@ function E:UndoMoveSession()
 	undoMoves = {}
 	for _, mover in pairs(self.movers) do PaintOverlayText(mover) end
 	self:SelectMover(selected)
+	QueueShare()
 	return true
 end
 
@@ -2435,6 +2526,7 @@ function RepaintBoxes()
 			PaintOverlayText(mover)
 		end
 	end
+	QueueShare()
 end
 
 function E:IsMoveModeTest()
