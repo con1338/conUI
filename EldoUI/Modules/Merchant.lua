@@ -174,15 +174,53 @@ function M:Repair()
 		self.repairPending = nil
 		return
 	end
-	if self.db.autoRepair == "guild" and IsInGuild() and CanGuildBankRepair and CanGuildBankRepair() then
-		local limit = GetGuildBankWithdrawMoney and GetGuildBankWithdrawMoney() or 0
-		if limit == -1 or limit >= cost then
-			RepairAllItems(true)
-			self.repairPending = nil
-			if self.db.summary then self:Print(L["Repaired for %s (guild bank)."]:format(E:EconomyMoney(cost))) end
-			return
-		end
+	if self.guildRepair then return end -- the guild bank's answer is still open
+	local bank = self.db.autoRepair == "guild" and self:GuildRepairMoney()
+	if bank then
+		RepairAllItems(true)
+		self.repairPending = nil
+		self:AfterGuildRepair(cost, bank)
+		return
 	end
+	self:RepairFromPurse(cost)
+end
+
+-- What the guild bank can give for a repair now, in copper, as the game's
+-- own repair button counts it: your daily limit (-1: none), but never more
+-- than the bank holds. nil where you may not repair from it at all.
+function M:GuildRepairMoney()
+	if (E.NoGuildBank and E:NoGuildBank()) or not IsInGuild() or not (CanGuildBankRepair and CanGuildBankRepair()) then return nil end
+	local limit = E.PlainCall(GetGuildBankWithdrawMoney) or 0
+	if limit == 0 then return nil end
+	local held = E.PlainCall(GetGuildBankMoney) or 0
+	return limit == -1 and held or math.min(limit, held)
+end
+
+-- The game does not answer a guild repair; what is still damaged a moment
+-- later does. What the bank could not give came out of the player's own
+-- purse (the game takes it there itself), and the two messages say so. A
+-- part that is still damaged after that is repaired with own gold.
+function M:AfterGuildRepair(cost, bank, tries)
+	local visit = self.visit
+	tries = tries or 1
+	self.guildRepair = true
+	C_Timer.After(0.3, function()
+		if M.visit ~= visit then return end
+		M.guildRepair = nil
+		if not (M.active and CanMerchantRepair()) then return end
+		local left = GetRepairAllCost()
+		if left >= cost and tries < 5 then return M:AfterGuildRepair(cost, bank, tries + 1) end
+		local paid = math.max(cost - left, 0)
+		local own = math.max(paid - bank, 0)
+		if M.db.summary then
+			if paid > own then M:Print(L["Repaired for %s (guild bank)."]:format(E:EconomyMoney(paid - own))) end
+			if own > 0 then M:Print(L["Repaired for %s."]:format(E:EconomyMoney(own))) end
+		end
+		if left > 0 then M:RepairFromPurse(left) end
+	end)
+end
+
+function M:RepairFromPurse(cost)
 	if GetMoney() >= cost then
 		RepairAllItems()
 		self.repairPending = nil
@@ -251,6 +289,16 @@ local function JunkRules()
 	return keepRules, sellRules
 end
 
+-- A bag the player took out of the game's own junk sale ("Ignore for
+-- selling junk" in the bag's menu) is left alone here as well.
+local function JunkOff(bag)
+	local container = C_Container
+	if bag == 0 then return E.PlainCall(container.GetBackpackSellJunkDisabled) == true end
+	local flags = Enum.BagSlotFlags
+	if not (flags and flags.ExcludeJunkSell) then return false end
+	return E.PlainCall(container.GetBagSlotFlag, bag, flags.ExcludeJunkSell) == true
+end
+
 -- One rule for the sale queue and the junk marks in both bag windows.
 local function JunkItem(bag, slot, info, keep, always)
 	if E.Secret(info) or type(info) ~= "table" or (canaccesstable and not canaccesstable(info)) then return false end
@@ -278,6 +326,7 @@ function E:WillSellAsJunk(bag, slot, info)
 		local bags = self.modules.Bags
 		if not (bags and bags.active and bags:BankIsOpen()) then return false end
 	end
+	if JunkOff(bag) then return false end
 	local keep, always = JunkRules()
 	info = info or self.BagCache:Info(bag, slot)
 	local eligible = JunkItem(bag, slot, info, keep, always)
@@ -292,7 +341,7 @@ local function JunkSlots(manual)
 	local bags = E.BagCache
 	local profile = M.db
 	for _, bag in ipairs(bags:BagIDs()) do
-		for slot = 1, bags:NumSlots(bag) do
+		for slot = 1, JunkOff(bag) and 0 or bags:NumSlots(bag) do
 			local info = bags:Info(bag, slot)
 			local eligible, protected, price = JunkItem(bag, slot, info, keep, always)
 			if eligible and manual and E:IsItemProtected(info.itemID, bag, slot) then eligible, protected = false, true end
@@ -2357,7 +2406,7 @@ function M:OnEnable()
 		local visit = self.visit
 		self.junkBuybackLimited = nil
 		self.junkSelling = nil
-		self.repairPending = nil
+		self.repairPending, self.guildRepair = nil, nil
 		-- Before the junk sale, so those items count as sold on this visit.
 		self:NoteBuybackStart()
 		-- Every vendor starts with the filters from the options, or the

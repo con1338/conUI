@@ -95,9 +95,11 @@ M.LURES = {
 	{ id = 6533, bonus = 100 }, -- Aquadynamic Fish Attractor
 	{ id = 6532, bonus = 75 },  -- Bright Baubles
 	{ id = 7307, bonus = 75 },  -- Flesh Eating Worm
+	{ id = 291005, bonus = 60 }, -- Camper's Lure (WoW: Forever)
 	{ id = 6530, bonus = 50 },  -- Nightcrawlers
 	{ id = 6811, bonus = 50 },  -- Aquadynamic Fish Lens
 	{ id = 6529, bonus = 25 },  -- Shiny Bauble
+	{ id = 268880, bonus = 25 }, -- "Secret" Bait (WoW: Forever)
 }
 local SUBCLASS_POLE = (Enum and Enum.ItemWeaponSubclass and Enum.ItemWeaponSubclass.Fishingpole) or 20
 local CLASS_WEAPON = (Enum and Enum.ItemClass and Enum.ItemClass.Weapon) or 2
@@ -294,6 +296,9 @@ function M:RaiseSoftInteract()
 	end
 end
 
+-- What "Louder splash" switches on besides the volume.
+M.SPLASH_ON = { "Sound_EnableAllSound", "Sound_EnableSFX", "Sound_EnableSoundWhenGameIsInBG" }
+
 -- "Only the splash": while fishing every sound channel but the effects goes
 -- off. The splash is a sound effect, as are spells, creatures and
 -- footsteps, and the game turns effects up or down only all together, so
@@ -335,6 +340,9 @@ function M:ApplyCVars(on)
 			local level = tostring(self.db.boostLevel or 1)
 			SetFishingCVar("Sound_SFXVolume", level, "up")
 			SetFishingCVar("Sound_MasterVolume", level, "up")
+			-- A louder splash is still silent with sound or the effects off, or
+			-- with the game window behind another.
+			for _, name in ipairs(self.SPLASH_ON) do SetFishingCVar(name, "1", "up") end
 		end
 		if self.db.soundBoost and self.db.dimOthers then
 			SetFishingCVar("Sound_MusicVolume", "0.1", "down")
@@ -1483,7 +1491,7 @@ M.options = {
 		end },
 	{ type = "toggle", key = "doubleClick", label = "Double right-click casts", desc = "In fishing mode, out of combat, the second of two quick right-clicks casts Fishing." },
 	{ type = "header", label = "Splash" },
-	{ type = "toggle", key = "soundBoost", label = "Louder splash", desc = "Raises the sound effects and master volume while fishing, and puts your own values back when fishing mode ends." },
+	{ type = "toggle", key = "soundBoost", label = "Louder splash", desc = "Raises the sound effects and master volume while fishing and turns sound and sound effects on, also in the background. Your own values come back when fishing mode ends." },
 	{ type = "range", percent = true, key = "boostLevel", label = "Volume while fishing", min = 0.3, max = 1, step = 0.05, dependsOn = "soundBoost", desc = "Sound effects and master volume while fishing mode is on." },
 	{ type = "toggle", key = "dimOthers", label = "Quieter music", dependsOn = "soundBoost", desc = "Turns music and ambience down while fishing, so the splash stands out." },
 	{ type = "toggle", key = "onlySplash", label = "Only the splash", desc = "Turns every other sound off while fishing: music, ambience, dialog, spoken errors, emote, pet and ping sounds. The sound effects stay on, since the splash is one of them; the game switches effects only all together, so spells, creatures and footsteps stay too. Sound in the background goes on, so you hear the splash with the game window behind another. Your own settings come back when fishing mode ends." },

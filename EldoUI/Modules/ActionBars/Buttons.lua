@@ -499,6 +499,24 @@ local function UpdateEquipped(button)
 	if parts.skinned or parts.tint then EquippedTint(parts, equipped and parts.skinned and color or nil) end
 end
 
+-- LibActionButton gives a button the game's round look back each time it
+-- draws an action: a mask that cuts the icon to about 41 px whatever the
+-- button's size, and its own places for the cooldown and the highlights. The
+-- flat look takes the whole icon again.
+local function KeepFlat(button)
+	local parts = styled[button]
+	local icon = button.icon
+	if not (parts and icon) or button.MasqueSkinned then return end
+	if button.IconMask then icon:RemoveMaskTexture(button.IconMask) end
+	if button.cooldown then
+		button.cooldown:ClearAllPoints()
+		button.cooldown:SetAllPoints(icon)
+	end
+	local highlight, checked = button:GetHighlightTexture(), button:GetCheckedTexture()
+	if highlight then highlight:SetAllPoints(parts.skinned and button or icon) end
+	if checked then checked:SetAllPoints(icon) end
+end
+
 -- Read-only: the parts EldoUI draws on one of its buttons (backdrop, tint).
 function M:ButtonParts(button) return styled[button] end
 
@@ -538,6 +556,7 @@ function M:StyleButton(button, width, height, barDB)
 		end
 		StyleOverlay(button:GetPushedTexture(), db.pushedStyle, E.tokens.pressed, button.icon)
 		StyleOverlay(button:GetCheckedTexture(), db.checkedStyle or "accent", E.tokens.pressed, button.icon)
+		KeepFlat(button)
 		-- The game's rounded overlays take the button's shape: the Auto
 		-- Attack and Auto Shot pulse, the glow on a newly placed spell and
 		-- the highlight while its spell is hovered in the spellbook.
@@ -780,6 +799,7 @@ end
 -- After LibActionButton updates a button (new action, page change).
 LAB.RegisterCallback(M, "OnButtonUpdate", function(_, button)
 	if not styled[button] then return end
+	KeepFlat(button)
 	RefreshGlow(button)
 	UpdateEquipped(button)
 	M:UpdateDesaturation(button)

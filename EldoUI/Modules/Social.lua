@@ -878,7 +878,7 @@ end
 -- class icon, the name in class color with your mark, then when and where
 -- and your note on a muted line. Boxed buttons on the right: Whisper,
 -- Invite and Add friend (your clicks: the game's whisper box,
--- C_PartyInfo.InviteUnit and C_FriendList.AddFriend, out of combat). A row
+-- C_PartyInfo.InviteUnit and E:AskFriend, out of combat). A row
 -- click edits your Player Notes note.
 ---------------------------------------------------------------------------
 local function Notes()
@@ -912,16 +912,9 @@ end
 function M:AddGroupedFriend(entry)
 	local name = M.GroupedName(entry)
 	local panel = own.grouped
-	if not name or not (C_FriendList and C_FriendList.AddFriend) then return false end
-	if InCombatLockdown() then
-		if panel then E.UIKit.Toast(panel, L["Add friends after combat."], { warn = true }) end
-		return false
-	end
-	local ok = pcall(C_FriendList.AddFriend, name)
-	if panel then
-		E.UIKit.Toast(panel, ok and L["%s is on your friends list now."]:format(name) or L["The game did not add %s."]:format(name),
-			{ warn = not ok })
-	end
+	if not name then return false end
+	local ok, text = E:AskFriend(name)
+	if panel then E.UIKit.Toast(panel, text, { warn = not ok }) end
 	self:RefreshGrouped()
 	return ok
 end
@@ -963,7 +956,7 @@ local GROUPED_ACTIONS = {
 	{ key = "invite", art = "profile", tipTitle = Key("Invite"), tip = Key("Invites this player to your group."),
 		onClick = function(item) if item then M:InviteGrouped(item) end end },
 	{ key = "add", art = "Interface\\Buttons\\UI-PlusButton-Up", mono = true, tipTitle = Key("Add friend"),
-		tip = Key("Adds this player to your WoW friends list."),
+		tip = Key("Asks this player to be your friend."),
 		onClick = function(item) if item then M:AddGroupedFriend(item) end end },
 }
 

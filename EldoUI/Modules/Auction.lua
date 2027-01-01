@@ -1053,6 +1053,9 @@ function M:DisenchantResults(item)
 	local _, _, quality, baseLevel, _, _, _, _, _, _, _, classID = E.PlainCallEach(C_Item.GetItemInfo, item)
 	if quality ~= 2 and quality ~= 3 and quality ~= 4 then return nil end
 	if classID ~= Enum.ItemClass.Armor and classID ~= Enum.ItemClass.Weapon then return nil end
+	-- Items the game never disenchants (Modules/BagActions/Data.lua).
+	local never = E.BagActionsData and E.BagActionsData.noDisenchant
+	if never and never[E.PlainCall(C_Item.GetItemInfoInstant, item)] then return nil end
 	local level = baseLevel
 	if C_Item.GetDetailedItemLevelInfo then
 		local ok, detailed = pcall(C_Item.GetDetailedItemLevelInfo, item)

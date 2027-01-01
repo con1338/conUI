@@ -8,7 +8,7 @@
 -- delete. A whisper window's title bar has buttons for the contact:
 -- invite, add friend, who, ignore and the saved conversation. Each one is
 -- your click and calls the game's own function once (C_PartyInfo,
--- C_FriendList); ignore asks first.
+-- C_FriendList, E:AskFriend); ignore asks first.
 --
 -- Windows take their theme from the active layout preset (accent color,
 -- font and frame style) unless a theme is picked.
@@ -558,16 +558,12 @@ local CONTACT_ACTIONS = {
 			if not ok then Notice(window, L["The game did not invite %s."]:format(name), true) end
 		end },
 	{ key = "friend", art = "Interface\\Buttons\\UI-PlusButton-Up", mono = true, tipTitle = Key("Add friend"),
-		tip = Key("Adds this player to your WoW friends list."),
+		tip = Key("Asks this player to be your friend."),
 		onClick = function(window)
 			local name = ContactName(window)
-			if not (name and C_FriendList and C_FriendList.AddFriend) then return end
-			if InCombatLockdown() then
-				Notice(window, L["Add friends after combat."], true)
-				return
-			end
-			local ok = pcall(C_FriendList.AddFriend, name)
-			if not ok then Notice(window, L["The game did not add %s."]:format(name), true) end
+			if not name then return end
+			local ok, text = E:AskFriend(name)
+			Notice(window, text, not ok)
 			M:UpdateInfo(window)
 		end },
 	{ key = "who", art = "Interface\\Common\\UI-Searchbox-Icon", mono = true, tipTitle = Key("Who is this?"),

@@ -519,6 +519,9 @@ function M:PlaceMicroButtons()
 		width = math.max(width, x - db.spacing)
 		height = math.max(height, y + rowHeight)
 	end
+	-- The buttons sit in Blizzard's menu, which has the size set in Edit Mode.
+	local menuScale = MicroMenu:GetScale()
+	width, height = width * menuScale, height * menuScale
 	holder:SetSize(math.max(width, 1), math.max(height, 1))
 	self.microShown = #shown
 	-- The holder is drawn at the menu's scale: its box in move mode (and the
@@ -568,6 +571,10 @@ function M:HookMicro()
 		hooksecurefunc(MicroMenu, "Layout", function()
 			if M.active and E:BlizzardAllowed(MICRO, "move") then M:PlaceMicroButtons() end
 		end)
+	end
+	-- Another size in Edit Mode: the box follows.
+	if type(MicroMenu.UpdateScale) == "function" then
+		hooksecurefunc(MicroMenu, "UpdateScale", function() M:QueueMicroLayout() end)
 	end
 	if type(UpdateMicroButtons) == "function" then
 		hooksecurefunc("UpdateMicroButtons", function()

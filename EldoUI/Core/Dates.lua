@@ -27,6 +27,18 @@ local _, E = ...
 -- a player reads in a window or tooltip goes through these helpers.
 ---------------------------------------------------------------------------
 
+-- Seconds left on a cooldown, below zero once it is over. The game keeps
+-- start times in milliseconds with 32 bits, so a start from before the
+-- computer was switched on, or after 49.7 days of running, comes back a
+-- whole turn off; it is put back to the turn next to now.
+local TURN = 2 ^ 32 / 1000
+function E.CooldownLeft(start, duration, now)
+	now = now or GetTime()
+	while start - now > TURN / 2 do start = start - TURN end
+	while now - start > TURN / 2 do start = start + TURN end
+	return start + duration - now
+end
+
 local function Stamp(stamp)
 	stamp = tonumber(stamp)
 	if not stamp then return time() end

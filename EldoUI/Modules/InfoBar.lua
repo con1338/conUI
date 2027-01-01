@@ -437,13 +437,12 @@ local GoldData = {}
 local GOLD_FILTERS = { "all", "realm", "current" }
 GoldData.GOLD_FILTER_NAMES = E:TranslateValues({ all = E.Key("All characters"), realm = E.Key("This realm"), current = E.Key("This character") })
 
-function GoldData.SplitCharKey(key)
-	local name, realm = tostring(key):match("^(.-) %- (.+)$")
-	return name or tostring(key), realm
+function GoldData.CharName(key)
+	return tostring(key):match("^(.-) %- .+$") or tostring(key)
 end
 
 -- Character balances for one displayed group. The current balance is live.
-function GoldData.GoldCharacters(keys, myRealm)
+function GoldData.GoldCharacters(keys)
 	local list = {}
 	for _, key in ipairs(keys) do
 		if key == E.charKey then
@@ -451,14 +450,13 @@ function GoldData.GoldCharacters(keys, myRealm)
 			if type(money) == "number" then
 				local _, class = UnitClass("player")
 				local name = E.PlainCall(E.PlayerName, E) or L["This character"]
-				list[#list + 1] = { name = name, realm = myRealm, class = class, money = money, current = true }
+				list[#list + 1] = { name = name, class = class, money = money, current = true }
 			end
 		else
 			local data = E.Characters:Get(key)
 			local money = data and E.Plain(data.money)
 			if type(money) == "number" then
-				local name, realm = GoldData.SplitCharKey(key)
-				list[#list + 1] = { name = data.name or name, realm = data.realm or realm, class = data.class, money = money }
+				list[#list + 1] = { name = data.name or GoldData.CharName(key), realm = E.Characters.RealmLabel(data), class = data.class, money = money }
 			end
 		end
 	end
@@ -466,8 +464,8 @@ function GoldData.GoldCharacters(keys, myRealm)
 	return list
 end
 
-function GoldData.AddGroup(tooltip, filter, keys, myRealm, label)
-	local list = GoldData.GoldCharacters(keys, myRealm)
+function GoldData.AddGroup(tooltip, filter, keys, label)
+	local list = GoldData.GoldCharacters(keys)
 	local subtotal = 0
 	for _, char in ipairs(list) do subtotal = subtotal + char.money end
 	if label and #list > 0 then
@@ -479,7 +477,7 @@ function GoldData.AddGroup(tooltip, filter, keys, myRealm, label)
 		local color = E:ClassColorObject(char.class)
 		if color then r, g, b = color.r, color.g, color.b end
 		local name = char.name
-		if filter == "all" and char.realm and char.realm ~= myRealm then name = name .. " - " .. char.realm end
+		if filter == "all" and char.realm then name = name .. " - " .. char.realm end
 		if char.current then name = name .. " *" end
 		tooltip:AddDoubleLine(name, CoinString(char.money), r, g, b, 1, 1, 1)
 	end
@@ -513,12 +511,11 @@ E:RegisterDataText("Gold", {
 		if filter ~= "current" and E.Characters and type(EldoUIDB) == "table" then
 			groups, ungrouped = E.Characters:GoldGroups(filter == "realm" and "realm" or "account")
 		end
-		local myRealm = E:ReadableRealmName()
 		local total = 0
 		for _, group in ipairs(groups) do
-			total = total + GoldData.AddGroup(tooltip, filter, group.keys, myRealm, group.label)
+			total = total + GoldData.AddGroup(tooltip, filter, group.keys, group.label)
 		end
-		total = total + GoldData.AddGroup(tooltip, filter, ungrouped, myRealm)
+		total = total + GoldData.AddGroup(tooltip, filter, ungrouped)
 		tooltip:AddLine(" ")
 		tooltip:AddDoubleLine(filter == "all" and L["All characters"] or L["Total"], CoinString(total), 1, 1, 1, 1, 1, 1)
 		if session.start then
@@ -698,7 +695,7 @@ local function HearthCooldown(id)
 	local start, duration = C_Container.GetItemCooldown(id)
 	if IsSecret(start) or IsSecret(duration) or not start or not duration then return nil end
 	if start == 0 or duration <= 1.5 then return 0 end
-	return math.max(0, start + duration - GetTime())
+	return math.max(0, E.CooldownLeft(start, duration))
 end
 
 local function FormatTime(seconds)
@@ -890,7 +887,8 @@ function M.GuildTooltip(tooltip)
 end
 
 E:RegisterDataText("Friends", {
-	events = { "FRIENDLIST_UPDATE", "BN_FRIEND_INFO_CHANGED" },
+	events = { "FRIENDLIST_UPDATE", "BN_FRIEND_INFO_CHANGED", "BN_FRIEND_ACCOUNT_ONLINE", "BN_FRIEND_ACCOUNT_OFFLINE",
+		"BN_FRIEND_LIST_SIZE_CHANGED" },
 	label = "Friends",
 	icon = "Interface\\FriendsFrame\\UI-Toast-FriendOnlineIcon",
 	text = function()
@@ -932,7 +930,9 @@ E:RegisterDataText("Profession", {
 	events = { "SKILL_LINES_CHANGED", "TRADE_SKILL_LIST_UPDATE" },
 	text = function()
 		if not GetProfessions then return "" end
-		local first = GetProfessions()
+		-- Either of the two main slots may be the empty one.
+		local first, second = GetProfessions()
+		first = first or second
 		if not first then return Label(L["No profession"]) end
 		local name, _, rank, maxRank = GetProfessionInfo(first)
 		return Label(name .. " ") .. Value(("%d/%d"):format(rank, maxRank))
@@ -941,13 +941,16 @@ E:RegisterDataText("Profession", {
 		if not GetProfessions then return end
 		-- Any slot may be empty, so walk all five instead of stopping at a gap.
 		local slots = { GetProfessions() }
+		local any = false
 		for slot = 1, 5 do
 			local index = slots[slot]
 			if index then
+				any = true
 				local name, _, rank, maxRank = GetProfessionInfo(index)
 				tooltip:AddDoubleLine(name, ("%d/%d"):format(rank, maxRank), 1, 1, 1, 1, 1, 1)
 			end
 		end
+		if not any then E.UIKit.TipText(tooltip, L["None learned"]) end
 	end,
 	-- The hint only shows when the game has the professions book to open.
 	hint = function() return ToggleProfessionsBook and { L["Click"], L["professions book"] } or nil end,
@@ -1017,7 +1020,6 @@ E:RegisterDataText("Reputation", {
 		if not faction then return Label(L["Reputation"]) end
 		local low, high, value = Plain(faction.currentReactionThreshold), Plain(faction.nextReactionThreshold), Plain(faction.currentStanding)
 		local name = faction.name
-		if E:Utf8Len(name) > 18 then name = E:Utf8Sub(name, 16) .. ".." end
 		local color = "|cffffffff"
 		local c = E:ReactionColorObject(faction.reaction)
 		if c then
@@ -1137,9 +1139,26 @@ do
 		local pvpType = C_PvP and C_PvP.GetZonePVPInfo and C_PvP.GetZonePVPInfo()
 		if pvpType == "sanctuary" then return E:TextHex("accent") end
 		if pvpType == "friendly" then return E:TextHex("good") end
-		if pvpType == "hostile" then return E:TextHex("bad") end
+		-- "arena": everyone may fight everyone; "combat": a PvP zone.
+		if pvpType == "hostile" or pvpType == "arena" or pvpType == "combat" then return E:TextHex("bad") end
 		if pvpType == "contested" then return E:TextHex("warn") end
 		return "|cffffffff"
+	end
+
+	-- The zone's PvP status in the game's own words, in the client's
+	-- language, without the brackets the game puts around them.
+	local STATUS = { sanctuary = "SANCTUARY_TERRITORY", arena = "FREE_FOR_ALL_TERRITORY", contested = "CONTESTED_TERRITORY",
+		combat = "COMBAT_ZONE", friendly = "FACTION_CONTROLLED_TERRITORY", hostile = "FACTION_CONTROLLED_TERRITORY" }
+	local function ZoneStatus()
+		if not (C_PvP and C_PvP.GetZonePVPInfo) then return nil end
+		local pvpType, _, faction = C_PvP.GetZonePVPInfo()
+		local text = STATUS[pvpType] and rawget(_G, STATUS[pvpType])
+		if type(text) ~= "string" then return nil end
+		if text:find("%s", 1, true) then
+			if type(faction) ~= "string" or faction == "" then return nil end
+			text = text:format(faction)
+		end
+		return text:match("^%((.*)%)$") or text
 	end
 
 	-- Coordinates are nil inside instances: then "--", never a guess.
@@ -1187,12 +1206,8 @@ do
 			E.UIKit.TipPair(tooltip, L["Zone"], GetRealZoneText() or "")
 			local sub = GetSubZoneText()
 			if sub and sub ~= "" then E.UIKit.TipPair(tooltip, L["Area"], sub) end
-			local pvpType, faction
-			if C_PvP and C_PvP.GetZonePVPInfo then
-				local _
-				pvpType, _, faction = C_PvP.GetZonePVPInfo()
-			end
-			if pvpType then E.UIKit.TipPair(tooltip, L["Status"], faction and (pvpType .. " (" .. faction .. ")") or pvpType) end
+			local status = ZoneStatus()
+			if status then E.UIKit.TipPair(tooltip, L["Status"], status) end
 			tooltip:AddLine(" ")
 			E:TooltipHint(tooltip, { L["Click"], L["world map"] }, { L["Shift-click"], L["insert your location into chat"] })
 		end,
@@ -1353,9 +1368,9 @@ E:RegisterDataText("ItemLevel", {
 	end,
 })
 
--- Played time: this session from the clock, totals from the last
--- TIME_PLAYED_MSG (which the game sends after /played or a click here).
-local sessionStart = GetTime()
+-- Played time: this session as the gold and XP rates count it (it goes on
+-- after a reload), totals from the last TIME_PLAYED_MSG (which the game sends
+-- after /played or a click here).
 local played = {}
 
 local function FormatDuration(seconds) return E:FormatDuration(seconds, "long") end
@@ -1365,10 +1380,10 @@ E:RegisterDataText("Played", {
 	interval = 30,
 	label = "Session",
 	text = function()
-		return Value(FormatDuration(GetTime() - sessionStart))
+		return Value(FormatDuration(E.PlayRates:Elapsed()))
 	end,
 	tooltip = function(tooltip)
-		E.UIKit.TipPair(tooltip, L["This session"], FormatDuration(GetTime() - sessionStart))
+		E.UIKit.TipPair(tooltip, L["This session"], FormatDuration(E.PlayRates:Elapsed()))
 		if played.total then
 			local since = GetTime() - played.at
 			E.UIKit.TipPair(tooltip, L["Total"], FormatDuration(played.total + since))
@@ -2016,13 +2031,16 @@ E:RegisterDataText("Quests", {
 				if type(info) == "table" and info.title and not info.isHeader and not info.isHidden then
 					shown = shown + 1
 					if shown <= 20 then
-						local right = info.isComplete and (GREEN .. L["done"] .. "|r") or (info.level and tostring(info.level) or "")
+						-- The quest's own record does not say whether it is done.
+						local done = E.PlainCall(log.IsComplete, info.questID) == true
+						local right = done and (GREEN .. L["done"] .. "|r") or (info.level and tostring(info.level) or "")
 						tooltip:AddDoubleLine(info.title, right, 1, 1, 1, 1, 1, 1)
 					end
 				end
 			end
 		end
 		if shown == 0 then E.UIKit.TipText(tooltip, L["Your quest log is empty."]) end
+		if shown > 20 then E.UIKit.TipText(tooltip, L["and %d more"]:format(shown - 20)) end
 		E:TooltipHint(tooltip, { L["Click"], L["quest log"] })
 	end,
 	-- A click on the block goes through the game's own quest log button (a secure
@@ -3146,7 +3164,6 @@ local function TickHolder(holder, elapsed)
 	holder.tick = (holder.tick or 0) + elapsed
 	if holder.tick >= 1 then
 		holder.tick = 0
-		if holder == M.bars[1] then M:CheckSecureOverlays() end
 		if holder.panelIndex then M:CheckAttach(holder) end
 		if holder.barIndex == 2 then M:CheckBarDock(holder) end
 	end
@@ -3154,8 +3171,15 @@ end
 
 -- Every tenth of a second while the module is on (E.Ticker, one tick for
 -- all bars and panels); a bar or panel that isn't shown waits.
+-- The secure buttons over the blocks lie on UIParent, so they are looked at
+-- whatever bar is shown: a bar that is hidden takes its buttons with it.
 local TICK_KEY = "InfoBar:holders"
 function M:TickHolders(elapsed)
+	self.overlayTick = (self.overlayTick or 0) + elapsed
+	if self.overlayTick >= 1 then
+		self.overlayTick = 0
+		self:CheckSecureOverlays()
+	end
 	for _, bar in ipairs(self.bars or {}) do
 		if bar:IsVisible() then TickHolder(bar, elapsed) end
 	end
@@ -3164,11 +3188,21 @@ function M:TickHolders(elapsed)
 	end
 end
 
+-- Blocks show the player: UNIT_* events for other units (a raid of 40) would
+-- redraw every block for nothing. Only who is online is asked of the group.
+function M.ListenTo(holder, event)
+	if event:find("^UNIT_") and event ~= "UNIT_CONNECTION" then
+		pcall(holder.RegisterUnitEvent, holder, event, "player")
+	else
+		pcall(holder.RegisterEvent, holder, event)
+	end
+end
+
 local function SetupHolder(holder)
 	holder.isHolder = true
 	holder.buttons = {}
 	EnableDrag(holder)
-	holder:SetScript("OnEvent", function(_, event)
+	local function OnEvent(_, event)
 		if holder.dashboard then
 			holder.dashDirty = true
 			return
@@ -3179,6 +3213,11 @@ local function SetupHolder(holder)
 				UpdateButton(button)
 			end
 		end
+	end
+	holder:SetScript("OnEvent", function(_, event)
+		-- UnitLevel still gives the old level while this event runs.
+		if event == "PLAYER_LEVEL_UP" then C_Timer.After(0, function() OnEvent(nil, event) end) end
+		OnEvent(nil, event)
 	end)
 end
 
@@ -3270,13 +3309,7 @@ local function BindButton(holder, button, name, definition, fontSize, events)
 	for _, event in ipairs(definition.events or {}) do
 		if not events[event] then
 			events[event] = true
-			-- Datatexts only show the player: UNIT_* events for other units
-			-- (a raid of 40) would redraw every block for nothing.
-			if event:find("^UNIT_") then
-				pcall(holder.RegisterUnitEvent, holder, event, "player")
-			else
-				pcall(holder.RegisterEvent, holder, event)
-			end
+			M.ListenTo(holder, event)
 		end
 	end
 end
@@ -4420,11 +4453,7 @@ function M:BuildDashboard(panel, db, width)
 			for _, event in ipairs(definition.events or {}) do
 				if not events[event] then
 					events[event] = true
-					if event:find("^UNIT_") then
-						pcall(panel.RegisterUnitEvent, panel, event, "player")
-					else
-						pcall(panel.RegisterEvent, panel, event)
-					end
+					M.ListenTo(panel, event)
 				end
 			end
 		end
@@ -4570,6 +4599,8 @@ M.UsesDataText = UsesDataText
 
 function M:RefreshDataText(key)
 	for _, holder in ipairs(AllHolders()) do
+		-- A dashboard draws its blocks as rows, not with the buttons.
+		if holder.dashboard and tContains(holder.dashboard.names, key) then holder.dashDirty = true end
 		for _, button in ipairs(holder.buttons) do
 			if (button:IsShown() or button.fitHidden) and button.dataName == key then UpdateButton(button) end
 		end
@@ -4738,6 +4769,15 @@ function M:OnEnable()
 	MigrateSettings(self.db)
 	self:Rebuild()
 	TrackMoney()
+	-- The game sends no event when the player picks a currency to watch.
+	if not self.currencyWatch and C_CurrencyInfo then
+		self.currencyWatch = true
+		for _, name in ipairs({ "SetCurrencyBackpack", "SetCurrencyBackpackByID" }) do
+			if type(C_CurrencyInfo[name]) == "function" then
+				hooksecurefunc(C_CurrencyInfo, name, function() if M.active then M:RefreshDataText("Currencies") end end)
+			end
+		end
+	end
 	self:RegisterEvent("PLAYER_MONEY", TrackMoney)
 	self:RegisterEvent("PLAYER_REGEN_DISABLED", function() M:OnCombat(true) end)
 	self:RegisterEvent("PLAYER_REGEN_ENABLED", function() M:OnCombat(false) end)
@@ -4753,6 +4793,13 @@ function M:OnEnable()
 	self:RegisterEvent("TIME_PLAYED_MSG", function(_, _, total, level)
 		if Plain(total) and Plain(level) then
 			played.total, played.level, played.at = total, level, GetTime()
+		end
+	end)
+	-- A new level starts its time at zero; the total goes on.
+	self:RegisterEvent("PLAYER_LEVEL_UP", function()
+		if played.total then
+			local now = GetTime()
+			played.total, played.level, played.at = played.total + now - played.at, 0, now
 		end
 	end)
 	self:WatchBrokers()
@@ -4775,6 +4822,12 @@ function M:OnEnable()
 				M:SyncHearthOverlay()
 			end)
 		end
+	end
+	-- A bar or panel hidden with a right-click takes its secure buttons
+	-- along at once, and they come back with it.
+	if not self.hideWatch then
+		self.hideWatch = true
+		E:RegisterHideListener(function() if M.active then M:SyncSecureOverlays() end end)
 	end
 	-- Refresh everything once the world has loaded (guild, friends, bags).
 	C_Timer.After(2, function() if self.active then self:Rebuild() end end)
@@ -4809,6 +4862,7 @@ function M:OnDisable()
 	self:UnregisterEvent("PLAYER_REGEN_DISABLED")
 	self:UnregisterEvent("PLAYER_REGEN_ENABLED")
 	self:UnregisterEvent("TIME_PLAYED_MSG")
+	self:UnregisterEvent("PLAYER_LEVEL_UP")
 	self:UnregisterEvent("ZONE_CHANGED_NEW_AREA")
 	StopBarDrag()
 	E:RunOutOfCombat(function()

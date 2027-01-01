@@ -274,13 +274,14 @@ function M:Check(body)
 				local head = "/" .. (trimmed:match("^/(%S+)") or "")
 				local tail = trimmed:sub(#head + 1)
 				tail = tail:gsub("%[(.-)%]", function(inside) return Hex("secondary") .. "[" .. inside .. "]|r" end)
+				-- The player's own text goes back in as it is: a "%" in it means
+				-- nothing to gsub when a function gives the replacement.
+				local function Warn(text) return Hex("warn") .. text .. "|r" end
 				for _, name in ipairs(badNames) do
-					local plain = name:gsub("%p", "%%%0")
-					tail = tail:gsub(plain, Hex("warn") .. name .. "|r", 1)
+					tail = tail:gsub(name:gsub("%p", "%%%0"), Warn, 1)
 				end
 				for _, text in ipairs(rankTexts) do
-					local plain = text:gsub("%p", "%%%0")
-					tail = tail:gsub(plain, Hex("warn") .. text .. "|r", 1)
+					tail = tail:gsub(text:gsub("%p", "%%%0"), Warn, 1)
 				end
 				if opens ~= closes or nested then
 					shown = Hex("bad") .. trimmed .. "|r"

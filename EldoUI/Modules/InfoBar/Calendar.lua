@@ -54,6 +54,20 @@ function Cal.Readable()
 	return not (E.CommRestricted and E:CommRestricted())
 end
 
+-- The game sends the month's events only once something asks for them: its
+-- own calendar window does, when it opens. This asks without a window, once
+-- per session; the answer comes with CALENDAR_UPDATE_EVENT_LIST.
+function Cal.Request()
+	if Cal.requested or not (M.active and Cal.Readable()) then return end
+	Cal.requested = true
+	local window = rawget(_G, "CalendarFrame")
+	if not (window and window:IsShown()) then Call(Api("OpenCalendar")) end
+end
+
+function Cal:Enable()
+	C_Timer.After(5, Cal.Request)
+end
+
 function Cal.PendingInvites()
 	if not Cal.Readable() then return 0 end
 	local count = Call(Api("GetNumPendingInvites"))
@@ -143,6 +157,7 @@ end
 
 -- The calendar lines of the Time and Date tooltips.
 function Cal.AddLines(tooltip)
+	Cal.Request() -- still in combat right after the login
 	local Kit = E.UIKit
 	local invites = Cal.PendingInvites()
 	local events, more = Cal.TodayEvents()
@@ -164,6 +179,7 @@ end
 
 -- The line for the Guild tooltip.
 function Cal.AddGuildLine(tooltip)
+	Cal.Request()
 	local title, when = Cal.NextGuildEvent()
 	if title then E.UIKit.TipPair(tooltip, L["Next guild event"], title .. "  " .. when) end
 end
@@ -178,6 +194,8 @@ end
 function Cal.Hint(tooltip)
 	if not Cal.Disabled() then E:TooltipHint(tooltip, { L["Click"], L["calendar"] }) end
 end
+
+M:AddExtra(Cal)
 
 for _, name in ipairs({ "Time", "Date" }) do
 	local def = E.dataTexts[name]

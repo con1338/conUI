@@ -327,6 +327,13 @@ local function SameRealm(record, me)
 end
 C.SameRealm = SameRealm
 
+-- The realm to name beside a character, nil for one on yours. On Forever
+-- that is the ruleset: the realm's own name there is a code.
+function C.RealmLabel(record)
+	if SameRealm(record, C:Me()) then return nil end
+	return RealmOf(record) or "?"
+end
+
 -- Records from before realmKey (older Bags caches) on this realm get the
 -- current realm key once, so "This realm" scopes, the Mail address book,
 -- the Gold datatext and recipe owners list them again.
@@ -1073,7 +1080,7 @@ function Scan.itemCooldowns()
 			if type(start) == "number" and type(duration) == "number" and start > 0 and duration > 2 then
 				local old = me.cooldowns[key]
 				me.cooldowns[key] = {
-					readyAt = now + math.floor(start + duration - clock + 0.5),
+					readyAt = now + math.floor(E.CooldownLeft(start, duration, clock) + 0.5),
 					name = ItemName(item.id) or (type(old) == "table" and old.name) or nil,
 					prof = ProfessionName(item.prof) or (type(old) == "table" and old.prof) or nil,
 				}

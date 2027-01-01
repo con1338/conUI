@@ -340,12 +340,19 @@ local function Switches()
 end
 
 do
-	-- Off (the default): fishing leaves the switches alone.
+	-- Off (the default): fishing leaves the switches alone without the louder
+	-- splash, and with it only makes sure that the splash can be heard.
 	NewWorld()
-	local _, M = Start()
+	local _, M = Start({ soundBoost = false })
 	FishingOn(M)
-	Check(Switches() == "110111011", "with the option off the switches stay: " .. Switches())
+	Check(Switches() == "110111011", "with both options off the switches stay: " .. Switches())
 	FishingOff(M)
+	NewWorld({ Sound_EnableSFX = "0" })
+	_, M = Start()
+	FishingOn(M)
+	Check(Switches() == "111111011", "louder splash: effects and the sound in the background come on, nothing goes off: " .. Switches())
+	FishingOff(M)
+	Check(Switches() == "100111011", "louder splash: the player's own switches are back: " .. Switches())
 end
 
 do
@@ -389,8 +396,9 @@ do
 	Check(Switches() == "111000000", "option on while fishing: the other sound goes off: " .. Switches())
 	M.db.onlySplash = false
 	M:OnProfileChanged()
-	Check(Switches() == "110111011", "option off while fishing: the switches are back: " .. Switches())
+	Check(Switches() == "111111011", "option off while fishing: the other sound is back: " .. Switches())
 	FishingOff(M)
+	Check(Switches() == "110111011", "and all of the player's own switches after: " .. Switches())
 end
 
 do

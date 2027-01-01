@@ -198,6 +198,8 @@ check_tests() {
 	lua5.1 tools/farming/test_farm_bar.lua || bad+=("$name")
 	name="Small fixes from EldoUI 0.7.4005 to 0.8.0003"; step "$name"
 	lua5.1 tools/qol/test_eldoui_080_fixes.lua || bad+=("$name")
+	name="Small fixes from EldoUI 0.8.0004 to 0.8.2000"; step "$name"
+	lua5.1 tools/qol/test_eldoui_082_fixes.lua || bad+=("$name")
 	name="Loot filter: clams open by themselves, listed items stay behind"; step "$name"
 	lua5.1 tools/loot/test_loot_filter.lua || bad+=("$name")
 	name="conUI name: prose is renamed, names stay"; step "$name"
