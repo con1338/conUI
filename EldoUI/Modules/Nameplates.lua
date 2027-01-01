@@ -569,10 +569,13 @@ local THREAT_COLORS = {
 	lead = { [0] = "good", [1] = "transition", [2] = "transition", [3] = "bad" },
 }
 
--- The player's role: group role, else the spec's role.
+-- The player's role: group role, else what the talents are for, else the
+-- role the game gives the class.
 local function PlayerRole()
 	local role = Query(UnitGroupRolesAssigned, "player")
 	if role and role ~= "NONE" then return role end
+	role = E:TalentRole()
+	if role then return role == "tank" and "TANK" or role == "healer" and "HEALER" or "DAMAGER" end
 	local specInfo = C_SpecializationInfo
 	if specInfo and specInfo.GetSpecialization and specInfo.GetSpecializationInfo then
 		local spec = Query(specInfo.GetSpecialization)
@@ -2175,13 +2178,12 @@ end
 -- Facts that are the same for every plate during one evaluation pass.
 local function FilterContext()
 	local inside, instance = InInstance()
-	local specInfo = C_SpecializationInfo
 	return {
 		combat = InCombatLockdown() or Query(UnitAffectingCombat, "player") and true or false,
 		inside = inside,
 		instance = inside and (instance or "unknown") or "none",
 		role = PlayerRole(),
-		spec = specInfo and Query(specInfo.GetSpecialization),
+		spec = E:TalentGroup(),
 		target = PlateFor("target"),
 		focus = PlateFor("focus"),
 		hover = hoverPlate,
@@ -3698,7 +3700,8 @@ local UNIT_EVENTS = {
 	-- UNIT_HEAL_PREDICTION: below.
 	UNIT_POWER_FREQUENT = UpdatePower,
 	UNIT_MAXPOWER = UpdatePower,
-	UNIT_NAME_UPDATE = function(plate) UpdateName(plate); UpdateTitle(plate) end,
+	-- A name can arrive after the plate: the style rules by name look again.
+	UNIT_NAME_UPDATE = function(plate) UpdateName(plate); UpdateTitle(plate); Refilter(plate) end,
 	UNIT_LEVEL = function(plate) UpdateColor(plate); Refilter(plate) end,
 	UNIT_CLASSIFICATION_CHANGED = function(plate) UpdateColor(plate); UpdateIcons(plate); Refilter(plate) end,
 	UNIT_FACTION = ReAdd,
@@ -3917,6 +3920,7 @@ end
 -- "Enemy plates only in combat" (Hide switch): the CVar flips right when
 -- combat starts (before lockdown) and after it ends.
 local function CombatOnlyEnemies(inCombat)
+	M.combatSeen = true
 	if not (db.cvars.enemiesInCombatOnly and Allowed("hide")) then return end
 	SetPlateCVar("nameplateShowEnemies", inCombat and "1" or "0")
 end
@@ -4113,7 +4117,11 @@ function M:ApplyCVars()
 				if entry.key == "showFriendlyPlayers" and place.friends ~= "KEEP" then value = place.friends end
 			end
 			if entry.key == "showEnemies" and hide and cvars.enemiesInCombatOnly then
-				value = InCombatLockdown() and "ON" or "OFF"
+				-- After a reload in a fight the lockdown can come late, so until
+				-- the first fight starts or ends the game's combat flag counts
+				-- too. Later it doesn't: it can outlast the end of a fight.
+				local fighting = InCombatLockdown() or (not self.combatSeen and Query(UnitAffectingCombat, "player"))
+				value = fighting and "ON" or "OFF"
 			end
 			TriState(value, entry.cvar)
 		end

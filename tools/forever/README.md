@@ -325,6 +325,9 @@ noch in keiner Datei stehen. Scheitert ein Generator an dem Build oder warnt er,
   nachgezogen, mit dem Build als Quelle; so bei 1.60.1.71309 zwei Kochrezepte, bei 1.60.1.71427 179 Rezepte und bei
   1.60.1.71542 26 Alchemierezepte
   (siehe „Stand“).
+- `EldoUI/Data/RecipeChanges.lua` (Rezepte, die Forever einem anderen Beruf gegeben, mit neuen Rezeptitems versehen
+  oder gestrichen hat) wird ebenfalls von Hand gepflegt, aus `SkillLineAbility`, `SpellName`, `SpellReagents`,
+  `SpellEffect`, `ItemEffect` und `ItemSparse`.
 - Die Loot-Daten (`EldoUI_LootData`) haben seit Stufe 3 einen eigenen Generator, `tools/lootdata/generate.py`
   ([`tools/lootdata/README.md`](../lootdata/README.md)). Sie sind Classic-Werte aus cmangos/classic-db; ein
   Forever-Build ändert sie nicht. Was Forever an einem Item ändert, steht in `EldoUI/Data/ItemOverlay.lua`
@@ -339,8 +342,9 @@ noch in keiner Datei stehen. Scheitert ein Generator an dem Build oder warnt er,
 - Der Wächter vergleicht vom Interface-Code Funktionen und globale Namen, aber keine Felder von Rahmen
   (`parentKey`, `self.x = …`). Beim Vergleich des Testclients 1.60.2 (Build 71567) mit 1.60.1.71619 fehlte deshalb
   der Bank-Skin in seiner Liste; solche Felder zeigt nur ein Blick in Blizzards Fenster, die conUI anfasst.
-  `tools/forever/test_client_layouts.lua` prüft die vier Stellen, die 1.60.2 umbaut (Gruppensuche, Flugfenster,
-  Bank, Fehlertexte), mit beiden Clients (`1.60.1` oder `1.60.2` als Argument).
+  `tools/forever/test_client_layouts.lua` prüft die Stellen, die 1.60.2 umbaut, mit beiden Clients (`1.60.1` oder
+  `1.60.2` als Argument): Gruppensuche, Flugfenster, Bank, Fehlertexte, den Rand um die Minikarte und ihren
+  Event-Knopf, die Stufe auf der Vermächtnis-Seite und die Klasse in Hardcore-Todesmeldungen.
 - Eine neue Datendatei oder ein neuer Hook braucht keine Pflege: `refs.py` liest Code und Daten bei jedem Lauf neu.
   Ein neuer *Typ* von Datendatei gehört in `DATA` in `refs.py`, eine neue Tabelle in `TABLES` in
   `watch_forever.py`. Ein Test prüft, dass jede Datei aus `DATA` existiert.

@@ -256,8 +256,7 @@ local function KnownFull(unit)
 end
 
 local function Dead(unit)
-	local dead = UnitIsDeadOrGhost(unit)
-	return Plain(dead) and dead
+	return E.UnitDead(unit, true)
 end
 
 E:RegisterTag("health:current", function(unit) return Short(UnitHealth(unit)) end, HEALTH_EVENTS,
@@ -530,7 +529,7 @@ local function StatusText(unit, withTimer)
 		return withTimer and Format("%s %s", PLAYER_OFFLINE or "Offline", Clock(offTime)) or (PLAYER_OFFLINE or "Offline")
 	end
 	if Flag(UnitIsGhost, unit) then return "Ghost" end
-	if Flag(UnitIsDead, unit) then return DEAD or "Dead" end
+	if E.UnitDead(unit) then return DEAD or "Dead" end
 	local afk = Flag(UnitIsAFK, unit)
 	local afkTime = Since(unit, "afk", afk)
 	if afk then return withTimer and Format("%s %s", "AFK", Clock(afkTime)) or "AFK" end
@@ -547,7 +546,7 @@ E:RegisterTag("status:timer", function(unit) return StatusText(unit, true) end, 
 	{ category = "Status", timer = 1, desc = "Like [status], with how long the unit has been AFK, DND or offline since EldoUI saw it change (3:12)." })
 E:RegisterTag("dead", function(unit)
 	if Flag(UnitIsGhost, unit) then return "Ghost" end
-	if Flag(UnitIsDead, unit) then return DEAD or "Dead" end
+	if E.UnitDead(unit) then return DEAD or "Dead" end
 	return ""
 end, "UNIT_HEALTH UNIT_FLAGS", { category = "Status", desc = "Dead or Ghost; empty while alive." })
 E:RegisterTag("resting", function(unit)

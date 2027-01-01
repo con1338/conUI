@@ -137,23 +137,12 @@ local function SpecKey()
 	return ("%s-%d"):format(class or "UNKNOWN", specID)
 end
 
--- The same class and specialization in the player's words: the game's
--- localized names ("Warrior", "Arms Warrior"), never the key above.
+-- The key above in the player's words, never the key itself: the class. On
+-- Forever the one specialization of a class has the class's own name, and a
+-- layout is for the class, whatever its talents.
 local function SpecLabel()
-	local className = UnitClass("player")
-	if type(className) ~= "string" or (issecretvalue and issecretvalue(className)) then className = nil end
-	local spec = C_SpecializationInfo
-	if className and spec and type(spec.GetSpecialization) == "function" and type(spec.GetSpecializationInfo) == "function" then
-		local ok, index = pcall(spec.GetSpecialization)
-		if ok and type(index) == "number" and not (issecretvalue and issecretvalue(index)) and index > 0 then
-			local okInfo, id, specName = pcall(spec.GetSpecializationInfo, index)
-			if okInfo and type(id) == "number" and id > 0 and type(specName) == "string"
-				and not (issecretvalue and issecretvalue(specName)) and specName ~= "" then
-				return ("%s %s"):format(specName, className)
-			end
-		end
-	end
-	return className or L["your class"]
+	local className = E.Plain((UnitClass("player")))
+	return type(className) == "string" and className or L["your class"]
 end
 
 E:RegisterAddonSetup("CooldownManager", {

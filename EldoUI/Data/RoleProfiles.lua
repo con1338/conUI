@@ -442,6 +442,20 @@ E.roleClassDamage = {
 	HUNTER = "ranged", MAGE = "ranged", WARLOCK = "ranged", PRIEST = "ranged",
 }
 
+-- What each talent tree is for, from the left (E:TalentRole). Feral reads
+-- as melee; E:DetectRole makes it a tank when the group says so.
+E.roleTalentTrees = {
+	WARRIOR = { "melee", "melee", "tank" },
+	PALADIN = { "healer", "tank", "melee" },
+	HUNTER = { "ranged", "ranged", "ranged" },
+	ROGUE = { "melee", "melee", "melee" },
+	PRIEST = { "healer", "healer", "ranged" },
+	SHAMAN = { "ranged", "melee", "healer" },
+	MAGE = { "ranged", "ranged", "ranged" },
+	WARLOCK = { "ranged", "ranged", "ranged" },
+	DRUID = { "ranged", "melee", "healer" },
+}
+
 -- Current family versions keep the role placements their family offers.
 for _, slot in ipairs(E.layoutFamilies or {}) do
 	local key = E:FamilyLayoutKey(slot.key)

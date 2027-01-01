@@ -703,7 +703,7 @@ local function NewCraft(spellID, facts)
 	end
 	if craft.result ~= 0 and craft.count == 0 then return end
 	if craft.result == 0 and craft.count ~= 0 then return end
-	craft.learnConfirmed = true
+	craft.learnConfirmed = facts.rankEstimated ~= true
 	craft.yellow, craft.grey = CraftNumber(facts.yellow, 0), CraftNumber(facts.grey, 0)
 	if not (craft.yellow and craft.grey and craft.grey > 0 and craft.yellow <= craft.grey) then return end
 	if facts.acquire then
@@ -740,6 +740,7 @@ local function NewCraft(spellID, facts)
 end
 
 local function DecodeCraft(spellID)
+	if E.goneCrafts and E.goneCrafts[spellID] then return end
 	local packed = LD and LD.crafts and LD.crafts[spellID]
 	local hotfix = E.foreverData and E.foreverData.crafts and E.foreverData.crafts[spellID]
 	if type(packed) ~= "string" then return NewCraft(spellID, hotfix) end
@@ -790,6 +791,7 @@ local function DecodeCraft(spellID)
 		if yellow and grey and grey > 0 and yellow <= grey then
 			craft.yellow, craft.grey = yellow, grey
 		end
+		if type(hotfix.recipeItems) == "table" and #hotfix.recipeItems > 0 then craft.recipes = CopyTable(hotfix.recipeItems) end
 	end
 	return craft
 end
@@ -819,6 +821,16 @@ function LG:ForeverCraftIndex()
 	local index = { spells = {}, outputs = {}, recipes = {} }
 	local packed = LD and LD.crafts
 	local facts = E.foreverData and E.foreverData.crafts
+	local function AddRecipes(spellID, items)
+		for _, itemID in ipairs(items) do
+			local previous = index.recipes[itemID]
+			if previous == nil then
+				index.recipes[itemID] = spellID
+			elseif previous ~= spellID then
+				index.recipes[itemID] = false
+			end
+		end
+	end
 	for spellID, row in pairs(facts or {}) do
 		-- Complete replacements for existing recipes belong to the packed catalog.
 		if type(row) == "table" and not row.reagentsComplete and not (packed and packed[spellID]) then
@@ -830,15 +842,12 @@ function LG:ForeverCraftIndex()
 					outputs[craft.result] = outputs[craft.result] or {}
 					table.insert(outputs[craft.result], spellID)
 				end
-				for _, itemID in ipairs(craft.recipes) do
-					local previous = index.recipes[itemID]
-					if previous == nil then
-						index.recipes[itemID] = spellID
-					elseif previous ~= spellID then
-						index.recipes[itemID] = false
-					end
-				end
+				AddRecipes(spellID, craft.recipes)
 			end
+		elseif type(row) == "table" and type(row.recipeItems) == "table" then
+			-- A new recipe item for a recipe of the packed catalog.
+			local craft = self:Craft(spellID)
+			if craft then AddRecipes(spellID, craft.recipes) end
 		end
 	end
 	for _, spells in pairs(index.outputs) do table.sort(spells) end
@@ -1084,7 +1093,7 @@ local function BuildSources(itemID)
 			if letter == "q" or letter == "c" then
 				list[#list + 1] = { kind = letter == "q" and "quest" or "choice", id = number, event = LG:EventFor("quest", number) }
 				if listedQuests then listedQuests[number] = true end
-			elseif letter == "k" then
+			elseif letter == "k" and not (E.goneCrafts and E.goneCrafts[number]) then
 				list[#list + 1] = CraftedSource(number, LG:Craft(number))
 				if listedCrafts then listedCrafts[number] = true end
 			elseif letter == "t" then

@@ -10,13 +10,21 @@ The in-game **What's New** page (`/eui whatsnew`) shows the highlights of each v
 
 #### Improved
 
-- Ready for WoW: Forever 1.60.2, going by the test client's interface code; on 1.60.1 nothing changes. That client rebuilds four of the game's windows conUI adds to, and conUI now knows both versions: the group finder's rows are still dimmed by your filters and keep their age, lockout and Player Notes marks, the taxi window still shows the flight times you learned and keeps its map and title in the EldoUI look, Blizzard's bank window keeps the EldoUI look with its new paged slots, and error messages the game hides on its own stay hidden after you turn conUI's error filter off.
+- Ready for WoW: Forever 1.60.2, going by the test client's interface code; on 1.60.1 nothing changes. That client rebuilds four of the game's windows conUI adds to, and conUI now knows both versions: the group finder's rows are still dimmed by your filters and keep their age, lockout and Player Notes marks, the taxi window still shows the flight times you learned and keeps its map and title in the EldoUI look, Blizzard's bank window keeps the EldoUI look with its new paged slots, and error messages the game hides on its own stay hidden after you turn conUI's error filter off. The minimap's map keeps its gap around the picture, the event button on it its size and place, the Legacy page its level, and the class of the dead in hardcore death messages is read again.
 
 #### Fixed
 
 - A conUI window you open again while it still closes stays open: the windows of the modules and tools, the Loot Guide, the bag and bank windows, the minimap's button bin and the AFK screen. Before, a second press of the key in that moment or the next vendor right after the last let it vanish. A window you closed just before a fight no longer comes back after it.
 - What your group shares finds its sender when names have a surname, as on Forever: party members' quest progress and requests in Party Quests, durability and resistances in the Ready Check Report, other shamans' totems, ankhs and cooldowns, and blessing plans from other paladins. A sender the game names with the surname was not recognized before. Of two members with the same first name each keeps their own in Party Quests and the Ready Check Report. The leader's note that instances were reset finds its sender too, and a chat line with your own surname counts as yours.
 - Finder: "Turn off" for a module asks for the reload it needs, as /eui <module> off does.
+- Friend requests from the whisper window and from Recently grouped go the way the game's own Add Friend window takes: a friend request on WoW: Forever, the old friends list elsewhere. conUI says what it asked the game for; before, it named a player your friend who was not.
+- Characters on another ruleset are named by it ("Hardcore") in the bag window, in item tooltips and in the gold tooltip, not by the code WoW: Forever gives its realms.
+- Cooldowns of your characters' items and your Hearthstone show the right time when your computer has been on for weeks; they could come out 49 days too long.
+- Quests: one that flags you for PvP is no longer accepted by itself. Its window stays open, and the game's Accept button asks.
+- Macros: a line with a "%" in a spell's name no longer breaks the check in the macro window.
+- Fishing: the best lure also knows Camper's Lure and "Secret" Bait. Louder splash turns on the sound effects too, also while the game is in the background, and puts your own settings back after; a game you muted stays silent.
+- The XP food reminder stays quiet under three more XP bonuses (Winds of Inspiration, Well-Rested, Adventure Awaits), and the XP bar names them.
+- Trivia: answers that are wrong in WoW: Forever are corrected or gone, such as the profession that makes healing potions.
 - Farming bar: gold, items and XP no longer end in "..."; what does not fit goes on another row and the bar grows with it. Its box shows in move mode's Combat mode. A session paused because you were away goes on when you log in or reload and are back.
 
 ### Action bars
@@ -25,11 +33,46 @@ The in-game **What's New** page (`/eui whatsnew`) shows the highlights of each v
 
 - An icon that is gray for its cooldown gets its color back when the cooldown runs out, on the action bars and in the cooldown rows; before, it could stay gray until something else happened.
 - The bag bar keeps its place when you open a vendor or hold an item on the cursor, which makes Blizzard's bar open and close.
+- Icons fill their buttons again in the flat look. The game's round mask, its place for the cooldown and for the highlights came back each time a button showed another action.
+- The micro menu's box in move mode is as large as the menu, also with another menu size in Edit Mode.
+
+### Unit frames
+
+#### Fixed
+
+- Buffs and debuffs: "Yours first" can be turned off for real, and the row then follows the sort order alone. It is off on most rows to begin with, where your own still came first. There the order can change, and in a full row that shows everyone's auras your own can drop out; turn "Yours first" on to keep them at the front. With it on, a plain row (one filter, not reversed, not sorted by importance) leaves the order to the game: a buff whose caster the game doesn't know no longer shows twice, and your pet's auras stand among the others.
+- A name set to Left or Right stands at that end of the health bar; short names stood closer to the middle.
+- The pet's happiness icon sits on the pet's health bar and no longer covers the frames beside it. In the Classic style, whose bar is too thin for it, it stays beside the frame.
+- Classic style and Vanilla Original layout: the target's buffs and debuffs are under the frame, as on the game's original one. In that layout they went past the top of the screen with every style; choosing it puts both rows there, and the next layout puts them above the frame again. In a saved profile they move once: a row you placed yourself stays, with the Classic style also one you resized, and in the layout both stay if you moved the target frame.
+- A hunter who feigns death is no longer shown as dead on unit and group frames.
+- Searching the options no longer changes the effects preset of the unit you edit.
+- Aura filters: the flag "Cast by you or your pet" is now called "Cast by a player", for the game means every player's auras by it.
+
+### Group frames
+
+#### Fixed
+
+- When someone leaves and the next member moves up, the frame shows the new member's buffs and debuffs at once. The mark for a missing buff no longer shows on members who are out of sight.
+
+### Nameplates
+
+#### Fixed
+
+- Style rules by "Your role" follow your talents when you have no group role, rules by "Your talent group" compare the one in use, and rules by name also reach a unit whose name arrives a moment late. With "Enemy plates only in combat" the plates stay when you reload during a fight.
+
+### Click casting
+
+#### Fixed
+
+- A binding with a lower spell rank keeps that rank, typed or dragged; it was saved as the highest one. Target and Open menu work on a click with a modifier key and on the middle and side mouse buttons.
 
 ### Bags and loot
 
 #### Fixed
 
+- Vendors: a repair from the guild bank says what the bank paid and what came from your own gold. Your daily limit and what the bank holds count; what it does not pay is repaired with your own gold.
+- Vendors: a bag you set to "Ignore for selling junk" in the game's bag menu keeps its gray items when conUI sells them, and they carry no junk mark.
+- Items the game never lets you disenchant have no disenchant value any more, in tooltips, in the auction window and in gold farming. The list follows the game's own tables (1619 items, 42 more than before, such as the Gilded Blademaster's set and the Premier rank seals).
 - Loot rolls: with the roll spot low on the screen every bar is shown; the list moves up by what is missing (down when it grows upward) instead of cutting bars off. When the same item drops from two corpses, each bar takes the winner of the roll that started with it; before, it could show the other one's.
 - Mail, Open all with full bags: letters whose items don't fit stay, gold and items that go on a stack you carry still come out, and the last line says that your bags are full. With more letters than the mailbox shows at once it waits for the next ones and goes on by itself.
 
@@ -37,14 +80,54 @@ The in-game **What's New** page (`/eui whatsnew`) shows the highlights of each v
 
 #### Fixed
 
+- Guides (Eldostar): the arrow points at the right spot in Mulgore, the Eastern Plaguelands, the Redridge Mountains and Stormwind City. WoW: Forever shows a larger piece of the world on these four maps, which put it up to about 430 yards off.
+- Gathering: a mailbox, herb or chest you pointed at before fishing is no longer saved as a fishing pool.
 - The minimap's button bin leaves a button alone that another addon has gathered in its own bin, also when that addon takes it later.
 - Map Notes: the button on the world map steps clear of all buttons other addons place in that corner, also of wide ones.
+
+### Info Bar
+
+#### Fixed
+
+- A bar or panel you hide takes its click areas along. They stayed where the blocks had been and caught clicks there.
+- Blocks are up to date at once when a friend or a group member comes online, when you reach a new level, and when you pick other currencies to watch. The Played block's session goes on after a reload, as the gold and XP rates do, and a new level starts its time at zero.
+- The Quests tooltip marks finished quests and says how many more there are past 20; the Zone tooltip gives the PvP status in the game's words, and free-for-all areas and PvP zones have the hostile color; the Profession block shows your second profession when the first place is empty; the Reputation block shows the faction's whole name; each tooltip has its title once.
+- Today's calendar events, open invites and the next guild event show without opening the calendar first.
+
+### Chat
+
+#### Fixed
+
+- A web address that ends in a bracket ("wiki/Mage_(class)") is a link as a whole. The right chat window's box leaves move mode when you turn that window off.
+
+### Setup and profiles
+
+#### Fixed
+
+- The Modules step starts with what your role and class switched on, and those modules stay on when you go on. "Keep my layout" and Back also bring back the skin. The Layout step's map shows both orbs, and pages no longer lie on top of each other.
+- A style you keep while you take another layout gets the sizes and colors it has in that layout; what you changed yourself stays. Before, it kept those of the old one.
+- The reminder to finish the setup waits until the other conUI windows are closed.
+- UI amount: every module now belongs to a level or to those no level switches, and Moderate is what a new profile has. Essential now also turns off Upgrades, Cast Tooltips and Mob Abilities, Quest Marks, World Buffs, Zone Info, Zone Quests, Map Notes and Transport Maps. If you picked Essential before, the page says "Custom" until you pick it again.
+- Fanfare: picking a style no longer empties the built-in moments, and moments that had lost their names and sounds get them back.
+- Click casting: a spell is suggested for one click only; a low level character got its only heal twice.
+
+### Windows and skins
+
+#### Fixed
+
+- A window that closes while you drag or resize it lets go of the cursor; before, it stuck to it the next time it opened.
+- The vendor, mail, auction and trade windows keep their place when you change their size with the mouse wheel or the screen is too small for them.
+- Long menus end at a whole row and open at the entry that is picked.
+- Large text: tabs, input boxes and cards grow with it, and so do the setup steps, the restock list, the mail log, the consumables picker, the blessing plan, the raid loot window, click casting, Quickdraw and the auction window's lists. So do the rare card and the summon prompt, which also makes room for a long name.
+- Options: page descriptions have up to three lines, the version line wraps, and the previews of the dashboard, the flight view and the encounter timeline show everything. Looking at the flight view's preview no longer keeps the options window open in combat.
 
 ### Layouts and move mode
 
 #### Fixed
 
 - Close Combat layout: action bar 7 stays clear of the consumables bar above it at every UI scale. With the pixel-perfect scale the two touched at 1920x1200 and overlapped at 1920x1080. A bar you moved yourself stays where it is.
+- In eleven layouts frames that lay over the target's debuffs or over each other have a spot of their own: target of target, totem bar, cooldown rows, class resource, pet, Feed Pet button, counters, focus, focus target and boss frames, and, where the layout has room, the threat meter, the combat timer and the consumables bar. Frames you never moved take the new spots at once, frames you placed stay.
+- Move mode: no boxes for the power orb, the combat timer, the threat meter, the swing bars and the bag bar while they are not in use. The names of boxes that sit close together no longer cover each other.
 
 ### Loot Guide
 
@@ -54,17 +137,39 @@ The in-game **What's New** page (`/eui whatsnew`) shows the highlights of each v
 
 #### Fixed
 
+- Best in Slot: the list for a slot leaves out test items and others nothing gives, unless you have one or saw it drop or on sale.
+- Crafting: healing potions are under First Aid, as in WoW: Forever, and six mail recipes (Wildthorn Mail, Storm Gauntlets, Helm of the Great Chief, Invulnerable Mail, Heavy Timbermaw Belt and Boots) under Leatherworking, with the reagents and skill they need there. Twelve recipes nobody can learn in WoW: Forever are gone from the lists, the item sources and "Reagent for". The six Stormcloth recipes name WoW: Forever's own patterns and the Tailoring skill those ask for.
+- Dungeon levels are those of the game's own group finder, in the Journal, in Zone Info and on the Group Board: among them Wailing Caverns (from 15), Shadowfang Keep (from 20), the four wings of Scarlet Monastery, Dire Maul, Upper Blackrock Spire (from 59) and seven of WoW: Forever's own dungeons.
+- PvP: the battleground rewards of the other side no longer show among yours.
+- Attunements: the class quests of Zul'Gurub, which is not in WoW: Forever, show only with all content on.
+- Collections no longer list two legendary items that are not in the game.
+- Your professions count while their group is closed in the game's skill list.
+- My Adventure: "New standing" is written only when you rise to a new standing with a faction; before, it also came with the first reputation after every login. Opening a closed group in the game's skill list no longer writes its skills down as new. Entries already in your journal stay. The sound for a new zone is in the sound menu ("Quest log"), so you can pick it again.
 - Gold farming with disenchanting now counts the current character's own Enchanting skill: it was read with a call that keeps only the first of the game's answers, so only your saved characters' skills counted.
 
 #### Improved
 
+- The loot data is version con-9, from classic-db c68b2b7 (2026-12-26) instead of 9f8848e (2026-12-15). The three commits in between change only classic-db's installer and its release scripts, so no record of theirs changes; the guild sync of attunements stays con-2-be949c5.
 - WoW: Forever's own data is from build 1.60.1.71619 (it was 1.60.1.71427). Since build 1.60.1.71542, 26 Alchemy recipes ask for fewer reagents in the reagent-for tooltip and the profession planner: the four flasks take 20 instead of 30 of their herb and 6 instead of 10 of their second reagent (Flask of the Titans 20 Gromsblood and 6 Stonescale Oil), Major Mana Potion, Superior Mana Potion, Greater Arcane Elixir, Mighty Rage Potion, Elixir of Shadow Power and 17 of Forever's own elixirs and potions take one or two fewer of a reagent, and five of those (Elixir of the Owl, Elixir of Sages, Major Spellblasting Potion, Major Frenzy Potion and Major Mender's Potion) take a Crystal Vial instead of an Imbued Vial. The epic Premier rank rewards are item level 68 instead of 65 (their chest, leg and robe pieces 70), and The Watchers' four Warden's Signets item level 70 instead of 65. The gear simulator plays Mortal Strike with the 150 % weapon damage it has since then (it counted 100 %), and the 150 % counts for its bonus damage too (rank 4: 1.5 × (weapon damage + 160)); it reads the bonus after the percent in the spell's description. Build 1.60.1.71619 changes nothing else in this data; the higher damage it gives Mage spells (Fireball, Fire Blast, Scorch, Pyroblast, Arcane Missiles, Arcane Blast and Arcane Wrath) reaches the gear simulator through the game's spell descriptions.
 
 ### Talents and spells
 
 #### Fixed
 
+- Item scores, the suggested role and the spec named in the Info Bar and the character window follow your talents: the tree with the most points counts. WoW: Forever gives each class one specialization of its own name, so every warrior was Arms before and everyone a damage dealer.
+- Channel ticks on your cast bar: the right number for the first ranks of Arcane Missiles, and ticks for Mend Pet, Starshards, Wrack, Penance, Rapid Regeneration and bandages. Cast effects use the game's own spell schools, such as arcane for Starfire, Moonfire and Volley.
+- "Show my interrupt" knows Silence and the druid's Feral Charge, which also shows in the mobility row. Prayer of Mending's button lights up while it is on the target.
+- Training: the pin for the nearest class trainer no longer leads to a trainer of the other side, such as Grom'gol for Alliance hunters. Riding shows as free for Paladins and Warlocks, whose class mounts bring it.
 - Talent Planner: Iron Will has 3 ranks on WoW: Forever since build 1.60.1.71542 (it had 5), so a calculator link that takes Iron Will is read again instead of being turned down as a link for a different talent tree.
+
+### Classes
+
+#### Fixed
+
+- Druid: the class setup has Claw from its first rank, cat spells only for melee and Moonfire for Balance.
+- Paladin: the reminders start with Blessing of Wisdom and Concentration Aura for healers and with Seal of Fury for tanks, until you cast or pick another.
+- Rogue: the poison reminder and the class setup know Deadly Poison V.
+- Shaman: on the cooldown bar the off hand follows the main hand's pick, and without a pick the icons cast the shield and the imbue you cast last, else those for your role. The class setup finds Lightning Shield, the weapon imbues and Healing Wave at every rank, with Windfury for melee and tanks and Flametongue for casters and healers.
 
 ### Other addons
 

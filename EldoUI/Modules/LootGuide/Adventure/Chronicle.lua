@@ -12,6 +12,7 @@
 -- runExtras[runID].bosses = { encounterID, ... }, quests (hand-ins, cap
 -- 2000), questStart[questID] = { t, giver, z, s, l, map, x, y, objective,
 -- with }, taxi = { [nodeID] = true }, titles = { [id] = true },
+-- standings = { [factionID] = the last standing seen, 1-8 },
 -- abandoned = { { t, id, title, z, s, l, started, giver } } (cap 200).
 --
 -- Rules:
@@ -140,10 +141,14 @@ end
 -- Professions and skills: a new profession, a profession at a trainer cap,
 -- a skill mastered at 300, a new weapon skill.
 ---------------------------------------------------------------------------
-local skills   -- [lower name] = { name, rank, max, pro }
+-- The game's skill list leaves out every line under a closed header, so a
+-- line that appears may only have been hidden: CH.Skills also says which
+-- headers were closed.
+local skills   -- [lower name] = { name, rank, max, pro, category, parent }
+local closed   -- [skill ID of a header that was closed at that look] = true
 
 function CH.Skills()
-	local out = {}
+	local out, shut = {}, {}
 	if type(GetProfessions) == "function" and type(GetProfessionInfo) == "function" then
 		local indexes = { Call(GetProfessions) }
 		for slot = 1, 6 do
@@ -159,28 +164,37 @@ function CH.Skills()
 	if info and info.GetNumSkillLines and info.GetSkillLineInfo then
 		for index = 1, Number(Call(info.GetNumSkillLines)) or 0 do
 			local line = Call(info.GetSkillLineInfo, index)
-			if type(line) == "table" and not line.isHeader then
+			if type(line) == "table" and E.Plain(line.isHeader) then
+				local id = Number(line.skillID)
+				if id and E.Plain(line.isCollapsed) then shut[id] = true end
+			elseif type(line) == "table" then
 				local name = Text(line.name)
 				if name and not out[name:lower()] then
-					out[name:lower()] = { name = name, rank = Number(line.rank) or 0, max = Number(line.maxRank) }
+					out[name:lower()] = { name = name, rank = Number(line.rank) or 0, max = Number(line.maxRank),
+						category = Number(line.skillLineCategoryID), parent = Number(line.parentSkillLineID) }
 				end
 			end
 		end
 	end
-	return out
+	return out, shut
 end
 
 function CH.CheckSkills()
-	local now = CH.Skills()
-	local before = skills
-	skills = now
-	if not (ready and before) then return end
+	local now, shut = CH.Skills()
+	local before, wasShut = skills, closed or {}
+	skills, closed = now, shut
+	if not before then return end
+	-- A skill that left the list is under a header you closed: still known.
+	for key, skill in pairs(before) do
+		if not now[key] and not skill.pro then now[key] = skill end
+	end
+	if not ready then return end
 	for key, skill in pairs(now) do
 		local was = before[key]
 		if not was then
 			if skill.pro then
 				J:Log("profession", { profession = skill.name })
-			else
+			elseif not (wasShut[skill.category or 0] or wasShut[skill.parent or 0]) then
 				J:Log("skill", { profession = skill.name, rank = skill.rank, max = skill.max })
 			end
 		elseif skill.pro and was.rank < skill.rank and skill.max and skill.rank == skill.max then
@@ -194,20 +208,40 @@ function CH.CheckSkills()
 end
 
 ---------------------------------------------------------------------------
--- Reputation: every new standing; Honored and up is a keepsake (Kinds).
+-- Reputation: every rise to a new standing; Honored and up is a keepsake
+-- (Kinds). FACTION_STANDING_CHANGED comes with every reputation gain, so the
+-- standings (1-8) are kept in the character's record, and only a higher one
+-- is written. A faction seen for the first time is only remembered.
 ---------------------------------------------------------------------------
-local standings = {}   -- factionID -> the standing written this session
-
-function CH.OnStanding(factionID, standing)
+function CH.OnStanding(factionID)
 	factionID = Number(factionID)
-	if not (ready and factionID) then return end
+	local rec = ready and factionID and R.Rec()
+	if not rec then return end
 	local data = C_Reputation and Call(C_Reputation.GetFactionDataByID, factionID)
 	if type(data) ~= "table" then return end
-	local name = Text(data.name)
-	local reaction = Number(data.reaction) or Number(standing)
-	if not (name and reaction) or standings[factionID] == reaction then return end
+	local name, reaction = Text(data.name), Number(data.reaction)
+	if not (name and reaction) then return end
+	local standings = R.Map(rec, "standings")
+	local before = tonumber(standings[factionID])
 	standings[factionID] = reaction
-	J:Log("rep", { faction = name, factionID = factionID, standing = reaction })
+	if before and reaction > before then
+		J:Log("rep", { faction = name, factionID = factionID, standing = reaction })
+	end
+end
+
+-- The standings of the factions in the reputation list, so the first rise
+-- after this is noticed.
+local function SeedStandings(rec)
+	local rep = C_Reputation
+	if not (rep and rep.GetNumFactions and rep.GetFactionDataByIndex) then return end
+	local standings = R.Map(rec, "standings")
+	for index = 1, Number(Call(rep.GetNumFactions)) or 0 do
+		local data = Call(rep.GetFactionDataByIndex, index)
+		if type(data) == "table" then
+			local factionID, reaction = Number(data.factionID), Number(data.reaction)
+			if factionID and factionID > 0 and reaction and standings[factionID] == nil then standings[factionID] = reaction end
+		end
+	end
 end
 
 ---------------------------------------------------------------------------
@@ -682,7 +716,7 @@ local events = R.Events({
 	CHAT_MSG_SYSTEM = function(text) CH.OnSystem(text) end,
 	CHAT_MSG_SKILL = function(text) CH.OnSystem(text) CH.CheckSkills() end,
 	SKILL_LINES_CHANGED = function() CH.CheckSkills() end,
-	FACTION_STANDING_CHANGED = function(factionID, standing) CH.OnStanding(factionID, standing) end,
+	FACTION_STANDING_CHANGED = function(factionID) CH.OnStanding(factionID) end,
 	ENCOUNTER_END = function(encounterID, name, _, _, success)
 		if not E:IsSecret(success) and (success == 1 or success == true) then CH.Boss(encounterID, name) end
 	end,
@@ -712,10 +746,11 @@ local replayTimer
 -- After the login replay: take the snapshots later changes are read against.
 function CH.Arm()
 	ready = true
-	skills = CH.Skills()
+	skills, closed = CH.Skills()
 	spent = SpentPoints()
 	local rec = R.Rec()
 	if rec and type(IsTitleKnown) == "function" then SeedTitles(rec) end
+	if rec then SeedStandings(rec) end
 	CH.OnGuild()
 end
 

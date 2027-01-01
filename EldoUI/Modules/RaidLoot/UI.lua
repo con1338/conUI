@@ -414,6 +414,8 @@ local function Field(parent, width, numeric, hint)
 	box:SetTextColor(c[1], c[2], c[3])
 	box.hint = Kit.Text(box, 11, "LEFT", "dim")
 	box.hint:SetPoint("LEFT", 6, 0)
+	box.hint:SetPoint("RIGHT", -6, 0)
+	box.hint:SetWordWrap(false)
 	box.hint:SetText(hint)
 	box:HookScript("OnTextChanged", function(own) own.hint:SetShown((own:GetText() or "") == "") end)
 	return box
@@ -549,13 +551,16 @@ local function BuildLedger(content)
 	frame.item:HookScript("OnTextChanged", function(box, typed) if typed then box.itemID = nil end end)
 	M.itemBox = frame.item
 	frame.recent = Kit.Button(frame.form, L["Recent"], 60, 20, function(button) RecentMenu(button, frame) end, L["Recent loot"], L["Items from loot windows and rolls in your group this session."])
-	frame.recent:SetPoint("LEFT", frame.item, "RIGHT", 2, 0)
 	frame.buyer = Field(frame.form, 100, false, L["Buyer"])
-	frame.buyer:SetPoint("LEFT", frame.recent, "RIGHT", 6, 0)
 	frame.price = Field(frame.form, 60, true, L["Gold"])
-	frame.price:SetPoint("LEFT", frame.buyer, "RIGHT", 6, 0)
 	frame.add = Kit.Button(frame.form, L["Add sale"], 80, 20, function() SubmitSale(frame) end, L["Add sale"], L["Adds the item, the buyer and the price to the ledger."])
-	frame.add:SetPoint("LEFT", frame.price, "RIGHT", 6, 0)
+	Kit.FitButton(frame.add, 80)
+	-- From the right, so the item field gets what the buttons leave.
+	frame.add:SetPoint("RIGHT", -2, 0)
+	frame.price:SetPoint("RIGHT", frame.add, "LEFT", -6, 0)
+	frame.buyer:SetPoint("RIGHT", frame.price, "LEFT", -6, 0)
+	frame.recent:SetPoint("RIGHT", frame.buyer, "LEFT", -6, 0)
+	frame.item:SetPoint("RIGHT", frame.recent, "LEFT", -2, 0)
 	for _, box in ipairs({ frame.item, frame.buyer, frame.price }) do
 		box:SetScript("OnEnterPressed", function() SubmitSale(frame) end)
 	end
@@ -593,12 +598,13 @@ local function BuildLedger(content)
 	frame.payout:SetPoint("TOPLEFT", frame.form, "BOTTOM", 4, -8)
 	frame.payout:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", 0, 44)
 	frame.totals = Kit.Text(frame, 12, "LEFT")
-	frame.totals:SetPoint("BOTTOMLEFT", 4, 22)
-	frame.totals:SetPoint("BOTTOMRIGHT", -4, 22)
 	frame.note = Kit.Text(frame, 10, "LEFT", "dim")
 	frame.note:SetPoint("BOTTOMLEFT", 4, 4)
 	frame.note:SetPoint("BOTTOMRIGHT", -4, 4)
 	frame.note:SetText(L["Payout is each player's share minus what they bought: negative means they pay in. You trade the gold yourself."])
+	frame.note:SetWordWrap(true)
+	frame.totals:SetPoint("BOTTOMLEFT", frame.note, "TOPLEFT", 0, 6)
+	frame.totals:SetPoint("BOTTOMRIGHT", frame.note, "TOPRIGHT", 0, 6)
 	return frame
 end
 
@@ -621,6 +627,10 @@ local function RefreshLedger(frame)
 		s, L["Each"], b, M.GoldText(totals.per))
 	if totals.rest > 0 then text = text .. ("   %s%s|r %s%s|r"):format(s, L["Left over"], b, M.GoldText(totals.rest)) end
 	frame.totals:SetText(text)
+	-- The tables end above the two lines of text, however tall those are.
+	local below = math.max(44, math.ceil(frame.note:GetStringHeight() or 0) + math.ceil(frame.totals:GetStringHeight() or 0) + 16)
+	frame.sales:SetPoint("BOTTOMRIGHT", frame, "BOTTOM", -4, below)
+	frame.payout:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", 0, below)
 	frame.post:SetEnabled(M.db.allowPosting and ledger ~= nil)
 	frame.export:SetEnabled(ledger ~= nil)
 end

@@ -482,7 +482,9 @@ local function ItemWorth(st, LD, id)
 		else
 			worth = { value = item.sell, vendor = item.sell, source = item.bound and "bound" or "vendor" }
 		end
-		if CanDisenchant(st, item.quality, item.level, item.kind, item.bound) then
+		-- Some items the game never disenchants (Modules/BagActions/Data.lua).
+		local never = E.BagActionsData and E.BagActionsData.noDisenchant
+		if not (never and never[id]) and CanDisenchant(st, item.quality, item.level, item.kind, item.bound) then
 			local de = DisenchantValue(st, item.quality, item.level, item.kind)
 			if de > worth.value then
 				worth.value, worth.source, worth.de = de, "disenchant", de

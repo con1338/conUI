@@ -707,7 +707,7 @@ local STATUS_FORMATS = {
 E:RegisterTag("health:status", function(unit, arg)
 	if Flag(UnitIsPlayer, unit) and not Flag(UnitIsConnected, unit) then return E:GameText(PLAYER_OFFLINE, L["Offline"]) end
 	if Flag(UnitIsGhost, unit) then return L["Ghost"] end
-	if Flag(UnitIsDead, unit) then return E:GameText(DEAD, L["Dead"]) end
+	if E.UnitDead(unit) then return E:GameText(DEAD, L["Dead"]) end
 	return E:FormatTag(STATUS_FORMATS[arg or "percent"] or STATUS_FORMATS.percent, unit)
 end, "UNIT_HEALTH UNIT_MAXHEALTH UNIT_CONNECTION UNIT_FLAGS", { category = "Health", arg = true, example = "[health:status:percent]",
 	desc = "Health, or Dead / Ghost / Offline when that applies. Formats: percent, current, max, current-max, current-percent, deficit." })
@@ -1361,6 +1361,8 @@ local function UpdateHappiness(frame)
 	if frame.happiness then
 		frame.happiness:SetAlpha(db.happiness and 1 or 0)
 		frame.happiness:EnableMouse(db.happiness and true or false)
+		-- On the health bar: the tooltip, but the click goes to the frame.
+		if frame.happiness.SetMouseClickEnabled then frame.happiness:SetMouseClickEnabled(false) end
 	end
 	if not db.happinessBorder then
 		frame:SetBackdropBorderColor(unpack(E.media.borderColor))
@@ -1656,9 +1658,10 @@ local function UpdateLatency(castbar, unit, startMS, endMS)
 	zone:Show()
 end
 
--- Channel ticks for your own channels. Our own small table of
--- classic channeled spells: rank 1 spell ID -> number of ticks. The names
--- come from the client, so every rank and every language matches.
+-- Channel ticks for your own channels. Our own small table of channeled
+-- spells: spell ID -> number of ticks (the client's duration and period).
+-- The names come from the client, so every rank and every language matches;
+-- a rank with a count of its own stands in the table too.
 local CHANNEL_TICKS = {
 	[689] = 5,     -- Drain Life
 	[1120] = 5,    -- Drain Soul
@@ -1667,16 +1670,31 @@ local CHANNEL_TICKS = {
 	[5740] = 4,    -- Rain of Fire
 	[1949] = 15,   -- Hellfire
 	[15407] = 3,   -- Mind Flay
-	[5143] = 5,    -- Arcane Missiles
+	[5145] = 5,    -- Arcane Missiles, 3 and 4 in the first two ranks
 	[10] = 8,      -- Blizzard
 	[12051] = 4,   -- Evocation
 	[740] = 5,     -- Tranquility
 	[16914] = 10,  -- Hurricane
 	[1510] = 6,    -- Volley
+	[136] = 5,     -- Mend Pet
+	[10797] = 6,   -- Starshards
+	[1316697] = 6, -- Wrack
+	[1260270] = 5, -- Rapid Regeneration
+	[402261] = 2,  -- Penance
 }
+-- Counts of one spell ID only: ranks that differ, and First Aid, whose
+-- names every bandage's buff shares.
+local CHANNEL_TICKS_BY_ID = { [5143] = 3, [5144] = 4, [746] = 6, [1159] = 6, [3267] = 7, [3268] = 7, [30020] = 10 }
+for _, id in ipairs({ 7926, 7927, 10838, 10839, 18608, 18610, 23567, 23568, 23569, 23696, 24412, 24413, 24414,
+	470345, 1290863, 1290865, 1290867 }) do
+	CHANNEL_TICKS_BY_ID[id] = 8
+end
 local ticksByName
 local function ChannelTicks(spellID, name)
-	if not issecret(spellID) and spellID and CHANNEL_TICKS[spellID] then return CHANNEL_TICKS[spellID] end
+	if not issecret(spellID) and spellID then
+		local ticks = CHANNEL_TICKS_BY_ID[spellID] or CHANNEL_TICKS[spellID]
+		if ticks then return ticks end
+	end
 	if not ticksByName then
 		ticksByName = {}
 		for id, ticks in pairs(CHANNEL_TICKS) do
@@ -2544,7 +2562,6 @@ local function CreateUnitFrame(unit, name, parent)
 	if unit == "pet" then
 		local ok, happiness = pcall(CreateFrame, "Frame", nil, textLayer, "PetFrameHappinessTemplate")
 		if ok and happiness then
-			happiness:SetPoint("LEFT", frame, "RIGHT", 4, 0)
 			frame.happiness = happiness
 		end
 	end
@@ -2796,7 +2813,7 @@ local function SetLevels(frame, db)
 end
 
 -- The detached player power bar has its own mover, made the first
--- time the style is picked (a mover always shows in move mode).
+-- time the style is picked; its move-mode box shows while the bar is used.
 local function PowerHolder()
 	if not M.powerHolder then
 		local holder = CreateFrame("Frame", "EldoUI_PlayerFramePowerHolder", UIParent)
@@ -2805,7 +2822,8 @@ local function PowerHolder()
 		-- Made outside OnEnable: tag the mover with this module (exports, layout chains).
 		local previous = E.currentModule
 		E.currentModule = M
-		E:CreateMover(holder, "EldoUI_PlayerFramePower", L["Player Frame Power Bar"], { "CENTER", "UIParent", "CENTER", -378, -225 })
+		E:CreateMover(holder, "EldoUI_PlayerFramePower", L["Player Frame Power Bar"], { "CENTER", "UIParent", "CENTER", -378, -225 },
+			{ followShown = true })
 		E.currentModule = previous
 		-- The cast bar on the player frame steps under the power bar while
 		-- it hangs from the frame (CastX.PowerBelow), and back when it moves.
@@ -3014,6 +3032,7 @@ local function LayoutBars(frame)
 	health:SetOrientation(db.healthOrientation == "VERTICAL" and "VERTICAL" or "HORIZONTAL")
 	health:SetReverseFill(db.healthReverse and true or false)
 	local healthHeight = height - top - healthBottom
+	frame.areaWidths.healthHeight = healthHeight
 
 	-- Overlay portrait: inside the health bar, cropped to its shape.
 	local crop = E.tokens.portraitCrop
@@ -3151,6 +3170,26 @@ local function CornerInset(db, side)
 	return inset
 end
 
+-- The pet's happiness icon: at the right end of the health bar, for beside
+-- the frame it lay on the player frame, the pet's target or the pet bar in
+-- some layouts. Beside the frame only where the bar is too thin for it (the
+-- Classic style). Returns the room it takes from the bar's texts.
+function M.PlaceHappiness(frame, db)
+	local icon = frame.happiness
+	if not icon then return 0 end
+	local height = frame.areaWidths and frame.areaWidths.healthHeight or 0
+	local inside = height >= 14
+	local size = math.min(inside and height or db.height, 24)
+	icon:SetSize(size, size)
+	icon:ClearAllPoints()
+	if not inside then
+		icon:SetPoint("LEFT", frame, "RIGHT", 4, 0)
+		return 0
+	end
+	icon:SetPoint("RIGHT", frame.health, "RIGHT", -2, 0)
+	return db.happiness and select(2, UnitClass("player")) == "HUNTER" and size + 2 or 0
+end
+
 -- Name, health and power texts plus any number of extra texts.
 local function LayoutTexts(frame, db, fontSize)
 	-- Health and power texts: their own size (0 follows the text size) and
@@ -3163,7 +3202,8 @@ local function LayoutTexts(frame, db, fontSize)
 	E:SetFont(frame.powerText, powerSize > 0 and powerSize or math.max(fontSize - 3, 8))
 	frame.nameText:ClearAllPoints()
 	frame.healthText:ClearAllPoints()
-	frame.healthText:SetPoint("RIGHT", frame.health, "RIGHT", -6 + hx, hy)
+	local happiness = M.PlaceHappiness(frame, db)
+	frame.healthText:SetPoint("RIGHT", frame.health, "RIGHT", -6 - happiness + hx, hy)
 	-- Texts outside the frame's edge: the unit-frame graphics move them out
 	-- by what they paint there (Core/UnitGraphics.lua).
 	local lift = frame.graphicsLift or {}
@@ -3181,12 +3221,17 @@ local function LayoutTexts(frame, db, fontSize)
 	elseif position == "INFO" and frame.infoPanel:IsShown() then
 		frame.nameText:SetPoint("LEFT", frame.infoPanel, "LEFT", CornerInset(db, "LEFT"), 0)
 	elseif position == "RIGHT" then
-		frame.nameText:SetPoint("RIGHT", frame.health, "RIGHT", -6, 0)
+		frame.nameText:SetPoint("RIGHT", frame.health, "RIGHT", -6 - happiness, 0)
 		frame.healthText:ClearAllPoints()
 		frame.healthText:SetPoint("LEFT", frame.health, "LEFT", 6 + hx, hy)
 	else
 		frame.nameText:SetPoint("LEFT", frame.health, "LEFT", 6, 0)
 	end
+	-- The text box is wider than a short name, so a name on the health bar
+	-- keeps to its side in there too. Above the frame and in the name panel
+	-- it stays in the middle, as on the game's original frames.
+	local middle = position == "CENTER" or position == "TOP" or (position == "INFO" and frame.infoPanel:IsShown())
+	frame.nameText:SetJustifyH(position == "RIGHT" and "RIGHT" or middle and "CENTER" or "LEFT")
 	-- The name never reaches past the area it sits in (the game cuts it
 	-- with "..."): the name panel less its corners and the panel's own
 	-- right-hand text, the bars above the frame, the health bar less the
@@ -3204,9 +3249,10 @@ local function LayoutTexts(frame, db, fontSize)
 	elseif position == "CENTER" and areas.health then
 		-- "12.3k | 100%" needs about six font sizes, a single value three and a half.
 		local room = healthShown and math.ceil(fontSize * (db.healthText == "BOTH" and 6 or 3.5)) + 6 or 0
-		nameWidth = areas.health - 12 - 2 * room
+		nameWidth = areas.health - 12 - 2 * (room + happiness)
 	elseif areas.health then
-		nameWidth = healthShown and areas.health * 0.6 or areas.health - 12
+		local free = areas.health - happiness
+		nameWidth = healthShown and free * 0.6 or free - 12
 	end
 	frame.nameText:SetWidth(math.max(nameWidth or db.width * 0.6, 20))
 	frame.powerText:ClearAllPoints()
@@ -3701,7 +3747,7 @@ local function AuraWidgetSettings(frame, which, block)
 		-- Presets follow the block's own sort; custom groups keep theirs.
 		for _, group in ipairs(groups) do group.sortMethod, group.sortDirection = nil, nil end
 	end
-	groups = E.AuraWidget.SplitOwn(groups, block.ownFirst, block.desaturateOthers)
+	groups = E.AuraWidget.SplitOwn(groups, block.ownFirst, block.desaturateOthers, block.sortReverse)
 	local settings = {
 		unit = frame.unit,
 		groups = groups,
@@ -3712,6 +3758,7 @@ local function AuraWidgetSettings(frame, which, block)
 		growth = block.growthX == "LEFT" and "LEFT" or "RIGHT",
 		wrap = block.growthY == "UP" and "UP" or "DOWN",
 		sort = block.sort or "TIME",
+		ownFirst = block.ownFirst and true or false,
 		reverse = block.sortReverse and true or false,
 		duration = block.duration or "SWIPE",
 		durationSize = (block.durationSize or 0) > 0 and block.durationSize or math.max(math.floor(size * 0.45), 8),
@@ -3846,9 +3893,6 @@ local function StyleFrame(frame, db, fontSize)
 	E.FrameFX.ColorPrediction(frame.prediction)
 	CastX.LayoutCastbar(frame, db)
 	LayoutAuras(frame, db, fontSize)
-	if frame.happiness then
-		frame.happiness:SetSize(math.min(db.height, 24), math.min(db.height, 24))
-	end
 	if not db.highlight then frame.highlight:Hide() end
 	-- A scaled frame keeps its 1-pixel edges one screen pixel wide. The
 	-- full form (which also re-applies every hairline in the UI) runs once,

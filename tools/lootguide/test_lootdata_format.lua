@@ -62,9 +62,10 @@ Check(LG:LoadData() and LG:HasData(), "EldoUI_LootData is loaded")
 World.RunTimers(3)
 local LD = rawget(_G, "EldoUI_LootData")
 Is(LD and LD.format, 2, "LD.format")
-Is(LD and LD.version, "con-8", "LD.version")
+Is(LD and LD.version, "con-9", "LD.version")
 -- con-3 adds Gold.lua, con-4 its chances, con-5 its fishing areas, con-6 and con-7 are classic-db 0be6987 and 9f8848e, con-8
--- adds the veins (LD.goldMine), all with the same attunement data: the guild sync's key stays that of con-2 at be949c5.
+-- adds the veins (LD.goldMine), con-9 is classic-db c68b2b7 with the same records, all with the same attunement data: the
+-- guild sync's key stays that of con-2 at be949c5.
 Is(LD and LD.attuneVersion, "con-2-be949c5", "LD.attuneVersion")
 
 ---------------------------------------------------------------------------
@@ -356,7 +357,7 @@ LG:ForgetData()
 LD.format = 2
 Check(LG:LoadData() and LG:HasData(), "format 2: loaded again")
 Is((LG:DataStatus()), "loaded", "format 2: status loaded")
-Is(LG:DataStatusText(true), "EldoUI_LootData con-8", "the footer names the version")
+Is(LG:DataStatusText(true), "EldoUI_LootData con-9", "the footer names the version")
 
 local errors = {}
 for _, entry in ipairs(World.errors) do errors[#errors + 1] = ("[%s] %s"):format(entry.phase, entry.message:match("^[^\n]*")) end

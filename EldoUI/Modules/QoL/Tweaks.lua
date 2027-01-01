@@ -201,6 +201,9 @@ local function OnQuestEvent(_, event)
 		local questID = ShownQuestID()
 		if db.skipTrivial and QuestIsTrivial(questID) then return end
 		if Repeatable(questID) then return end
+		-- A quest that flags you for PvP: the game's own Accept button asks
+		-- first, so the quest window stays open for the player.
+		if E.PlainCall(QuestFlagsPVP) then return end
 		if QuestGetAutoAccept and QuestGetAutoAccept() then
 			if AcknowledgeAutoAcceptQuest then AcknowledgeAutoAcceptQuest() end
 		else

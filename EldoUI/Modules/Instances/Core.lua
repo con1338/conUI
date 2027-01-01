@@ -1465,6 +1465,7 @@ E:RegisterDataText("Instances", {
 	poll = true,
 	interval = 15,
 	text = function() return M:DataText() end,
+	ownTitle = true,
 	tooltip = function(tooltip) M:FillTooltip(tooltip) end,
 	onClick = function(button, mouseButton)
 		if mouseButton == "RightButton" then

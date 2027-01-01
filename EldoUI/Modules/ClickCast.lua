@@ -71,6 +71,12 @@ local ACTION_LABEL = E:TranslateValues({
 	spell = E.Key("Spell"), macro = E.Key("Macro"), target = E.Key("Target"), menu = E.Key("Open menu"), focus = E.Key("Focus"), assist = E.Key("Assist"),
 })
 local ACTION_TYPE = { spell = "spell", macro = "macro", target = "target", menu = "togglemenu", focus = "focus", assist = "assist" }
+-- Target and menu on another click than the plain left and right one: the
+-- game's unit buttons drop these two actions for a click its own click
+-- bindings leave empty. So the click itself does nothing and hands over to
+-- a virtual button that has the action (friend or foe alike; the game has
+-- no such handover for a unit that is neither).
+local HANDOVER = { target = "eldotarget", menu = "eldomenu" }
 local MOUSE_KEYS = { BUTTON1 = "1", BUTTON2 = "2", BUTTON3 = "3", BUTTON4 = "4", BUTTON5 = "5" }
 local MOUSE_FROM_CLICK = { LeftButton = "BUTTON1", RightButton = "BUTTON2", MiddleButton = "BUTTON3", Button4 = "BUTTON4", Button5 = "BUTTON5" }
 local KEY_LABEL = E:TranslateValues({
@@ -177,6 +183,14 @@ local function BindingAttributes(binding, out)
 	local suffix
 	if IsMouseKey(binding.key) then
 		suffix = MOUSE_KEYS[binding.key]
+		local virtual = HANDOVER[binding.action]
+		if virtual and not (prefix == "" and (suffix == "1" or suffix == "2")) then
+			out[prefix .. "type" .. suffix] = ""
+			out[prefix .. "helpbutton" .. suffix] = virtual
+			out[prefix .. "harmbutton" .. suffix] = virtual
+			out["*type-" .. virtual] = actionType
+			return out
+		end
 	else
 		suffix = "-" .. VirtualButton(binding.key)
 	end
@@ -598,6 +612,14 @@ function M:FindBinding(key, mods)
 	end
 end
 
+-- "Healing Wave(Rank 4)" -> "Healing Wave", "(Rank 4)". A name's own
+-- brackets ("Faerie Fire (Feral)") hold no number.
+local function SplitRank(spell)
+	local name, rank = tostring(spell or ""):match("^(.-)%s*(%([^()]*%d[^()]*%))$")
+	if name and name ~= "" then return name, rank end
+	return spell
+end
+
 -- Add or replace the binding for key + mods.
 function M:SetBinding(key, mods, action, value)
 	if InCombatLockdown() then return false, L["Bindings change after combat."] end
@@ -607,8 +629,11 @@ function M:SetBinding(key, mods, action, value)
 		return false, action == "spell" and L["Type a spell name or drag a spell here."] or L["Type a macro name or /macro text."]
 	end
 	if action == "spell" and C_Spell and C_Spell.GetSpellInfo then
-		local ok, info = pcall(C_Spell.GetSpellInfo, value)
-		if ok and info and info.name then value = info.name end
+		-- The game's spelling of the name; a rank the player names stays.
+		local name, rank = SplitRank(value)
+		local ok, info = pcall(C_Spell.GetSpellInfo, name)
+		if ok and info and info.name then name = info.name end
+		value = name .. (rank or "")
 	end
 	if not IsMouseKey(key) and not self.db.hoverKeys then
 		self:Print(L["Key and wheel bindings work once \"Keys and wheel on hover\" is on."])
@@ -731,7 +756,11 @@ local function BlizzardActionName(info)
 end
 
 local function EldoActionName(binding)
-	if binding.action == "spell" then return SpellNameIcon(binding.value) end
+	if binding.action == "spell" then
+		local base, rank = SplitRank(binding.value)
+		local name, icon = SpellNameIcon(base)
+		return rank and ("%s %s"):format(name or base, rank) or name, icon
+	end
 	if binding.action == "macro" then
 		if (binding.value or ""):sub(1, 1) == "/" then return L["Macro %s"]:format(E:TextHex("secondary") .. L["(text)"] .. "|r") end
 		local index = GetMacroIndexByName and GetMacroIndexByName(binding.value)
@@ -848,6 +877,12 @@ local function SpellFromCursor()
 	if cursorType == "spell" then
 		local spellID = info3 or info1
 		local name = C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(spellID)
+		-- A lower rank is meant as it is; the name alone casts the highest.
+		local bars = E.modules.ActionBars
+		if name and bars and bars.HighestKnownRank and bars:HighestKnownRank(spellID) then
+			local rank = E.PlainCall(C_Spell.GetSpellSubtext, spellID)
+			if type(rank) == "string" and rank ~= "" then name = ("%s(%s)"):format(name, rank) end
+		end
 		ClearCursor()
 		return "spell", name
 	elseif cursorType == "macro" then
@@ -994,8 +1029,18 @@ function M:CreateWindow()
 		if ToggleClickBindingFrame then ToggleClickBindingFrame() end
 	end)
 	blizzard:SetPoint("BOTTOMRIGHT", -12, 12)
+	-- The button stays below the help, however many lines that wraps to.
+	function window.FitHeight()
+		local top, bottom = window:GetTop(), help:GetBottom()
+		if type(top) ~= "number" or type(bottom) ~= "number" then return end
+		window:SetHeight(math.max(window:GetHeight(), math.ceil(top - bottom) + 8 + blizzard:GetHeight() + 12))
+	end
+	E:RegisterThemed(help, window.FitHeight)
 
-	window:HookScript("OnShow", function() self:RefreshWindow() end)
+	window:HookScript("OnShow", function()
+		self:RefreshWindow()
+		window.FitHeight()
+	end)
 	window:RegisterEvent("PLAYER_REGEN_DISABLED")
 	window:RegisterEvent("PLAYER_REGEN_ENABLED")
 	window:SetScript("OnEvent", function() self:UpdateNewBinding() end)

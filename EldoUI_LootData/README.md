@@ -16,8 +16,8 @@ folder, not the tables. The rest of
 conUI is Apache-2.0 and does not include this data; a release zip that
 ships both folders side by side is an aggregate (GPLv3 section 5).
 
-- Source: cmangos/classic-db, commit `9f8848e66d1abe778e21a3d2c190156613cdf63b` (2026-12-15),
-  data version `con-8`
+- Source: cmangos/classic-db, commit `c68b2b7a3a97381fc28310549fcd1949fffc32a9` (2026-12-26),
+  data version `con-9`
 - Generator: `tools/lootdata/generate.py` in the conUI repository
   (<https://github.com/con1338/conUI>). The corresponding source of this
   data is the folder `tools/lootdata/` together with `tools/forever/wago.py`
@@ -64,7 +64,10 @@ ships both folders side by side is an aggregate (GPLv3 section 5).
   vein places of each 200-yard cell hold a vein by their pools, in all
   and by kind (`LD.goldMineFill`, `LD.goldMineKinds`), for the mining
   routes, same commit, changing no other file but `Core.lua` and the
-  `.toc`.
+  `.toc`. `con-9` comes from classic-db c68b2b7, three commits that change
+  only its installer and its release scripts: no record changes, as with
+  `con-6`. Its dungeon levels in `Instances.lua` are those of WoW:
+  Forever's own group finder (`tools/lootdata/overrides/instances.json`).
 - Values are Classic-era emulator values. **WoW: Forever may differ.**
 - Blizzard owns World of Warcraft and its names; classic-db's own copyright
   note (`COPYRIGHT.md` in that repository) applies to the game content.

@@ -1684,7 +1684,8 @@ function M:ShowCharacterMenu(window, anchor)
 			local updated = window.kind == "bank" and char.bankUpdated or char.updated
 			local label = ("%s%s  %s"):format(ClassIcon(char.class), ClassName(char), Grey(Money(char.money or 0)))
 			if key ~= E.charKey then label = label .. "  " .. Grey(Age(updated)) end
-			if char.realm ~= GetRealmName() then label = label .. " " .. Grey("(" .. (char.realm or "?") .. ")") end
+			local realm = E.Characters.RealmLabel(char)
+			if realm then label = label .. " " .. Grey("(" .. realm .. ")") end
 			local entry = root:CreateRadio(label,
 				function() return window.viewChar == key end,
 				function()
@@ -4168,7 +4169,8 @@ function M:BuildInventoryLines(itemID)
 			break
 		end
 		local left = (db.icons and ClassIcon(entry.char.class) or "") .. ClassName(entry.char)
-		if entry.char.realm ~= GetRealmName() then left = left .. Grey("-" .. (entry.char.realm or "?")) end
+		local realm = E.Characters.RealmLabel(entry.char)
+		if realm then left = left .. Grey("-" .. realm) end
 		local right = db.breakdown and Breakdown(entry.counts, entry.auctions) or tostring(entry.sum)
 		if right == "" then right = Grey("0") end
 		lines[#lines + 1] = { left, right }

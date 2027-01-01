@@ -110,7 +110,7 @@ M.keepOnResetNote = E.Key("Your restock list is kept too.")
 
 local BATCH = 12 -- the buyback tab holds the last 12 sold stacks
 local MAX_PASSES = 8
-local floor, max, min = math.floor, math.max, math.min
+local ceil, floor, max, min = math.ceil, math.floor, math.max, math.min
 
 local function Money(copper)
 	copper = floor((copper or 0) + 0.5)
@@ -174,15 +174,53 @@ function M:Repair()
 		self.repairPending = nil
 		return
 	end
-	if self.db.autoRepair == "guild" and IsInGuild() and CanGuildBankRepair and CanGuildBankRepair() then
-		local limit = GetGuildBankWithdrawMoney and GetGuildBankWithdrawMoney() or 0
-		if limit == -1 or limit >= cost then
-			RepairAllItems(true)
-			self.repairPending = nil
-			if self.db.summary then self:Print(L["Repaired for %s (guild bank)."]:format(E:EconomyMoney(cost))) end
-			return
-		end
+	if self.guildRepair then return end -- the guild bank's answer is still open
+	local bank = self.db.autoRepair == "guild" and self:GuildRepairMoney()
+	if bank then
+		RepairAllItems(true)
+		self.repairPending = nil
+		self:AfterGuildRepair(cost, bank)
+		return
 	end
+	self:RepairFromPurse(cost)
+end
+
+-- What the guild bank can give for a repair now, in copper, as the game's
+-- own repair button counts it: your daily limit (-1: none), but never more
+-- than the bank holds. nil where you may not repair from it at all.
+function M:GuildRepairMoney()
+	if (E.NoGuildBank and E:NoGuildBank()) or not IsInGuild() or not (CanGuildBankRepair and CanGuildBankRepair()) then return nil end
+	local limit = E.PlainCall(GetGuildBankWithdrawMoney) or 0
+	if limit == 0 then return nil end
+	local held = E.PlainCall(GetGuildBankMoney) or 0
+	return limit == -1 and held or math.min(limit, held)
+end
+
+-- The game does not answer a guild repair; what is still damaged a moment
+-- later does. What the bank could not give came out of the player's own
+-- purse (the game takes it there itself), and the two messages say so. A
+-- part that is still damaged after that is repaired with own gold.
+function M:AfterGuildRepair(cost, bank, tries)
+	local visit = self.visit
+	tries = tries or 1
+	self.guildRepair = true
+	C_Timer.After(0.3, function()
+		if M.visit ~= visit then return end
+		M.guildRepair = nil
+		if not (M.active and CanMerchantRepair()) then return end
+		local left = GetRepairAllCost()
+		if left >= cost and tries < 5 then return M:AfterGuildRepair(cost, bank, tries + 1) end
+		local paid = math.max(cost - left, 0)
+		local own = math.max(paid - bank, 0)
+		if M.db.summary then
+			if paid > own then M:Print(L["Repaired for %s (guild bank)."]:format(E:EconomyMoney(paid - own))) end
+			if own > 0 then M:Print(L["Repaired for %s."]:format(E:EconomyMoney(own))) end
+		end
+		if left > 0 then M:RepairFromPurse(left) end
+	end)
+end
+
+function M:RepairFromPurse(cost)
 	if GetMoney() >= cost then
 		RepairAllItems()
 		self.repairPending = nil
@@ -251,6 +289,16 @@ local function JunkRules()
 	return keepRules, sellRules
 end
 
+-- A bag the player took out of the game's own junk sale ("Ignore for
+-- selling junk" in the bag's menu) is left alone here as well.
+local function JunkOff(bag)
+	local container = C_Container
+	if bag == 0 then return E.PlainCall(container.GetBackpackSellJunkDisabled) == true end
+	local flags = Enum.BagSlotFlags
+	if not (flags and flags.ExcludeJunkSell) then return false end
+	return E.PlainCall(container.GetBagSlotFlag, bag, flags.ExcludeJunkSell) == true
+end
+
 -- One rule for the sale queue and the junk marks in both bag windows.
 local function JunkItem(bag, slot, info, keep, always)
 	if E.Secret(info) or type(info) ~= "table" or (canaccesstable and not canaccesstable(info)) then return false end
@@ -278,6 +326,7 @@ function E:WillSellAsJunk(bag, slot, info)
 		local bags = self.modules.Bags
 		if not (bags and bags.active and bags:BankIsOpen()) then return false end
 	end
+	if JunkOff(bag) then return false end
 	local keep, always = JunkRules()
 	info = info or self.BagCache:Info(bag, slot)
 	local eligible = JunkItem(bag, slot, info, keep, always)
@@ -292,7 +341,7 @@ local function JunkSlots(manual)
 	local bags = E.BagCache
 	local profile = M.db
 	for _, bag in ipairs(bags:BagIDs()) do
-		for slot = 1, bags:NumSlots(bag) do
+		for slot = 1, JunkOff(bag) and 0 or bags:NumSlots(bag) do
 			local info = bags:Info(bag, slot)
 			local eligible, protected, price = JunkItem(bag, slot, info, keep, always)
 			if eligible and manual and E:IsItemProtected(info.itemID, bag, slot) then eligible, protected = false, true end
@@ -855,8 +904,9 @@ local function FlatButton(parent, label, width, height)
 	return E.UIKit.Button(parent, label, { width = width, height = height or E.tokens.height.button })
 end
 
-local function FlatInput(parent, width, numeric, hint)
-	return E.UIKit.Input(parent, { width = width, height = 20, numeric = numeric, hint = hint })
+local function FlatInput(parent, width, numeric, hint, tipTitle)
+	return E.UIKit.Input(parent, { width = width, height = 20, numeric = numeric, hint = hint,
+		tipTitle = tipTitle, tip = tipTitle and hint })
 end
 
 -- Remove a row (danger hover); clear filters is a plain cross.
@@ -877,14 +927,41 @@ end
 ---------------------------------------------------------------------------
 local EDITOR_ROWS = 12
 
+-- Large text: the rows, the titles and the help under the list take the
+-- room their text needs, and the window grows with them.
+local function LayoutEditor(frame)
+	local scale, size = E:TextScale(), E.tokens.size
+	local step = max(24, ceil(size.label * 1.2 * scale) + 8)
+	local titles = 46 + E.UIKit.InputHeight(20)
+	local top = titles + ceil(size.small * 1.2 * scale)
+	frame.itemTitle:SetPoint("TOPLEFT", 36, -titles)
+	frame.countTitle:SetPoint("TOPRIGHT", -36, -titles)
+	frame.area:SetPoint("TOPLEFT", 8, -top)
+	frame.area:SetPoint("TOPRIGHT", -8, -top)
+	frame.area:SetHeight(EDITOR_ROWS * step)
+	for i, row in ipairs(frame.rows) do
+		row:SetHeight(step - 2)
+		row:SetPoint("TOPLEFT", 0, -(i - 1) * step)
+		row:SetPoint("TOPRIGHT", 0, -(i - 1) * step)
+		row.amount:SetHeight(step - 6)
+	end
+	local help = max(frame.clear:GetHeight() + 4, ceil(frame.help:GetStringHeight() or 0))
+	-- A height the player gave the window stays; what the text added goes
+	-- again with it.
+	local height = frame:GetHeight()
+	if not (frame.fitted and math.abs(height - frame.fitted) <= 0.5) then frame.ownHeight = height end
+	frame.fitted = max(frame.ownHeight, top + EDITOR_ROWS * step + help + 14)
+	frame:SetHeight(frame.fitted)
+end
+
 function M:CreateEditor()
 	-- The shared tool window shell (E.UIKit.CreateToolWindow).
-	local frame = E.UIKit.CreateToolWindow("EldoUI_RestockEditor", { title = L["Restock list"], width = 380,
+	local frame = E.UIKit.CreateToolWindow("EldoUI_RestockEditor", { title = L["Restock list"], width = 460,
 		height = 120 + EDITOR_ROWS * 24, strata = "DIALOG", point = { "CENTER", UIParent, "CENTER", 0, 60 } })
 	frame.line = frame.headerLine
 
 	-- Add row
-	local add = FlatInput(frame, 200, false, L["Item name, ID or link, or drop an item"])
+	local add = FlatInput(frame, 280, false, L["Item name, ID or link, or drop an item"], L["Item"])
 	add:SetPoint("TOPLEFT", 10, -38)
 	local amount = FlatInput(frame, 56, true)
 	amount:SetPoint("LEFT", add, "RIGHT", 6, 0)
@@ -915,19 +992,17 @@ function M:CreateEditor()
 
 	-- Column titles
 	local h1 = E.UIKit.Text(frame, E.tokens.size.small, "LEFT", "secondary")
-	h1:SetPoint("TOPLEFT", 36, -66)
 	h1:SetText(L["Item"])
+	frame.itemTitle = h1
 	local h2 = E.UIKit.Text(frame, E.tokens.size.small, "RIGHT", "secondary")
-	h2:SetPoint("TOPRIGHT", -36, -66)
 	h2:SetText(L["Keep        In bags"])
+	frame.countTitle = h2
 
 	-- Rows
 	frame.rows = {}
 	frame.offset = 0
 	local area = CreateFrame("Frame", nil, frame)
-	area:SetPoint("TOPLEFT", 8, -80)
-	area:SetPoint("TOPRIGHT", -8, -80)
-	area:SetHeight(EDITOR_ROWS * 24)
+	frame.area = area
 	area:EnableMouse(true)
 	area:EnableMouseWheel(true)
 	area:SetScript("OnMouseWheel", function(_, delta)
@@ -938,9 +1013,6 @@ function M:CreateEditor()
 	area:SetScript("OnMouseUp", function() if CursorItem() then TakeCursor() end end)
 	for i = 1, EDITOR_ROWS do
 		local row = CreateFrame("Frame", nil, area)
-		row:SetHeight(22)
-		row:SetPoint("TOPLEFT", 0, -(i - 1) * 24)
-		row:SetPoint("TOPRIGHT", 0, -(i - 1) * 24)
 		row.stripe = row:CreateTexture(nil, "BACKGROUND")
 		row.stripe:SetAllPoints()
 		row.stripe:SetColorTexture(1, 1, 1, i % 2 == 0 and E.tokens.hover.row / 2 or 0)
@@ -950,16 +1022,16 @@ function M:CreateEditor()
 		E:TrimIcon(row.icon)
 		row.name = E.UIKit.Text(row, E.tokens.size.label, "LEFT")
 		row.name:SetPoint("LEFT", row.icon, "RIGHT", 6, 0)
-		row.name:SetWidth(180)
+		row.name:SetWordWrap(false)
 		row.remove = CloseGlyph(row)
 		row.remove:SetPoint("RIGHT", -2, 0)
 		row.have = E.UIKit.Text(row, E.tokens.size.small, "RIGHT", "secondary")
 		row.have:SetPoint("RIGHT", row.remove, "LEFT", -6, 0)
 		row.have:SetWidth(44)
 		row.amount = FlatInput(row, 52, true)
-		row.amount:SetHeight(18)
 		row.amount:SetMaxLetters(5)
 		row.amount:SetPoint("RIGHT", row.have, "LEFT", -6, 0)
+		row.name:SetPoint("RIGHT", row.amount, "LEFT", -6, 0)
 		row.amount:HookScript("OnTextChanged", function(box, user)
 			if not user or not row.entry then return end
 			row.entry.amount = tonumber(box:GetText()) or 0
@@ -1018,6 +1090,8 @@ function M:CreateEditor()
 	frame:HookScript("OnHide", function() frame:UnregisterEvent("BAG_UPDATE_DELAYED") end)
 	if frame:IsShown() then frame:RegisterEvent("BAG_UPDATE_DELAYED") end
 	frame:SetScript("OnEvent", function() if frame:IsShown() then M:UpdateEditor() end end)
+	LayoutEditor(frame)
+	E:RegisterThemed(area, function() LayoutEditor(frame) end)
 	self.editor = frame
 end
 
@@ -2357,7 +2431,7 @@ function M:OnEnable()
 		local visit = self.visit
 		self.junkBuybackLimited = nil
 		self.junkSelling = nil
-		self.repairPending = nil
+		self.repairPending, self.guildRepair = nil, nil
 		-- Before the junk sale, so those items count as sold on this visit.
 		self:NoteBuybackStart()
 		-- Every vendor starts with the filters from the options, or the

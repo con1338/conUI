@@ -13,8 +13,9 @@
 --   on = { spell IDs }: the buttons it shows on, matched by the spell's
 --   name, so every rank of the spell counts
 -- own: a spell whose own aura (buff, debuff, heal over time) shows on its
---   button while it lasts: { spell ID, unit, kind, mine }. Every rank in
---   your spellbook counts.
+--   button while it lasts: { spell ID, unit, kind, mine, auras }. Every
+--   rank in your spellbook counts; auras lists the IDs of an aura that is
+--   not the spell's own.
 --
 -- Every ID is from the game's own spell data for WoW: Forever (spell
 -- tables, talent tree TraitDefinition and TraitNodeEntry, trainer ranks),
@@ -111,7 +112,7 @@ E.SpellCueData = {
 			{ 589, T, HARM, true },      -- Shadow Word: Pain
 			{ 15286, T, HARM, true },    -- Vampiric Embrace
 			{ 139, T, HELP, true },      -- Renew
-			{ 401859, T, HELP, true },   -- Prayer of Mending
+			{ 401859, T, HELP, true, { 401877, 1240848, 1240849 } }, -- Prayer of Mending
 			{ 588, P, HELP, true },      -- Inner Fire
 			{ 15473, P, HELP, true },    -- Shadowform
 		},

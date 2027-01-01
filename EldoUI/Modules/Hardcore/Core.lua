@@ -109,17 +109,19 @@ end
 -- (%1$s, %2$s, ...). A translation may move the arguments around in the
 -- text (one names the killer first), so each capture is read by the
 -- position number it carries, not by where it sits in the line.
+-- The class is new in client 1.60.2 ("They were a level 23 Warrior"); the
+-- strings of 1.60.1 end with the level, so nothing fills it there.
 M.CAUSES = {
-	{ key = "CREATURE", fields = { "link", "name", "killer", "zone", "level" } },
-	{ key = "PVP", fields = { "link", "name", "killer", "zone", "level" } },
-	{ key = "DUEL", fields = { "link", "name", "killer", "zone", "level" } },
-	{ key = "DROWNING", fields = { "link", "name", "zone", "level" } },
-	{ key = "FALLING", fields = { "link", "name", "zone", "level" } },
-	{ key = "FATIGUE", fields = { "link", "name", "zone", "level" } },
-	{ key = "FIRE", fields = { "link", "name", "zone", "level" } },
-	{ key = "LAVA", fields = { "link", "name", "zone", "level" } },
-	{ key = "SLIME", fields = { "link", "name", "zone", "level" } },
-	{ key = "NONE", fields = { "link", "name", "level" } },
+	{ key = "CREATURE", fields = { "link", "name", "killer", "zone", "level", "class" } },
+	{ key = "PVP", fields = { "link", "name", "killer", "zone", "level", "class" } },
+	{ key = "DUEL", fields = { "link", "name", "killer", "zone", "level", "class" } },
+	{ key = "DROWNING", fields = { "link", "name", "zone", "level", "class" } },
+	{ key = "FALLING", fields = { "link", "name", "zone", "level", "class" } },
+	{ key = "FATIGUE", fields = { "link", "name", "zone", "level", "class" } },
+	{ key = "FIRE", fields = { "link", "name", "zone", "level", "class" } },
+	{ key = "LAVA", fields = { "link", "name", "zone", "level", "class" } },
+	{ key = "SLIME", fields = { "link", "name", "zone", "level", "class" } },
+	{ key = "NONE", fields = { "link", "name", "level", "class" } },
 }
 
 M.CAUSE_TEXT = {
@@ -130,10 +132,13 @@ M.CAUSE_TEXT = {
 
 -- A format string ("%s", "%d", "%3$s", "|3-1(%s)") as a Lua pattern;
 -- returns the pattern, how many values it captures, and for each capture
--- the argument it holds (the n of "%n$s", or its place in the line).
+-- the argument it holds (the n of "%n$s", or its place in the line). A line
+-- that ends with a text is read to its end; without the anchor the capture
+-- would stop at once and stay empty.
 function M.FormatToPattern(fmt)
 	if type(fmt) ~= "string" or Secret(fmt) or fmt == "" then return nil end
 	local out, order, count, i = { "^" }, {}, 0, 1
+	local textAtEnd = false
 	while i <= #fmt do
 		local grammar, gPosition = fmt:match("^(|3%-%d+%(%%(%d*)%$?s%))", i)
 		local spec, sPosition = fmt:match("^(%%(%d*)%$?[sd])", i)
@@ -142,18 +147,33 @@ function M.FormatToPattern(fmt)
 			count = count + 1
 			order[count] = tonumber(gPosition) or count
 			i = i + #grammar
+			textAtEnd = true
 		elseif spec then
 			out[#out + 1] = spec:sub(-1) == "d" and "(%d+)" or "(.-)"
 			count = count + 1
 			order[count] = tonumber(sPosition) or count
 			i = i + #spec
+			textAtEnd = spec:sub(-1) == "s"
 		else
 			local char = fmt:sub(i, i)
 			out[#out + 1] = char:find("[%^%$%(%)%%%.%[%]%*%+%-%?]") and ("%" .. char) or char
 			i = i + 1
+			textAtEnd = false
 		end
 	end
+	if textAtEnd then out[#out + 1] = "$" end
 	return table.concat(out), count, order
+end
+
+-- The class file ("WARRIOR") behind the class name in a death message, which
+-- the game writes in the client's language; nil for a name it doesn't know.
+local function ClassFile(name)
+	if type(name) ~= "string" or name == "" then return nil end
+	for _, list in ipairs({ rawget(_G, "LOCALIZED_CLASS_NAMES_MALE"), rawget(_G, "LOCALIZED_CLASS_NAMES_FEMALE") }) do
+		for file, localized in pairs(type(list) == "table" and list or {}) do
+			if localized == name then return file end
+		end
+	end
 end
 
 local patterns
@@ -173,7 +193,7 @@ local function Patterns()
 end
 function M.ResetPatterns() patterns = nil end
 
--- A death message -> { name, level, zone, cause, killer, text } or nil.
+-- A death message -> { name, level, zone, cause, killer, class, text } or nil.
 function M.ParseMessage(message)
 	if type(message) ~= "string" or Secret(message) or message == "" then return nil end
 	for _, entry in ipairs(Patterns()) do
@@ -185,6 +205,7 @@ function M.ParseMessage(message)
 				if field then death[field] = values[index] end
 			end
 			death.level = tonumber(death.level)
+			death.class = ClassFile(death.class)
 			if death.name == "" then death.name = nil end
 			death.name = death.name or ShortName(death.link)
 			if death.name then return death end
@@ -599,8 +620,8 @@ E:RegisterProbe("hardcore", "what the game reports for Hardcore death messages",
 		#Patterns(), M.seen.messages, M.seen.unread, M.seen.notes))
 	if M.lastMessage then
 		local death = M.ParseMessage(M.lastMessage) or {}
-		E:Print(("last: %s -> %s, %s, %s, %s"):format(M.lastMessage:gsub("|", "||"), tostring(death.name), -- no-L
-			tostring(death.level), tostring(death.zone), tostring(death.cause)))
+		E:Print(("last: %s -> %s, %s, %s, %s, %s"):format(M.lastMessage:gsub("|", "||"), tostring(death.name), -- no-L
+			tostring(death.level), tostring(death.class), tostring(death.zone), tostring(death.cause)))
 	end
 end)
 

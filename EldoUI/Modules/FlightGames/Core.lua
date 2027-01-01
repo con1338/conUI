@@ -536,6 +536,7 @@ function M:CreateLauncher()
 		frame:StopMovingOrSizing()
 		SavePoint(frame, "launcherPoint")
 	end)
+	E:LetGoOnHide(box)
 	box:SetScript("OnClick", function(_, button)
 		if button == "RightButton" then
 			M.dismissed = true

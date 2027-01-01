@@ -74,12 +74,9 @@ local function CreatePreview(canvas)
 	mini.big = big
 	canvas.mini = mini
 	canvas.status = E:CreateText(canvas, E.tokens.size.small, "LEFT")
-	canvas.status:SetPoint("TOPLEFT", holder, "TOPRIGHT", 16, 8)
-	-- The same top as its left corner: the holder sits on the canvas's
-	-- middle.
-	canvas.status:SetPoint("TOPRIGHT", canvas, "RIGHT", -4, MINI_BIG / 2 + 8)
+	canvas.status:SetPoint("LEFT", holder, "RIGHT", 16, 0)
+	canvas.status:SetPoint("RIGHT", canvas, "RIGHT", -4, 0)
 	canvas.status:SetWordWrap(true)
-	canvas.status:SetJustifyV("TOP")
 end
 
 local function UpdatePreview(canvas)
@@ -181,11 +178,21 @@ local function UpdatePreview(canvas)
 	canvas.status:SetText(table.concat(lines, "\n"))
 end
 
+-- As tall as the status lines beside the sample need (Large text wraps
+-- them more often), below the block's caption. Asked before the page gives
+-- the block its width and its text, so both are set here first.
+local function PreviewHeight(canvas, width)
+	if not (canvas and canvas.status) then return 60 end
+	canvas:GetParent():SetWidth(width + 16)
+	UpdatePreview(canvas)
+	return math.max(60, math.ceil(tonumber(canvas.status:GetStringHeight()) or 0) + 24)
+end
+
 ---------------------------------------------------------------------------
 -- The page
 ---------------------------------------------------------------------------
 M.options = {
-	{ type = "preview", label = "Preview", height = 76, create = CreatePreview, update = UpdatePreview,
+	{ type = "preview", label = "Preview", height = PreviewHeight, create = CreatePreview, update = UpdatePreview,
 		desc = "A sample of the timeline in your current look, the boss mod the timers come from and what reached the timeline this session." },
 
 	{ type = "tab", label = "Timeline" },

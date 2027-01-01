@@ -13,8 +13,8 @@
 --                                     EldoUI doesn't know
 --   E:RoleGroup(role)                 "damage" for melee and ranged (and the
 --                                     older "damage"), else the role itself
---   E:DetectRole()                    the role the game suggests (spec, group
---                                     role, class), only to pre-select
+--   E:DetectRole()                    the role the game suggests (talents,
+--                                     group role, class), only to pre-select
 --   E:GetRolePoints(role[, layout[, spot]])
 --                                     mover -> point the role uses there
 --   E:GetHealerSpot()                 where the healer role puts the group
@@ -90,22 +90,18 @@ function E:GetRoleGroup()
 	return self:RoleGroup(self:GetRole())
 end
 
--- The role the game suggests: the spec's role, then the group role, then
--- what the class can do. Returns the key and where it came from.
+-- The role the game suggests: what the talent tree with the most points is
+-- for, then the group role, then what the class can do. Returns the key and
+-- where it came from. The game's own specialization is no help: each class
+-- has a single one on Forever, and it always says damage.
 function E:DetectRole()
-	local spec = C_SpecializationInfo
-	if spec and type(spec.GetSpecialization) == "function" and type(spec.GetSpecializationInfo) == "function" then
-		local ok, index = pcall(spec.GetSpecialization)
-		if ok and type(index) == "number" and not Secret(index) and index > 0 then
-			local okInfo, _, _, _, _, role = pcall(spec.GetSpecializationInfo, index)
-			if okInfo and not Secret(role) and GROUP_ROLE[role] then return self:ResolveRoleKey(GROUP_ROLE[role]), "spec" end
-		end
-	end
-	if type(UnitGroupRolesAssigned) == "function" then
-		local ok, role = pcall(UnitGroupRolesAssigned, "player")
-		if ok and not Secret(role) and GROUP_ROLE[role] then return self:ResolveRoleKey(GROUP_ROLE[role]), "group" end
-	end
+	local group = GROUP_ROLE[E.PlainCall(UnitGroupRolesAssigned, "player") or ""]
 	local class = PlayerClass()
+	local tree = self:TalentRole()
+	-- Feral is both: a bear in a group that has it as the tank.
+	if tree == "melee" and class == "DRUID" and group == "tank" then tree = "tank" end
+	if tree then return self:ResolveRoleKey(tree), "spec" end
+	if group then return self:ResolveRoleKey(group), "group" end
 	if class and self.roleClassDefault[class] then return self.roleClassDefault[class], "class" end
 	return nil
 end
@@ -339,17 +335,20 @@ local function SpellName(id)
 	end
 end
 
--- The suggestions for this character, read live from the spellbook:
+-- The suggestions for this character, read live from the spellbook, each
+-- spell once:
 -- { mods, key, spellID, spell (name), icon, what, label, conflict }.
 -- `conflict` names a binding the player already has on that click.
 function E:GetRoleClickCast()
-	local list = {}
+	local list, used = {}, {}
 	local class = PlayerClass()
 	local clickCast = self.modules.ClickCast
 	for _, entry in ipairs(self.roleClickCast[class or ""] or {}) do
 		for _, id in ipairs(entry.spells) do
 			local name, icon = SpellName(id)
-			if name and SpellKnown(id) then
+			-- One spell, one click: a low level character knows only one heal.
+			if name and not used[id] and SpellKnown(id) then
+				used[id] = true
 				local item = { mods = entry.mods, key = entry.key, spellID = id, spell = name, icon = icon, what = E:Translate(entry.what) }
 				if clickCast and clickCast.db and clickCast.BindingLabel then
 					item.label = clickCast:BindingLabel(item)

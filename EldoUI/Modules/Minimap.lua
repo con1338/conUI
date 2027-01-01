@@ -195,7 +195,8 @@ local function ZoneColor()
 	if pvpType == "friendly" then return 0.1, 1, 0.1 end
 	-- Hostile in the light status red, which keeps its contrast on the
 	-- text plate over a bright map.
-	if pvpType == "hostile" then return unpack(E.tokens.text.bad) end
+	-- "arena": everyone may fight everyone; "combat": a PvP zone.
+	if pvpType == "hostile" or pvpType == "arena" or pvpType == "combat" then return unpack(E.tokens.text.bad) end
 	if pvpType == "contested" then return 1, 0.7, 0 end
 	return 1, 1, 1
 end
@@ -905,6 +906,57 @@ local function ClusterArt()
 	}
 end
 
+-- Client 1.60.2 cuts a gap into the map's edge for the two round parts that
+-- sit on it, the day and night ring and the event button
+-- (MinimapUtil.UpdateInsetForFrame -> C_Minimap.SetMinimapInsetInfo; 1.60.1
+-- has neither). The game measures the gap again whenever the map's scale
+-- changes, also for a part EldoUI hides or has moved to a corner, and would
+-- leave a bite in the map with nothing in it. EldoUI closes the gap of such
+-- a part and opens it again when the part goes back to its place.
+local Inset = {
+	PARTS = {
+		{ id = "CamelotDielFrame", scalar = 0.88,
+			frame = function() return MinimapCluster and MinimapCluster.DielFrame end,
+			away = function(frame) return saved[frame] ~= nil or M.skinned == true end },
+		{ id = "ExternalEventURLMinimapButton", scalar = 0.83,
+			frame = function() return MinimapBackdrop and MinimapBackdrop.ExternalEventURLButton end,
+			away = function(frame) return saved[frame] ~= nil end },
+	},
+	closed = {}, -- id -> true while EldoUI keeps the gap closed
+}
+
+-- The game's two tables, or nil on a client without gaps.
+function Inset.Game()
+	local util = rawget(_G, "MinimapUtil")
+	if type(util) ~= "table" or type(util.UpdateInsetForFrame) ~= "function" then return nil end
+	if not (C_Minimap and C_Minimap.ClearMinimapInsetInfo) then return nil end
+	return util
+end
+
+-- After every change of what EldoUI hides or moves.
+function Inset.Apply()
+	local util = Inset.Game()
+	if not util then return end
+	if not Inset.hooked then
+		Inset.hooked = true
+		hooksecurefunc(util, "UpdateInsetForFrame", function(_, id)
+			if Inset.closed[id] then C_Minimap.ClearMinimapInsetInfo(id) end
+		end)
+	end
+	for _, part in ipairs(Inset.PARTS) do
+		local frame = part.frame()
+		if Usable(frame) then
+			if M.active and part.away(frame) then
+				Inset.closed[part.id] = true
+				C_Minimap.ClearMinimapInsetInfo(part.id)
+			elseif Inset.closed[part.id] then
+				Inset.closed[part.id] = nil
+				util.UpdateInsetForFrame(frame, part.id, part.scalar, true)
+			end
+		end
+	end
+end
+
 -- Forever's header and minimap buttons draw their look with two textures:
 -- StateTexture (the art) and AddTexture (the hover glow, whose alpha the
 -- game sets on every mouse-over). While flat, both stay at alpha 0; the
@@ -1354,6 +1406,7 @@ function M:ApplyMap()
 	end
 	self:ApplyImprove()
 	self:ApplyVisibility()
+	Inset.Apply()
 end
 
 -- Visibility: the shared rules fade the EldoUI minimap (Replace)
@@ -1455,6 +1508,7 @@ function M:RestoreMap()
 		self.improved = false
 		self.overlay:Hide()
 	end
+	Inset.Apply()
 end
 
 ---------------------------------------------------------------------------
@@ -1833,6 +1887,7 @@ function M:ApplyButtons()
 	self:ApplyBin()
 	self:LayoutCorners()
 	self:ApplyVisibility() -- the bin may be new: watch it too
+	Inset.Apply()
 end
 
 -- Blizzard moves some buttons back on its own: Edit Mode's "header
@@ -1858,6 +1913,18 @@ function M:HookButtonMoves()
 		event:HookScript("OnShow", Relayout)
 		event:HookScript("OnHide", Relayout)
 	end
+	-- The game also puts the event button back on the map's round edge, in
+	-- its own scale: when the map's scale changes, and in client 1.60.2 each
+	-- time the button shows, after its OnShow.
+	if not self.eventAnchorHooked and Usable(cluster) and type(cluster.ApplyExternalEventURLButtonAnchor) == "function" then
+		self.eventAnchorHooked = true
+		hooksecurefunc(cluster, "ApplyExternalEventURLButtonAnchor", function()
+			local button = MinimapBackdrop and MinimapBackdrop.ExternalEventURLButton
+			if not (M.active and M.buttonsMoved and Usable(button) and button:GetParent() == M.overlay) then return end
+			button:SetScale(M.db.iconScale)
+			Relayout()
+		end)
+	end
 end
 
 function M:RestoreButtons()
@@ -1870,6 +1937,7 @@ function M:RestoreButtons()
 	SkinButtons(false)
 	self:ReleaseButtons()
 	self:LayoutCorners()
+	Inset.Apply()
 end
 
 ---------------------------------------------------------------------------

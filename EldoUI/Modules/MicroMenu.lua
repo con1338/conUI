@@ -519,6 +519,9 @@ function M:PlaceMicroButtons()
 		width = math.max(width, x - db.spacing)
 		height = math.max(height, y + rowHeight)
 	end
+	-- The buttons sit in Blizzard's menu, which has the size set in Edit Mode.
+	local menuScale = MicroMenu:GetScale()
+	width, height = width * menuScale, height * menuScale
 	holder:SetSize(math.max(width, 1), math.max(height, 1))
 	self.microShown = #shown
 	-- The holder is drawn at the menu's scale: its box in move mode (and the
@@ -568,6 +571,10 @@ function M:HookMicro()
 		hooksecurefunc(MicroMenu, "Layout", function()
 			if M.active and E:BlizzardAllowed(MICRO, "move") then M:PlaceMicroButtons() end
 		end)
+	end
+	-- Another size in Edit Mode: the box follows.
+	if type(MicroMenu.UpdateScale) == "function" then
+		hooksecurefunc(MicroMenu, "UpdateScale", function() M:QueueMicroLayout() end)
 	end
 	if type(UpdateMicroButtons) == "function" then
 		hooksecurefunc("UpdateMicroButtons", function()
@@ -835,10 +842,20 @@ function M:CreateBagHolder()
 	E:CreateMover(holder, "EldoUI_BagBar", L["Bag Bar"], { "BOTTOMRIGHT", "UIParent", "BOTTOMRIGHT", -19, 84 }, { scaled = true })
 end
 
+-- The bag bar's box takes part in move mode only while the bar sits on its
+-- mover: not docked on the bag window, hidden or left to Blizzard.
+function M:ShowBagMover()
+	local mover = E.movers and E.movers.EldoUI_BagBar
+	if not mover then return end
+	mover:SetShown(self.active and self.bagHolder:IsShown() and not self.docked and true or false)
+	if mover:IsShown() then E:RestoreMoverOverlay(mover) end
+end
+
 -- Docked on the bag window the bar shows with the window, so no rule applies.
 function M:UpdateBagVisibility()
 	local holder = self.bagHolder
 	if not holder then return end
+	self:ShowBagMover()
 	if self.active and holder:IsShown() and not self.docked then
 		E:AttachVisibility(holder, self.db.bags.visibility, { watch = holder, forceShow = InMoveMode })
 	elseif E:IsVisibilityAttached(holder) then

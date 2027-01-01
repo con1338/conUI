@@ -130,15 +130,16 @@ local function RowSettings(db, kind, max, extra)
 	local bars = db.style == "BARS"
 	local count = bars and math.min(db.barCount or 10, max) or math.min(db.perRow * db.rows, max)
 	-- Filter groups; presets follow the row's own sort, custom groups
-	-- keep theirs. "Yours first" splits each group in two.
+	-- keep theirs.
 	local groups = E:AuraFilterGroups(db.filter, kind, count)
 	if type(db.filter) ~= "table" or db.filter.preset ~= "custom" then
 		for _, group in ipairs(groups) do group.sortMethod, group.sortDirection = nil, nil end
 	end
-	-- Nearly every debuff comes from someone else, so the split and the
-	-- gray are for buffs only.
+	-- Nearly every debuff comes from someone else, so "yours first" and
+	-- the gray are for buffs only.
 	local buffs = kind == "HELPFUL"
-	groups = Widget.SplitOwn(groups, buffs and db.ownFirst, buffs and db.desaturateOthers)
+	local ownFirst = buffs and db.ownFirst and true or false
+	groups = Widget.SplitOwn(groups, ownFirst, buffs and db.desaturateOthers, db.sortReverse)
 	local settings = {
 		unit = "player",
 		groups = groups,
@@ -149,6 +150,7 @@ local function RowSettings(db, kind, max, extra)
 		growth = db.growth,
 		wrap = db.wrap,
 		sort = db.sort,
+		ownFirst = ownFirst,
 		reverse = db.sortReverse,
 		duration = db.duration,
 		durationSize = db.durationSize,

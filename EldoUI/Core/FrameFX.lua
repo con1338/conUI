@@ -55,7 +55,7 @@ function FX.StateColor(unit, deadLook)
 			key = "offline"
 		elseif Plain(UnitIsGhost, unit) then
 			key = "ghost"
-		elseif Plain(UnitIsDead, unit) then
+		elseif E.UnitDead(unit) then
 			key = "dead"
 		end
 	end

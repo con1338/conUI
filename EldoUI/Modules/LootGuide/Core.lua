@@ -738,6 +738,7 @@ function M:RegisterDataText()
 			if wished > 0 then return (L["Loot Guide"] .. " " .. E:TextHex("secondary") .. "(%d)|r"):format(wished) end
 			return L["Loot Guide"]
 		end,
+		ownTitle = true,
 		tooltip = function(tooltip) M:FillSummaryTooltip(tooltip) end,
 		onClick = function(_, mouseButton) M:Click(mouseButton) end,
 	})

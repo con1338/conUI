@@ -22,6 +22,7 @@
 --                                     override row (default "general", or
 --                                     `default`, a mode) and `refresh` runs
 --                                     when either changes
+--   E:AskFriend(name)                 a friend request by name: asked, text
 --   E:RefreshNames()                  tags re-render, every user redraws
 --   E:NameOptionRows()                the rows for the General page
 --   E:SetNameAliasProvider(fn)        one provider (Streamer Mode)
@@ -430,4 +431,24 @@ function E:NameOptionRows()
 			desc = info.desc or L["Name format for %s. \"Use general setting\" follows the Name format above."]:format(info.title and L[info.title] or key) }
 	end
 	return rows
+end
+
+---------------------------------------------------------------------------
+-- Asking for a friend
+---------------------------------------------------------------------------
+
+-- Asks the game to make this player your friend, out of combat, the way its
+-- own Add Friend window does (AddFriendFrame_Accept): a friend request where
+-- the game has them (WoW: Forever), the old friends list otherwise. Returns
+-- whether the game took the question and the text for the player; the game
+-- says in chat what came of it.
+function E:AskFriend(name)
+	if InCombatLockdown() then return false, L["Add friends after combat."] end
+	local battle, list = rawget(_G, "C_BattleNet"), rawget(_G, "C_FriendList")
+	if battle and battle.SendTitleFriendInviteByName and E.PlainCall(battle.AreTitleFriendsEnabled) == true then
+		if pcall(battle.SendTitleFriendInviteByName, name) then return true, L["Friend request sent to %s."]:format(name) end
+	elseif list and list.AddFriend and (not list.IsLegacyFriendSystemEnabled or E.PlainCall(list.IsLegacyFriendSystemEnabled) == true) then
+		if pcall(list.AddFriend, name) then return true, L["The game was asked to add %s."]:format(name) end
+	end
+	return false, L["The game did not add %s."]:format(name)
 end

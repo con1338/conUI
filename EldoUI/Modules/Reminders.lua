@@ -112,11 +112,12 @@ local IsSecret = E.Secret
 -- spells, no click), newest (Automatic starts on the last spell you know
 -- instead of the first).
 -- Line fields: family (lines of one family meet each other: a buff and
--- its group version), travel (Automatic never picks it).
+-- its group version), travel (Automatic never picks it), auto (the role
+-- Automatic starts on this line for).
 ---------------------------------------------------------------------------
 local ROGUE_POISONS = {
 	{ 8681, 8687, 8691, 11341, 11342, 11343 }, -- Instant Poison
-	{ 2835, 2837, 11357, 11358 },              -- Deadly Poison
+	{ 2835, 2837, 11357, 11358, 25347 },       -- Deadly Poison
 	{ 3420, 3421 },                            -- Crippling Poison
 	{ 5763, 8694, 11400 },                     -- Mind-numbing Poison
 	{ 13220, 13228, 13229, 13230 },            -- Wound Poison
@@ -127,7 +128,7 @@ local ROGUE_POISONS = {
 -- upward (item table of the game, build 1.60.1.70938).
 local POISON_LINES = {
 	{ key = "INSTANT", spells = ROGUE_POISONS[1], items = { 6947, 6949, 6950, 8926, 8927, 8928 } },
-	{ key = "DEADLY", spells = ROGUE_POISONS[2], items = { 2892, 2893, 8984, 8985 } },
+	{ key = "DEADLY", spells = ROGUE_POISONS[2], items = { 2892, 2893, 8984, 8985, 20844 } },
 	{ key = "CRIPPLING", spells = ROGUE_POISONS[3], items = { 3775, 3776 } },
 	{ key = "MINDNUMBING", spells = ROGUE_POISONS[4], items = { 5237, 6951, 9186 } },
 	{ key = "WOUND", spells = ROGUE_POISONS[5], items = { 10918, 10920, 10921, 10922 } },
@@ -205,7 +206,7 @@ local CLASS_BUFFS = {
 	PALADIN = {
 		{ key = "PALADIN_BLESSING", group = true, spells = {
 			{ 19740, 19834, 19835, 19836, 19837, 19838, 25291, family = "might" }, -- Blessing of Might
-			{ 19742, 19850, 19852, 19853, 19854, 25290, family = "wisdom" },      -- Blessing of Wisdom
+			{ 19742, 19850, 19852, 19853, 19854, 25290, family = "wisdom", auto = "healer" }, -- Blessing of Wisdom
 			{ 20217, family = "kings" },                                          -- Blessing of Kings
 			{ 25782, 25916, family = "might" },                                   -- Greater Blessing of Might
 			{ 25894, 25918, family = "wisdom" },                                  -- Greater Blessing of Wisdom
@@ -215,7 +216,7 @@ local CLASS_BUFFS = {
 		{ key = "PALADIN_AURA", spells = {
 			{ 465, 10290, 643, 10291, 1032, 10292, 10293 },      -- Devotion Aura
 			{ 7294, 10298, 10299, 10300, 10301 },                -- Retribution Aura
-			{ 19746 },                                           -- Concentration Aura
+			{ 19746, auto = "healer" },                          -- Concentration Aura
 			{ 19876, 19895, 19896 },                             -- Shadow Resistance Aura
 			{ 19888, 19897, 19898 },                             -- Frost Resistance Aura
 			{ 19891, 19899, 19900 },                             -- Fire Resistance Aura
@@ -230,7 +231,7 @@ local CLASS_BUFFS = {
 			{ 20166, 20356, 20357 },                             -- Seal of Wisdom
 			{ 20164 },                                           -- Seal of Justice
 			{ 20375, 20915, 20918, 20919, 20920 },               -- Seal of Command
-			{ 1311649, 1311656, 20163, 20419, 20421, 20422, 20423 }, -- Seal of Fury
+			{ 1311649, 1311656, 20163, 20419, 20421, 20422, 20423, auto = "tank" }, -- Seal of Fury
 		} },
 		{ key = "PALADIN_RF", role = "tank", spells = {
 			{ 25780 },                                           -- Righteous Fury
@@ -570,8 +571,9 @@ end
 M.KnownLines = KnownLines
 
 -- The line a slot asks for: the picked one; for Automatic the one cast
--- last, else the first (or, with `newest`, the last) known line that is
--- not for travel. Second result: true when the player picked it.
+-- last, else the one for your role, else the first (or, with `newest`, the
+-- last) known line that is not for travel. Second result: true when the
+-- player picked it.
 local function SlotLine(slot, known)
 	local db = M.db or {}
 	if Pickable(slot) then
@@ -580,8 +582,11 @@ local function SlotLine(slot, known)
 		local last = LineByKey(slot, (db.lastLines or {})[slot.key])
 		if last and HighestKnown(last) then return last, false end
 	end
+	local role = E:GetRole()
+	if role == "none" then role = E:TalentRole() end
 	local first, newest
 	for _, ranks in ipairs(known) do
+		if ranks.auto and ranks.auto == role then return ranks, false end
 		if not ranks.travel then
 			first = first or ranks
 			newest = ranks
@@ -931,7 +936,7 @@ end
 
 ---------------------------------------------------------------------------
 -- XP bonuses: auras that raise the XP you gain (spell IDs from the client's
--- spell table, build 1.60.1.70862). The bonus is the aura's own value; the
+-- spell table, build 1.60.1.71619). The bonus is the aura's own value; the
 -- percent here stands in only when the aura carries none.
 ---------------------------------------------------------------------------
 local XP_BONUSES = {
@@ -939,6 +944,9 @@ local XP_BONUSES = {
 	{ spell = 335924, percent = 50 },    -- Winds of Wisdom (event)
 	{ spell = 436412, percent = 50 },    -- Discoverer's Delight
 	{ spell = 1328127, percent = 200 },  -- Elixir of Endless Experience
+	{ spell = 430496, percent = 50 },    -- WoW Variety Show - The Winds of Inspiration! (event)
+	{ spell = 429959, percent = 1 },     -- Well-Rested
+	{ spell = 362859, percent = 100 },   -- Adventure Awaits (quests only)
 }
 M.XP_BONUSES = XP_BONUSES
 
@@ -2481,6 +2489,8 @@ local ROW_HEIGHT = 20
 function M:RefreshPicker()
 	local picker = self.picker
 	if not picker or not picker:IsShown() then return end
+	-- The list ends above the help, however many lines that wraps to.
+	picker.area:SetPoint("BOTTOMRIGHT", -8, math.max(40, math.ceil(picker.footerText:GetStringHeight() or 0) + 14))
 	local list = self:PickerList()
 	local content = picker.content
 	content:SetHeight(math.max(#list * ROW_HEIGHT, 1))
@@ -2587,20 +2597,22 @@ function M:ShowPicker()
 
 		local area = E.UIKit.ScrollArea(picker)
 		area:SetPoint("TOPLEFT", 8, -64)
-		area:SetPoint("BOTTOMRIGHT", -8, 40)
 		picker.area = area
 		picker.content = area.child
 		picker.rows = {}
 
 		picker.empty = E.UIKit.Text(picker, E.tokens.size.label, "CENTER", "secondary")
-		picker.empty:SetPoint("CENTER", area, "CENTER")
+		picker.empty:SetPoint("LEFT", area, "LEFT", 8, 0)
+		picker.empty:SetPoint("RIGHT", area, "RIGHT", -8, 0)
+		picker.empty:SetWordWrap(true)
 		picker.empty:SetText(L["No consumables in your bags. Type an item ID and press Enter."])
 
 		local footer = E.UIKit.Text(picker, E.tokens.size.small, "LEFT", "secondary")
 		footer:SetPoint("BOTTOMLEFT", 8, 8)
-		footer:SetPoint("BOTTOMRIGHT", -8, 8)
+		footer:SetPoint("BOTTOMRIGHT", -24, 8) -- beside the size grip
 		footer:SetWordWrap(true)
 		footer:SetText(L["Left-click to keep an item up. Right-click to change what is checked: its buff, Well Fed, or the main/off-hand weapon enchant."])
+		picker.footerText = footer
 
 		picker:HookScript("OnShow", function() M:RefreshPicker() end)
 		picker:RegisterEvent("BAG_UPDATE_DELAYED")

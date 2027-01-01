@@ -469,7 +469,8 @@ M:AddExtra(Rolls)
 ---------------------------------------------------------------------------
 E:RegisterDataText("Rolls", {
 	title = "Rolls",
-	label = "Rolls",
+	-- "No rolls" already names the block.
+	label = function() return Rolls.round and E.Key("Rolls") or nil end,
 	icon = "Interface\\Buttons\\UI-GroupLoot-Dice-Up",
 	poll = true,
 	interval = 10, -- a round ends two minutes after its last roll

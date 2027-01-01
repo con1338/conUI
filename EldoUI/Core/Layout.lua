@@ -592,6 +592,8 @@ E.layouts = {
 			-- large minimap.
 			EldoUI_ChatRight = { "BOTTOMRIGHT", "UIParent", "BOTTOMRIGHT", -30, 279 },
 			EldoUI_EnemySpotter = { "BOTTOMLEFT", "UIParent", "TOPLEFT", 325, -460 },
+			-- The consumable bar sits above the totem bar.
+			EldoUI_ConsumableBar = { "BOTTOM", "UIParent", "BOTTOM", 252, 300 },
 		},
 		narrowPoints = {
 			EldoUI_TalkingHead = { below = 2400, point = { "TOP", "UIParent", "TOP", -88, -88 } },
@@ -2363,8 +2365,9 @@ end
 --                            profile uses
 --   E:EffectiveLayout()      the key the frames are placed by and why:
 --                            nil, "legacy", "alias" or "missing"
--- Layout data never changes under a key players already use: a re-tuned
--- layout gets a new key, and the old one stays as a legacy layout.
+-- A re-tuned layout gets a new key, and the old one stays as a legacy
+-- layout. Under a key players already use only single spots change, for
+-- frames that lay over each other.
 ---------------------------------------------------------------------------
 E.layoutFamilies = {
 	{ key = "EldoVanilla", title = "Vanilla Original", current = "EldoVanilla1000" },
@@ -2991,8 +2994,8 @@ function E:SetupChanges(plan)
 end
 
 -- The modules a recipe can write to: the old and the new layout's
--- settings and switched-off frames, the styles, the unit graphics and the
--- role layers.
+-- settings and switched-off frames, the styles (also one that stays on a
+-- new layout, E:CarryStyles), the unit graphics and the role layers.
 local function TouchedModules(self, recipe)
 	local general = self.db.general
 	local names = {}
@@ -3010,6 +3013,9 @@ local function TouchedModules(self, recipe)
 		if module then names[module.name] = true end
 	end
 	for moduleName in pairs(recipe.styles) do names[moduleName] = true end
+	if recipe.layoutChanges then
+		for moduleName in pairs(self.styles or {}) do names[moduleName] = true end
+	end
 	if recipe.graphics then names.UnitFrames = true end
 	if recipe.role then
 		local function Role(key)
@@ -3263,8 +3269,14 @@ local function Commit(self, recipe, target, generation)
 	local layout = self.layouts[recipe.layout]
 	local geometry = recipe.layoutChanges or recipe.reset
 	if geometry then
+		-- What a style that stays leaves alone goes along with the layout.
+		local Carry = recipe.layoutChanges and self.CarryStyles and self:CarryStyles(general.layout, recipe.layout, recipe.styles)
 		self:ApplyLayout(recipe.layout, true, { keepPositions = not recipe.reset, setup = true })
 		if not Current() then return false end
+		if Carry then
+			Carry()
+			if not Current() then return false end
+		end
 	end
 	local skin = recipe.skin
 	local skinBefore, followBefore = SkinInUse(general), general.skinFollow

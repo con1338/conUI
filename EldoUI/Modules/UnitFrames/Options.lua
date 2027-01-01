@@ -821,7 +821,10 @@ do
 	local function NoAuras() return not HasAuras(EditKey()) end
 	local function NoCastRow() return not HasCastbar(EditKey()) end
 	for _, consumer in ipairs(UFX.ORDER) do
-		local rows = E:UnitFXOptions("edit.effects", { consumer = consumer, db = EditDb,
+		-- Only the shown set of rows reads the unit: reading also brings the
+		-- block into the set's shape, which is another one for other units.
+		local function Db() return UFX.Consumer(EditKey()) == consumer and EditDb() or nil end
+		local rows = E:UnitFXOptions("edit.effects", { consumer = consumer, db = Db,
 			hidden = { auraPop = NoAuras, auraExpiring = NoAuras, importantGlow = NoCastRow } })
 		AddShared(rows, "edit.", UnitPath, function() return UFX.Consumer(EditKey()) ~= consumer end)
 	end
@@ -929,7 +932,14 @@ end
 -- (Core/UnitGraphics.lua), and the frames sit in the original corners of
 -- the Vanilla Original layout. The cast bars are thin and sit under the
 -- bars, inside the plate's lower edge; the focus (a later frame) gets thin
--- bars of the same kind.
+-- bars of the same kind. The target's buffs and debuffs sit under its frame,
+-- as in the original: the frames stand at the top of the screen, which
+-- leaves no room above them. Small icons, so a row keeps clear of the focus
+-- below and of the target of target beside the frame.
+local UNDER_TARGET = {
+	debuffs = { anchor = "BOTTOM", growthY = "DOWN", size = 18, perRow = 11 },
+	buffs = { anchor = "BOTTOM", growthY = "DOWN", attachTo = "DEBUFFS", size = 18, perRow = 11 },
+}
 local function Classic()
 	-- bars: the bars' width and height; box: the portrait box beside them;
 	-- info: the name panel's height and edge. The frame keeps a pixel above
@@ -959,7 +969,8 @@ local function Classic()
 		player = Unit(129, 25, 11, "boxLeft", 77, 22, "TOP", { healthText = "BOTH",
 			castbar = { width = 129, height = 12, offsetX = 0, offsetY = -5 } }, true),
 		target = Unit(129, 25, 11, "boxRight", 117, 22, "TOP", { healthText = "BOTH",
-			castbar = { width = 129, height = 12, offsetX = -117, offsetY = -5 } }, true),
+			castbar = { width = 129, height = 12, offsetX = -117, offsetY = -5 },
+			debuffs = CopyTable(UNDER_TARGET.debuffs), buffs = CopyTable(UNDER_TARGET.buffs) }, true),
 		-- The small frames' names take the classic small size, so a name
 		-- fits the short name panel under their bars.
 		targettarget = Unit(46, 15, 5, "boxLeft", 45, 15, "BOTTOM", { healthText = "NONE", nameSize = 10 }),
@@ -1006,4 +1017,32 @@ E:RegisterStyles("UnitFrames", {
 		settings = Boxed() },
 	{ key = "Orbs", title = "Orbs", desc = "Your health and power as two liquid orbs in your skin's ring, with the values in the middle, and a long target bar. Made for the Twin Orbs layout.",
 		settings = Orbs() },
-}, { playerLists = { "texts" } })
+}, { playerLists = { "texts", "buffs", "debuffs" } })
+
+-- The Classic style and the Vanilla Original layout had the target's buffs
+-- and debuffs above the frame. A profile with one of them gets the rows
+-- under it, once; a row the player placed stays (with the style also one the
+-- player sized), and so do the rows of a target frame the player moved away
+-- from the layout's place at the top of the screen.
+function M.MigrateClassicAuras(profile)
+	if type(profile) ~= "table" then return end
+	local classic = E.GetPath(profile, "modules.UnitFrames.style") == "Classic"
+	if not classic and (E.GetPath(profile, "general.layout") ~= "EldoVanilla1000" or E.GetPath(profile, "movers.EldoUI_Target") ~= nil) then return end
+	local defaults = M.defaults.units.target
+	for which, style in pairs(UNDER_TARGET) do
+		-- The layout gives the side alone, the style the icons too.
+		local settings = classic and style or { anchor = style.anchor, growthY = style.growthY }
+		local block = E.GetPath(profile, "modules.UnitFrames.units.target." .. which)
+		local untouched = block == nil
+		if type(block) == "table" then
+			untouched = (block.x or 0) == 0 and (block.y or 0) == 0
+			for key in pairs(settings) do
+				if block[key] ~= nil and block[key] ~= defaults[which][key] then untouched = false end
+			end
+		end
+		if untouched then
+			for key, value in pairs(settings) do E.SetPath(profile, "modules.UnitFrames.units.target." .. which .. "." .. key, value) end
+		end
+	end
+end
+E:RegisterProfileMigration(M.MigrateClassicAuras, "UnitFrames:classicAuras", 1)

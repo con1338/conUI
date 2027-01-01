@@ -1080,14 +1080,10 @@ function M:CreateLog()
 	close:SetScript("OnClick", function() frame:Hide() end)
 	if E.SkinCloseButton then E:SkinCloseButton(close) end
 	frame.line = frame:CreateTexture(nil, "ARTWORK")
-	frame.line:SetPoint("TOPLEFT", E.pixel, -26)
-	frame.line:SetPoint("TOPRIGHT", -E.pixel, -26)
 	frame.line:SetHeight(E.pixel * 2)
 	E:AccentTexture(frame.line)
 
 	local search = E.UIKit.Input(frame, { height = 20, hint = L["Search recipient, subject or item"] })
-	search:SetPoint("TOPLEFT", 8, -32)
-	search:SetPoint("TOPRIGHT", -8, -32)
 	search:HookScript("OnTextChanged", function()
 		frame.offset = 0
 		M:UpdateLog()
@@ -1095,8 +1091,6 @@ function M:CreateLog()
 	frame.search = search
 
 	frame.body = CreateFrame("Frame", nil, frame)
-	frame.body:SetPoint("TOPLEFT", 6, -58)
-	frame.body:SetPoint("BOTTOMRIGHT", -6, 34)
 	frame.rows = {}
 	frame.offset = 0
 	frame:SetScript("OnMouseWheel", function(_, delta)
@@ -1117,6 +1111,8 @@ function M:CreateLog()
 	end)
 	frame.hint = E.UIKit.Text(frame, E.tokens.size.small, "LEFT", "secondary")
 	frame.hint:SetPoint("BOTTOMLEFT", 10, 12)
+	frame.hint:SetPoint("BOTTOMRIGHT", clear, "BOTTOMLEFT", -8, 4)
+	frame.hint:SetWordWrap(true)
 	frame.hint:SetText(L["Click a row to write to that player again."])
 	frame:SetScript("OnShow", function() M:LayoutLog(); M:UpdateLog() end)
 	self.logFrame = frame
@@ -1177,6 +1173,15 @@ function M:LayoutLog()
 	local frame = self.logFrame
 	if not frame then return end
 	frame:SetWidth(self.db.logWidth)
+	-- The title, the search box and the line at the bottom take the room
+	-- their text needs (Large text, a long hint); the rows get the rest.
+	local top = math.ceil(E.tokens.size.dialogTitle * 1.2 * E:TextScale()) + 6
+	frame.line:SetPoint("TOPLEFT", E.pixel, -top)
+	frame.line:SetPoint("TOPRIGHT", -E.pixel, -top)
+	frame.search:SetPoint("TOPLEFT", 8, -top - 6)
+	frame.search:SetPoint("TOPRIGHT", -8, -top - 6)
+	frame.body:SetPoint("TOPLEFT", 6, -top - 12 - frame.search:GetHeight())
+	frame.body:SetPoint("BOTTOMRIGHT", -6, max(34, math.ceil(frame.hint:GetStringHeight() or 0) + 20))
 	local height = frame.body:GetHeight()
 	local rowHeight = self.db.logRowHeight
 	local count = max(1, floor((height > 10 and height or 360) / rowHeight))

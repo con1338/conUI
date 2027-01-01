@@ -177,10 +177,25 @@ local function IsLink(word)
 	return rest == "" or rest:match("^[/:]") ~= nil
 end
 
+-- A bracket that closes one opened inside the address belongs to it
+-- ("wiki/Mage_(class)"); one around the address does not.
+local BRACKETS = { [")"] = "(", ["]"] = "[" }
+local function TakeBrackets(core, tail)
+	while true do
+		local close = tail:sub(1, 1)
+		local open = BRACKETS[close]
+		if not open then return core, tail end
+		local _, opened = core:gsub("%" .. open, "")
+		local _, closed = core:gsub("%" .. close, "")
+		if opened <= closed then return core, tail end
+		core, tail = core .. close, tail:sub(2)
+	end
+end
+
 local function AddressParts(word)
 	if word:find("|", 1, true) then return end
 	local lead, core, tail = word:match("^([%(%[\"']*)(.-)([%.,;:!%?%)%]\"']*)$")
-	if core and core ~= "" and IsLink(core) then return lead, core, tail end
+	if core and core ~= "" and IsLink(core) then return lead, TakeBrackets(core, tail) end
 end
 
 function M:WithoutAddresses(text)
@@ -1551,7 +1566,7 @@ function M:CreateRightPanel()
 	panel.messages = messages
 	self.rightPanel = panel
 	E:CreateMover(panel, "EldoUI_ChatRight", L["Chat (Right)"], RIGHT_POINT,
-		{ sizeKeys = { width = { key = "rightWidth", min = 200, max = 900 }, height = { key = "rightHeight", min = 100, max = 600 } } })
+		{ followShown = true, sizeKeys = { width = { key = "rightWidth", min = 200, max = 900 }, height = { key = "rightHeight", min = 100, max = 600 } } })
 end
 
 function M:ApplyRightPanel()

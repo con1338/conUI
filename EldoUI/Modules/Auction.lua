@@ -1053,6 +1053,9 @@ function M:DisenchantResults(item)
 	local _, _, quality, baseLevel, _, _, _, _, _, _, _, classID = E.PlainCallEach(C_Item.GetItemInfo, item)
 	if quality ~= 2 and quality ~= 3 and quality ~= 4 then return nil end
 	if classID ~= Enum.ItemClass.Armor and classID ~= Enum.ItemClass.Weapon then return nil end
+	-- Items the game never disenchants (Modules/BagActions/Data.lua).
+	local never = E.BagActionsData and E.BagActionsData.noDisenchant
+	if never and never[E.PlainCall(C_Item.GetItemInfoInstant, item)] then return nil end
 	local level = baseLevel
 	if C_Item.GetDetailedItemLevelInfo then
 		local ok, detailed = pcall(C_Item.GetDetailedItemLevelInfo, item)
@@ -3721,8 +3724,11 @@ do
 		self.view.tabs[1]:SetPoint("TOPLEFT", 0, -30)
 		local dealPage = CreateFrame("Frame", nil, frame)
 		dealPage:Hide()
-		dealPage:SetPoint("TOPLEFT", 0, -60)
 		dealPage:SetPoint("BOTTOMRIGHT")
+		-- Under the tabs, which grow with Large text.
+		local function Place() dealPage:SetPoint("TOPLEFT", 0, -36 - Kit.TabHeight()) end
+		Place()
+		E:RegisterThemed(dealPage, Place)
 		self.dealPage = dealPage
 		self.source = TabStrip(dealPage, { { key = "search", label = "Last search" }, { key = "scan", label = "Last full scan" } },
 			function() Deals:RebuildDeals() end)
@@ -4916,9 +4922,16 @@ function Selling:Create(frame)
 		function() Selling:RefreshRight() end)
 	self.right.tabs[1]:SetPoint("BOTTOMLEFT", 0, 0)
 
+	-- The lists end above the tabs, which grow with Large text.
+	local views = {}
+	local function Place(view) view:SetPoint("BOTTOMRIGHT", right, "BOTTOMRIGHT", 0, Kit.TabHeight() + 4) end
+	E:RegisterThemed(right, function()
+		for _, view in ipairs(views) do Place(view) end
+	end)
 	local function Area(view)
 		view:SetPoint("TOPLEFT", right, "TOPLEFT", 0, 0)
-		view:SetPoint("BOTTOMRIGHT", right, "BOTTOMRIGHT", 0, 28)
+		Place(view)
+		views[#views + 1] = view
 		return view
 	end
 	self.priceList = Area(CreateListView(right, {

@@ -908,6 +908,7 @@ local function RegisterFixed()
 			poll = true,
 			interval = 10,
 			text = function() return X:DataText() end,
+			ownTitle = true,
 			tooltip = function(tooltip) X:FillTooltip(tooltip) end,
 			onClick = function(_, mouseButton) X:Click(mouseButton) end,
 		})

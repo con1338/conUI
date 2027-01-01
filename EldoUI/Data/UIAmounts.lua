@@ -10,10 +10,10 @@
 -- A level only switches the modules in E.uiAmountModules on or off. It
 -- never moves a frame, changes a skin, a key binding or a convenience
 -- setting (repair, selling, loot), and never touches another addon.
--- Modules in E.uiAmountNever are part of playing your class or role, act
--- for you, or own a whole Blizzard window: no level lists them.
--- Flight Games is in neither list: it is on for everyone and shows only
--- on a flight path, so no level switches it; the Modules page does.
+-- Every module of EldoUI's own is in one of the two lists. The ones in
+-- E.uiAmountNever no level switches, the Modules page does: they are part
+-- of playing your class or role, act for you, own a whole window, keep a
+-- record that would get a gap, or wait until you ask for them.
 --
 -- E.uiAmountRecommended: the level each layout was made for. A layout
 -- not listed (a plugin's) gets Moderate.
@@ -44,6 +44,14 @@ E.uiAmountModules = {
 	{ module = "QuestDrops", essential = false, moderate = true, full = true },
 	{ module = "Appearances", essential = false, moderate = true, full = true },
 	{ module = "SpellEfficiency", essential = false, moderate = true, full = true },
+	{ module = "Upgrades", essential = false, moderate = true, full = true },
+	{ module = "MobAbilities", essential = false, moderate = true, full = true },
+	{ module = "QuestTint", essential = false, moderate = true, full = true },
+	{ module = "WorldBuffs", essential = false, moderate = true, full = true },
+	{ module = "ZoneInfo", essential = false, moderate = true, full = true },
+	{ module = "ZoneQuests", essential = false, moderate = true, full = true },
+	{ module = "MapNotes", essential = false, moderate = true, full = true },
+	{ module = "Transport", essential = false, moderate = true, full = true },
 	{ module = "Characters", essential = false, moderate = false, full = true },
 	{ module = "Instances", essential = false, moderate = false, full = true },
 	{ module = "Legacy", essential = false, moderate = false, full = true },
@@ -64,6 +72,17 @@ E.uiAmountNever = {
 	Reminders = true, Hardcore = true, Streamer = true, Integrations = true, EditMode = true,
 	Notifications = true, SystemUI = true, Skins = true, Character = true, Social = true,
 	NPCWindows = true, Maps = true, Camp = true,
+	ChatBubbles = true, ChatInput = true, QuestBar = true,
+	-- Windows and tools that show when you open them or use them (Flight
+	-- Games: on a flight path).
+	LootGuide = true, Attunements = true, DungeonRoutes = true, Eldostar = true, Finder = true,
+	FlightGames = true, Macros = true, Messages = true, ProfessionPlanner = true, RaidLoot = true,
+	Snapshots = true, Training = true, Waypoints = true,
+	-- Records: a level that stops them would leave a gap.
+	Adventure = true, Gathering = true, Nemesis = true,
+	-- Off in a new profile until you pick them.
+	AFK = true, Alerts = true, ConsumableBar = true, CooldownPulse = true, EnemySpotter = true,
+	Fanfare = true, TrackingBars = true,
 }
 
 E.uiAmountRecommended = {

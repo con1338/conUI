@@ -44,18 +44,19 @@ E:RegisterGlowUser("totemMissing", {
 ---------------------------------------------------------------------------
 -- What the bar shows, in order
 ---------------------------------------------------------------------------
--- The first known spell of a list, or the picked one when it is known.
-local function FirstKnown(list, picked)
-	local first
-	for _, item in ipairs(list) do
-		if M:Known(item.id) then
-			if item.key == picked then return item end
-			first = first or item
+-- The first of the given keys whose spell is known (the pick, the one cast
+-- last, the role's), else the first known spell of the list.
+local function Choose(list, ...)
+	for index = 1, select("#", ...) do
+		local key = select(index, ...)
+		for _, item in ipairs(list) do
+			if item.key == key and M:Known(item.id) then return item end
 		end
 	end
-	return first
+	for _, item in ipairs(list) do
+		if M:Known(item.id) then return item end
+	end
 end
-CD.FirstKnown = FirstKnown
 
 local function HasOffHandWeapon()
 	local id = GetInventoryItemID and Plain(Try(GetInventoryItemID, "player", OFF))
@@ -68,10 +69,10 @@ CD.HasOffHandWeapon = HasOffHandWeapon
 ---------------------------------------------------------------------------
 -- Role sets: until the player ticks spells themselves, the bar shows the
 -- set for their role (healer, melee or caster). The role comes from the
--- set picked in the options, else the Role page (or the role the game
--- gives the character), else the talents the character knows.
+-- set picked in the options, else the Role page, else the talent tree with
+-- the most points, else the group role or a talent only one tree has.
 ---------------------------------------------------------------------------
-local ROLE_FROM_GAME = { healer = "healer", tank = "melee" }
+local ROLE_SET = { healer = "healer", tank = "melee", ranged = "caster" }
 
 -- The set the bar uses now: "healer", "melee" or "caster".
 function M:CooldownRole()
@@ -80,10 +81,11 @@ function M:CooldownRole()
 	local role = E.GetRole and E:GetRole() or "none"
 	if role == "none" and E.DetectRole then
 		local detected, source = E:DetectRole()
+		if source == "spec" and detected == "melee" then return "melee" end
 		-- The class alone says nothing about a shaman's way.
 		if source ~= "class" then role = detected or "none" end
 	end
-	if ROLE_FROM_GAME[role] then return ROLE_FROM_GAME[role] end
+	if ROLE_SET[role] then return ROLE_SET[role] end
 	for _, talent in ipairs(D.ROLE_TALENTS) do
 		if (role == "none" or talent.role ~= "healer") and self:Known(talent.id) then return talent.role end
 	end
@@ -173,15 +175,16 @@ function CD:Items()
 	local db = M.db.cooldowns
 	self:FillRoleSet()
 	local items = {}
+	local own = D.ROLE_PICKS[M:CooldownRole()] or D.ROLE_PICKS.melee
 	if db.shield then
-		local shield = FirstKnown(D.SHIELDS, db.shieldPick)
+		local shield = Choose(D.SHIELDS, db.shieldPick, db.lastShield, own.shield)
 		if shield then items[#items + 1] = { kind = "shield", item = shield } end
 	end
-	local imbue = FirstKnown(D.IMBUES, db.imbuePick)
+	local imbue = Choose(D.IMBUES, db.imbuePick, db.lastImbue, own.imbue)
 	if imbue then
 		if db.imbueMain then items[#items + 1] = { kind = "imbue", item = imbue, slot = MAIN } end
 		if db.imbueOff and HasOffHandWeapon() then
-			local off = FirstKnown(D.IMBUES, db.imbueOffPick) or imbue
+			local off = (db.imbueOffPick or "") ~= "" and Choose(D.IMBUES, db.imbueOffPick, imbue.key) or imbue
 			items[#items + 1] = { kind = "imbue", item = off, slot = OFF }
 		end
 	end
@@ -198,6 +201,25 @@ function CD:Items()
 		entry.spell, entry.name, entry.icon = info.id, info.name, info.icon
 	end
 	return items
+end
+
+-- The player cast a spell: a shield or an imbue becomes the one an icon
+-- without a pick casts. Matched by name, so every rank counts.
+function CD:NoteCast(spellID)
+	spellID = Plain(spellID)
+	local name = type(spellID) == "number" and M.SpellName(spellID)
+	if not name then return end
+	local db = M.db.cooldowns
+	for field, list in pairs({ lastShield = D.SHIELDS, lastImbue = D.IMBUES }) do
+		for _, item in ipairs(list) do
+			-- The off hand's own imbue says nothing about the main hand.
+			local off = field == "lastImbue" and item.key == db.imbueOffPick and HasOffHandWeapon()
+			if M.SpellName(item.id) == name and not off and db[field] ~= item.key then
+				db[field] = item.key
+				E:RunOutOfCombat(function() CD:Apply() end, "ShamanTotems:cooldowns")
+			end
+		end
+	end
 end
 
 ---------------------------------------------------------------------------
@@ -247,7 +269,7 @@ function CD:OpenPickMenu(button)
 	Kit.ContextMenu(button, function(_, root)
 		root:CreateTitle(entry.kind == "shield" and L["Which shield"]
 			or (entry.slot == OFF and L["Off-hand imbue spell"] or L["Main-hand imbue spell"]))
-		root:CreateRadio(field == "imbueOffPick" and L["Same as the main hand"] or L["First one you know"],
+		root:CreateRadio(field == "imbueOffPick" and L["Same as the main hand"] or L["Automatic"],
 			function() return (db[field] or "") == "" end, function() Pick("") end)
 		for _, item in ipairs(list) do
 			if M:Known(item.id) then
