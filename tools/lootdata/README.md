@@ -8,7 +8,8 @@ Stand: Stufe 3 ist abgeschlossen, Pakete P0 bis P10 (P10: Workflow, Wächter, Li
 den Gold-Farm-Guide (Version „con-3“, gleicher Commit; seit „con-4“ mit den Chancen je Item und `LD.goldLoot`, seit „con-5“
 mit den Angelgebieten `LD.goldFish`, seit „con-6“ von classic-db `0be6987` (2026-12-05, nur Kopfzeilen und `LD.commit`
 geändert, siehe „con-6“ unten), seit „con-7“ von classic-db `9f8848e` (2026-12-15, siehe „con-7“ unten), seit „con-8“
-mit den Vorkommen des Bergbaus `LD.goldMine` (gleicher Commit, siehe „con-8“ unten);
+mit den Vorkommen des Bergbaus `LD.goldMine` (gleicher Commit, siehe „con-8“ unten), seit „con-9“ von classic-db
+`c68b2b7` (2026-12-26, nur Kopfzeilen, siehe „con-9“ unten);
 Abschnitt „Gold.lua“ unten und
 [`tools/goldguide/BAUPLAN.md`](../goldguide/BAUPLAN.md)). Erzeugt werden alle 17 Dateien:
 `Attunements.lua`, `Instances.lua`, `Quests.lua`, `Journey.lua`, `Vendors.lua`, `Recipes.lua`, `World.lua`,
@@ -38,9 +39,19 @@ Format 2 lässt weg, was kein Leser nutzte (Durchsicht aller Leser in `EldoUI/`,
 `LD.format` ist 2; `EldoUI/Modules/LootGuide/Data.lua` nimmt nur 2 an (eine Datei in format 1 hat den Status „old“).
 Versionen nach eigenem Schema (BAUPLAN, Entscheidungen 6): `LD.version` „con-1“, `attuneVersion` „con-1-ec4f596“,
 `.toc` `Version: con-1` (seit Paket F „con-2“, „con-2-be949c5“; seit `Gold.lua` „con-3“, seit dessen Chancen
-„con-4“, seit den Angelgebieten „con-5“, seit classic-db `0be6987` „con-6“, seit `9f8848e` „con-7“, seit den Vorkommen „con-8“; `attuneVersion` bleibt „con-2-be949c5“, weil sich die Zugangsdaten nicht änderten). `tools/lootguide/test_lootdata_format.lua` prüft die umgestellten Leser an bekannten
+„con-4“, seit den Angelgebieten „con-5“, seit classic-db `0be6987` „con-6“, seit `9f8848e` „con-7“, seit den Vorkommen „con-8“, seit `c68b2b7` „con-9“; `attuneVersion` bleibt „con-2-be949c5“, weil sich die Zugangsdaten nicht änderten). `tools/lootguide/test_lootdata_format.lua` prüft die umgestellten Leser an bekannten
 Datensätzen der echten Dateien und den Format-Check. Dass jeder verbliebene Wert gleich blieb (format 1 gegen 2, nach
 Abbildung der Feldpositionen), zeigte beim Umbau ein einmaliges Skript; es liegt nicht im Repo.
+
+## con-9: classic-db `c68b2b7`
+
+classic-db `c68b2b7` (2026-12-26, Issue #76) ist drei Commits neuer als `9f8848e`, Ablauf wie im BAUPLAN unter „So geht
+das nächste Update“. Die drei Commits ändern nur `InstallFullDB.sh`, `.github/workflows/build-release.yml` und das neue
+`utilities/publish_sqlite.py`; unter `Full_DB/`, `Updates/` und `locales/` ändert sich nichts. Zwei Neubauten gaben
+byte-gleiche Momentaufnahmen, gegen `9f8848e` unterscheidet sich nur `meta.json` (Commit und Datum). Deshalb ändert sich in
+allen 17 Dateien nur die erste Zeile, dazu in `Core.lua` `LD.version` „con-9“, `LD.commit` und `LD.build`.
+`attuneVersion` bleibt „con-2-be949c5“, ebenso `ItemOverlay.lua` und `ForeverGold.lua`
+(`tools/forever/generate.py --only item_overlay,gold_overlay --check`: 0 Abweichungen).
 
 ## con-8: Vorkommen in `Gold.lua`
 
