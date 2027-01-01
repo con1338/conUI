@@ -569,7 +569,8 @@ end
 -- its name (and its object id, when the tooltip carries one) is remembered
 -- as "bobber" so it is never taken for a pool. When the loot names its
 -- source object and that object is a pool you hovered once, its name is
--- used even without hovering again. No pool name, no node: open-water
+-- used even without hovering again. Another object you pointed at (a
+-- mailbox, a herb) is no pool: M.CanBePool. No pool name, no node: open-water
 -- catches are not recorded. The node goes FISH_REACH yards in front of
 -- you, where the bobber lands.
 local FISH_WAIT = 30    -- seconds a cast waits for its catch (the channel lasts about 20)
@@ -579,6 +580,18 @@ local CLICK_WINDOW = 3  -- the object hovered this close to the loot is the clic
 local HOVER_MAX = 12
 local FISHING_BOBBER_ENTRY = 35591
 local BOBBER_NAMES = { ["Fishing Bobber"] = true } -- English; other languages are learned
+-- The original game's fishing pools: all objects of type 25 in classic-db.
+-- Its object ids end below LAST_OLD_OBJECT; what a higher id is (WoW:
+-- Forever's own objects) nobody has listed yet, so that may be a pool.
+local LAST_OLD_OBJECT = 185000
+local OLD_POOLS = {}
+for _, entry in ipairs({
+	180184, 180248, 180369, 180582, 180655, 180656, 180657, 180658, 180661, 180662, 180663, 180664, 180682, 180683, 180684, 180685,
+	180712, 180750, 180751, 180752, 180753, 180900, 180901, 180902, 182951, 182952, 182953, 182954, 182956, 182957, 182958, 182959, 184956,
+}) do OLD_POOLS[entry] = true end
+function M.CanBePool(entry)
+	return not entry or entry > LAST_OLD_OBJECT or OLD_POOLS[entry] == true
+end
 
 local hovered = {} -- recent world objects you pointed at: { name, entry, time }, newest last
 local seenEntry, seenCount = {}, 0 -- object id -> name, this session
@@ -665,11 +678,11 @@ function M:PoolName(wait)
 		local name = meta.pools[entry] or seenEntry[entry]
 		if name and not IsBobber(meta, name) then return name, entry end
 	end
-	-- 2. The newest object you pointed at around the cast that isn't a bobber.
+	-- 2. The newest object you pointed at around the cast that can be a pool.
 	for i = #hovered, 1, -1 do
 		local h = hovered[i]
 		if h.time < wait.castTime - HOVER_KEEP then break end
-		if not IsBobber(meta, h.name, h.entry) then return h.name, h.entry end
+		if M.CanBePool(h.entry) and not IsBobber(meta, h.name, h.entry) then return h.name, h.entry end
 	end
 end
 
