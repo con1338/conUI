@@ -1033,8 +1033,9 @@ function A:Shown(entry)
 	if not self:FactionFits(entry) then return false end
 	if entry.kind == "class" and db.classQuests ~= "all" and (entry.class ~= LG:Player().class or (self.RaceFits and not self:RaceFits(entry))) then return false end
 	if entry.forever and db.showExpansions ~= "all" and not entry.inGame then return false end
-	if entry.instance and not entry.forever and db.showExpansions ~= "all" then
-		local info = LG:InstanceInfo(entry.instance)
+	local instance = entry.instance or entry.inside
+	if instance and not entry.forever and db.showExpansions ~= "all" then
+		local info = LG:InstanceInfo(instance)
 		if info and not LG:Playable(info) then return false end
 	end
 	if db.hideDone then

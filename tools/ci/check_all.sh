@@ -210,6 +210,8 @@ check_tests() {
 	lua5.1 tools/lootguide/test_recipe_changes.lua || bad+=("$name")
 	name="Dungeon levels: the four tables match the game's group finder"; step "$name"
 	lua5.1 tools/lootguide/test_dungeon_levels.lua || bad+=("$name")
+	name="Loot Guide: the lists hold what you can get in Forever"; step "$name"
+	lua5.1 tools/lootguide/test_only_forever.lua || bad+=("$name")
 	name="conUI name: prose is renamed, names stay"; step "$name"
 	lua5.1 tools/brand/test_brand.lua || bad+=("$name")
 	name="Version notice: conUI's own prefix and version, plugins checked against the EldoUI base"; step "$name"

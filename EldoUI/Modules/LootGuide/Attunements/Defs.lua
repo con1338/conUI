@@ -274,9 +274,13 @@ function A:CollectEntries(LD)
 						local quest = LG:Quest(q)
 						if quest and quest.minLevel and quest.minLevel > 0 then level = math.min(level or 99, quest.minLevel) end
 					end
+					-- The instance every quest of the chain is done in (the Zul'Gurub
+					-- class quests): it opens with that instance.
+					local inside = LG:QuestInstance(ids[1])
 					local races
 					local side = LG:QuestSide(ids[1])
 					for _, q in ipairs(ids) do
+						if LG:QuestInstance(q) ~= inside then inside = nil end
 						classic[q] = true
 						if not races and racesOf[q] then
 							races = racesOf[q]
@@ -285,7 +289,7 @@ function A:CollectEntries(LD)
 					end
 					-- A class reward can be faction-specific even when its starter's data disagrees.
 					Add({ key = ("cq:%s:%d"):format(token, index), kind = "class", group = "class", class = token,
-						minLevel = level, maxLevel = level, side = side, races = races,
+						minLevel = level, maxLevel = level, side = side, races = races, inside = inside,
 						quests = ids, goalQuests = { ids[#ids] }, goalItems = {}, links = {} })
 				end
 			end

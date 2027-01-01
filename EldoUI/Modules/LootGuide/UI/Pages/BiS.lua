@@ -514,6 +514,13 @@ local REASON = E:TranslateValues({
 	vendor = Key("vendors are off in your filter"), reputation = Key("reputation is off in your filter"), pvp = Key("PvP is off in your filter"),
 })
 
+-- An item nothing gives (a test item, one that never came out) is no choice
+-- for a slot, unless you have it or saw it drop or on sale.
+local function NoSource(itemID, reason)
+	return reason == "unknown" and not LG:Owns(itemID) and not LG:SeenVendorCost(itemID) and not LG:SeenVendorSources(itemID)
+		and not LG:ForeverItemSources(itemID)
+end
+
 -- Rows for a slot: { itemID, score, armor, source, onList, why } best first.
 local function FlyoutRows(slot, higher)
 	local rows, seen = {}, {}
@@ -529,8 +536,9 @@ local function FlyoutRows(slot, higher)
 				local useLevel = LG:UseLevel(itemID) or 1
 				if ok and useLevel <= cap and not LG:IsFuturePhase(itemID, phase) then
 					local score = LG:ScoreItem(itemID)
-					if score and score > 0 then
-						local onList, _, chips = LG:Obtainable(itemID)
+					local onList, reason, chips
+					if score and score > 0 then onList, reason, chips = LG:Obtainable(itemID) end
+					if score and score > 0 and not NoSource(itemID, reason) then
 						local why
 						if not onList then
 							local chip = type(chips) == "table" and chips[1]

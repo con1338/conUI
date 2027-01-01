@@ -59,30 +59,35 @@ local function ItemIndex()
 	if indexes.items then return indexes.items end
 	local data = LD()
 	local out = { sets = {}, factions = {}, honor = {}, mounts = {}, pets = {}, tabards = {}, legendary = {}, epics = {} }
+	-- Items WoW: Forever does not have, or the game itself calls deprecated
+	-- (the old Thunderfury), are no part of any collection.
+	local missing = E.ItemOverlay and E.ItemOverlay.missing or {}
 	for itemID, packed in pairs(data and data.items or {}) do
-		local quality = tonumber(Field(packed, 2))
-		local invType = tonumber(Field(packed, 5))
-		local set = tonumber(Field(packed, 14))
-		if set and set > 0 then
-			out.sets[set] = out.sets[set] or {}
-			table.insert(out.sets[set], itemID)
-		end
-		local faction, standing = (Field(packed, 17) or ""):match("^(%d+):(%d+)$")
-		if faction then
-			faction = tonumber(faction)
-			out.factions[faction] = out.factions[faction] or {}
-			table.insert(out.factions[faction], { itemID = itemID, standing = tonumber(standing) })
-		end
-		local honor = tonumber(Field(packed, 18))
-		if honor and honor > 0 then out.honor[#out.honor + 1] = itemID end
-		local flags = Field(packed, 15) or ""
-		if flags:find("M", 1, true) then out.mounts[#out.mounts + 1] = itemID end
-		if flags:find("P", 1, true) then out.pets[#out.pets + 1] = itemID end
-		if invType == 19 then out.tabards[#out.tabards + 1] = itemID end
-		if quality == 5 then out.legendary[#out.legendary + 1] = itemID end
-		if quality == 4 and invType and invType > 0 then
-			local sources = data.sources and data.sources[itemID]
-			if type(sources) == "string" and sources:find("w", 1, true) then out.epics[#out.epics + 1] = itemID end
+		if not missing[itemID] and not (Field(packed, 1) or ""):find("DEPRECATED", 1, true) then
+			local quality = tonumber(Field(packed, 2))
+			local invType = tonumber(Field(packed, 5))
+			local set = tonumber(Field(packed, 14))
+			if set and set > 0 then
+				out.sets[set] = out.sets[set] or {}
+				table.insert(out.sets[set], itemID)
+			end
+			local faction, standing = (Field(packed, 17) or ""):match("^(%d+):(%d+)$")
+			if faction then
+				faction = tonumber(faction)
+				out.factions[faction] = out.factions[faction] or {}
+				table.insert(out.factions[faction], { itemID = itemID, standing = tonumber(standing) })
+			end
+			local honor = tonumber(Field(packed, 18))
+			if honor and honor > 0 then out.honor[#out.honor + 1] = itemID end
+			local flags = Field(packed, 15) or ""
+			if flags:find("M", 1, true) then out.mounts[#out.mounts + 1] = itemID end
+			if flags:find("P", 1, true) then out.pets[#out.pets + 1] = itemID end
+			if invType == 19 then out.tabards[#out.tabards + 1] = itemID end
+			if quality == 5 then out.legendary[#out.legendary + 1] = itemID end
+			if quality == 4 and invType and invType > 0 then
+				local sources = data.sources and data.sources[itemID]
+				if type(sources) == "string" and sources:find("w", 1, true) then out.epics[#out.epics + 1] = itemID end
+			end
 		end
 	end
 	-- WoW: Forever's battleground reputation rewards (Data/PvPRewards.lua)
@@ -845,6 +850,8 @@ LG.PVP_BG_FACTIONS = BG_FACTIONS
 local BG_VENDORS = { [13216] = "av", [13217] = "av", [13218] = "av", [13219] = "av", [14753] = "wsg", [14754] = "wsg",
 	[15126] = "ab", [15127] = "ab" }
 LG.PVP_BG_VENDORS = BG_VENDORS
+local BG_VENDOR_SIDES = { [13216] = "A", [13217] = "A", [13218] = "H", [13219] = "H", [14753] = "A", [14754] = "H",
+	[15126] = "H", [15127] = "A" }
 -- Honor currency ids to try (Classic, then the modern one).
 local HONOR_CURRENCIES = { 1901, 1792 }
 -- The season rank track: the faction Blizzard's own WoW: Forever rank window
@@ -1017,6 +1024,19 @@ function LG:PvPGroups(side)
 	local out = {}
 	local index = ItemIndex()
 	local seen = {}
+	-- The other side's factions and quartermasters have nothing for you: an
+	-- item only they give stays out, also where the item itself names no side.
+	local own = side ~= "all" and PlayerSide() or nil
+	local function TheirFaction(faction)
+		local known = own and BG_FACTIONS[faction] and FACTION_BY_ID[faction]
+		return known and known.side and known.side:sub(1, 1) ~= own
+	end
+	local sold = {} -- items your side's quartermasters sell
+	for npc in pairs(BG_VENDORS) do
+		if not own or BG_VENDOR_SIDES[npc] == own then
+			for itemID in pairs(self:VendorItems(npc) or {}) do sold[itemID] = true end
+		end
+	end
 	local function Add(itemID)
 		if seen[itemID] then return end
 		local group = self:PvPGroup(itemID)
@@ -1027,6 +1047,7 @@ function LG:PvPGroups(side)
 			if not ok and reason == "race" then return end
 			local mine = record and record.side and PlayerSide()
 			if mine and record.side ~= mine then return end
+			if record and not sold[itemID] and TheirFaction(record.repFaction) then return end
 		end
 		seen[itemID] = true
 		out[group] = out[group] or {}
@@ -1050,11 +1071,11 @@ function LG:PvPGroups(side)
 		for _, itemID in ipairs(index.honor) do Add(itemID) end
 	end
 	for faction in pairs(BG_FACTIONS) do
-		for _, entry in ipairs(index.factions[faction] or {}) do Add(entry.itemID) end
+		if not TheirFaction(faction) then
+			for _, entry in ipairs(index.factions[faction] or {}) do Add(entry.itemID) end
+		end
 	end
-	for npc in pairs(BG_VENDORS) do
-		for itemID in pairs(self:VendorItems(npc) or {}) do Add(itemID) end
-	end
+	for itemID in pairs(sold) do Add(itemID) end
 	-- Rank or standing first, read once per item rather than per comparison.
 	local rank = {}
 	for itemID in pairs(seen) do
