@@ -2365,8 +2365,9 @@ end
 --                            profile uses
 --   E:EffectiveLayout()      the key the frames are placed by and why:
 --                            nil, "legacy", "alias" or "missing"
--- Layout data never changes under a key players already use: a re-tuned
--- layout gets a new key, and the old one stays as a legacy layout.
+-- A re-tuned layout gets a new key, and the old one stays as a legacy
+-- layout. Under a key players already use only single spots change, for
+-- frames that lay over each other.
 ---------------------------------------------------------------------------
 E.layoutFamilies = {
 	{ key = "EldoVanilla", title = "Vanilla Original", current = "EldoVanilla1000" },

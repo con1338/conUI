@@ -318,6 +318,9 @@ do
 	profile = { general = { layout = "EldoVanilla1000" } }
 	M.MigrateClassicAuras(profile)
 	Same(E.GetPath(profile, "modules.UnitFrames.units.target.buffs.anchor"), "BOTTOM", "a saved Vanilla Original profile without unit frame settings")
+	profile = { general = { layout = "EldoVanilla1000" }, movers = { EldoUI_Target = { "CENTER", "UIParent", "CENTER", 0, 0 } } }
+	M.MigrateClassicAuras(profile)
+	Same(profile.modules, nil, "a saved Vanilla Original profile with a target frame the player moved keeps its rows")
 	profile = { general = { layout = "EldoModern2000" } }
 	M.MigrateClassicAuras(profile)
 	Same(profile.modules, nil, "a saved profile of another layout gets nothing")

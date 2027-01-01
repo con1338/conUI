@@ -1021,11 +1021,13 @@ E:RegisterStyles("UnitFrames", {
 
 -- The Classic style and the Vanilla Original layout had the target's buffs
 -- and debuffs above the frame. A profile with one of them gets the rows
--- under it, once; a row the player placed or sized stays.
+-- under it, once; a row the player placed stays (with the style also one the
+-- player sized), and so do the rows of a target frame the player moved away
+-- from the layout's place at the top of the screen.
 function M.MigrateClassicAuras(profile)
 	if type(profile) ~= "table" then return end
 	local classic = E.GetPath(profile, "modules.UnitFrames.style") == "Classic"
-	if not classic and E.GetPath(profile, "general.layout") ~= "EldoVanilla1000" then return end
+	if not classic and (E.GetPath(profile, "general.layout") ~= "EldoVanilla1000" or E.GetPath(profile, "movers.EldoUI_Target") ~= nil) then return end
 	local defaults = M.defaults.units.target
 	for which, style in pairs(UNDER_TARGET) do
 		-- The layout gives the side alone, the style the icons too.

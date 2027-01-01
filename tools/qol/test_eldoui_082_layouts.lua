@@ -5,10 +5,12 @@
 -- has no frame geometry of its own: the rectangles are worked out here from
 -- the anchors and sizes the addon set. Every layout is applied with its own
 -- unit frame style on a 16:9, a 16:10 and a 21:9 screen at the automatic
--- interface scale.
+-- interface scale, and on a 16:10 screen with a scale of the player's own
+-- (2304 by 1440), which takes the narrow points.
 -- Checked:
 --   * The target's debuffs are on the screen and clear of the target of
---     target, the totem bar, the class resource and the cooldown bars.
+--     target, the totem bar, the class resource and the cooldown bars, and
+--     so is its cast bar.
 --   * The focus target is clear of the group frames, the pet bar of the pet
 --     frame, the Feed Pet button of the unit frames.
 --   * The threat meter and the consumable bar (both off by default), where
@@ -102,8 +104,10 @@ end
 -- Frames
 -------------------------------------------------------------------------------
 -- Frames the offline game leaves without the size they have in the game, or
--- that are there only once they are turned on.
+-- that are there only once they are turned on. The class resource has the
+-- height of a rogue's, the tallest one.
 local SIZES = {
+	PlayerPower = { 277, 21 },
 	ConsumableBar = { 428, 32 }, PetBar = { 336, 30 }, StanceBar = { 200, 30 }, TotemBar = { 230, 40 },
 	PetFeed = { 32, 32 }, ExtraAbility = { 256, 120 }, ActionBar7 = { 236, 76 }, CombatTimer = { 70, 22 },
 }
@@ -136,9 +140,9 @@ local function Settle()
 	rects = {}
 end
 
-local function Use(layout, width)
-	screenW, screenH = width, 1440
-	UIParent:SetSize(width, 1440)
+local function Use(layout, width, height)
+	screenW, screenH = width, height
+	UIParent:SetSize(width, height)
 	E:ApplySetup({ layout = layout, look = "layout", silent = true, undo = false })
 	World.RunTimers(3)
 	hud.db.threat.enabled = true
@@ -149,9 +153,11 @@ local function Use(layout, width)
 	Settle()
 end
 
--- "debuffs" is the row of the target's debuffs, anything else a mover.
+-- "debuffs" is the row of the target's debuffs, "cast" its cast bar,
+-- anything else a mover.
 local function RectOf(name)
 	if name == "debuffs" then return Rect(frames.frames.target.auras.debuffs.holder) end
+	if name == "cast" then return Rect(frames.frames.target.castbar) end
 	local mover = E.movers["EldoUI_" .. name]
 	return mover and Rect(mover)
 end
@@ -166,34 +172,37 @@ end
 -------------------------------------------------------------------------------
 -- Layouts
 -------------------------------------------------------------------------------
-local WIDE, NARROW, ULTRA = 2560, 2304, 3440
-local ALL = { WIDE, NARROW, ULTRA }
--- `wide`: pairs that are clear only where the screen is wider than 16:10.
+local NARROW = 2304
+local SCREENS = { { 2560, 1440 }, { 2560, 1600 }, { NARROW, 1440 }, { 3440, 1440 } }
+-- `wide`: pairs that are clear only without the narrow points.
 local LAYOUTS = {
 	EldoVanilla1000 = { all = { { "debuffs", "Target" }, { "debuffs", "Focus" }, { "debuffs", "FocusTarget" }, { "debuffs", "Counters" },
 		{ "PetFeed", "Focus" }, { "PetFeed", "FocusTarget" }, { "PetFeed", "Target" }, { "PetFeed", "Player" }, { "Counters", "FocusTarget" } } },
-	EldoCenter1000 = { all = { { "debuffs", "CooldownsBars" }, { "ConsumableBar", "ExtraAbility" }, { "ConsumableBar", "PetBar" }, { "ConsumableBar", "ActionBar3" } },
+	EldoCenter1000 = { all = { { "debuffs", "CooldownsBars" }, { "ConsumableBar", "ExtraAbility" }, { "ConsumableBar", "PetBar" }, { "ConsumableBar", "ActionBar3" }, { "ConsumableBar", "ActionBar7" }, { "cast", "ConsumableBar" }, { "cast", "CooldownsBars" } },
 		wide = { { "debuffs", "ThreatMeter" } } },
 	EldoModern2000 = { all = { { "ConsumableBar", "TotemBar" }, { "ConsumableBar", "ExtraAbility" } } },
 	EldoBlizz1000 = { all = { { "debuffs", "ToT" }, { "debuffs", "TotemBar" } }, wide = { { "ConsumableBar", "ActionBar4" } } },
-	EldoHeritage2000 = { all = { { "FocusTarget", "Party" }, { "FocusTarget", "Focus" }, { "ConsumableBar", "ExtraAbility" }, { "ConsumableBar", "StanceBar" }, { "ConsumableBar", "TotemBar" } } },
+	EldoHeritage2000 = { all = { { "FocusTarget", "Party" }, { "FocusTarget", "Focus" }, { "ConsumableBar", "ExtraAbility" }, { "ConsumableBar", "StanceBar" }, { "ConsumableBar", "TotemBar" }, { "ConsumableBar", "ActionBar7" }, { "cast", "ConsumableBar" } } },
 	EldoZen1000 = { all = { { "debuffs", "CooldownsTrinkets" }, { "CooldownsTrinkets", "CooldownsBuffs" }, { "CooldownsTrinkets", "CooldownsMobility" }, { "debuffs", "ThreatMeter" }, { "debuffs", "CombatTimer" } } },
-	EldoWide1000 = { all = { { "debuffs", "ToT" }, { "ToT", "Target" } } },
-	EldoCozy1000 = { all = { { "debuffs", "Boss" }, { "ConsumableBar", "ActionBar7" } } },
-	EldoHunter1000 = { all = { { "debuffs", "ToT" }, { "ToT", "Target" } }, wide = { { "debuffs", "ThreatMeter" }, { "debuffs", "ConsumableBar" } } },
-	EldoPlates2000 = { all = { { "ConsumableBar", "ExtraAbility" }, { "ConsumableBar", "TotemBar" }, { "ConsumableBar", "ActionBar7" } },
+	EldoWide1000 = { all = { { "debuffs", "ToT" }, { "ToT", "Target" }, { "cast", "ToT" }, { "ToT", "ActionBar7" } } },
+	EldoCozy1000 = { all = { { "debuffs", "Boss" }, { "ConsumableBar", "ActionBar7" }, { "Boss", "EncounterTimeline" }, { "Boss", "BGTimers" } } },
+	EldoHunter1000 = { all = { { "debuffs", "ToT" }, { "ToT", "Target" }, { "cast", "ToT" }, { "cast", "ConsumableBar" }, { "ToT", "ExtraAbility" } }, wide = { { "debuffs", "ThreatMeter" }, { "debuffs", "ConsumableBar" } } },
+	EldoPlates2000 = { all = { { "ConsumableBar", "ExtraAbility" }, { "ConsumableBar", "TotemBar" }, { "ConsumableBar", "ActionBar7" },
+			{ "cast", "ConsumableBar" }, { "cast", "CombatTimer" }, { "cast", "ThreatMeter" }, { "CombatTimer", "ThreatMeter" } },
 		wide = { { "debuffs", "ThreatMeter" }, { "debuffs", "CombatTimer" } } },
-	EldoSanctum2000 = { all = { { "debuffs", "PlayerPower" }, { "PetBar", "Pet" }, { "ConsumableBar", "ExtraAbility" } } },
+	EldoSanctum2000 = { all = { { "debuffs", "PlayerPower" }, { "PetBar", "Pet" }, { "ConsumableBar", "ExtraAbility" }, { "cast", "PlayerPower" }, { "Target", "PlayerPower" },
+		{ "PlayerCastbar", "PlayerPower" }, { "ActionBar2", "PlayerPower" }, { "ConsumableBar", "PlayerPower" }, { "cast", "ConsumableBar" } } },
 }
 local order = {}
 for layout in pairs(LAYOUTS) do order[#order + 1] = layout end
 table.sort(order)
 for _, layout in ipairs(order) do
 	local pairsOf = LAYOUTS[layout]
-	for _, width in ipairs(ALL) do
-		Part(layout .. " at " .. width, function()
-			Use(layout, width)
-			local where = ("%s at %d by 1440"):format(E.layouts[layout].name or layout, width)
+	for _, screen in ipairs(SCREENS) do
+		local width, height = screen[1], screen[2]
+		Part(("%s at %d by %d"):format(layout, width, height), function()
+			Use(layout, width, height)
+			local where = ("%s at %d by %d"):format(E.layouts[layout].name or layout, width, height)
 			local row = RectOf("debuffs")
 			Check(row[1] >= 0 and row[2] >= 0 and row[3] <= screenW and row[4] <= screenH,
 				("%s: the target's debuffs are on the screen (%s)"):format(where, Text(row)))
