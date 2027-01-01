@@ -10,6 +10,9 @@
 --   notes     { step title, line }: a note goal added to that step, or to
 --             the last step that buys when the title is nil
 --
+-- M.REFRAMED below is the other kind: maps whose guide points need another
+-- percent on today's map. OwnPoint in Core.lua reads it.
+--
 -- Each correction names the game data it rests on. Written from scratch for
 -- EldoUI.
 local _, E = ...
@@ -94,6 +97,49 @@ M.CORRECTIONS = {
 	["forever/collectibles/mounts/neutral/swift-galestrider"] = NewColors({ 269673 }, "Genn Fairweather",
 		"Swift Regal Galestrider (200g in the client) is a new Forever color whose seller is not confirmed yet."),
 }
+
+-- WoW: Forever shows a larger piece of the world on four original zone maps,
+-- so a point a guide wrote on the original game's map is at another percent
+-- on today's. live = x[1] * original + x[2], the same for y; the numbers come
+-- from the map bounds of both clients (UiMapAssignment). Checked per map
+-- against spawns classic-db lists: the guides' points are a few yards from
+-- the creature, herb or vein they name when read on the original map, and 50
+-- to 400 yards away on today's. Every other original zone kept its map.
+--
+-- asWritten: points without a frame mark that stay as the guide has them. They
+-- are on today's map already (the spawn they name is right there), or no
+-- spawn tells which map they were written on.
+M.REFRAMED = {
+	[1412] = { x = { 0.834800, 7.0075 }, y = { 0.834942, 13.1539 }, asWritten = { -- Mulgore
+		["52:80.1"] = true,     -- Kodo Rock: the Minor Manifestation of Earth
+		["42.1:20.2"] = true,   -- Into Mulgore: another guide marks the same point live
+		["47.8:63.1"] = true,   -- Kyle the Frenzied runs around: not known
+	} },
+	[1423] = { x = { 0.899758, -1.6465 }, y = { 0.900436, -3.7791 }, asWritten = { -- Eastern Plaguelands
+		["71:52"] = true,       -- Light's Hope Chapel
+		["71.6:50.1"] = true,   -- Light's Hope Chapel: Quartermaster Miranda Breechlock
+		["41.5:17.7"] = true,   -- Stratholme's service entrance
+		["26.11:11.13"] = true, -- Stratholme's main gate
+		["14.5:25.5"] = true,   -- Terrordale: its spirits
+		["44:41"] = true,       -- the elementals at the poisoned water
+		["54.4:51.1"] = true,   -- a book at Corin's Crossing: not known
+		["52.6:58.6"] = true,   -- Living Rot near Corin's Crossing: not known
+		["31.2:21"] = true,     -- a book in the Plaguewood: not known
+		["8.8:66.2"] = true,    -- the way in over the Thondroril River: not known
+	} },
+	[1433] = { x = { 1, -5.0864 }, y = { 1, 0 }, asWritten = { -- Redridge Mountains
+		["71.9:60.3"] = true,   -- the foot of Stonewatch Falls: not known
+	} },
+	[1453] = { x = { 0.773679, 19.6804 }, y = { 0.773827, 24.4333 }, asWritten = {} }, -- Stormwind City
+}
+
+-- A point in the original game's frame as percent on today's map. `marked`:
+-- the guide names the frame itself, so asWritten does not apply.
+function M.LivePoint(map, x, y, marked)
+	local frame = M.REFRAMED[map]
+	if not frame or (not marked and frame.asWritten[("%g:%g"):format(x, y)]) then return x, y end
+	return frame.x[1] * x + frame.x[2], frame.y[1] * y + frame.y[2]
+end
 
 -- Plain-text replace of every `find` in `text`.
 local function Replace(text, find, by)

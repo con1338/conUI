@@ -2507,9 +2507,10 @@ end
 
 -- A goal's own place. The guides write points in the original game's map
 -- frame unless they say `frame = "live"`. The original zones (the zone
--- facts in Data/Zones.lua) are used as written; on a map WoW: Forever
--- added, a point in the original frame has no known match, so it gets no
--- waypoint and the goal shows without one.
+-- facts in Data/Zones.lua) are used as written, except the four whose map
+-- shows another piece of the world now (M.LivePoint in Corrections.lua); on
+-- a map WoW: Forever added, a point in the original frame has no known match,
+-- so it gets no waypoint and the goal shows without one.
 local function EraMapKnown(map)
 	local zones = E.zoneData and E.zoneData.zones
 	-- Arathi Basin also retains the original map's coordinate frame.
@@ -2520,8 +2521,12 @@ M.EraMapKnown = EraMapKnown
 
 local function OwnPoint(goal)
 	if not (goal.map and goal.x and goal.y) then return nil end
-	if goal.frame ~= "live" and not EraMapKnown(goal.map) then return nil end
-	return { uiMapID = goal.map, x = goal.x / 100, y = goal.y / 100 }
+	local x, y = goal.x, goal.y
+	if goal.frame ~= "live" then
+		if not EraMapKnown(goal.map) then return nil end
+		x, y = M.LivePoint(goal.map, x, y, goal.frame == "era")
+	end
+	return { uiMapID = goal.map, x = x / 100, y = y / 100 }
 end
 M.OwnPoint = OwnPoint
 
@@ -3184,7 +3189,11 @@ local function Subject(goal)
 		return QuestName(goal.quest) or goal.title
 	end
 	if kind == "money" and goal.money then return GetMoneyString and GetMoneyString(goal.money) or tostring(goal.money) end
-	if goal.map and goal.x then return ("%.1f, %.1f"):format(goal.x, goal.y) end
+	if goal.map and goal.x then
+		-- The numbers the game's map shows there.
+		local point = M.OwnPoint(goal)
+		return ("%.1f, %.1f"):format(point and point.x * 100 or goal.x, point and point.y * 100 or goal.y)
+	end
 	return nil
 end
 
