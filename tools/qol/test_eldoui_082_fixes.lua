@@ -203,6 +203,17 @@ do
 		Check(Has(tip:Text(), "None learned"), "info bar: no profession is said, not left empty")
 	end)
 
+	-- A block's name stands once, in the bar and in the tooltip.
+	for _, name in ipairs({ "LootGuide", "Attunements", "Training", "Instances", "Streamer", "Zone" }) do
+		local tip = Tip()
+		tip.SetText = function(_, text) tip:AddLine(text) end
+		Bar.TooltipLines(tip, name, Blocks[name], false)
+		Check(tip.lines[1] and Plain(tip.lines[1]) ~= Plain(tip.lines[2] or ""), "info bar: one title in the tooltip of " .. name .. ":\n" .. Plain(tip:Text()))
+	end
+	local label = Blocks.Rolls.label
+	if type(label) == "function" then label = label() end
+	Check(label == nil, "info bar: \"No rolls\" stands without the label \"Rolls\"")
+
 	-- The calendar is asked for once, out of combat.
 	local Cal, opened = Bar.calendar, 0
 	rawset(_G, "C_Calendar", rawget(_G, "C_Calendar") or {})

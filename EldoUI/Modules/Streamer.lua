@@ -498,6 +498,7 @@ E:RegisterDataText("Streamer", {
 		if Streaming() then return E:Highlight(L["STREAMER"]) end
 		return E:TokenHex(E.tokens.text.secondary) .. L["Streamer off"] .. "|r"
 	end,
+	ownTitle = true,
 	tooltip = function(tooltip)
 		E.UIKit.TipTitle(tooltip, L["Streamer Mode"])
 		local c = E.tokens.text.secondary

@@ -2438,6 +2438,7 @@ E:RegisterDataText("Training", {
 	title = "Training",
 	events = { "PLAYER_MONEY" },
 	text = function() return M:DataText() end,
+	ownTitle = true,
 	tooltip = function(tooltip) M:DataTooltip(tooltip) end,
 	onClick = function()
 		M:Toggle()

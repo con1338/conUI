@@ -10,13 +10,19 @@ The in-game **What's New** page (`/eui whatsnew`) shows the highlights of each v
 
 #### Improved
 
-- Ready for WoW: Forever 1.60.2, going by the test client's interface code; on 1.60.1 nothing changes. That client rebuilds four of the game's windows conUI adds to, and conUI now knows both versions: the group finder's rows are still dimmed by your filters and keep their age, lockout and Player Notes marks, the taxi window still shows the flight times you learned and keeps its map and title in the EldoUI look, Blizzard's bank window keeps the EldoUI look with its new paged slots, and error messages the game hides on its own stay hidden after you turn conUI's error filter off.
+- Ready for WoW: Forever 1.60.2, going by the test client's interface code; on 1.60.1 nothing changes. That client rebuilds four of the game's windows conUI adds to, and conUI now knows both versions: the group finder's rows are still dimmed by your filters and keep their age, lockout and Player Notes marks, the taxi window still shows the flight times you learned and keeps its map and title in the EldoUI look, Blizzard's bank window keeps the EldoUI look with its new paged slots, and error messages the game hides on its own stay hidden after you turn conUI's error filter off. The minimap's map keeps its gap around the picture, the event button on it its size and place, the Legacy page its level, and the class of the dead in hardcore death messages is read again.
 
 #### Fixed
 
 - A conUI window you open again while it still closes stays open: the windows of the modules and tools, the Loot Guide, the bag and bank windows, the minimap's button bin and the AFK screen. Before, a second press of the key in that moment or the next vendor right after the last let it vanish. A window you closed just before a fight no longer comes back after it.
 - What your group shares finds its sender when names have a surname, as on Forever: party members' quest progress and requests in Party Quests, durability and resistances in the Ready Check Report, other shamans' totems, ankhs and cooldowns, and blessing plans from other paladins. A sender the game names with the surname was not recognized before. Of two members with the same first name each keeps their own in Party Quests and the Ready Check Report. The leader's note that instances were reset finds its sender too, and a chat line with your own surname counts as yours.
 - Finder: "Turn off" for a module asks for the reload it needs, as /eui <module> off does.
+- Friend requests from the whisper window and from Recently grouped go the way the game's own Add Friend window takes: a friend request on WoW: Forever, the old friends list elsewhere. conUI says what it asked the game for; before, it named a player your friend who was not.
+- Characters on another ruleset are named by it ("Hardcore") in the bag window, in item tooltips and in the gold tooltip, not by the code WoW: Forever gives its realms.
+- Cooldowns of your characters' items and your Hearthstone show the right time when your computer has been on for weeks; they could come out 49 days too long.
+- Quests: one that flags you for PvP is no longer accepted by itself. Its window stays open, and the game's Accept button asks.
+- Macros: a line with a "%" in a spell's name no longer breaks the check in the macro window.
+- Fishing: the best lure also knows Camper's Lure and "Secret" Bait. Louder splash turns on sound and sound effects too, also while the game is in the background, and puts your own settings back after.
 - Farming bar: gold, items and XP no longer end in "..."; what does not fit goes on another row and the bar grows with it. Its box shows in move mode's Combat mode. A session paused because you were away goes on when you log in or reload and are back.
 
 ### Action bars
@@ -25,11 +31,16 @@ The in-game **What's New** page (`/eui whatsnew`) shows the highlights of each v
 
 - An icon that is gray for its cooldown gets its color back when the cooldown runs out, on the action bars and in the cooldown rows; before, it could stay gray until something else happened.
 - The bag bar keeps its place when you open a vendor or hold an item on the cursor, which makes Blizzard's bar open and close.
+- Icons fill their buttons again in the flat look. The game's round mask, its place for the cooldown and for the highlights came back each time a button showed another action.
+- The micro menu's box in move mode is as large as the menu, also with another menu size in Edit Mode.
 
 ### Bags and loot
 
 #### Fixed
 
+- Vendors: a repair from the guild bank says what the bank paid and what came from your own gold. Your daily limit and what the bank holds count; what it does not pay is repaired with your own gold.
+- Vendors: a bag you set to "Ignore for selling junk" in the game's bag menu keeps its gray items when conUI sells them, and they carry no junk mark.
+- Items the game never lets you disenchant have no disenchant value any more, in tooltips, in the auction window and in gold farming. The list follows the game's own tables (1619 items, 42 more than before, such as the Gilded Blademaster's set and the Premier rank seals).
 - Loot rolls: with the roll spot low on the screen every bar is shown; the list moves up by what is missing (down when it grows upward) instead of cutting bars off. When the same item drops from two corpses, each bar takes the winner of the roll that started with it; before, it could show the other one's.
 - Mail, Open all with full bags: letters whose items don't fit stay, gold and items that go on a stack you carry still come out, and the last line says that your bags are full. With more letters than the mailbox shows at once it waits for the next ones and goes on by itself.
 
@@ -39,6 +50,16 @@ The in-game **What's New** page (`/eui whatsnew`) shows the highlights of each v
 
 - The minimap's button bin leaves a button alone that another addon has gathered in its own bin, also when that addon takes it later.
 - Map Notes: the button on the world map steps clear of all buttons other addons place in that corner, also of wide ones.
+
+### Info Bar and chat
+
+#### Fixed
+
+- Info Bar: a bar or panel you hide takes its click areas along. They stayed where the blocks had been and caught clicks there.
+- Info Bar: blocks are up to date at once when a friend or a group member comes online, when you reach a new level, and when you pick other currencies to watch. The Played block's session goes on after a reload, as the gold and XP rates do, and a new level starts its time at zero.
+- Info Bar: the Quests tooltip marks finished quests and says how many more there are past 20; the Zone tooltip gives the PvP status in the game's words, and free-for-all areas and PvP zones have the hostile color; the Profession block shows your second profession when the first place is empty; the Reputation block shows the faction's whole name; each tooltip has its title once.
+- Info Bar: today's calendar events, open invites and the next guild event show without opening the calendar first.
+- Chat: a web address that ends in a bracket ("wiki/Mage_(class)") is a link as a whole. The right chat window's box leaves move mode when you turn that window off.
 
 ### Layouts and move mode
 

@@ -339,8 +339,9 @@ noch in keiner Datei stehen. Scheitert ein Generator an dem Build oder warnt er,
 - Der Wächter vergleicht vom Interface-Code Funktionen und globale Namen, aber keine Felder von Rahmen
   (`parentKey`, `self.x = …`). Beim Vergleich des Testclients 1.60.2 (Build 71567) mit 1.60.1.71619 fehlte deshalb
   der Bank-Skin in seiner Liste; solche Felder zeigt nur ein Blick in Blizzards Fenster, die conUI anfasst.
-  `tools/forever/test_client_layouts.lua` prüft die vier Stellen, die 1.60.2 umbaut (Gruppensuche, Flugfenster,
-  Bank, Fehlertexte), mit beiden Clients (`1.60.1` oder `1.60.2` als Argument).
+  `tools/forever/test_client_layouts.lua` prüft die Stellen, die 1.60.2 umbaut, mit beiden Clients (`1.60.1` oder
+  `1.60.2` als Argument): Gruppensuche, Flugfenster, Bank, Fehlertexte, den Rand um die Minikarte und ihren
+  Event-Knopf, die Stufe auf der Vermächtnis-Seite und die Klasse in Hardcore-Todesmeldungen.
 - Eine neue Datendatei oder ein neuer Hook braucht keine Pflege: `refs.py` liest Code und Daten bei jedem Lauf neu.
   Ein neuer *Typ* von Datendatei gehört in `DATA` in `refs.py`, eine neue Tabelle in `TABLES` in
   `watch_forever.py`. Ein Test prüft, dass jede Datei aus `DATA` existiert.

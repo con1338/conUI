@@ -2305,6 +2305,7 @@ if E.RegisterDataText then
 			return ("|cff%02x%02x%02x%s|r %s"):format(r * 255, g * 255, b * 255, L["Gear"],
 				name and ("|cffffffff%s|r"):format(name) or (E:TextHex("secondary") .. L["no set"] .. "|r"))
 		end,
+		ownTitle = true,
 		tooltip = function(tooltip)
 			E.UIKit.TipTitle(tooltip, L["Gear sets"])
 			local sets = GearSets()

@@ -164,6 +164,7 @@ local PANEL_DEFAULTS = {
 --     combatClick = true,               -- optional: clicks also work in combat
 --     secretWidth = 90,                 -- optional: width while the text is secret
 --     collapseEmpty = true,             -- optional: an empty text takes no room
+--     ownTitle = true,                  -- optional: tooltip() writes the title line itself
 -- })
 ---------------------------------------------------------------------------
 E.dataTexts = {}
@@ -2754,7 +2755,7 @@ end
 -- fills the tooltips of the blocks other addons show (InfoBar/Broker.lua).
 local function TooltipLines(tooltip, name, definition, secure)
 	local r, g, b = unpack(E.media.accentColor)
-	tooltip:AddLine(L[definition.title or name], r, g, b)
+	if not definition.ownTitle then tooltip:AddLine(L[definition.title or name], r, g, b) end
 	definition.tooltip(tooltip)
 	local hint = definition.hint
 	if type(hint) == "function" then hint = hint() end

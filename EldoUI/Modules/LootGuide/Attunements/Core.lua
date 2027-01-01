@@ -1439,6 +1439,7 @@ local function RegisterDataText()
 			end
 			return ("%s %d/%d"):format(L["Attunements"], done, total)
 		end,
+		ownTitle = true,
 		tooltip = function(tooltip)
 			local sr, sg, sb = unpack(E.tokens.text.secondary)
 			E.UIKit.TipTitle(tooltip, L["Attunements"])
