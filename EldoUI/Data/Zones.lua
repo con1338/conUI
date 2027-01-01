@@ -78,16 +78,18 @@ Z.ore = {
 }
 
 -- Dungeons and raids. `map` is the instance's map ID from GetInstanceInfo.
+-- The levels are those of the game's own group finder (GroupFinderActivity,
+-- build 1.60.1.71619); the loot data, the Journal and the Group Board use them too.
 Z.instances = {
 	ragefire = { name = "Ragefire Chasm", kind = "dungeon", min = 13, max = 18, map = 389 },
-	wailing = { name = "Wailing Caverns", kind = "dungeon", min = 17, max = 24, map = 43 },
+	wailing = { name = "Wailing Caverns", kind = "dungeon", min = 15, max = 24, map = 43 },
 	deadmines = { name = "The Deadmines", kind = "dungeon", min = 17, max = 26, map = 36 },
-	shadowfang = { name = "Shadowfang Keep", kind = "dungeon", min = 22, max = 30, map = 33 },
+	shadowfang = { name = "Shadowfang Keep", kind = "dungeon", min = 20, max = 30, map = 33 },
 	blackfathom = { name = "Blackfathom Deeps", kind = "dungeon", min = 24, max = 32, map = 48 },
 	stockade = { name = "The Stockade", kind = "dungeon", min = 24, max = 32, map = 34 },
 	gnomeregan = { name = "Gnomeregan", kind = "dungeon", min = 29, max = 38, map = 90 },
 	kraul = { name = "Razorfen Kraul", kind = "dungeon", min = 29, max = 38, map = 47 },
-	scarlet = { name = "Scarlet Monastery", kind = "dungeon", min = 26, max = 45, map = 189 },
+	scarlet = { name = "Scarlet Monastery", kind = "dungeon", min = 30, max = 46, map = 189 },
 	downs = { name = "Razorfen Downs", kind = "dungeon", min = 37, max = 46, map = 129 },
 	uldaman = { name = "Uldaman", kind = "dungeon", min = 41, max = 51, map = 70 },
 	zulfarrak = { name = "Zul'Farrak", kind = "dungeon", min = 44, max = 54, map = 209 },
@@ -95,7 +97,7 @@ Z.instances = {
 	sunken = { name = "Sunken Temple", kind = "dungeon", min = 50, max = 60, map = 109 },
 	brd = { name = "Blackrock Depths", kind = "dungeon", min = 52, max = 60, map = 230 },
 	brs = { name = "Blackrock Spire", kind = "dungeon", min = 55, max = 60, map = 229 },
-	diremaul = { name = "Dire Maul", kind = "dungeon", min = 55, max = 60, map = 429 },
+	diremaul = { name = "Dire Maul", kind = "dungeon", min = 54, max = 60, map = 429 },
 	scholomance = { name = "Scholomance", kind = "dungeon", min = 58, max = 60, map = 289 },
 	stratholme = { name = "Stratholme", kind = "dungeon", min = 58, max = 60, map = 329 },
 	mc = { name = "Molten Core", kind = "raid", min = 60, max = 60, map = 409 },
@@ -105,15 +107,15 @@ Z.instances = {
 	aq20 = { name = "Ruins of Ahn'Qiraj", kind = "raid", min = 60, max = 60, map = 509 },
 	aq40 = { name = "Temple of Ahn'Qiraj", kind = "raid", min = 60, max = 60, map = 531 },
 	naxx = { name = "Naxxramas", kind = "raid", min = 60, max = 60, map = 533 },
-	thanes = { name = E.Key("The Hall of Thanes"), kind = "dungeon", min = 13, max = 18, map = 3065, new = true },
-	lordaeron = { name = E.Key("Ruins of Lordaeron"), kind = "dungeon", min = 15, max = 20, map = 2999, new = true },
-	excavation = { name = E.Key("Excavation Site: Wetlands"), kind = "dungeon", min = 24, max = 29, map = 2998, new = true },
-	dalaran = { name = E.Key("City of Dalaran"), kind = "dungeon", min = 28, max = 33, map = 2959, new = true },
-	drownedcity = { name = E.Key("The Drowned City"), kind = "dungeon", min = 35, max = 40, map = 2970, new = true },
-	alcaz = { name = E.Key("Alcaz Prison"), kind = "dungeon", min = 48, max = 53, map = 2994, new = true },
+	thanes = { name = E.Key("The Hall of Thanes"), kind = "dungeon", min = 13, max = 20, map = 3065, new = true },
+	lordaeron = { name = E.Key("Ruins of Lordaeron"), kind = "dungeon", min = 15, max = 22, map = 2999, new = true },
+	excavation = { name = E.Key("Excavation Site: Wetlands"), kind = "dungeon", min = 26, max = 33, map = 2998, new = true },
+	dalaran = { name = E.Key("City of Dalaran"), kind = "dungeon", min = 28, max = 35, map = 2959, new = true },
+	drownedcity = { name = E.Key("The Drowned City"), kind = "dungeon", min = 35, max = 42, map = 2970, new = true },
+	alcaz = { name = E.Key("Alcaz Prison"), kind = "dungeon", min = 48, max = 55, map = 2994, new = true },
 	blackmaw = { name = E.Key("Blackmaw Hold"), kind = "dungeon", min = 55, max = 60, map = 2974, new = true },
 	shapersterrace = { name = E.Key("The Shaper's Terrace"), kind = "dungeon", min = 58, max = 60, map = 3001, new = true },
-	kroldok = { name = E.Key("Krol'dok Stronghold"), kind = "dungeon", min = 40, max = 45, map = 3039, new = true },
+	kroldok = { name = E.Key("Krol'dok Stronghold"), kind = "dungeon", min = 40, max = 47, map = 3039, new = true },
 }
 
 local STARTER_HERBS = { "peacebloom", "silverleaf", "earthroot" }

@@ -6,8 +6,8 @@
 -- dungeon the dungeon finder lists takes its name, levels and art from the
 -- client.
 --
--- The level ranges and zones are the ones the game gave when it announced
--- the nine dungeons. The bosses are not listed here: they come from the
+-- The level ranges are those of the game's own group finder, the zones the
+-- ones the game gave when it announced the nine dungeons. The bosses are not listed here: they come from the
 -- client's encounter list (Data/ForeverDungeons.lua). Their loot is what
 -- community guides list for each boss (Data/ForeverDungeonLoot.lua: no
 -- chances, unconfirmed) and the items you see each boss drop, which
@@ -20,7 +20,7 @@
 --   name     its English name; the client calls two of them "Excavation
 --            Site: Wetlands" and "The Shaper's Terrace", and the dungeon
 --            finder's own name wins once it lists the dungeon
---   min/max  the level range given at launch
+--   min/max  the level range of the game's group finder (GroupFinderActivity)
 --   zone     the zone's map ID (the client names it in your language)
 --   zoneName the zone's English name, where the map lookup can fail
 --   aliases  the short forms and name words players type for it
@@ -29,13 +29,13 @@ local LG = E.LootGuide
 if not LG then return end
 
 LG.FOREVER = {
-	{ key = "forever:thanes", map = 3065, name = "The Hall of Thanes", min = 13, max = 18, zone = 1426, aliases = { "hot", "thanes" } },
-	{ key = "forever:lordaeron", map = 2999, name = "Ruins of Lordaeron", min = 15, max = 20, zone = 1420, aliases = { "rol", "ruins", "lordaeron" } },
-	{ key = "forever:excavation", map = 2998, name = "Excavation Site", min = 24, max = 29, zone = 1437, aliases = { "excavation" } },
-	{ key = "forever:dalaran", map = 2959, name = "City of Dalaran", min = 28, max = 33, zone = 1416, aliases = { "dalaran" } },
-	{ key = "forever:drowned", map = 2970, name = "The Drowned City", min = 35, max = 40, zone = 1434, aliases = { "drowned" } },
-	{ key = "forever:kroldok", map = 3039, name = "Krol'dok Stronghold", min = 40, max = 45, zone = 2548, zoneName = "Riverglades", aliases = { "krol", "kroldok" } },
-	{ key = "forever:alcaz", map = 2994, name = "Alcaz Prison", min = 48, max = 53, zone = 1445, aliases = { "alcaz" } },
+	{ key = "forever:thanes", map = 3065, name = "The Hall of Thanes", min = 13, max = 20, zone = 1426, aliases = { "hot", "thanes" } },
+	{ key = "forever:lordaeron", map = 2999, name = "Ruins of Lordaeron", min = 15, max = 22, zone = 1420, aliases = { "rol", "ruins", "lordaeron" } },
+	{ key = "forever:excavation", map = 2998, name = "Excavation Site", min = 26, max = 33, zone = 1437, aliases = { "excavation" } },
+	{ key = "forever:dalaran", map = 2959, name = "City of Dalaran", min = 28, max = 35, zone = 1416, aliases = { "dalaran" } },
+	{ key = "forever:drowned", map = 2970, name = "The Drowned City", min = 35, max = 42, zone = 1434, aliases = { "drowned" } },
+	{ key = "forever:kroldok", map = 3039, name = "Krol'dok Stronghold", min = 40, max = 47, zone = 2548, zoneName = "Riverglades", aliases = { "krol", "kroldok" } },
+	{ key = "forever:alcaz", map = 2994, name = "Alcaz Prison", min = 48, max = 55, zone = 1445, aliases = { "alcaz" } },
 	{ key = "forever:blackmaw", map = 2974, name = "Blackmaw Hold", min = 55, max = 60, zone = 1447, aliases = { "blackmaw" } },
 	{ key = "forever:shaper", map = 3001, name = "The Shapers Terrace", min = 58, max = 60, zone = 1449, aliases = { "st", "shaper", "terrace" } },
 }
