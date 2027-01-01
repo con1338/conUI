@@ -3920,6 +3920,7 @@ end
 -- "Enemy plates only in combat" (Hide switch): the CVar flips right when
 -- combat starts (before lockdown) and after it ends.
 local function CombatOnlyEnemies(inCombat)
+	M.combatSeen = true
 	if not (db.cvars.enemiesInCombatOnly and Allowed("hide")) then return end
 	SetPlateCVar("nameplateShowEnemies", inCombat and "1" or "0")
 end
@@ -4116,8 +4117,11 @@ function M:ApplyCVars()
 				if entry.key == "showFriendlyPlayers" and place.friends ~= "KEEP" then value = place.friends end
 			end
 			if entry.key == "showEnemies" and hide and cvars.enemiesInCombatOnly then
-				-- After a reload in a fight the lockdown can come late.
-				value = (InCombatLockdown() or Query(UnitAffectingCombat, "player")) and "ON" or "OFF"
+				-- After a reload in a fight the lockdown can come late, so until
+				-- the first fight starts or ends the game's combat flag counts
+				-- too. Later it doesn't: it can outlast the end of a fight.
+				local fighting = InCombatLockdown() or (not self.combatSeen and Query(UnitAffectingCombat, "player"))
+				value = fighting and "ON" or "OFF"
 			end
 			TriState(value, entry.cvar)
 		end
