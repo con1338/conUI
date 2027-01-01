@@ -23,6 +23,8 @@ The in-game **What's New** page (`/eui whatsnew`) shows the highlights of each v
 - Quests: one that flags you for PvP is no longer accepted by itself. Its window stays open, and the game's Accept button asks.
 - Macros: a line with a "%" in a spell's name no longer breaks the check in the macro window.
 - Fishing: the best lure also knows Camper's Lure and "Secret" Bait. Louder splash turns on sound and sound effects too, also while the game is in the background, and puts your own settings back after.
+- The XP food reminder stays quiet under three more XP bonuses (Winds of Inspiration, Well-Rested, Adventure Awaits), and the XP bar names them.
+- Trivia: answers that are wrong in WoW: Forever are corrected or gone, such as the profession that makes healing potions.
 - Farming bar: gold, items and XP no longer end in "..."; what does not fit goes on another row and the bar grows with it. Its box shows in move mode's Combat mode. A session paused because you were away goes on when you log in or reload and are back.
 
 ### Action bars
@@ -48,6 +50,8 @@ The in-game **What's New** page (`/eui whatsnew`) shows the highlights of each v
 
 #### Fixed
 
+- Guides (Eldostar): the arrow points at the right spot in Mulgore, the Eastern Plaguelands, the Redridge Mountains and Stormwind City. WoW: Forever shows a larger piece of the world on these four maps, which put it up to about 430 yards off.
+- Gathering: a mailbox, herb or chest you pointed at before fishing is no longer saved as a fishing pool.
 - The minimap's button bin leaves a button alone that another addon has gathered in its own bin, also when that addon takes it later.
 - Map Notes: the button on the world map steps clear of all buttons other addons place in that corner, also of wide ones.
 
@@ -75,17 +79,26 @@ The in-game **What's New** page (`/eui whatsnew`) shows the highlights of each v
 
 #### Fixed
 
+- Best in Slot: the list for a slot leaves out test items and others nothing gives, unless you have one or saw it drop or on sale.
+- Crafting: healing potions are under First Aid, as in WoW: Forever, and six mail recipes (Wildthorn Mail, Storm Gauntlets, Helm of the Great Chief, Invulnerable Mail, Heavy Timbermaw Belt and Boots) under Leatherworking, with the reagents and skill they need there. Twelve recipes nobody can learn in WoW: Forever are gone from the lists, the item sources and "Reagent for". The six Stormcloth recipes name WoW: Forever's own patterns and the Tailoring skill those ask for.
+- Dungeon levels are those of the game's own group finder, in the Journal, in Zone Info and on the Group Board: among them Wailing Caverns (from 15), Shadowfang Keep (from 20), the four wings of Scarlet Monastery, Dire Maul, Upper Blackrock Spire (from 59) and seven of WoW: Forever's own dungeons.
+- PvP: the battleground rewards of the other side no longer show among yours.
+- Attunements: the class quests of Zul'Gurub, which is not in WoW: Forever, show only with all content on.
+- Collections no longer list two legendary items that are not in the game.
+- Your professions count while their group is closed in the game's skill list.
+- My Adventure: "New standing" is written only when you rise to a new standing with a faction; before, it also came with the first reputation after every login. Opening a closed group in the game's skill list no longer writes its skills down as new. Entries already in your journal stay. The sound for a new zone is in the sound menu ("Quest log"), so you can pick it again.
 - Gold farming with disenchanting now counts the current character's own Enchanting skill: it was read with a call that keeps only the first of the game's answers, so only your saved characters' skills counted.
 
 #### Improved
 
-- The loot data is version con-9, from classic-db c68b2b7 (2026-12-26) instead of 9f8848e (2026-12-15). The three commits in between change only classic-db's installer and its release scripts, so no record changes; the guild sync of attunements stays con-2-be949c5.
+- The loot data is version con-9, from classic-db c68b2b7 (2026-12-26) instead of 9f8848e (2026-12-15). The three commits in between change only classic-db's installer and its release scripts, so no record of theirs changes; the guild sync of attunements stays con-2-be949c5.
 - WoW: Forever's own data is from build 1.60.1.71619 (it was 1.60.1.71427). Since build 1.60.1.71542, 26 Alchemy recipes ask for fewer reagents in the reagent-for tooltip and the profession planner: the four flasks take 20 instead of 30 of their herb and 6 instead of 10 of their second reagent (Flask of the Titans 20 Gromsblood and 6 Stonescale Oil), Major Mana Potion, Superior Mana Potion, Greater Arcane Elixir, Mighty Rage Potion, Elixir of Shadow Power and 17 of Forever's own elixirs and potions take one or two fewer of a reagent, and five of those (Elixir of the Owl, Elixir of Sages, Major Spellblasting Potion, Major Frenzy Potion and Major Mender's Potion) take a Crystal Vial instead of an Imbued Vial. The epic Premier rank rewards are item level 68 instead of 65 (their chest, leg and robe pieces 70), and The Watchers' four Warden's Signets item level 70 instead of 65. The gear simulator plays Mortal Strike with the 150 % weapon damage it has since then (it counted 100 %), and the 150 % counts for its bonus damage too (rank 4: 1.5 × (weapon damage + 160)); it reads the bonus after the percent in the spell's description. Build 1.60.1.71619 changes nothing else in this data; the higher damage it gives Mage spells (Fireball, Fire Blast, Scorch, Pyroblast, Arcane Missiles, Arcane Blast and Arcane Wrath) reaches the gear simulator through the game's spell descriptions.
 
 ### Talents and spells
 
 #### Fixed
 
+- Training: the pin for the nearest class trainer no longer leads to a trainer of the other side, such as Grom'gol for Alliance hunters. Riding shows as free for Paladins and Warlocks, whose class mounts bring it.
 - Talent Planner: Iron Will has 3 ranks on WoW: Forever since build 1.60.1.71542 (it had 5), so a calculator link that takes Iron Will is read again instead of being turned down as a link for a different talent tree.
 
 ### Other addons
