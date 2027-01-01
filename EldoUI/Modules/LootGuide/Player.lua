@@ -84,15 +84,16 @@ local function ReadProfessions()
 			end
 		end
 	end
-	if next(list) == nil and GetProfessions and GetProfessionInfo then
+	-- The skill list leaves out what is under a closed header.
+	if GetProfessions and GetProfessionInfo then
 		local professions = { pcall(GetProfessions) }
 		if professions[1] then
-			for index = 2, 6 do -- after pcall's flag: five slots, any may be empty
+			for index = 2, 7 do -- after pcall's flag: up to six slots, any may be empty
 				local slot = professions[index]
 				if slot then
 					local ok, _, _, rank, cap, _, _, skillLine = pcall(GetProfessionInfo, slot)
 					rank, skillLine = tonumber(Plain(rank)), tonumber(Plain(skillLine))
-					if ok and skillLine and rank then list[skillLine], caps[skillLine] = rank, tonumber(Plain(cap)) end
+					if ok and skillLine and rank and not list[skillLine] then list[skillLine], caps[skillLine] = rank, tonumber(Plain(cap)) end
 				end
 			end
 		end
