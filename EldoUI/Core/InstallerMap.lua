@@ -21,6 +21,8 @@ local MAP_PARTS = {
 	{ name = "EldoUI_ActionBar5", kind = "bar", bar = 5 },
 	{ name = "EldoUI_PlayerCastbar", kind = "hud", w = 240, h = 18 },
 	{ name = "EldoUI_Player", kind = "hud", w = 240, h = 48 },
+	-- The power orb beside the health orb: only with a style that has one.
+	{ name = "EldoUI_PlayerFramePower", kind = "hud", styled = true },
 	{ name = "EldoUI_Target", kind = "hud", w = 240, h = 48 },
 }
 local MAP_ALPHA = { strip = 0.16, map = 0.3, panel = 0.1, group = 0.22, bar = 0.32, hud = 0.75 }
@@ -63,10 +65,11 @@ end
 
 local function MapSize(layout, part, fp)
 	if part.bar then return MapBarSize(layout, part.bar, fp) end
+	local styled = fp and fp.movers[part.name]
+	if part.styled and not styled then return nil end
 	local mover = E.movers and E.movers[part.name]
 	local w, h = mover and mover:GetWidth() or 0, mover and mover:GetHeight() or 0
 	if not (w and w > 2 and h and h > 2) then w, h = part.w, part.h end
-	local styled = fp and fp.movers[part.name]
 	if styled then w, h = styled.width or w, styled.height or h end
 	return w, h
 end

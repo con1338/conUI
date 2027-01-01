@@ -444,6 +444,80 @@ function E:StyleRestores(moduleName, style, sizedBy)
 	return out
 end
 
+-- What a setting `style` leaves out is on layout `layoutKey`, as
+-- value(path): in a part the style writes (a unit, a bar, the raid block)
+-- the layout's own setting, else the default; in a part it doesn't touch,
+-- the layout's suggested style comes first, so that part keeps the layout's
+-- look. Also returns the layout's settings and its suggested style's key.
+local function LeftOutValues(self, moduleName, style, sizedBy, layoutKey)
+	local module = self.modules[moduleName]
+	local defaults = module.defaults or {}
+	local layout = layoutKey and self.layouts and self.layouts[layoutKey]
+	local fromLayout = layout and type(layout.modules) == "table" and layout.modules[moduleName]
+	local suggested = layout and type(layout.suggest) == "table" and layout.suggest[moduleName]
+	local fromLook
+	for _, other in ipairs(self.styles[moduleName] or {}) do
+		if other.key == suggested and other ~= style then fromLook = self:StyleSettings(other, sizedBy) end
+	end
+	local own = self:StyleSettings(style, sizedBy)
+	return function(path)
+		local first, second, rest = path:match("^([^%.]+)%.([^%.]+)%.?(.*)$")
+		local part = first and (rest ~= "" and (first .. "." .. second) or first)
+		local ownsPart = part ~= nil and type(E.GetPath(own, part)) == "table"
+		local value
+		if not ownsPart and fromLook then value = E.GetPath(fromLook, path) end
+		if value == nil and fromLayout then value = E.GetPath(fromLayout, path) end
+		if value == nil then value = E.GetPath(defaults, path) end
+		return value
+	end, fromLayout, suggested
+end
+
+-- Is `path` in a list the player fills in (opts.playerLists: a unit's texts)?
+local function InPlayerList(opts, path)
+	for _, name in ipairs(opts and opts.playerLists or {}) do
+		if ("." .. path .. "."):find("." .. name .. ".", 1, true) then return true end
+	end
+	return false
+end
+
+-- For a layout change that keeps the player's styles (E:ApplySetup): what
+-- such a style leaves out looks like the layout, so it goes along with it.
+-- Call it before layout `to` is applied; the function it returns, called
+-- after, gives those settings what E:ApplyStyle gives them there. A setting
+-- that no longer is what the style left on layout `from` (the player's or
+-- the role's) stays. changing: { Module = style key }, the styles the
+-- change applies itself.
+function E:CarryStyles(from, to, changing)
+	local list = {}
+	for moduleName, styles in pairs(self.styles) do
+		local module = self.modules[moduleName]
+		local key = module and type(module.db) == "table" and module.db.style
+		for _, style in ipairs(key and (changing[moduleName] or key) == key and styles or {}) do
+			if style.key == key then
+				local sizedBy = self:RoleSizedParts(self.GetRole and self:GetRole(), moduleName)
+				local before = LeftOutValues(self, moduleName, style, sizedBy, from)
+				local after = LeftOutValues(self, moduleName, style, sizedBy, to)
+				for _, path in ipairs(self:StyleRestores(moduleName, style, sizedBy)) do
+					local old, new = before(path), after(path)
+					if not E.DeepEqual(old, new) and not InPlayerList(self.styleOptions[moduleName], path)
+						and E.DeepEqual(E.GetPath(module.db, path), old) then
+						list[#list + 1] = { module = module, path = path, value = new }
+					end
+				end
+			end
+		end
+	end
+	return function()
+		local touched = {}
+		for _, entry in ipairs(list) do
+			local value = entry.value
+			E.SetPath(entry.module.db, entry.path, type(value) == "table" and CopyTable(value) or value)
+			touched[entry.module] = true
+		end
+		for module in pairs(touched) do self:RefreshModule(module, true) end
+	end
+end
+
 -- silent: no chat line (the installer applies a style per category).
 -- sizedBy (optional, E:RoleSizedParts): parts whose size a role owns.
 function E:ApplyStyle(moduleName, styleKey, silent, sizedBy)
@@ -451,20 +525,12 @@ function E:ApplyStyle(moduleName, styleKey, silent, sizedBy)
 	if not module or not module.db then return end
 	for _, style in ipairs(self.styles[moduleName] or {}) do
 		if style.key == styleKey then
-			local defaults = module.defaults or {}
-			-- A setting the style leaves out comes from the layout in use: in a
-			-- part the style writes (a unit, a bar, the raid block) from the
-			-- layout's own settings, else the default; in a part it doesn't
-			-- touch, the layout's suggested style comes first, so that part
-			-- keeps the layout's look.
-			local layout = self.layouts and self.db and self.layouts[self.db.general.layout]
-			local fromLayout = layout and type(layout.modules) == "table" and layout.modules[moduleName]
-			local suggested = layout and type(layout.suggest) == "table" and layout.suggest[moduleName]
-			local fromLook
-			for _, other in ipairs(self.styles[moduleName] or {}) do
-				if other.key == suggested and other ~= style then fromLook = self:StyleSettings(other, sizedBy) end
-			end
-			local own = self:StyleSettings(style, sizedBy)
+			-- A module that keeps a list a style changes (Fanfare's triggers)
+			-- fills it first: a profile made while the module is off has none.
+			if module.Seed then module:Seed() end
+			-- A setting the style leaves out comes from the layout in use.
+			local LeftOut, fromLayout, suggested = LeftOutValues(self, moduleName, style, sizedBy,
+				self.db and self.db.general.layout)
 			-- A list the player fills in (opts.playerLists: a unit's texts)
 			-- goes back only when the style in use wrote it: another style
 			-- leaves the player's own entries alone.
@@ -474,23 +540,12 @@ function E:ApplyStyle(moduleName, styleKey, silent, sizedBy)
 				if other.key == module.db.style then previous = other.settings or {} end
 			end
 			local function KeepsList(path)
-				for _, name in ipairs(opts and opts.playerLists or {}) do
-					if ("." .. path .. "."):find("." .. name .. ".", 1, true) then
-						return not (previous and E.GetPath(previous, path) ~= nil)
-					end
-				end
-				return false
+				return InPlayerList(opts, path) and not (previous and E.GetPath(previous, path) ~= nil)
 			end
 			for _, path in ipairs(self:StyleRestores(moduleName, style, sizedBy)) do
 				if not KeepsList(path) then
-				local first, second, rest = path:match("^([^%.]+)%.([^%.]+)%.?(.*)$")
-				local part = first and (rest ~= "" and (first .. "." .. second) or first)
-				local ownsPart = part ~= nil and type(E.GetPath(own, part)) == "table"
-				local value
-				if not ownsPart and fromLook then value = E.GetPath(fromLook, path) end
-				if value == nil and fromLayout then value = E.GetPath(fromLayout, path) end
-				if value == nil then value = E.GetPath(defaults, path) end
-				E.SetPath(module.db, path, type(value) == "table" and CopyTable(value) or value)
+					local value = LeftOut(path)
+					E.SetPath(module.db, path, type(value) == "table" and CopyTable(value) or value)
 				end
 			end
 			Merge(module.db, self:StyleSettings(style, sizedBy))

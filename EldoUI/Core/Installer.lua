@@ -291,6 +291,28 @@ local function ModuleStates()
 	return states
 end
 
+-- The ticks of the Modules step start at what every module is now; `seen`
+-- is what each one was when its tick was read last (ModuleTicks).
+local function ResetModuleTicks(ticks)
+	ticks.states, ticks.seen = ModuleStates(), ModuleStates()
+	return ticks
+end
+
+-- The ticks, read before use: a module the role, the class setup or a
+-- layout switched meanwhile shows what it is now, unless its tick differed
+-- from it already (the player's or the pack's pick).
+local function ModuleTicks()
+	local ticks = session.modules
+	local seen = ticks.seen or {} -- a run stored without it
+	ticks.seen = seen
+	for name, now in pairs(ModuleStates()) do
+		local before = seen[name]
+		if before ~= nil and before ~= now and ticks.states[name] == before then ticks.states[name] = now end
+		seen[name] = now
+	end
+	return ticks.states
+end
+
 -- A profile that exists and went through the setup (or was skipped).
 local function ProfileSetUp(name)
 	local profile = EldoUIDB.profiles[name]
@@ -382,7 +404,7 @@ local function NewSession()
 		-- never ticked for the player.
 		role = { choice = detected, classLayer = firstRun and E:GetRoleClassLayer() ~= nil or (E.db.general.roleClass and true or false),
 			clickCast = false, picks = {}, state = "none" },
-		modules = { states = ModuleStates(), state = "none" },
+		modules = ResetModuleTicks({ state = "none" }),
 		-- Addons you already use: key "addon|job" -> "eldoui" or "keep";
 		-- a job not listed keeps what is set. disabled: addons this run
 		-- turned off (Revert this turns them back on).
@@ -971,7 +993,7 @@ local function SwitchProfile(name, fresh, onDone)
 		session.profile.fresh = fresh and true or false
 		session.needsReload = true
 		-- Module states and the role follow the profile now in use.
-		session.modules.states = ModuleStates()
+		ResetModuleTicks(session.modules)
 		if not session.role.choice then session.role.classLayer = E.db.general.roleClass and true or false end
 		E:Print(L["Setting up the profile %s."]:format(HL(name)))
 		ProfileDone(onDone)
@@ -1074,9 +1096,18 @@ end
 -- Step: layout. A preview applies the preset and remembers everything
 -- E:ApplyLayout changes, so Back or Cancel can put it back.
 ---------------------------------------------------------------------------
+-- Where the skin in use is kept: under High contrast in its backup, the
+-- skin it goes back to (as E:FollowLayoutSkin writes it).
+local function SkinHolder(general)
+	local backup = type(general.accessBackup) == "table" and general.accessBackup.contrast
+	if general.artStyle == "Contrast" and type(backup) == "table" and backup.artStyle then return backup end
+	return general
+end
+
 local function SnapshotLayout()
 	local general = E.db.general
-	local snapshot = { layout = general.layout, accent = general.accent, movers = CopyTable(E.db.movers or {}), modules = {},
+	local snapshot = { layout = general.layout, accent = general.accent, accentFromArt = general.accentFromArt,
+		skin = SkinHolder(general).artStyle, movers = CopyTable(E.db.movers or {}), modules = {},
 		hidden = CopyTable(general.layoutHidden or {}), pending = CopyTable(general.layoutPending or {}),
 		roleMovers = CopyTable(general.roleMovers or {}) }
 	local function Save(moduleName, setting)
@@ -1100,6 +1131,10 @@ local function SnapshotLayout()
 			if mover and mover.module and mover.enabledPath then Save(mover.module, mover.enabledPath[1]) end
 		end
 	end
+	-- What the styles in use leave alone goes along with a layout (E:CarryStyles).
+	for moduleName in pairs(E.styles) do
+		for _, path in ipairs(E:StyleOwnedPaths(moduleName)) do Save(moduleName, path:match("^[^%.]+")) end
+	end
 	return snapshot
 end
 
@@ -1114,6 +1149,7 @@ local function SnapshotAfter(snapshot)
 		end
 	end
 	snapshot.applied = E.db.general.layout
+	snapshot.skinApplied = SkinHolder(E.db.general).artStyle
 end
 
 local function RestoreLayout(snapshot)
@@ -1122,6 +1158,14 @@ local function RestoreLayout(snapshot)
 		general.layout = snapshot.layout
 		local accentChanged = general.accent ~= snapshot.accent
 		general.accent = snapshot.accent
+		-- A skin that follows the layout came with it and goes back with it;
+		-- one the player picked since stays.
+		local holder = SkinHolder(general)
+		local skinChanged = general.skinFollow and snapshot.skin ~= nil and holder.artStyle ~= snapshot.skin
+			and holder.artStyle == snapshot.skinApplied
+		if skinChanged then
+			holder.artStyle, general.accentFromArt = snapshot.skin, snapshot.accentFromArt
+		end
 		general.layoutHidden = CopyTable(snapshot.hidden or {})
 		general.layoutPending = CopyTable(snapshot.pending or {})
 		-- A layout change clears the role's saved positions (Core/Roles.lua);
@@ -1146,7 +1190,12 @@ local function RestoreLayout(snapshot)
 				RefreshModule(module)
 			end
 		end
-		if accentChanged then E:RefreshTheme() end
+		-- Blizzard's windows that follow the layout follow it back.
+		if general.blizzardWindows == "layout" then
+			local _, needsReload = E:ApplyBlizzardWindows(true)
+			if needsReload and session then session.needsReload = true end
+		end
+		if accentChanged or skinChanged then E:RefreshTheme() end
 		E:RefreshMovers()
 	end)
 end
@@ -2214,7 +2263,7 @@ end
 
 -- Why a row is grayed: its module is off, also by the Modules step's pick.
 local function ConvenienceOff(row)
-	return E:ConvenienceOffReason(row, session and session.modules and session.modules.states)
+	return E:ConvenienceOffReason(row, session and session.modules and ModuleTicks())
 end
 
 -- What Apply would change, or (write true) changes: a ticked helper that
@@ -2540,9 +2589,9 @@ end
 -- Modules: switched at Finish, one reload for all of them.
 ---------------------------------------------------------------------------
 local function ModuleChanges()
-	local list = {}
+	local list, ticks = {}, ModuleTicks()
 	for name, module in E:IterateModules() do
-		local wanted = session.modules.states[name]
+		local wanted = ticks[name]
 		if wanted ~= nil and wanted ~= (module:IsEnabled() and true or false) then list[#list + 1] = name end
 	end
 	return list
@@ -3299,7 +3348,7 @@ end
 
 -- Express: the pack's picks on every step, then Finish.
 local function ExpressPicks(pack)
-	session.modules.states = ModuleStates()
+	ResetModuleTicks(session.modules)
 	Pack.Picks(pack or Pack.Run(), true)
 end
 
@@ -5014,7 +5063,7 @@ BASE[#BASE + 1] = {
 		child:SetHeight(math.max(10, tallest))
 	end,
 	Refresh = function(frame)
-		local states = session.modules.states
+		local states = ModuleTicks()
 		local on, total = 0, 0
 		for _, check in ipairs(frame.checks) do
 			local module = E.modules[check.name]
@@ -6794,6 +6843,10 @@ for _, step in ipairs(BASE) do step.owns = STEP_OWNS[step.key] end
 -- `focus` (optional): a short setup with only these step keys, after the
 -- Welcome step (New in this version). Setup pages come only in a full run.
 local function BuildSteps(focus)
+	-- A page of the steps before is not in the new list: nothing else hides it.
+	for _, step in ipairs(steps) do
+		if step.frame then step.frame:Hide() end
+	end
 	wipe(steps)
 	-- The alt setup: one page, then the last page (Core/InstallerAlt.lua).
 	if focus == "alt" and E.InstallerAlt and E.InstallerAlt.STEP then
@@ -6842,9 +6895,6 @@ function Installer.SwitchRun(focus)
 	for index = #steps, 1, -1 do
 		local step = steps[index]
 		if step.Revert and session[step.key] and session[step.key].state == "preview" then step.Revert() end
-	end
-	for _, step in ipairs(steps) do
-		if step.frame then step.frame:Hide() end
 	end
 	BuildSteps(focus)
 	session.focus = focus
@@ -7323,7 +7373,7 @@ function Installer.Skip()
 			data.choice, data.clickCast = nil, false
 			data.classLayer = E.db.general.roleClass and true or false
 			wipe(data.picks)
-		elseif step.key == "modules" then data.states = ModuleStates()
+		elseif step.key == "modules" then ResetModuleTicks(data)
 		elseif step.key == "blizzard" then data.mode, data.windowsMode = data.appliedMode or "keep", nil
 		elseif step.key == "chat" then data.mode = "keep"
 		elseif step.key == "addons" then

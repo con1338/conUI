@@ -2991,8 +2991,8 @@ function E:SetupChanges(plan)
 end
 
 -- The modules a recipe can write to: the old and the new layout's
--- settings and switched-off frames, the styles, the unit graphics and the
--- role layers.
+-- settings and switched-off frames, the styles (also one that stays on a
+-- new layout, E:CarryStyles), the unit graphics and the role layers.
 local function TouchedModules(self, recipe)
 	local general = self.db.general
 	local names = {}
@@ -3010,6 +3010,9 @@ local function TouchedModules(self, recipe)
 		if module then names[module.name] = true end
 	end
 	for moduleName in pairs(recipe.styles) do names[moduleName] = true end
+	if recipe.layoutChanges then
+		for moduleName in pairs(self.styles or {}) do names[moduleName] = true end
+	end
 	if recipe.graphics then names.UnitFrames = true end
 	if recipe.role then
 		local function Role(key)
@@ -3263,8 +3266,14 @@ local function Commit(self, recipe, target, generation)
 	local layout = self.layouts[recipe.layout]
 	local geometry = recipe.layoutChanges or recipe.reset
 	if geometry then
+		-- What a style that stays leaves alone goes along with the layout.
+		local Carry = recipe.layoutChanges and self.CarryStyles and self:CarryStyles(general.layout, recipe.layout, recipe.styles)
 		self:ApplyLayout(recipe.layout, true, { keepPositions = not recipe.reset, setup = true })
 		if not Current() then return false end
+		if Carry then
+			Carry()
+			if not Current() then return false end
+		end
 	end
 	local skin = recipe.skin
 	local skinBefore, followBefore = SkinInUse(general), general.skinFollow
