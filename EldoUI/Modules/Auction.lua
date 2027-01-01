@@ -3724,8 +3724,11 @@ do
 		self.view.tabs[1]:SetPoint("TOPLEFT", 0, -30)
 		local dealPage = CreateFrame("Frame", nil, frame)
 		dealPage:Hide()
-		dealPage:SetPoint("TOPLEFT", 0, -36 - Kit.TabHeight())
 		dealPage:SetPoint("BOTTOMRIGHT")
+		-- Under the tabs, which grow with Large text.
+		local function Place() dealPage:SetPoint("TOPLEFT", 0, -36 - Kit.TabHeight()) end
+		Place()
+		E:RegisterThemed(dealPage, Place)
 		self.dealPage = dealPage
 		self.source = TabStrip(dealPage, { { key = "search", label = "Last search" }, { key = "scan", label = "Last full scan" } },
 			function() Deals:RebuildDeals() end)
@@ -4919,9 +4922,16 @@ function Selling:Create(frame)
 		function() Selling:RefreshRight() end)
 	self.right.tabs[1]:SetPoint("BOTTOMLEFT", 0, 0)
 
+	-- The lists end above the tabs, which grow with Large text.
+	local views = {}
+	local function Place(view) view:SetPoint("BOTTOMRIGHT", right, "BOTTOMRIGHT", 0, Kit.TabHeight() + 4) end
+	E:RegisterThemed(right, function()
+		for _, view in ipairs(views) do Place(view) end
+	end)
 	local function Area(view)
 		view:SetPoint("TOPLEFT", right, "TOPLEFT", 0, 0)
-		view:SetPoint("BOTTOMRIGHT", right, "BOTTOMRIGHT", 0, Kit.TabHeight() + 4)
+		Place(view)
+		views[#views + 1] = view
 		return view
 	end
 	self.priceList = Area(CreateListView(right, {

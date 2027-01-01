@@ -1107,7 +1107,8 @@ end
 local function SnapshotLayout()
 	local general = E.db.general
 	local snapshot = { layout = general.layout, accent = general.accent, accentFromArt = general.accentFromArt,
-		skin = SkinHolder(general).artStyle, movers = CopyTable(E.db.movers or {}), modules = {},
+		skin = SkinHolder(general).artStyle, skinFollow = general.skinFollow and true or false,
+		movers = CopyTable(E.db.movers or {}), modules = {},
 		hidden = CopyTable(general.layoutHidden or {}), pending = CopyTable(general.layoutPending or {}),
 		roleMovers = CopyTable(general.roleMovers or {}) }
 	local function Save(moduleName, setting)
@@ -1165,6 +1166,9 @@ local function RestoreLayout(snapshot)
 			and holder.artStyle == snapshot.skinApplied
 		if skinChanged then
 			holder.artStyle, general.accentFromArt = snapshot.skin, snapshot.accentFromArt
+			-- A layout's full look also made the skin follow the layouts (nil:
+			-- a run stored before this was kept).
+			if snapshot.skinFollow ~= nil then general.skinFollow = snapshot.skinFollow end
 		end
 		general.layoutHidden = CopyTable(snapshot.hidden or {})
 		general.layoutPending = CopyTable(snapshot.pending or {})

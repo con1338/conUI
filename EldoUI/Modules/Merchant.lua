@@ -932,7 +932,7 @@ local EDITOR_ROWS = 12
 local function LayoutEditor(frame)
 	local scale, size = E:TextScale(), E.tokens.size
 	local step = max(24, ceil(size.label * 1.2 * scale) + 8)
-	local titles = 46 + frame.add:GetHeight()
+	local titles = 46 + E.UIKit.InputHeight(20)
 	local top = titles + ceil(size.small * 1.2 * scale)
 	frame.itemTitle:SetPoint("TOPLEFT", 36, -titles)
 	frame.countTitle:SetPoint("TOPRIGHT", -36, -titles)
@@ -946,7 +946,12 @@ local function LayoutEditor(frame)
 		row.amount:SetHeight(step - 6)
 	end
 	local help = max(frame.clear:GetHeight() + 4, ceil(frame.help:GetStringHeight() or 0))
-	frame:SetHeight(max(frame:GetHeight(), top + EDITOR_ROWS * step + help + 14))
+	-- A height the player gave the window stays; what the text added goes
+	-- again with it.
+	local height = frame:GetHeight()
+	if not (frame.fitted and math.abs(height - frame.fitted) <= 0.5) then frame.ownHeight = height end
+	frame.fitted = max(frame.ownHeight, top + EDITOR_ROWS * step + help + 14)
+	frame:SetHeight(frame.fitted)
 end
 
 function M:CreateEditor()
@@ -958,7 +963,6 @@ function M:CreateEditor()
 	-- Add row
 	local add = FlatInput(frame, 280, false, L["Item name, ID or link, or drop an item"], L["Item"])
 	add:SetPoint("TOPLEFT", 10, -38)
-	frame.add = add
 	local amount = FlatInput(frame, 56, true)
 	amount:SetPoint("LEFT", add, "RIGHT", 6, 0)
 	amount:SetMaxLetters(5)

@@ -1549,7 +1549,13 @@ end
 -- and a hint in the dim color while it is empty.
 --   local box = Kit.Input(parent, { width, height, numeric, hint,
 --       maxLetters, onEnter = fn(text), onChange = fn(text), tipTitle, tip })
+--   Kit.InputHeight(own) -> its height: its own, or what the line needs at
+--       the text size in use (the boxes get theirs in no fixed order)
 ---------------------------------------------------------------------------
+function Kit.InputHeight(own)
+	return math.max(own, math.ceil(E.tokens.size.label * 1.2 * E:TextScale()) + 2)
+end
+
 function Kit.Input(parent, opts)
 	opts = opts or {}
 	local box = CreateFrame("EditBox", nil, parent)
@@ -1567,10 +1573,11 @@ function Kit.Input(parent, opts)
 	-- window set later counts as the box's own.
 	local own, fitted
 	local function FitHeight()
+		-- Half a pixel of play: the game may give a height back a hair off.
 		local height = box:GetHeight()
-		if height ~= fitted then own = height end
-		fitted = math.max(own, math.ceil(E.tokens.size.label * 1.2 * E:TextScale()) + 2)
-		if fitted ~= height then box:SetHeight(fitted) end
+		if not fitted or math.abs(height - fitted) > 0.5 then own = height end
+		fitted = Kit.InputHeight(own)
+		if math.abs(height - fitted) > 0.5 then box:SetHeight(fitted) end
 	end
 	FitHeight()
 	E:RegisterThemed(box.hint, FitHeight)
