@@ -43,7 +43,7 @@ The in-game **What's New** page (`/eui whatsnew`) shows the highlights of each v
 - Buffs and debuffs: "Yours first" can be turned off for real, and the row then follows the sort order alone. It is off on most rows to begin with, where your own still came first. There the order can change, and in a full row that shows everyone's auras your own can drop out; turn "Yours first" on to keep them at the front. With it on, a plain row (one filter, not reversed, not sorted by importance) leaves the order to the game: a buff whose caster the game doesn't know no longer shows twice, and your pet's auras stand among the others.
 - A name set to Left or Right stands at that end of the health bar; short names stood closer to the middle.
 - The pet's happiness icon sits on the pet's health bar and no longer covers the frames beside it. In the Classic style, whose bar is too thin for it, it stays beside the frame.
-- Classic style: the target's buffs and debuffs are under the frame, as on the game's original one. In the Vanilla Original layout they went past the top of the screen. Rows you moved or resized yourself stay.
+- Classic style and Vanilla Original layout: the target's buffs and debuffs are under the frame, as on the game's original one. In that layout they went past the top of the screen with every style. Rows you moved or resized yourself stay.
 - A hunter who feigns death is no longer shown as dead on unit and group frames.
 - Searching the options no longer changes the effects preset of the unit you edit.
 - Aura filters: the flag "Cast by you or your pet" is now called "Cast by a player", for the game means every player's auras by it.
@@ -100,11 +100,34 @@ The in-game **What's New** page (`/eui whatsnew`) shows the highlights of each v
 
 - A web address that ends in a bracket ("wiki/Mage_(class)") is a link as a whole. The right chat window's box leaves move mode when you turn that window off.
 
+### Setup and profiles
+
+#### Fixed
+
+- The Modules step starts with what your role and class switched on, and those modules stay on when you go on. "Keep my layout" and Back also bring back the skin. The Layout step's map shows both orbs, and pages no longer lie on top of each other.
+- A style you keep while you take another layout gets the sizes and colors it has in that layout; what you changed yourself stays. Before, it kept those of the old one.
+- The reminder to finish the setup waits until the other conUI windows are closed.
+- UI amount: every module now belongs to a level or to those no level switches, and Moderate is what a new profile has. Essential now also turns off Upgrades, Cast Tooltips and Mob Abilities, Quest Marks, World Buffs, Zone Info, Zone Quests, Map Notes and Transport Maps. If you picked Essential before, the page says "Custom" until you pick it again.
+- Fanfare: picking a style no longer empties the built-in moments, and moments that had lost their names and sounds get them back.
+- Click casting: a spell is suggested for one click only; a low level character got its only heal twice.
+
+### Windows and skins
+
+#### Fixed
+
+- A window that closes while you drag or resize it lets go of the cursor; before, it stuck to it the next time it opened.
+- The vendor, mail, auction and trade windows keep their place when you change their size with the mouse wheel or the screen is too small for them.
+- Long menus end at a whole row and open at the entry that is picked.
+- Large text: tabs, input boxes and cards grow with it, and so do the setup steps, the restock list, the mail log, the consumables picker, the blessing plan, the raid loot window, click casting, Quickdraw and the auction window's lists. The rare card and the summon prompt also make room for long names.
+- Options: page descriptions have up to three lines, the version line wraps, and the previews of the dashboard, the flight view and the encounter timeline show everything. Looking at the flight view's preview no longer keeps the options window open in combat.
+
 ### Layouts and move mode
 
 #### Fixed
 
 - Close Combat layout: action bar 7 stays clear of the consumables bar above it at every UI scale. With the pixel-perfect scale the two touched at 1920x1200 and overlapped at 1920x1080. A bar you moved yourself stays where it is.
+- In eleven layouts frames that lay over the target's debuffs or over each other have a spot of their own: target of target, totem bar, cooldown rows, class resource, pet, focus, focus target and boss frames, and, where the layout has room, the threat meter, the combat timer and the consumables bar. Frames you never moved take the new spots at once, frames you placed stay.
+- Move mode: no boxes for the power orb, the combat timer, the threat meter, the swing bars and the bag bar while they are not in use. The names of boxes that sit close together no longer cover each other.
 
 ### Loot Guide
 
