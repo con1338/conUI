@@ -15,9 +15,9 @@
 -- `mode = true` marks a preset that switches how a module works rather than
 -- how it looks. On a fresh profile it can match the defaults on purpose.
 --
--- opts.playerLists names lists the player fills in ({ "texts" }): a
--- style that leaves them out keeps the player's entries, unless the style
--- in use wrote them.
+-- opts.playerLists names lists the player fills in, or parts only some
+-- style sets ({ "texts", "buffs" }): a style that leaves them out keeps the
+-- player's entries, unless the style in use wrote them.
 --
 -- A third argument { describe = true } shows each preset's one-line
 -- description under its button on the module's Presets tab, for presets
