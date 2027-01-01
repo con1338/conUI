@@ -31,7 +31,7 @@
 -- Filter groups: pass settings.groups from E:AuraFilterGroups (one
 -- container group each, with the client's candidate filters) instead of
 -- settings.filters. W.SplitOwn turns each group into "yours" and "other
--- people's" groups (own auras first, others optionally desaturated).
+-- people's" groups where the client's own sorting can't do "yours first".
 -- Expiring auras: the duration text can take the shared cooldown
 -- colors (the client formats and colors it) and blink in its last
 -- seconds: a color curve over the remaining time that the client
@@ -591,6 +591,19 @@ local function Initializer(settings, group)
 end
 
 local SORT = { TIME = "Expiration", NAME = "Name", INDEX = "Default" }
+-- The client's three sortings put your own auras first; these don't
+-- (settings.ownFirst = false, or a group that is split already).
+local PLAIN_SORT = { Expiration = "ExpirationOnly", Name = "NameOnly", Default = "AuraInstanceIDOnly" }
+
+local function SortMethod(method, settings, group)
+	local methods = _G.AuraContainerSortMethod
+	if not methods or not (group.plainSort or settings.ownFirst == false) then return method end
+	for own, plain in pairs(PLAIN_SORT) do
+		if method == methods[own] then return methods[plain] or method end
+	end
+	return method
+end
+
 local CORNER = {
 	LEFT = { DOWN = "TOPRIGHT", UP = "BOTTOMRIGHT" },
 	RIGHT = { DOWN = "TOPLEFT", UP = "BOTTOMLEFT" },
@@ -619,23 +632,37 @@ local function KeepNativeCasterGroup(filter)
 	return false
 end
 
--- "Yours first": each eligible group without its own cast-by rule becomes two
--- groups, your auras and then everyone else's (the client checks the
--- caster through the PLAYER filter flag). desaturate grays the second
--- group. groups: E:AuraFilterGroups entries; returns a new list.
-function W.SplitOwn(groups, ownFirst, desaturate)
-	if not (ownFirst or desaturate) then return groups end
+-- Does the client's own sorting put yours first here? Not over several
+-- groups (each has its own order), not by importance, and turned around it
+-- puts them last.
+local function SortsOwnFirst(groups, reverse)
+	local method = _G.AuraContainerSortMethod
+	return not reverse and #groups < 2
+		and not (method and groups[1] and groups[1].sortMethod == method.ImportantOnly)
+end
+
+-- "Yours first": the client's own sorting does it where it can, so one aura
+-- never stands in two groups. Where it can't, and to gray the others, each
+-- eligible group without its own cast-by rule becomes two groups, your
+-- auras and then everyone else's (the client checks the caster through the
+-- PLAYER filter flag). desaturate grays the second group. groups:
+-- E:AuraFilterGroups entries; returns a new list.
+function W.SplitOwn(groups, ownFirst, desaturate, reverse)
+	if not desaturate and not (ownFirst and not SortsOwnFirst(groups, reverse)) then return groups end
 	local mine, others = {}, {}
 	for _, group in ipairs(groups) do
 		local filter = group.filter or "HELPFUL"
 		if KeepNativeCasterGroup(filter) then
+			group.plainSort = reverse and true or nil
 			mine[#mine + 1] = group
 		else
 			local own = CopyTable(group)
 			own.filter = filter .. "|PLAYER"
+			own.plainSort = true
 			mine[#mine + 1] = own
 			local other = CopyTable(group)
 			other.filter = filter .. "|!PLAYER"
+			other.plainSort = true
 			other.desaturate = desaturate and true or nil
 			others[#others + 1] = other
 		end
@@ -704,7 +731,8 @@ end
 --   (or width + height), spacing, growth ("LEFT"/"RIGHT"), wrap
 --   ("DOWN"/"UP"), attach (the container point pinned to the same point of
 --   `parent`; default the growth corner, "TOP"/"BOTTOM"/"CENTER" keep a
---   row centered), sort ("TIME"/"NAME"/"INDEX"), reverse, duration
+--   row centered), sort ("TIME"/"NAME"/"INDEX"), ownFirst (false: your own
+--   auras in with the others; else they come first), reverse, duration
 --   ("TEXT"/"SWIPE"/"SWIPEONLY"/"BOTH"/"NONE"), durationSize, countSize
 --   (0 = no stack count), cooldownLook (false keeps the plain countdown),
 --   dispelBorder, dispelColors, edgeOnly, edgeSize, square, buffEdges
@@ -752,7 +780,7 @@ function W.Create(parent, settings)
 	for index, group in ipairs(groups) do
 		local options = {
 			maxFrameCount = math.max(group.maxFrameCount or copy.max or 1, 1),
-			sortMethod = group.sortMethod or sortMethod,
+			sortMethod = SortMethod(group.sortMethod or sortMethod, copy, group),
 			sortDirection = group.sortDirection or sortDirection,
 			candidateFilters = group.candidateFilters,
 			initializeFrame = Initializer(copy, group),
@@ -1241,7 +1269,7 @@ function W.Signature(settings, withoutUnit)
 	return table.concat({ withoutUnit and "" or tostring(settings.unit), filters, settings.max, tostring(settings.perGroup),
 		settings.perRow, tostring(settings.size), tostring(settings.width), tostring(settings.height), settings.spacing,
 		tostring(settings.growth), tostring(settings.wrap), tostring(settings.attach), tostring(settings.sort),
-		tostring(settings.reverse), tostring(settings.duration), settings.durationSize or 0, settings.countSize or 0,
+		tostring(settings.ownFirst), tostring(settings.reverse), tostring(settings.duration), settings.durationSize or 0, settings.countSize or 0,
 		tostring(settings.cooldownLook), tostring(settings.dispelBorder), Flat(settings.dispelColors),
 		tostring(settings.edgeOnly), tostring(settings.edgeSize), Flat(settings.square), Flat(settings.buffEdges),
 		tostring(settings.cancel), tostring(settings.tooltip), tostring(settings.tooltipAnchor), E.pixel or 1,

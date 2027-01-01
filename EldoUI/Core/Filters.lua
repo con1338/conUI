@@ -66,7 +66,7 @@ E.AURA_FILTER_FLAGS = {
 
 -- The client's yes / no / don't care candidate flags.
 E.AURA_CANDIDATE_FLAGS = {
-	{ key = "isFromPlayerOrPlayerPet", label = "Cast by you or your pet", desc = "Yes: only auras you or your pet applied. No: only other people's." },
+	{ key = "isFromPlayerOrPlayerPet", label = "Cast by a player", desc = "Yes: only auras a player or a player's pet applied, you or anyone else. No: only the other ones." },
 	{ key = "isBossAura", label = "Boss aura", desc = "Auras the game marks as boss auras." },
 	{ key = "isBossOrRoleAura", label = "Boss or role aura", desc = "Boss auras and auras the game marks as important for your role." },
 	{ key = "isStealable", label = "Stealable", desc = "Buffs that can be stolen or purged." },

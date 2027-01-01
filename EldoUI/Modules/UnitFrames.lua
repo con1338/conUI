@@ -3717,7 +3717,7 @@ local function AuraWidgetSettings(frame, which, block)
 		-- Presets follow the block's own sort; custom groups keep theirs.
 		for _, group in ipairs(groups) do group.sortMethod, group.sortDirection = nil, nil end
 	end
-	groups = E.AuraWidget.SplitOwn(groups, block.ownFirst, block.desaturateOthers)
+	groups = E.AuraWidget.SplitOwn(groups, block.ownFirst, block.desaturateOthers, block.sortReverse)
 	local settings = {
 		unit = frame.unit,
 		groups = groups,
@@ -3728,6 +3728,7 @@ local function AuraWidgetSettings(frame, which, block)
 		growth = block.growthX == "LEFT" and "LEFT" or "RIGHT",
 		wrap = block.growthY == "UP" and "UP" or "DOWN",
 		sort = block.sort or "TIME",
+		ownFirst = block.ownFirst and true or false,
 		reverse = block.sortReverse and true or false,
 		duration = block.duration or "SWIPE",
 		durationSize = (block.durationSize or 0) > 0 and block.durationSize or math.max(math.floor(size * 0.45), 8),
