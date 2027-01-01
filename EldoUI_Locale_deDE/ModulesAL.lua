@@ -3481,7 +3481,6 @@ E:RegisterLocale("deDE", function() return {
 	["How many particles burst from the edge when a cast completes."] = "Wie viele Partikel vom Rand aufsprühen, wenn ein Zauber vollendet ist.",
 	["How many particles start each second at intensity 100."] = "Wie viele Partikel pro Sekunde bei Intensität 100 starten.",
 	["How many pet buttons show."] = "Wie viele Begleitertasten angezeigt werden.",
-	["How many races can a new character choose from?"] = "Aus wie vielen Völkern kann ein neuer Charakter wählen?",
 	["How many results the box shows at most."] = "Wie viele Ergebnisse das Feld höchstens zeigt.",
 	["How many runs like this one a whole level takes."] = "Wie viele Durchläufe wie dieser eine ganze Stufe braucht.",
 	["How many runs this log keeps (all characters). Older runs leave the log; My Adventure keeps every run in its journal, with who was in it."] = "Wie viele Durchläufe dieses Protokoll behält (alle Charaktere). Ältere Durchläufe verlassen das Protokoll; Mein Abenteuer behält jeden Durchlauf in seinem Tagebuch, mit allen, die dabei waren.",
