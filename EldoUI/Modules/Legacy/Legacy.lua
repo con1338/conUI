@@ -11,12 +11,14 @@
 --     season cap).
 --   * The Legacy level is the renown of the faction
 --     LEGACY_REWARD_TRACK_FACTION_ID (C_MajorFactions.GetCurrentRenownLevel);
---     0 means Legacy is still locked.
+--     0 means Legacy is still locked. Client 1.60.2 asks
+--     C_LegacySystem.GetCurrentLegacyPoints instead, everywhere its own
+--     Legacy window and reward track read the renown before.
 --   * Legacy Challenges are the achievement API: on Forever every
 --     achievement category is a challenge category, and
 --     C_Traits.GetTraitCurrencyForAchievement says how many Legacy points
 --     one awards.
--- There is no C_Legacy namespace, and nothing here guesses a name: a client
+-- Nothing here guesses a name: a client
 -- without these answers gets an honest "not on this client" page.
 --
 -- Read-only: EldoUI never calls PurchaseRank, RefundRank, CommitConfig or
@@ -138,8 +140,14 @@ function M:CurrencyID()
 	return consts and Number(consts.LEGACY_POINTS_TRAIT_CURRENCY_ID)
 end
 
--- The Legacy level: renown with the Legacy reward track faction.
+-- The Legacy level: what Blizzard's own Legacy window asks for. Client
+-- 1.60.2 has a function of its own for it; 1.60.1 reads the renown with the
+-- Legacy reward track faction.
 function M:Level()
+	local legacy = rawget(_G, "C_LegacySystem")
+	if type(legacy) == "table" and type(legacy.GetCurrentLegacyPoints) == "function" then
+		return Number(Call(legacy.GetCurrentLegacyPoints))
+	end
 	local consts = self:Consts()
 	local faction = consts and Number(consts.LEGACY_REWARD_TRACK_FACTION_ID)
 	if not (faction and C_MajorFactions) then return nil end
@@ -701,7 +709,7 @@ function M:ProbeLines()
 	local apis = {}
 	for _, path in ipairs({ "C_Traits.GetConfigIDByTreeID", "C_Traits.GetTreeNodes", "C_Traits.GetNodeInfo", "C_Traits.GetNodeCost",
 		"C_Traits.GetTreeCurrencyInfo", "C_Traits.GetMaxAvailableTraitCurrency", "C_Traits.GetTraitCurrencyForAchievement",
-		"C_Traits.GenerateImportString", "C_MajorFactions.GetCurrentRenownLevel" }) do
+		"C_Traits.GenerateImportString", "C_MajorFactions.GetCurrentRenownLevel", "C_LegacySystem.GetCurrentLegacyPoints" }) do
 		apis[#apis + 1] = path:gsub("^C_%a+%.", "") .. " " .. YesNo(Has(path))
 	end
 	Add(L["API: %s"]:format(table.concat(apis, ", ")))

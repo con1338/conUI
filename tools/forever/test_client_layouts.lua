@@ -3,8 +3,8 @@
 -- Run from the repository root:
 --   lua5.1 tools/forever/test_client_layouts.lua 1.60.1
 --   lua5.1 tools/forever/test_client_layouts.lua 1.60.2
--- Client 1.60.2 (test build 1.60.2.71567) rebuilt four things EldoUI hooks,
--- found by comparing Blizzard's code of both builds:
+-- Client 1.60.2 (test build 1.60.2.71567) rebuilt seven things EldoUI reads
+-- or hooks, found by comparing Blizzard's code of both builds:
 --   * the group finder's rows draw themselves with a method they copy from
 --     LFGBrowseSearchEntryMixin; the global LFGBrowseSearchEntry_Update is
 --     gone, so no row would be dimmed or marked any more;
@@ -20,7 +20,14 @@
 --   * the list of error messages the game itself hides is called
 --     BLOCK_LISTED_MESSAGE_TYPES, not BLACK_LISTED_MESSAGE_TYPES. Without
 --     it EldoUI switches messages on that the game never shows once the
---     player turns its error filter off again.
+--     player turns its error filter off again;
+--   * the day and night ring and the event button on the minimap cut a gap
+--     into the map's edge (MinimapUtil.UpdateInsetForFrame), also while
+--     EldoUI hides or has moved them, and the event button goes back to the
+--     game's place after each OnShow;
+--   * the Legacy level comes from C_LegacySystem.GetCurrentLegacyPoints; the
+--     game's own Legacy window no longer reads the faction's renown;
+--   * the death messages of Hardcore characters name the class at their end.
 -- This starts all of EldoUI in the offline game (tools/harness/wow.lua)
 -- next to a model of these windows as the given client has them, written
 -- after Blizzard's code of both builds, and uses them like a player: open,
@@ -274,6 +281,81 @@ Set("BLOCK_LISTED_MESSAGE_TYPES", NEXT and hiddenByGame or nil)
 rawset(UIErrorsFrame, "SetMessageTypeEnabled", function(_, messageType, enabled) hiddenByGame[messageType] = not enabled end)
 
 ---------------------------------------------------------------------------
+-- The minimap's day and night ring and event button
+---------------------------------------------------------------------------
+local container = CreateFrame("Frame", nil, MinimapCluster)
+rawset(MinimapCluster, "MinimapContainer", container)
+local diel = CreateFrame("Frame", nil, container)
+rawset(MinimapCluster, "DielFrame", diel)
+local event = CreateFrame("Button", nil, MinimapBackdrop)
+rawset(MinimapBackdrop, "ExternalEventURLButton", event)
+event:Hide()
+for _, frame in ipairs({ event, diel }) do -- no Edit Mode systems: plain methods only
+	for _, method in ipairs({ "SetPointBase", "ClearAllPointsBase", "SetScaleBase" }) do rawset(frame, method, false) end
+end
+local zoom = 0
+rawset(Minimap, "GetZoom", function() return zoom end)
+rawset(Minimap, "SetZoom", function(_, level) zoom = level end)
+local gaps = {} -- id -> true while the map's edge has a gap for it
+rawset(MinimapCluster, "ApplyExternalEventURLButtonAnchor", function()
+	event:SetScale(1.25)
+	event:ClearAllPoints()
+	event:SetPoint("TOPLEFT", 11, -22)
+end)
+if NEXT then
+	rawset(C_Minimap, "ClearMinimapInsetInfo", function(id) gaps[id] = nil end)
+	rawset(C_Minimap, "SetMinimapInsetInfo", function(id) gaps[id] = true end)
+	Set("MinimapUtil", { UpdateInsetForFrame = function(frame, id)
+		if frame:IsShown() then C_Minimap.SetMinimapInsetInfo(id) else C_Minimap.ClearMinimapInsetInfo(id) end
+	end })
+else
+	rawset(C_Minimap, "ClearMinimapInsetInfo", false)
+	rawset(C_Minimap, "SetMinimapInsetInfo", false)
+	Set("MinimapUtil", {})
+end
+-- diel.lua's SetDielFrameTransform and the event button's UpdateTransform:
+-- both run whenever the map's scale changes ("Minimap.OnScaleUpdated").
+local function MapScaled()
+	MinimapCluster:ApplyExternalEventURLButtonAnchor()
+	if not NEXT then return end
+	MinimapUtil.UpdateInsetForFrame(diel, "CamelotDielFrame", 0.88, true)
+	if event:IsShown() then MinimapUtil.UpdateInsetForFrame(event, "ExternalEventURLMinimapButton", 0.83, true) end
+end
+-- The event button's Refresh: in 1.60.2 it goes on after the OnShow.
+local function EventStarts()
+	Show(event)
+	if NEXT then
+		MinimapCluster:ApplyExternalEventURLButtonAnchor()
+		MinimapUtil.UpdateInsetForFrame(event, "ExternalEventURLMinimapButton", 0.83, true)
+	end
+end
+MapScaled() -- the game draws its map before EldoUI loads
+
+---------------------------------------------------------------------------
+-- The Legacy level
+---------------------------------------------------------------------------
+Set("Constants", setmetatable({ LegacyConsts = { LEGACY_REWARD_TRACK_FACTION_ID = 2700 } }, { __index = Constants }))
+-- What 1.60.2 still answers to the old question is not known; the model says
+-- 0, so a level read the old way shows.
+Set("C_MajorFactions", { GetCurrentRenownLevel = function() return NEXT and 0 or 17 end })
+Set("C_LegacySystem", NEXT and { GetCurrentLegacyPoints = function() return 17 end } or false)
+
+---------------------------------------------------------------------------
+-- The death messages of Hardcore characters (GlobalStrings of both builds)
+---------------------------------------------------------------------------
+local END_OLD, END_NEXT = "They were level %d", "They were a level %d %s"
+for key, text in pairs({
+	CREATURE = "has been slain by a %s in %s! ", PVP = "has been slain by %s in %s! ", DUEL = "has been slain in a duel by %s in %s! ",
+	DROWNING = "drowned to death in %s! ", FALLING = "fell to their death in %s! ", FATIGUE = "died of fatigue in %s! ",
+	FIRE = "was burnt to death by fire in %s! ", LAVA = "was burnt to a crisp by lava in %s! ", SLIME = "was slimed to death in %s! ",
+}) do
+	Set("HARDCORE_CAUSEOFDEATH_" .. key, "|Hplayer:%s|h[%s]|h " .. text .. (NEXT and END_NEXT or END_OLD))
+end
+Set("HARDCORE_CAUSEOFDEATH_NONE", "|Hplayer:%s|h[%s]|h " .. (NEXT and "has died as a level %d %s" or "has died at level %d"))
+Set("LOCALIZED_CLASS_NAMES_MALE", { WARRIOR = "Krieger", MAGE = "Magier" })
+Set("LOCALIZED_CLASS_NAMES_FEMALE", { WARRIOR = "Kriegerin", MAGE = "Magierin" })
+
+---------------------------------------------------------------------------
 -- Start
 ---------------------------------------------------------------------------
 World.phase = "load"
@@ -389,6 +471,74 @@ N.db.errors.mode = "off"
 N:UpdateErrorFilter(false)
 Equal(hiddenByGame[51], true, "a message the game hides itself stays hidden")
 Equal(hiddenByGame[52], false, "a message the game shows comes back")
+
+-- Minimap: no gap in the edge where EldoUI hides the ring or has moved the
+-- event button, whatever the game draws again; the gaps come back with
+-- Blizzard's map. 1.60.1 knows no gaps, and nothing may miss them there.
+local Map = E.modules.Minimap
+Check(Map and Map.active, "the Minimap module runs")
+local function Gaps() return (gaps.CamelotDielFrame and "ring " or "") .. (gaps.ExternalEventURLMinimapButton and "event" or "") end
+local function Place() local point = event:GetPoint(1) return point .. " " .. event:GetScale() end
+Map.db.buttons.event, Map.db.iconScale = "LEFT", 0.9
+Element("minimap-buttons", { enabled = true, move = true, hide = true, skin = true })
+Element("minimap", { enabled = true, replace = true, hide = false, skin = false, move = false, improve = true })
+Equal(Map.mode, "replace", "EldoUI draws the minimap")
+Equal(Gaps(), "", "EldoUI's map: no gap after the start")
+MapScaled()
+Equal(Gaps(), "", "EldoUI's map: no gap after the map was scaled")
+EventStarts()
+World.RunTimers(1)
+Equal(Gaps(), "", "EldoUI's map: no gap when an event starts")
+Equal(Place(), "LEFT 0.9", "the event button sits where the player put it")
+MapScaled()
+World.RunTimers(1)
+Equal(Place(), "LEFT 0.9", "the event button stays there after the map was scaled")
+Element("minimap", { replace = false, skin = true })
+Equal(Map.mode, "keep", "Blizzard's map with EldoUI's border")
+MapScaled()
+Equal(Gaps(), "", "the border hides the ring: no gap")
+Element("minimap", { skin = false })
+Equal(Gaps(), NEXT and "ring " or "", "Blizzard's map: the ring has its gap again")
+Element("minimap-buttons", { enabled = false })
+World.RunTimers(1)
+Equal(Gaps(), NEXT and "ring event" or "", "Blizzard's buttons: the event button has its gap again")
+MapScaled()
+Equal(Gaps(), NEXT and "ring event" or "", "Blizzard's map: the gaps stay")
+Equal(Place(), "TOPLEFT 1.25", "the event button is left to the game again")
+
+-- Legacy: the level the game's own window shows.
+Equal(E.modules.Legacy:Level(), 17, "the Legacy level")
+Equal(E.modules.Legacy:Unlocked(), true, "Legacy is unlocked")
+
+-- Deaths: name, level, zone and killer as before, and the class where the
+-- game names it, in the client's language.
+local Parse = E.Hardcore.ParseMessage
+E.Hardcore.ResetPatterns()
+local function Died(text, level, class)
+	local line = "|Hplayer:Aldara-Ragefire|h[Aldara]|h " .. text
+	if NEXT then return line:gsub("$END", ("They were a level %d %s"):format(level, class)) end
+	return line:gsub("$END", ("They were level %d"):format(level))
+end
+local function Read(line, class, what)
+	local death = Parse((line))
+	Equal(death.raw, nil, what .. ": the message is understood")
+	Equal(death.class, NEXT and class or nil, what .. ": class")
+	return death
+end
+local death = Read(Died("has been slain by a Defias Pillager in Westfall! $END", 14, "Krieger"), "WARRIOR", "slain")
+Equal(death.name, "Aldara", "slain: name")
+Equal(death.level, 14, "slain: level")
+Equal(death.zone, "Westfall", "slain: zone")
+Equal(death.killer, "Defias Pillager", "slain: killer")
+Equal(death.cause, "CREATURE", "slain: cause")
+death = Read(Died("drowned to death in The Great Sea! $END", 60, "Magierin"), "MAGE", "drowned")
+Equal(death.level, 60, "drowned: level")
+Equal(death.zone, "The Great Sea", "drowned: zone")
+death = Read(NEXT and "|Hplayer:Aldara|h[Aldara]|h has died as a level 9 Kriegerin" or "|Hplayer:Aldara|h[Aldara]|h has died at level 9", "WARRIOR", "died")
+Equal(death.level, 9, "died: level")
+Equal(death.cause, "NONE", "died: cause")
+death = Read(Died("fell to their death in Mulgore! $END", 5, "Gaukler"), nil, "an unknown class name")
+Equal(death.level, 5, "an unknown class name: level")
 
 for _, entry in ipairs(World.errors) do Check(false, "error in " .. entry.phase .. ": " .. entry.message) end
 print(("client %s: %d checks passed, %d failed"):format(CLIENT, passed, failed))
