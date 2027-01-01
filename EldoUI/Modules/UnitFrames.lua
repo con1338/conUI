@@ -2796,7 +2796,7 @@ local function SetLevels(frame, db)
 end
 
 -- The detached player power bar has its own mover, made the first
--- time the style is picked (a mover always shows in move mode).
+-- time the style is picked; its move-mode box shows while the bar is used.
 local function PowerHolder()
 	if not M.powerHolder then
 		local holder = CreateFrame("Frame", "EldoUI_PlayerFramePowerHolder", UIParent)
@@ -2805,7 +2805,8 @@ local function PowerHolder()
 		-- Made outside OnEnable: tag the mover with this module (exports, layout chains).
 		local previous = E.currentModule
 		E.currentModule = M
-		E:CreateMover(holder, "EldoUI_PlayerFramePower", L["Player Frame Power Bar"], { "CENTER", "UIParent", "CENTER", -378, -225 })
+		E:CreateMover(holder, "EldoUI_PlayerFramePower", L["Player Frame Power Bar"], { "CENTER", "UIParent", "CENTER", -378, -225 },
+			{ followShown = true })
 		E.currentModule = previous
 		-- The cast bar on the player frame steps under the power bar while
 		-- it hangs from the frame (CastX.PowerBelow), and back when it moves.

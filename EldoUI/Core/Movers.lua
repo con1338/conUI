@@ -1855,7 +1855,10 @@ function E:CreateMover(frame, name, title, defaultPoint, opts)
 	self.movers[name] = mover
 	mover.followShown = opts and opts.followShown and true or nil
 	if opts and opts.followShown then
-		frame:HookScript("OnShow", function() mover:Show() end)
+		frame:HookScript("OnShow", function()
+			mover:Show()
+			E:RestoreMoverOverlay(mover)
+		end)
 		frame:HookScript("OnHide", function() mover:Hide() end)
 		mover:SetShown(frame:IsShown())
 	end

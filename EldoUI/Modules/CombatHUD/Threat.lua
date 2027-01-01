@@ -409,7 +409,7 @@ function F:Setup()
 	-- Its height comes from the rows, so only the width can be matched.
 	local width, height = WindowSize()
 	local holder = K.Holder(M, MOVER, L["Threat Meter"], { "BOTTOMRIGHT", "UIParent", "BOTTOMRIGHT", -474, 22 }, width, height,
-		{ sizeKeys = { width = { key = "threat.width", min = 120, max = 400 } } })
+		{ followShown = true, sizeKeys = { width = { key = "threat.width", min = 120, max = 400 } } })
 	holder:Hide() -- shown while the meter is on
 	window = CreateFrame("Frame", nil, holder)
 	window:SetAllPoints(holder)

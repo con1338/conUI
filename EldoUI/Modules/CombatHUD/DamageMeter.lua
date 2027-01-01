@@ -452,7 +452,7 @@ local function PlaceTimer(db)
 end
 
 function T:Setup()
-	local holder = K.Holder(M, TIMER_MOVER, L["Combat Timer"], { "BOTTOMRIGHT", "UIParent", "BOTTOMRIGHT", -474, 140 }, 70, 22)
+	local holder = K.Holder(M, TIMER_MOVER, L["Combat Timer"], { "BOTTOMRIGHT", "UIParent", "BOTTOMRIGHT", -474, 140 }, 70, 22, { followShown = true })
 	holder:Hide()
 	timer = CreateFrame("Frame", nil, UIParent)
 	timer.holder = holder
