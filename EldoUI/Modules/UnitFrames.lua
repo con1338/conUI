@@ -707,7 +707,7 @@ local STATUS_FORMATS = {
 E:RegisterTag("health:status", function(unit, arg)
 	if Flag(UnitIsPlayer, unit) and not Flag(UnitIsConnected, unit) then return E:GameText(PLAYER_OFFLINE, L["Offline"]) end
 	if Flag(UnitIsGhost, unit) then return L["Ghost"] end
-	if Flag(UnitIsDead, unit) then return E:GameText(DEAD, L["Dead"]) end
+	if E.UnitDead(unit) then return E:GameText(DEAD, L["Dead"]) end
 	return E:FormatTag(STATUS_FORMATS[arg or "percent"] or STATUS_FORMATS.percent, unit)
 end, "UNIT_HEALTH UNIT_MAXHEALTH UNIT_CONNECTION UNIT_FLAGS", { category = "Health", arg = true, example = "[health:status:percent]",
 	desc = "Health, or Dead / Ghost / Offline when that applies. Formats: percent, current, max, current-max, current-percent, deficit." })

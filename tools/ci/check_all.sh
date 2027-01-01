@@ -210,6 +210,10 @@ check_tests() {
 	lua5.1 tools/classdata/test_class_spells.lua || bad+=("$name")
 	name="Click-casting: a lower rank stays, target and menu on any click"; step "$name"
 	lua5.1 tools/clickcast/test_rank_and_target.lua || bad+=("$name")
+	name="Unit frames: order of auras, name side, pet happiness, Classic rows, effects, Feign Death"; step "$name"
+	lua5.1 tools/unitframes/test_unit_frames.lua || bad+=("$name")
+	name="Group frames: another member on the same unit, missing buff out of view, Feign Death"; step "$name"
+	lua5.1 tools/groupframes/test_members.lua || bad+=("$name")
 	name="German pack: Fork.lua rules"; step "$name"
 	python3 tools/locale/test_fork.py || bad+=("$name")
 	name="German pack: the key list from the code, the pack complete against it"; step "$name"

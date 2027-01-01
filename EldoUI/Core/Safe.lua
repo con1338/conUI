@@ -95,6 +95,16 @@ function E.PlainCall(fn, ...)
 	return value
 end
 
+-- Is a unit dead (orGhost: or a ghost)? The game also calls a hunter dead
+-- who only feigns it, and tells the two apart for friendly units. True,
+-- false, or nil when the game hides it.
+function E.UnitDead(unit, orGhost)
+	local dead = E.PlainCall(orGhost and UnitIsDeadOrGhost or UnitIsDead, unit)
+	if dead == nil then return nil end
+	if not dead then return false end
+	return E.PlainCall(rawget(_G, "UnitIsFeignDeath"), unit) ~= true
+end
+
 -- The "spell" attribute for a secure button that casts a mount from the
 -- mount collection. On WoW: Forever such a button with the spell ID does
 -- nothing, without a cast or an error (Paladin's Summon Warhorse 1279399,

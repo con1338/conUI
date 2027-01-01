@@ -350,7 +350,7 @@ end
 local function UnitStatus(unit)
 	if Plain(UnitIsConnected, unit) == false then return E:GameText(PLAYER_OFFLINE, L["Offline"]) end
 	if Plain(UnitIsGhost, unit) then return L["Ghost"] end
-	if Plain(UnitIsDead, unit) then return E:GameText(DEAD, L["Dead"]) end
+	if E.UnitDead(unit) then return E:GameText(DEAD, L["Dead"]) end
 	if M.db.indicators.afk and Plain(UnitIsAFK, unit) then return "AFK" end
 end
 
@@ -1196,6 +1196,25 @@ local function ShowMissingBuff(texture, missing, color)
 	texture:Show()
 end
 
+-- The mark for a missing buff: out of combat, and only on members in view,
+-- for the game has no auras of the others.
+local function UpdateMissingBuff(button)
+	local unit, db = button.unit, SettingsOf(button)
+	local buffs = db.buffs
+	local missing
+	if db.auras ~= false and buffs.missing and not InCombatLockdown() and Plain(UnitIsConnected, unit)
+		and Plain(UnitIsVisible, unit) and not E.UnitDead(unit, true) and not Plain(UnitIsUnit, unit, "player") then
+		missing = MissingBuff(unit)
+	end
+	ShowMissingBuff(button.missingBuff, missing, buffs.missingColor)
+end
+
+-- The same between full refreshes: in combat the mark stays as it is.
+local function RefreshMissingBuff(button)
+	local db = SettingsOf(button)
+	if db.auras ~= false and db.buffs.missing and not InCombatLockdown() then UpdateMissingBuff(button) end
+end
+
 local function UpdateAuras(button)
 	local unit = button.unit
 	local db = SettingsOf(button)
@@ -1217,12 +1236,7 @@ local function UpdateAuras(button)
 			(showAuras and buffs.enabled) and buffs.max or 0, buffs.style == "SQUARES" and buffs.squareColor or nil, buffs.timer)
 	end
 
-	local missing
-	if showAuras and buffs.missing and not InCombatLockdown() and Plain(UnitIsConnected, unit)
-		and not Plain(UnitIsDeadOrGhost, unit) and not Plain(UnitIsUnit, unit, "player") then
-		missing = MissingBuff(unit)
-	end
-	ShowMissingBuff(button.missingBuff, missing, buffs.missingColor)
+	UpdateMissingBuff(button)
 	if button.containers then return end
 
 	local defensives = db.defensives
@@ -1327,10 +1341,11 @@ local UNIT_EVENTS = {
 	UNIT_IN_RANGE_UPDATE = function(button)
 		button.rangeFed = button.unit
 		UpdateRange(button)
+		RefreshMissingBuff(button)
 	end,
 	UNIT_THREAT_SITUATION_UPDATE = UpdateThreat,
 	UNIT_THREAT_LIST_UPDATE = UpdateThreat,
-	UNIT_PHASE = function(button) UpdateStatusIcon(button) UpdatePortrait(button) end,
+	UNIT_PHASE = function(button) UpdateStatusIcon(button) UpdatePortrait(button) RefreshMissingBuff(button) end,
 	INCOMING_RESURRECT_CHANGED = UpdateStatusIcon,
 	INCOMING_SUMMON_CHANGED = UpdateStatusIcon,
 }
@@ -1397,16 +1412,7 @@ local function OnAura(button, updateInfo)
 		return
 	end
 	M.auraUpdates.partial = M.auraUpdates.partial + 1
-	local db = SettingsOf(button)
-	local buffs = db.buffs
-	if db.auras ~= false and buffs.missing and not InCombatLockdown() then
-		local unit = button.unit
-		local missing
-		if Plain(UnitIsConnected, unit) and not Plain(UnitIsDeadOrGhost, unit) and not Plain(UnitIsUnit, unit, "player") then
-			missing = MissingBuff(unit)
-		end
-		ShowMissingBuff(button.missingBuff, missing, buffs.missingColor)
-	end
+	RefreshMissingBuff(button)
 end
 
 local function OnEvent(button, event, _, updateInfo)
@@ -1477,6 +1483,7 @@ local function SetUnit(button, unit)
 	if unit and button.unitSuffix then unit = unit .. button.unitSuffix end
 	if button.unit == unit then return end
 	button.unit = unit
+	button.memberGUID = unit and Plain(UnitGUID, unit) or nil
 	-- The aura containers read the new unit themselves (allowed in combat).
 	for _, container in pairs(button.containers or {}) do E.AuraWidget.SetUnit(container, unit) end
 	button:UnregisterAllEvents()
@@ -3446,8 +3453,24 @@ local function UpdateEach(fn)
 	end
 end
 
+-- Someone left and the next member moved up: the button keeps its unit
+-- ("party2"), and the game's containers keep the auras of whoever had it
+-- until they are told to read again (allowed in combat). A GUID the game
+-- hides may be anyone's, so it counts as another member.
+function GFX.UpdateMember(button)
+	local unit = button.unit
+	if not button.unitSuffix and Plain(UnitExists, unit) then
+		local guid = Plain(UnitGUID, unit)
+		if guid == nil or guid ~= button.memberGUID then
+			for _, container in pairs(button.containers or {}) do E.AuraWidget.Refresh(container) end
+		end
+		button.memberGUID = guid
+	end
+	UpdateAll(button)
+end
+
 function M:OnRosterUpdate()
-	UpdateEach(UpdateAll)
+	UpdateEach(GFX.UpdateMember)
 	-- Bigger or smaller raid: switch between the raid and large-raid settings.
 	local raidKey = self:RaidKey()
 	if raidKey ~= self.raidKey and not self.raidSwitchQueued then
