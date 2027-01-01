@@ -3700,7 +3700,8 @@ local UNIT_EVENTS = {
 	-- UNIT_HEAL_PREDICTION: below.
 	UNIT_POWER_FREQUENT = UpdatePower,
 	UNIT_MAXPOWER = UpdatePower,
-	UNIT_NAME_UPDATE = function(plate) UpdateName(plate); UpdateTitle(plate) end,
+	-- A name can arrive after the plate: the style rules by name look again.
+	UNIT_NAME_UPDATE = function(plate) UpdateName(plate); UpdateTitle(plate); Refilter(plate) end,
 	UNIT_LEVEL = function(plate) UpdateColor(plate); Refilter(plate) end,
 	UNIT_CLASSIFICATION_CHANGED = function(plate) UpdateColor(plate); UpdateIcons(plate); Refilter(plate) end,
 	UNIT_FACTION = ReAdd,
@@ -4115,7 +4116,8 @@ function M:ApplyCVars()
 				if entry.key == "showFriendlyPlayers" and place.friends ~= "KEEP" then value = place.friends end
 			end
 			if entry.key == "showEnemies" and hide and cvars.enemiesInCombatOnly then
-				value = InCombatLockdown() and "ON" or "OFF"
+				-- After a reload in a fight the lockdown can come late.
+				value = (InCombatLockdown() or Query(UnitAffectingCombat, "player")) and "ON" or "OFF"
 			end
 			TriState(value, entry.cvar)
 		end
