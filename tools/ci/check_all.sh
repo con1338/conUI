@@ -204,6 +204,8 @@ check_tests() {
 	lua5.1 tools/qol/test_eldoui_082_setup.lua || bad+=("$name")
 	name="Windows, menus and cards with Large text and long names"; step "$name"
 	lua5.1 tools/qol/test_eldoui_082_windows.lua || bad+=("$name")
+	name="Layouts: frames that share a part of the screen keep clear of each other"; step "$name"
+	lua5.1 tools/qol/test_eldoui_082_layouts.lua || bad+=("$name")
 	name="Loot filter: clams open by themselves, listed items stay behind"; step "$name"
 	lua5.1 tools/loot/test_loot_filter.lua || bad+=("$name")
 	name="conUI name: prose is renamed, names stay"; step "$name"
