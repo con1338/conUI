@@ -21,6 +21,10 @@ local M = E:GetModule("QoL")
 
 local OWNER = "FlightView"
 local PANEL_HEIGHT = 132
+-- Large text: the four lines on the left grow, and the panel with them.
+local function PanelHeight()
+	return PANEL_HEIGHT + math.ceil((E:TextScale() - 1) * 60)
+end
 local ROUTE_WIDTH = 520
 local REDRAW = 0.1
 local QUEUE_EVENTS = { LFG_PROPOSAL_SHOW = true, UPDATE_BATTLEFIELD_STATUS = true }
@@ -105,8 +109,10 @@ local function BuildPanel(panel, preview)
 	-- The map opens through the game's own map button (Kit.GameButton), so
 	-- the game opens it; without that button, through the game's own map
 	-- request (never the toggle, which would leave the map's state tainted).
+	-- The preview has a plain button: a secure one in the options window
+	-- would keep that window from closing in combat.
 	panel.map = Kit.Button(panel, { text = L["Map"], width = width,
-		secureClick = function() return Kit.GameButton("worldmap") end,
+		secureClick = not preview and function() return Kit.GameButton("worldmap") end or nil,
 		onClick = function(button)
 			M:CloseFlightView("map")
 			if not button.secureTarget then E:OpenWorldMapAt() end
@@ -201,7 +207,7 @@ end
 function M:OpenFlightView()
 	if not (self.active and self.db.flightView) or InCombatLockdown() then return end
 	if not view then CreateView() end
-	E.ScreenShell.Style(view, self.db.flightViewDim, PANEL_HEIGHT)
+	E.ScreenShell.Style(view, self.db.flightViewDim, PanelHeight())
 	StylePanel(view.panel)
 	view.panel.land.landing = nil
 	view.panel.land:SetText(L["Land early"])
@@ -278,7 +284,7 @@ function M:RefreshFlightView()
 		self:CloseFlightView()
 		return
 	end
-	E.ScreenShell.Style(view, self.db.flightViewDim, PANEL_HEIGHT)
+	E.ScreenShell.Style(view, self.db.flightViewDim, PanelHeight())
 	StylePanel(view.panel)
 	Draw()
 end
@@ -293,14 +299,18 @@ end
 -- Options
 ---------------------------------------------------------------------------
 local function Preview()
-	return { type = "preview", label = "Flight view preview", height = PANEL_HEIGHT + 8,
+	return { type = "preview", label = "Flight view preview",
+		height = function(frame)
+			if frame and frame.flightPanel then frame.flightPanel:SetHeight(PanelHeight()) end
+			return PanelHeight() + 4
+		end,
 		desc = "The flight view's panel with a sample flight, in your art style and accent.",
 		create = function(frame)
 			if not frame then return end
 			local panel = CreateFrame("Frame", nil, frame)
 			panel:SetPoint("TOPLEFT", 0, -4)
 			panel:SetPoint("TOPRIGHT", 0, -4)
-			panel:SetHeight(PANEL_HEIGHT)
+			panel:SetHeight(PanelHeight())
 			-- The real panel spans the screen; the sample is drawn at the
 			-- width of the page.
 			panel.line = panel:CreateTexture(nil, "ARTWORK")

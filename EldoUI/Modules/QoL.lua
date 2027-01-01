@@ -211,6 +211,7 @@ function M:CreatePrompt()
 	prompt.text = E.UIKit.Text(prompt, E.tokens.size.body, "CENTER")
 	prompt.text:SetPoint("TOP", prompt.title, "BOTTOM", 0, -6)
 	prompt.text:SetWidth(296)
+	prompt.text:SetWordWrap(true)
 	prompt.timer = E:CreateStatusBar(prompt)
 	prompt.timer:SetPoint("BOTTOMLEFT", 8, 40)
 	prompt.timer:SetPoint("BOTTOMRIGHT", -8, 40)
@@ -264,6 +265,9 @@ function M:ShowPrompt(title, text, timeLeft, onAccept, onDecline, kind, stillVal
 	local r, g, b = unpack(E.media.accentColor)
 	prompt.title:SetText(title)
 	prompt.text:SetText(text)
+	-- Room for the lines of text above the countdown and the buttons.
+	prompt:SetHeight(math.max(96, 10 + math.ceil(prompt.title:GetStringHeight() or 0) + 6
+		+ math.ceil(prompt.text:GetStringHeight() or 0) + 44))
 	prompt.timer:SetStatusBarColor(r, g, b)
 	local total = timeLeft and timeLeft() or 0
 	prompt.timer:SetMinMaxValues(0, math.max(total, 1))

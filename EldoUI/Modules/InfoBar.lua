@@ -5038,7 +5038,7 @@ local PANEL_LOOK = {
 	{ type = "select", key = PanelKey("display"), label = "Display", hidden = NoPanel,
 		values = { ["text"] = "Text", dashboard = "Dashboard" }, order = { "text", "dashboard" },
 		desc = "Text: each slot shows its datatext as a short line. Dashboard: one row per value with an icon and a thin bar (durability, bag space, currencies), yellow then red when running low." },
-	{ type = "preview", label = "Dashboard preview", height = 5 * 22 + 8, hidden = NotDashboard,
+	{ type = "preview", label = "Dashboard preview", height = 5 * 22 + 8 + 16, hidden = NotDashboard,
 		desc = "How a dashboard looks with sample values, in your art style and accent.",
 		create = function(canvas)
 			if not canvas then return end

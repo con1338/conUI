@@ -103,13 +103,15 @@ function Window:Ensure(frame)
 	return anchor
 end
 
--- The mover takes the window's size (times the scale) so move mode shows
+-- The mover takes the open window's size (times the scale it has now, which
+-- the window mover makes smaller on a small screen) so move mode shows
 -- exactly where the window will open.
 function Window:SizeAnchor(frame)
 	if not self.anchor then return end
 	local width, height = frame:GetSize()
 	if width and width > 0 and height and height > 0 then
-		self.anchor:SetSize(width * self:Scale(), height * self:Scale())
+		local scale = frame:GetScale()
+		self.anchor:SetSize(width * scale, height * scale)
 	end
 end
 
@@ -214,6 +216,12 @@ function Window:Hook(frame)
 	frame:HookScript("OnShow", function()
 		if not self:Allowed() then return end
 		self:Place()
+		C_Timer.After(0, function() if frame:IsShown() then self:Place() end end)
+	end)
+	-- The window mover scales an open window around its own corner (the mouse
+	-- wheel, a smaller screen), which takes it off the anchor: once it is
+	-- done the window goes back there, and the mover gets the new size.
+	hooksecurefunc(frame, "SetScale", function()
 		C_Timer.After(0, function() if frame:IsShown() then self:Place() end end)
 	end)
 	if not hooked then

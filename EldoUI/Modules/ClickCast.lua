@@ -1029,8 +1029,18 @@ function M:CreateWindow()
 		if ToggleClickBindingFrame then ToggleClickBindingFrame() end
 	end)
 	blizzard:SetPoint("BOTTOMRIGHT", -12, 12)
+	-- The button stays below the help, however many lines that wraps to.
+	function window.FitHeight()
+		local top, bottom = window:GetTop(), help:GetBottom()
+		if type(top) ~= "number" or type(bottom) ~= "number" then return end
+		window:SetHeight(math.max(window:GetHeight(), math.ceil(top - bottom) + 8 + blizzard:GetHeight() + 12))
+	end
+	E:RegisterThemed(help, window.FitHeight)
 
-	window:HookScript("OnShow", function() self:RefreshWindow() end)
+	window:HookScript("OnShow", function()
+		self:RefreshWindow()
+		window.FitHeight()
+	end)
 	window:RegisterEvent("PLAYER_REGEN_DISABLED")
 	window:RegisterEvent("PLAYER_REGEN_ENABLED")
 	window:SetScript("OnEvent", function() self:UpdateNewBinding() end)

@@ -2489,6 +2489,8 @@ local ROW_HEIGHT = 20
 function M:RefreshPicker()
 	local picker = self.picker
 	if not picker or not picker:IsShown() then return end
+	-- The list ends above the help, however many lines that wraps to.
+	picker.area:SetPoint("BOTTOMRIGHT", -8, math.max(40, math.ceil(picker.footerText:GetStringHeight() or 0) + 14))
 	local list = self:PickerList()
 	local content = picker.content
 	content:SetHeight(math.max(#list * ROW_HEIGHT, 1))
@@ -2595,20 +2597,22 @@ function M:ShowPicker()
 
 		local area = E.UIKit.ScrollArea(picker)
 		area:SetPoint("TOPLEFT", 8, -64)
-		area:SetPoint("BOTTOMRIGHT", -8, 40)
 		picker.area = area
 		picker.content = area.child
 		picker.rows = {}
 
 		picker.empty = E.UIKit.Text(picker, E.tokens.size.label, "CENTER", "secondary")
-		picker.empty:SetPoint("CENTER", area, "CENTER")
+		picker.empty:SetPoint("LEFT", area, "LEFT", 8, 0)
+		picker.empty:SetPoint("RIGHT", area, "RIGHT", -8, 0)
+		picker.empty:SetWordWrap(true)
 		picker.empty:SetText(L["No consumables in your bags. Type an item ID and press Enter."])
 
 		local footer = E.UIKit.Text(picker, E.tokens.size.small, "LEFT", "secondary")
 		footer:SetPoint("BOTTOMLEFT", 8, 8)
-		footer:SetPoint("BOTTOMRIGHT", -8, 8)
+		footer:SetPoint("BOTTOMRIGHT", -24, 8) -- beside the size grip
 		footer:SetWordWrap(true)
 		footer:SetText(L["Left-click to keep an item up. Right-click to change what is checked: its buff, Well Fed, or the main/off-hand weapon enchant."])
+		picker.footerText = footer
 
 		picker:HookScript("OnShow", function() M:RefreshPicker() end)
 		picker:RegisterEvent("BAG_UPDATE_DELAYED")

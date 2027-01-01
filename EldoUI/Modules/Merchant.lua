@@ -110,7 +110,7 @@ M.keepOnResetNote = E.Key("Your restock list is kept too.")
 
 local BATCH = 12 -- the buyback tab holds the last 12 sold stacks
 local MAX_PASSES = 8
-local floor, max, min = math.floor, math.max, math.min
+local ceil, floor, max, min = math.ceil, math.floor, math.max, math.min
 
 local function Money(copper)
 	copper = floor((copper or 0) + 0.5)
@@ -904,8 +904,9 @@ local function FlatButton(parent, label, width, height)
 	return E.UIKit.Button(parent, label, { width = width, height = height or E.tokens.height.button })
 end
 
-local function FlatInput(parent, width, numeric, hint)
-	return E.UIKit.Input(parent, { width = width, height = 20, numeric = numeric, hint = hint })
+local function FlatInput(parent, width, numeric, hint, tipTitle)
+	return E.UIKit.Input(parent, { width = width, height = 20, numeric = numeric, hint = hint,
+		tipTitle = tipTitle, tip = tipTitle and hint })
 end
 
 -- Remove a row (danger hover); clear filters is a plain cross.
@@ -926,15 +927,38 @@ end
 ---------------------------------------------------------------------------
 local EDITOR_ROWS = 12
 
+-- Large text: the rows, the titles and the help under the list take the
+-- room their text needs, and the window grows with them.
+local function LayoutEditor(frame)
+	local scale, size = E:TextScale(), E.tokens.size
+	local step = max(24, ceil(size.label * 1.2 * scale) + 8)
+	local titles = 46 + frame.add:GetHeight()
+	local top = titles + ceil(size.small * 1.2 * scale)
+	frame.itemTitle:SetPoint("TOPLEFT", 36, -titles)
+	frame.countTitle:SetPoint("TOPRIGHT", -36, -titles)
+	frame.area:SetPoint("TOPLEFT", 8, -top)
+	frame.area:SetPoint("TOPRIGHT", -8, -top)
+	frame.area:SetHeight(EDITOR_ROWS * step)
+	for i, row in ipairs(frame.rows) do
+		row:SetHeight(step - 2)
+		row:SetPoint("TOPLEFT", 0, -(i - 1) * step)
+		row:SetPoint("TOPRIGHT", 0, -(i - 1) * step)
+		row.amount:SetHeight(step - 6)
+	end
+	local help = max(frame.clear:GetHeight() + 4, ceil(frame.help:GetStringHeight() or 0))
+	frame:SetHeight(max(frame:GetHeight(), top + EDITOR_ROWS * step + help + 14))
+end
+
 function M:CreateEditor()
 	-- The shared tool window shell (E.UIKit.CreateToolWindow).
-	local frame = E.UIKit.CreateToolWindow("EldoUI_RestockEditor", { title = L["Restock list"], width = 380,
+	local frame = E.UIKit.CreateToolWindow("EldoUI_RestockEditor", { title = L["Restock list"], width = 460,
 		height = 120 + EDITOR_ROWS * 24, strata = "DIALOG", point = { "CENTER", UIParent, "CENTER", 0, 60 } })
 	frame.line = frame.headerLine
 
 	-- Add row
-	local add = FlatInput(frame, 200, false, L["Item name, ID or link, or drop an item"])
+	local add = FlatInput(frame, 280, false, L["Item name, ID or link, or drop an item"], L["Item"])
 	add:SetPoint("TOPLEFT", 10, -38)
+	frame.add = add
 	local amount = FlatInput(frame, 56, true)
 	amount:SetPoint("LEFT", add, "RIGHT", 6, 0)
 	amount:SetMaxLetters(5)
@@ -964,19 +988,17 @@ function M:CreateEditor()
 
 	-- Column titles
 	local h1 = E.UIKit.Text(frame, E.tokens.size.small, "LEFT", "secondary")
-	h1:SetPoint("TOPLEFT", 36, -66)
 	h1:SetText(L["Item"])
+	frame.itemTitle = h1
 	local h2 = E.UIKit.Text(frame, E.tokens.size.small, "RIGHT", "secondary")
-	h2:SetPoint("TOPRIGHT", -36, -66)
 	h2:SetText(L["Keep        In bags"])
+	frame.countTitle = h2
 
 	-- Rows
 	frame.rows = {}
 	frame.offset = 0
 	local area = CreateFrame("Frame", nil, frame)
-	area:SetPoint("TOPLEFT", 8, -80)
-	area:SetPoint("TOPRIGHT", -8, -80)
-	area:SetHeight(EDITOR_ROWS * 24)
+	frame.area = area
 	area:EnableMouse(true)
 	area:EnableMouseWheel(true)
 	area:SetScript("OnMouseWheel", function(_, delta)
@@ -987,9 +1009,6 @@ function M:CreateEditor()
 	area:SetScript("OnMouseUp", function() if CursorItem() then TakeCursor() end end)
 	for i = 1, EDITOR_ROWS do
 		local row = CreateFrame("Frame", nil, area)
-		row:SetHeight(22)
-		row:SetPoint("TOPLEFT", 0, -(i - 1) * 24)
-		row:SetPoint("TOPRIGHT", 0, -(i - 1) * 24)
 		row.stripe = row:CreateTexture(nil, "BACKGROUND")
 		row.stripe:SetAllPoints()
 		row.stripe:SetColorTexture(1, 1, 1, i % 2 == 0 and E.tokens.hover.row / 2 or 0)
@@ -999,16 +1018,16 @@ function M:CreateEditor()
 		E:TrimIcon(row.icon)
 		row.name = E.UIKit.Text(row, E.tokens.size.label, "LEFT")
 		row.name:SetPoint("LEFT", row.icon, "RIGHT", 6, 0)
-		row.name:SetWidth(180)
+		row.name:SetWordWrap(false)
 		row.remove = CloseGlyph(row)
 		row.remove:SetPoint("RIGHT", -2, 0)
 		row.have = E.UIKit.Text(row, E.tokens.size.small, "RIGHT", "secondary")
 		row.have:SetPoint("RIGHT", row.remove, "LEFT", -6, 0)
 		row.have:SetWidth(44)
 		row.amount = FlatInput(row, 52, true)
-		row.amount:SetHeight(18)
 		row.amount:SetMaxLetters(5)
 		row.amount:SetPoint("RIGHT", row.have, "LEFT", -6, 0)
+		row.name:SetPoint("RIGHT", row.amount, "LEFT", -6, 0)
 		row.amount:HookScript("OnTextChanged", function(box, user)
 			if not user or not row.entry then return end
 			row.entry.amount = tonumber(box:GetText()) or 0
@@ -1067,6 +1086,8 @@ function M:CreateEditor()
 	frame:HookScript("OnHide", function() frame:UnregisterEvent("BAG_UPDATE_DELAYED") end)
 	if frame:IsShown() then frame:RegisterEvent("BAG_UPDATE_DELAYED") end
 	frame:SetScript("OnEvent", function() if frame:IsShown() then M:UpdateEditor() end end)
+	LayoutEditor(frame)
+	E:RegisterThemed(area, function() LayoutEditor(frame) end)
 	self.editor = frame
 end
 

@@ -284,6 +284,13 @@ Same(T.debuffs.anchor, "TOP", "back to Clean bars: debuffs above")
 Same(T.debuffs.growthY, "UP", "back to Clean bars: further rows go up")
 Same(T.debuffs.size, 26, "back to Clean bars: their size")
 Same(T.buffs.anchor, "TOP", "back to Clean bars: buffs above")
+-- What the player changed on Classic stays, as texts a style did not write do.
+E:ApplyStyle("UnitFrames", "Classic", true)
+T.debuffs.anchor, T.debuffs.size, T.debuffs.perRow = "RIGHT", 33, 5
+E:ApplyStyle("UnitFrames", "Clean", true)
+Same(("%s %s %s"):format(T.debuffs.anchor, T.debuffs.size, T.debuffs.perRow), "RIGHT 33 5", "back to Clean bars: a row the player changed stays")
+Same(T.buffs.anchor, "TOP", "back to Clean bars: the other row goes back")
+T.debuffs.anchor, T.debuffs.size, T.debuffs.perRow = "TOP", 26, 9
 
 -- Saved profiles.
 local function Saved(own)

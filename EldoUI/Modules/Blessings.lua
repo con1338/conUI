@@ -475,6 +475,7 @@ function M:BuildWindow()
 		tip = { L["Clear"], L["Clears the plan of every paladin listed here."] } })
 	win.clear:SetPoint("RIGHT", win.post, "LEFT", -6, 0)
 	win.footerText:SetPoint("RIGHT", win.clear, "LEFT", -8, 0)
+	win.footerText:SetWordWrap(true)
 	win:HookScript("OnShow", function() M:Refresh() end)
 	return win
 end
@@ -498,8 +499,6 @@ function M:Refresh()
 	end
 	win.empty:SetShown(#paladins == 0)
 	local rows = math.max(#paladins, 1)
-	local Kit = E.UIKit
-	win:SetHeight(Kit.TOOL_HEADER + 2 * Kit.TOOL_PAD + HEAD + rows * (CELL + GAP) + (#paladins == 0 and 24 or 0) + Kit.TOOL_FOOTER)
 	local combat = self.fighting or InCombatLockdown()
 	local grouped = GroupChannel() ~= nil
 	win.send:SetEnabled(grouped and not combat)
@@ -512,6 +511,13 @@ function M:Refresh()
 	else
 		win.footerText:SetText(L["Click a square to pick a blessing."])
 	end
+	-- The line beside the buttons wraps, and the footer grows with it.
+	local Kit = E.UIKit
+	local footer = math.max(Kit.TOOL_FOOTER, math.ceil(win.footerText:GetStringHeight() or 0) + 10)
+	win.footer:SetHeight(footer)
+	win.content:SetPoint("BOTTOMRIGHT", -Kit.TOOL_PAD, footer + Kit.TOOL_PAD)
+	win:SetHeight(Kit.TOOL_HEADER + 2 * Kit.TOOL_PAD + HEAD + rows * (CELL + GAP)
+		+ (#paladins == 0 and math.max(24, math.ceil(win.empty:GetStringHeight() or 0) + 12 - CELL) or 0) + footer)
 end
 
 function M:Changed()

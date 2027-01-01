@@ -64,16 +64,28 @@ local function Holders()
 		if not K.GetHolder(def.mover) then
 			K.Holder(M, def.mover, L[def.title], def.point, DB().width, DB().height,
 				{ sizeKeys = { width = { key = "swing.width", min = 80, max = 500 }, height = { key = "swing.height", min = 4, max = 40 } },
-					sample = { config = StandIn(def) } })
+					followShown = true, sample = { config = StandIn(def) } })
 		end
 		K.GetHolder(def.mover):SetSize(DB().width, DB().height)
+	end
+end
+
+-- A holder, and with it the mover's box, shows while a bar sits there:
+-- Blizzard's that EldoUI moves, or EldoUI's own.
+local F, O
+local function ShowHolders()
+	local blizzard, own = F.applied and Allowed("move"), O.applied and M.db.swingbars
+	for _, def in ipairs(BARS) do
+		local holder = K.GetHolder(def.mover)
+		local moved = blizzard and not (E:BlizzardHidden(ID) and DB().hide[def.key])
+		if holder then holder:SetShown((moved or own and own[def.key]) and true or false) end
 	end
 end
 
 ---------------------------------------------------------------------------
 -- 1. Blizzard's swing timer
 ---------------------------------------------------------------------------
-local F = { key = "swing", id = ID, title = "Swing timer",
+F = { key = "swing", id = ID, title = "Swing timer",
 	install = { skin = true, move = true }, reload = { skin = true, move = true } }
 
 F.defaults = {
@@ -166,6 +178,7 @@ function F:Apply(db)
 		end
 	end
 	if not Allowed("skin") then K.Undo(GROUP) end
+	ShowHolders()
 end
 
 function F:Restore()
@@ -179,6 +192,7 @@ function F:Restore()
 	K.Undo(GROUP)
 	K.Undo(GROUP .. "labels")
 	K.Undo(GROUP .. "time")
+	ShowHolders()
 end
 
 local NotHide = M.Off(ID, "hide")
@@ -230,7 +244,7 @@ M:AddFeature(F)
 ---------------------------------------------------------------------------
 -- 2. EldoUI's own swing bars (PLAYER_SWING)
 ---------------------------------------------------------------------------
-local O = { key = "swingbars", title = "Own swing bars" }
+O = { key = "swingbars", title = "Own swing bars" }
 O.defaults = {
 	enabled = false,
 	mainHand = true, offHand = true, ranged = true,
@@ -347,6 +361,7 @@ function O:Apply()
 		StyleOwn(bar)
 		O.ShowState(bar)
 	end
+	ShowHolders()
 	Register("PLAYER_SWING", OnSwing)
 	Register("PLAYER_SWING_RANGE_UPDATE", OnRange)
 	Register("PLAYER_REGEN_DISABLED", OnCombat)
@@ -365,6 +380,7 @@ function O:Restore()
 		bar:SetAlpha(1)
 		bar:Hide()
 	end
+	ShowHolders()
 end
 
 local function OwnOff() return not (M.db and M.db.swingbars and M.db.swingbars.enabled) end

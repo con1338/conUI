@@ -335,17 +335,20 @@ local function SpellName(id)
 	end
 end
 
--- The suggestions for this character, read live from the spellbook:
+-- The suggestions for this character, read live from the spellbook, each
+-- spell once:
 -- { mods, key, spellID, spell (name), icon, what, label, conflict }.
 -- `conflict` names a binding the player already has on that click.
 function E:GetRoleClickCast()
-	local list = {}
+	local list, used = {}, {}
 	local class = PlayerClass()
 	local clickCast = self.modules.ClickCast
 	for _, entry in ipairs(self.roleClickCast[class or ""] or {}) do
 		for _, id in ipairs(entry.spells) do
 			local name, icon = SpellName(id)
-			if name and SpellKnown(id) then
+			-- One spell, one click: a low level character knows only one heal.
+			if name and not used[id] and SpellKnown(id) then
+				used[id] = true
 				local item = { mods = entry.mods, key = entry.key, spellID = id, spell = name, icon = icon, what = E:Translate(entry.what) }
 				if clickCast and clickCast.db and clickCast.BindingLabel then
 					item.label = clickCast:BindingLabel(item)

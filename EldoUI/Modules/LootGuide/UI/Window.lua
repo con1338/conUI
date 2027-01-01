@@ -199,7 +199,7 @@ local function LayoutTabs()
 	local journal = AdventureOn()
 	PlaceNavigation(window, journal)
 	local x, y = 0, 0
-	local height = journal and math.ceil(E.tokens.height.tab * E:TextScale()) or E.tokens.height.tab
+	local height = journal and math.ceil(E.tokens.height.tab * E:TextScale()) or E.UIKit.TabHeight()
 	-- Fit the labels before wrapping the Journal's full-width navigation.
 	local pad, minimum = 24, 64
 	local room = journal and ((window:GetWidth() or 0) - 2 * PAD) or (window.tabBar:GetWidth() or 0)
@@ -535,6 +535,7 @@ local function BuildWindow()
 		SavePosition()
 		ApplyPosition()
 	end)
+	E:LetGoOnHide(frame)
 	bar:EnableMouseWheel(true)
 	bar:SetScript("OnMouseWheel", function(_, delta)
 		if IsControlKeyDown() then Zoom(delta) end
